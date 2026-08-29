@@ -16,7 +16,7 @@ export default function StoriesPage() {
     appState.store.listStories(ws.id).then((s) => {
       setStories(s);
       setLoading(false);
-    });
+    }).catch(() => setLoading(false));
     appState.store.suggestLeastUsedStory(ws.id, new Date().toISOString().slice(0, 10)).then(setSuggested);
   }, [ws?.id]);
 

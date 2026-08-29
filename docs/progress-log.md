@@ -345,17 +345,32 @@ Typecheck, lint e testes verdes localmente.
 
 **Bloco 6.4 — Ligar IA e LinkedIn reais (concluído):**
 - **T6.4.1:** `MemoryStore` implementa `AiRunStore` (createRun idempotente,
-  findByKey, updateStatus) e `QuotaLoader` (load/save quota mensal) — o
-  `@ghost/ai-gateway` (AiGateway) pode ser ligado com provedor mock/real.
-  Testes de idempotência e quota adicionados.
+  findByKey, updateStatus) e `QuotaLoader` (load/save quota mensal); novo
+  `generateDraftWithAI` liga o `AiGateway` real no fluxo de geração
+  (CalendarPage com toggle IA/offline) — quota antes do primeiro token,
+  AiRun persistido, gate corrido sobre o texto. Schema SQLite de produção
+  (`ai_runs`, `workspace_quotas`) adicionado ao `@ghost/local-store` v2.
+  Testes de idempotência, quota e geração IA adicionados.
 - **T6.4.2:** `PublishDialog` com confirmação explícita (RF-05) antes de
-  publicar no LinkedIn — `publishService` usa `createPost` real com
-  `VITE_LINKEDIN_ACCESS_TOKEN`; sem token, modo demo com preview.
-  `updateContentStatus` (draft → published) no MemoryStore; botão
-  "Publicar" no Dashboard abre o diálogo.
+  publicar no LinkedIn — `publishService` usa `createPost` real com token
+  OAuth injetado server-side (NUNCA VITE_ env — PLR §4). Sem token, modo
+  demo honesto (success=false + preview, nada fabricado). Escape fecha o
+  diálogo. `updateContentStatus` (draft → published); botão "Publicar" no
+  Dashboard abre o diálogo.
 
-**Totais:** 135 unitários (49 domain + 27 local-store + 12 content-engine +
-11 ai-gateway + 4 concierge + 7 sync + 9 linkedin + 16 desktop) + 1 E2E.
+**Correções da code-review (6.3+6.4):**
+- Token LinkedIn removido de VITE_ (violação PLR §4/threat-model) — injetado
+  por OAuth server-side.
+- Schema SQLite de produção para `ai_runs`/`workspace_quotas` (idempotência
+  e quota persistidas, não só em memória).
+- T6.4.1 ligado de facto no fluxo (geração IA no Calendar) + 3 testes.
+- Microcopy do passo 3 do Onboarding junto ao botão "Gerar" (hint morto
+  removido); `.catch` nos loading states (sem spinners infinitos);
+  `updateStatus` lança erro em vez de no-op silencioso; tokens de marca
+  (`bg-brand`) agora usados no `ui.tsx`.
+
+**Totais:** 138 unitários (49 domain + 27 local-store + 12 content-engine +
+11 ai-gateway + 4 concierge + 7 sync + 9 linkedin + 19 desktop) + 1 E2E.
 Typecheck, lint e testes verdes localmente.
 
 **Bloco 6.0.5 (pendente):** push + CI — sem remote configurado; precisa de

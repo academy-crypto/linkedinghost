@@ -1,18 +1,27 @@
 import { useState } from "react";
 import { Button, Card } from "./ui";
-import { publishToLinkedIn, isLinkedInConfigured } from "../lib/publishService";
+import { publishToLinkedIn } from "../lib/publishService";
 import type { ContentItem } from "@ghost/domain";
 
 /**
  * Diálogo de confirmação de publicação (RF-05 / T6.4.2).
  * Exige confirmação explícita do utilizador antes de publicar no LinkedIn.
+ *
+ * O token/authorUrn vêm de OAuth server-side (nunca de VITE_ env — PLR §4).
+ * Sem token, o diálogo mostra o modo demo e não publica nada.
  */
 export function PublishDialog({
   item,
+  token,
+  authorUrn,
   onClose,
   onPublished,
 }: {
   item: ContentItem;
+  /** Token OAuth LinkedIn (server-side); omisso = modo demo. */
+  token?: string;
+  /** URN do autor (urn:li:person:...); omisso, obtido do /userinfo. */
+  authorUrn?: string;
   onClose: () => void;
   onPublished: (id: string) => void;
 }) {
@@ -21,20 +30,18 @@ export function PublishDialog({
   const [result, setResult] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const linkedInOk = isLinkedInConfigured();
+  const demo = !token;
 
   const handlePublish = async () => {
     setPublishing(true);
     setError(null);
     try {
-      const res = await publishToLinkedIn(item, true);
+      const res = await publishToLinkedIn(item, true, token, authorUrn);
       if (res.success) {
-        if (res.preview) {
-          setResult("✅ Publicado em modo de demonstração (sem token LinkedIn configurado).");
-        } else {
-          setResult("✅ Publicado no LinkedIn com sucesso!");
-          onPublished(res.id!);
-        }
+        setResult("✅ Publicado no LinkedIn com sucesso!");
+        onPublished(res.id!);
+      } else if (res.demo) {
+        setResult("🧪 Modo de demonstração: nada foi publicado. Liga o LinkedIn (OAuth) para publicar de verdade.");
       } else {
         setError(res.error ?? "Erro ao publicar");
       }
@@ -46,7 +53,15 @@ export function PublishDialog({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" role="dialog" aria-modal="true" aria-label="Confirmar publicação">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Confirmar publicação"
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && !publishing) onClose();
+      }}
+    >
       <Card className="mx-4 w-full max-w-lg">
         <h2 className="mb-2 text-lg font-semibold">Publicar no LinkedIn</h2>
 
@@ -55,11 +70,11 @@ export function PublishDialog({
           {item.body}
         </div>
 
-        {!linkedInOk && (
+        {demo && (
           <p className="mb-3 rounded border border-amber-200 bg-amber-50 p-2 text-xs text-amber-800" role="status">
-            ⚠️ LinkedIn não configurado. A publicação será simulada em modo de demonstração.
+            ⚠️ LinkedIn não ligado. A publicação será simulada em modo de demonstração — nada é enviado.
             <br />
-            Define <code>VITE_LINKEDIN_ACCESS_TOKEN</code> para publicar realmente.
+            Liga a conta LinkedIn (OAuth) para publicar de verdade.
           </p>
         )}
 
@@ -74,7 +89,7 @@ export function PublishDialog({
           />
           <span>
             Confirmo que quero publicar este conteúdo no meu perfil LinkedIn.
-            {linkedInOk && " Esta ação é irreversível na API pública."}
+            {!demo && " Esta ação é irreversível na API pública."}
           </span>
         </label>
 
@@ -99,9 +114,9 @@ export function PublishDialog({
               variant="cta"
               onClick={() => void handlePublish()}
               disabled={!confirmed || publishing}
-              aria-label="Publicar no LinkedIn"
+              aria-label={demo ? "Publicar em modo de demonstração" : "Publicar no LinkedIn"}
             >
-              {publishing ? "A publicar..." : "Publicar"}
+              {publishing ? "A publicar..." : demo ? "Publicar (demo)" : "Publicar"}
             </Button>
           )}
         </div>

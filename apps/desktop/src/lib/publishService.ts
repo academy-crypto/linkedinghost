@@ -4,56 +4,57 @@ import type { ContentItem } from "@ghost/domain";
 /**
  * Serviço de publicação (T6.4.2 / RF-05).
  *
- * Obtém o token LinkedIn do ambiente (VITE_LINKEDIN_ACCESS_TOKEN) ou do
- * `SessionUser.accessToken` (futuro OAuth). Sem token, publica em modo demo:
- * mostra o que seria publicado.
+ * O token LinkedIn NUNCA vem de VITE_ env nem do bundle cliente (PLR §4 /
+ * threat-model §4-5: chaves de integração só server-side — Supabase Vault).
+ * É injetado pelo chamador a partir de OAuth server-side. Sem token, o
+ * serviço opera em modo de demonstração: mostra o que seria publicado e
+ * devolve `success: false` com `demo: true` (não fabrica sucesso).
  */
-
-function linkedinConfig(): LinkedInConfig | null {
-  const accessToken = import.meta.env?.VITE_LINKEDIN_ACCESS_TOKEN as string | undefined;
-  if (accessToken) return { accessToken };
-  return null;
-}
 
 export interface PublishResult {
   success: boolean;
   id?: string;
   error?: string;
-  /** Em modo demo, o conteúdo que seria publicado. */
+  /** Em modo demo, o conteúdo que seria publicado (sem chamada à API). */
   preview?: string;
+  /** true quando o modo demo está ativo (sem token real). */
+  demo?: boolean;
 }
 
 /**
  * Publica um conteúdo no LinkedIn.
- * Em modo demo (sem token), devolve um preview com `success: true`.
- * Com token, chama a API real com `confirmed: true` (RF-05).
+ * @param token — access token de OAuth (server-side); omisso = modo demo.
+ * @param authorUrn — URN do autor (urn:li:person:...) obtido no OAuth;
+ *   omisso em modo demo.
  */
 export async function publishToLinkedIn(
   item: ContentItem,
   confirmed: boolean,
+  token?: string,
+  authorUrn?: string,
 ): Promise<PublishResult> {
   if (!confirmed) {
     return { success: false, error: "linkedin: publicação exige confirmação explícita (RF-05)" };
   }
 
-  const config = linkedinConfig();
-  if (!config) {
-    // Modo demo: simular publicação.
+  if (!token) {
     return {
-      success: true,
+      success: false,
+      demo: true,
       preview: item.body,
-      id: crypto.randomUUID(),
+      error: "LinkedIn não ligado — modo de demonstração (nada foi publicado).",
     };
   }
 
-  try {
-    // Obter o URN do autor.
-    const me = await getMe(config);
-    const authorUrn = me.sub;
+  const config: LinkedInConfig = { accessToken: token };
 
+  try {
+    // Autor não fornecido? Obtém do /userinfo (sub é o ID da pessoa).
+    const me = authorUrn ? undefined : await getMe(config);
+    const finalAuthorUrn = authorUrn ?? (me ? me.sub : "");
     const result = await createPost(config, {
       text: item.body,
-      authorUrn,
+      authorUrn: finalAuthorUrn,
       visibility: "PUBLIC",
       confirmed: true,
     });
@@ -61,11 +62,4 @@ export async function publishToLinkedIn(
   } catch (e) {
     return { success: false, error: (e as Error).message };
   }
-}
-
-/**
- * Verifica se o LinkedIn está configurado (token disponível).
- */
-export function isLinkedInConfigured(): boolean {
-  return Boolean(import.meta.env?.VITE_LINKEDIN_ACCESS_TOKEN as string | undefined);
 }

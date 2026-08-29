@@ -20,7 +20,7 @@ export default function DashboardPage() {
       appState.store.listContent(appState.workspace.id).then((list) => {
         setItems(list);
         setLoading(false);
-      });
+      }).catch(() => setLoading(false));
     } else {
       setLoading(false);
     }
@@ -103,9 +103,10 @@ export default function DashboardPage() {
       {showPublish && draft && (
         <PublishDialog
           item={draft.item}
+          token={undefined} // VIA OAuth server-side (futuro)
+          authorUrn={undefined}
           onClose={() => setShowPublish(false)}
           onPublished={(_id) => {
-            // Atualizar o estado do conteúdo no MemoryStore.
             appState.store.updateContentStatus(draft.item.id, "published");
             setShowPublish(false);
           }}

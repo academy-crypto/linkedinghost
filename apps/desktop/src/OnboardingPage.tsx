@@ -185,11 +185,6 @@ export default function OnboardingPage() {
           }}
           disabled={false}
           showGenerate
-          disabledHint={
-            !onboarding.storyTitle.trim() || !onboarding.storyContext.trim() || !onboarding.storyFact.trim()
-              ? "Preenche o título, o contexto e o facto para gerares o rascunho."
-              : undefined
-          }
         >
           <label className="block text-sm font-medium">Título (o tema)</label>
           <input className="w-full rounded border p-2 text-sm" value={onboarding.storyTitle} onChange={(e) => onboarding.setStory({ storyTitle: e.target.value })} placeholder="Ex: Como reduzimos o onboarding" />
@@ -217,14 +212,23 @@ export default function OnboardingPage() {
       )}
 
       {/* Botão de gerar (aparece no passo 3 quando canGenerate) */}
-      {onboarding.canGenerate && onboarding.step === "historia" && (
-        <button
-          onClick={handleGenerate}
-          disabled={generating}
-          className="w-full rounded bg-emerald-600 px-4 py-3 text-sm font-bold text-white hover:bg-emerald-500 disabled:opacity-50"
-        >
-          {generating ? "A gerar..." : "Gerar primeiro rascunho"}
-        </button>
+      {onboarding.step === "historia" && (
+        <>
+          {!onboarding.canGenerate && (
+            <p className="text-xs text-amber-700" role="status">
+              Preenche o título, o contexto e o facto da história para gerares o rascunho.
+            </p>
+          )}
+          {onboarding.canGenerate && (
+            <button
+              onClick={handleGenerate}
+              disabled={generating}
+              className="w-full rounded bg-emerald-600 px-4 py-3 text-sm font-bold text-white hover:bg-emerald-500 disabled:opacity-50"
+            >
+              {generating ? "A gerar..." : "Gerar primeiro rascunho"}
+            </button>
+          )}
+        </>
       )}
     </div>
   );

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useAppStore } from "./lib/appState";
 import { suggestCalendarTopics, generateFirstDraft } from "@ghost/content-engine";
+import { generateDraftWithAI } from "./lib/generateAi";
 import { GateResult } from "./components/GateResult";
 import { Card, CardHeader, Button, EmptyState, LoadingState, PageHeader } from "./components/ui";
 import type { StoryBankItem, CalendarEntry, ContentItem, ContentGateResult } from "@ghost/domain";
@@ -13,6 +14,8 @@ export default function CalendarPage() {
   const [generated, setGenerated] = useState<{ item: ContentItem; gate: ContentGateResult } | null>(null);
   const [loading, setLoading] = useState(false);
   const [loadingSuggestions, setLoadingSuggestions] = useState(true);
+  const [useAI, setUseAI] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const weekKey = (() => {
     const d = new Date();
@@ -40,8 +43,8 @@ export default function CalendarPage() {
         });
         setSuggestions(s);
         setLoadingSuggestions(false);
-      });
-    });
+      }).catch(() => setLoadingSuggestions(false));
+    }).catch(() => setLoadingSuggestions(false));
   }, [ws?.id]);
 
   const handleGenerate = async (topic: string, storyId: string | null) => {
@@ -52,14 +55,19 @@ export default function CalendarPage() {
       if (storyId) story = (await appState.store.listStories(ws.id)).find((s) => s.id === storyId) ?? null;
       const rules = await appState.store.listRedactionRules(ws.id);
       const kw = await appState.store.getKeywordProfile(ws.id);
-      const generated = generateFirstDraft({
+      const baseInput = {
         workspaceId: ws.id,
         story: story ?? { title: topic, context: "", fact: "", categories: ["learning"], number: undefined },
         keywords: kw?.priorityKeywords ?? [],
         voice: ws.voice,
         redactionRules: rules,
         topic,
-      });
+      };
+      // T6.4.1: com IA, passa pelo AiGateway (quota + AiRun + provedor);
+      // sem IA, usa o motor offline determinístico.
+      const generated = useAI
+        ? await generateDraftWithAI(appState.store, ws, baseInput)
+        : generateFirstDraft(baseInput);
       const saved = await appState.store.saveDraft(generated);
       setGenerated(saved);
       if (generated.gateResult.status === "approved") {
@@ -74,6 +82,9 @@ export default function CalendarPage() {
         });
         setEntries((prev) => [...prev, entry]);
       }
+    } catch (e) {
+      setGenerated(null);
+      setError((e as Error).message);
     } finally {
       setLoading(false);
     }
@@ -82,6 +93,21 @@ export default function CalendarPage() {
   return (
     <div className="space-y-6">
       <PageHeader title="Calendário editorial" subtitle={`Semana de ${weekKey}`} />
+
+      {/* Toggle IA / offline */}
+      <label className="flex items-center gap-2 text-sm">
+        <input
+          type="checkbox"
+          checked={useAI}
+          onChange={(e) => setUseAI(e.target.checked)}
+          aria-label="Usar IA na geração de rascunhos"
+          className="rounded"
+        />
+        <span className="text-slate-600">Gerar com IA (AiGateway, requere quota)</span>
+        <span className="text-xs text-slate-400">(sem IA usa o motor offline determinístico)</span>
+      </label>
+
+      {error && <p className="rounded border border-red-300 bg-red-50 p-2 text-xs text-red-800" role="alert">{error}</p>}
 
       {/* Sugestões */}
       <Card>

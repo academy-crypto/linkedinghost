@@ -144,7 +144,9 @@ export class MemoryStore implements AppStore {
       name: input.name,
       persona: input.persona,
       voice,
-      aiQuotaMonthlyTokens: 0,
+      // Quota mensal padrão por conta (demo). O quotaLoader devolve o mesmo
+      // valor em load(); os campos do Workspace espelham-no para o gateway.
+      aiQuotaMonthlyTokens: 100_000,
       aiQuotaUsedTokens: 0,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
@@ -419,7 +421,7 @@ export class MemoryStore implements AppStore {
 
   async updateStatus(id: string, status: AiRun["status"], completedAt: string | null, error: string | null = null): Promise<void> {
     const run = this.aiRuns.get(id);
-    if (!run) return;
+    if (!run) throw new Error(`AiRun não encontrado: ${id}`);
     this.aiRuns.set(id, { ...run, status, completedAt, error });
   }
 

@@ -8,7 +8,7 @@
  * schema via rusqlite (mesmo DDL) quando houver Rust na build.
  */
 
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 export const SCHEMA_DDL = `
 CREATE TABLE IF NOT EXISTS meta (
@@ -149,6 +149,33 @@ CREATE TABLE IF NOT EXISTS outbox (
   sent_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_outbox_status ON outbox(status);
+
+-- Quota mensal de IA por conta (PLR §4: quota antes do primeiro token).
+CREATE TABLE IF NOT EXISTS workspace_quotas (
+  workspace_id TEXT PRIMARY KEY REFERENCES workspaces(id) ON DELETE CASCADE,
+  monthly_tokens INTEGER NOT NULL DEFAULT 0,
+  used_tokens INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL
+);
+
+-- Registo de execuções de IA (AiRun) com idempotência persistida (PLR §4).
+CREATE TABLE IF NOT EXISTS ai_runs (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  operation TEXT NOT NULL,
+  model TEXT NOT NULL,
+  prompt_version TEXT NOT NULL,
+  input_tokens INTEGER NOT NULL DEFAULT 0,
+  output_tokens INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'queued',
+  error TEXT,
+  idempotency_key TEXT,
+  started_at TEXT,
+  completed_at TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_ai_runs_ws ON ai_runs(workspace_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_ai_runs_idem ON ai_runs(workspace_id, idempotency_key) WHERE idempotency_key IS NOT NULL;
 `;
 
 /** Aplica o schema e regista a versão. Chamado na abertura da base de dados. */

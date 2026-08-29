@@ -7,8 +7,8 @@ import { type ReactNode } from "react";
 
 // ─── Cores de marca (alinhadas com tailwind.config.js) ───────────────────
 export const BRAND = {
-  primary: "bg-slate-800 text-white hover:bg-slate-700",
-  cta: "bg-emerald-600 text-white hover:bg-emerald-500",
+  primary: "bg-brand text-white hover:bg-slate-800",
+  cta: "bg-brand-accent text-white hover:bg-emerald-500",
   danger: "bg-red-50 text-red-600 hover:bg-red-100",
   outline: "border text-slate-600 hover:bg-slate-50",
   ghost: "text-slate-600 hover:bg-slate-100",
