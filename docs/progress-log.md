@@ -310,8 +310,25 @@ coberta no lado nativo; o MemoryStore é apenas demo/sessão.
 11 ai-gateway + 4 concierge + 7 sync + 9 linkedin + 9 desktop) + 1 E2E.
 Typecheck, lint e testes verdes localmente.
 
-**Bloco 6.2–6.4 (pendentes):** Definições/perfil (6.2), estética e UX (6.3),
-ligar ai-gateway real e publicação LinkedIn (6.4).
+**Bloco 6.2 — Configurações e perfil da conta (concluído):**
+- **T6.2.1:** ecrã "Definições" na navegação principal (`SettingsPage.tsx`) com
+  nome, persona, objetivos (público-alvo) e tom de voz editáveis a qualquer
+  momento — `MemoryStore.updateWorkspace` novo.
+- **T6.2.2:** gestão contínua de `RedactionRule` (listar, adicionar, ativar/
+  desativar, remover) — `updateRedactionRule`/`removeRedactionRule` novos.
+- **T6.2.3:** gestão de `KeywordProfile` como campo próprio e explícito
+  (prioritárias + diferenciação) — `updateKeywordProfile` novo. Nunca derivado
+  do texto livre de objetivos (T6.1.2).
+- **T6.2.4:** biblioteca de referência (`ReferenceDocument`): adicionar/listar/
+  remover guias — `createReferenceDocument`/`listReferenceDocuments`/
+  `removeReferenceDocument` novos.
+
+**Totais:** 132 unitários (49 domain + 27 local-store + 12 content-engine +
+11 ai-gateway + 4 concierge + 7 sync + 9 linkedin + 13 desktop) + 1 E2E.
+Typecheck, lint e testes verdes localmente.
+
+**Bloco 6.3–6.4 (pendentes):** estética e UX (6.3), ligar ai-gateway real e
+publicação LinkedIn (6.4).
 
 ---
 

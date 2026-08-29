@@ -9,6 +9,7 @@ import type {
   Profile,
   ProfileAudit,
   RedactionRule,
+  ReferenceDocument,
   StoryBankItem,
   VoiceConfig,
   Workspace,
@@ -27,6 +28,8 @@ export interface AppStore {
   // Workspaces
   createWorkspace(input: { name: string; persona: PersonaType; voice?: Partial<VoiceConfig> }): Promise<Workspace>;
   getWorkspace(id: string): Promise<Workspace | null>;
+  /** Atualiza nome, persona e voz da conta (ecrã Definições — T6.2.1). */
+  updateWorkspace(id: string, patch: { name?: string; persona?: PersonaType; voice?: Partial<VoiceConfig> }): Promise<Workspace>;
 
   // Stories
   createStory(input: { workspaceId: string; title: string; context: string; fact: string; number?: string; categories: StoryBankItem["categories"]; sensitive?: boolean }): Promise<StoryBankItem>;
@@ -37,9 +40,20 @@ export interface AppStore {
   // Redaction
   createRedactionRule(input: { workspaceId: string; forbiddenTerm: string; substituteTerm: string }): Promise<RedactionRule>;
   listRedactionRules(workspaceId: string): Promise<RedactionRule[]>;
+  /** Atualiza/desativa uma regra de redação (gestão contínua — T6.2.2). */
+  updateRedactionRule(id: string, patch: { forbiddenTerm?: string; substituteTerm?: string; isActive?: boolean }): Promise<RedactionRule>;
+  /** Remove uma regra de redação (T6.2.2). */
+  removeRedactionRule(id: string): Promise<void>;
 
   // Keywords
   getKeywordProfile(workspaceId: string): Promise<KeywordProfile | null>;
+  /** Atualiza o KeywordProfile de forma explícita (campo próprio — T6.2.3). */
+  updateKeywordProfile(workspaceId: string, patch: { priorityKeywords?: string[]; differentiationKeywords?: string[]; isActive?: boolean }): Promise<KeywordProfile>;
+
+  // Reference documents
+  createReferenceDocument(input: { workspaceId: string; title: string; description?: string; contentType: ReferenceDocument["contentType"]; fileUrl: string; sizeBytes?: number }): Promise<ReferenceDocument>;
+  listReferenceDocuments(workspaceId: string): Promise<ReferenceDocument[]>;
+  removeReferenceDocument(id: string): Promise<void>;
 
   // Profile + audit
   saveProfile(profile: Profile): Promise<void>;
@@ -81,6 +95,7 @@ export class MemoryStore implements AppStore {
   private gates = new Map<string, ContentGateResult>();
   private calendar = new Map<string, CalendarEntry>();
   private contacts = new Map<string, Contact>();
+  private referenceDocuments = new Map<string, ReferenceDocument>();
   private outbox: PendingOperation[] = [];
   private outboxSent = new Map<string, string>(); // id -> error | "" (sent)
   private outboxAttempts = new Map<string, number>();
@@ -142,6 +157,23 @@ export class MemoryStore implements AppStore {
 
   async getWorkspace(id: string): Promise<Workspace | null> {
     return this.workspaces.get(id) ?? null;
+  }
+
+  async updateWorkspace(
+    id: string,
+    patch: { name?: string; persona?: PersonaType; voice?: Partial<VoiceConfig> },
+  ): Promise<Workspace> {
+    const ws = this.workspaces.get(id);
+    if (!ws) throw new Error("workspace não encontrado");
+    const updated: Workspace = {
+      ...ws,
+      name: patch.name ?? ws.name,
+      persona: patch.persona ?? ws.persona,
+      voice: patch.voice ? { ...ws.voice, ...patch.voice } : ws.voice,
+      updatedAt: new Date().toISOString(),
+    };
+    this.workspaces.set(id, updated);
+    return updated;
   }
 
   async createStory(input: { workspaceId: string; title: string; context: string; fact: string; number?: string; categories: StoryBankItem["categories"]; sensitive?: boolean }): Promise<StoryBankItem> {
@@ -209,8 +241,46 @@ export class MemoryStore implements AppStore {
     return [...this.redactionRules.values()].filter((r) => r.workspaceId === workspaceId);
   }
 
+  async updateRedactionRule(
+    id: string,
+    patch: { forbiddenTerm?: string; substituteTerm?: string; isActive?: boolean },
+  ): Promise<RedactionRule> {
+    const rule = this.redactionRules.get(id);
+    if (!rule) throw new Error("regra de redação não encontrada");
+    const updated: RedactionRule = {
+      ...rule,
+      forbiddenTerm: patch.forbiddenTerm ?? rule.forbiddenTerm,
+      substituteTerm: patch.substituteTerm ?? rule.substituteTerm,
+      isActive: patch.isActive ?? rule.isActive,
+      updatedAt: new Date().toISOString(),
+    };
+    this.redactionRules.set(id, updated);
+    return updated;
+  }
+
+  async removeRedactionRule(id: string): Promise<void> {
+    this.redactionRules.delete(id);
+  }
+
   async getKeywordProfile(workspaceId: string): Promise<KeywordProfile | null> {
     return this.keywordProfiles.get(workspaceId) ?? null;
+  }
+
+  async updateKeywordProfile(
+    workspaceId: string,
+    patch: { priorityKeywords?: string[]; differentiationKeywords?: string[]; isActive?: boolean },
+  ): Promise<KeywordProfile> {
+    const existing = this.keywordProfiles.get(workspaceId);
+    if (!existing) throw new Error("KeywordProfile não encontrado");
+    const updated: KeywordProfile = {
+      ...existing,
+      priorityKeywords: patch.priorityKeywords ?? existing.priorityKeywords,
+      differentiationKeywords: patch.differentiationKeywords ?? existing.differentiationKeywords,
+      isActive: patch.isActive ?? existing.isActive,
+      updatedAt: new Date().toISOString(),
+    };
+    this.keywordProfiles.set(workspaceId, updated);
+    return updated;
   }
 
   async saveProfile(profile: Profile): Promise<void> {
@@ -273,6 +343,41 @@ export class MemoryStore implements AppStore {
 
   async removeContact(id: string): Promise<void> {
     this.contacts.delete(id);
+  }
+
+  async createReferenceDocument(input: {
+    workspaceId: string;
+    title: string;
+    description?: string;
+    contentType: ReferenceDocument["contentType"];
+    fileUrl: string;
+    sizeBytes?: number;
+  }): Promise<ReferenceDocument> {
+    const now = new Date().toISOString();
+    const doc: ReferenceDocument = {
+      id: crypto.randomUUID(),
+      workspaceId: input.workspaceId,
+      title: input.title,
+      description: input.description,
+      contentType: input.contentType,
+      fileUrl: input.fileUrl,
+      sizeBytes: input.sizeBytes ?? 0,
+      isActive: true,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.referenceDocuments.set(doc.id, doc);
+    return doc;
+  }
+
+  async listReferenceDocuments(workspaceId: string): Promise<ReferenceDocument[]> {
+    return [...this.referenceDocuments.values()]
+      .filter((d) => d.workspaceId === workspaceId)
+      .sort((a, b) => a.title.localeCompare(b.title));
+  }
+
+  async removeReferenceDocument(id: string): Promise<void> {
+    this.referenceDocuments.delete(id);
   }
 }
 

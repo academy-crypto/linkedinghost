@@ -95,4 +95,74 @@ describe("MemoryStore", () => {
     expect(after).toHaveLength(1);
     expect(after[0]!.name).toBe("Bruno Costa");
   });
+
+  it("atualiza nome, persona e voz da conta nas Definições (T6.2.1)", async () => {
+    const store = new MemoryStore();
+    const ws = await store.createWorkspace({ name: "Conta X", persona: "P2" });
+    const updated = await store.updateWorkspace(ws.id, {
+      name: "Marca Nova",
+      persona: "P3",
+      voice: { tone: "autoridade", audience: "decisores", language: "pt-PT", volume: "medium", preferredHook: "number_result", offLimitsTopics: ["política"] },
+    });
+    expect(updated.name).toBe("Marca Nova");
+    expect(updated.persona).toBe("P3");
+    expect(updated.voice.tone).toBe("autoridade");
+    const reRead = await store.getWorkspace(ws.id);
+    expect(reRead?.voice.audience).toBe("decisores");
+    expect(reRead?.voice.preferredHook).toBe("number_result");
+  });
+
+  it("lista, atualiza e remove regras de redação continuamente (T6.2.2)", async () => {
+    const store = new MemoryStore();
+    const ws = await store.createWorkspace({ name: "Conta R", persona: "P5" });
+    const r1 = await store.createRedactionRule({ workspaceId: ws.id, forbiddenTerm: "AcmeCorp", substituteTerm: "um cliente" });
+    const r2 = await store.createRedactionRule({ workspaceId: ws.id, forbiddenTerm: "Secret", substituteTerm: "um parceiro" });
+
+    const list = await store.listRedactionRules(ws.id);
+    expect(list).toHaveLength(2);
+
+    const updated = await store.updateRedactionRule(r1.id, { substituteTerm: "um cliente do setor", isActive: false });
+    expect(updated.substituteTerm).toBe("um cliente do setor");
+    expect(updated.isActive).toBe(false);
+
+    await store.removeRedactionRule(r2.id);
+    const after = await store.listRedactionRules(ws.id);
+    expect(after).toHaveLength(1);
+    expect(after[0]!.id).toBe(r1.id);
+  });
+
+  it("atualiza o KeywordProfile de forma explícita (T6.2.3)", async () => {
+    const store = new MemoryStore();
+    const ws = await store.createWorkspace({ name: "Conta K", persona: "P2" });
+    const updated = await store.updateKeywordProfile(ws.id, {
+      priorityKeywords: ["liderança", "crescimento"],
+      differentiationKeywords: ["escala de equipas"],
+    });
+    expect(updated.priorityKeywords).toEqual(["liderança", "crescimento"]);
+    expect(updated.differentiationKeywords).toEqual(["escala de equipas"]);
+    const reRead = await store.getKeywordProfile(ws.id);
+    expect(reRead?.priorityKeywords).toEqual(["liderança", "crescimento"]);
+  });
+
+  it("adiciona, lista e remove documentos da biblioteca de referência (T6.2.4)", async () => {
+    const store = new MemoryStore();
+    const ws = await store.createWorkspace({ name: "Conta D", persona: "P1" });
+    const doc = await store.createReferenceDocument({
+      workspaceId: ws.id,
+      title: "Guia de branding",
+      description: "Regras de marca",
+      contentType: "branding",
+      fileUrl: "https://example.com/branding.pdf",
+    });
+    expect(doc.title).toBe("Guia de branding");
+    expect(doc.contentType).toBe("branding");
+
+    const list = await store.listReferenceDocuments(ws.id);
+    expect(list).toHaveLength(1);
+    expect(list[0]!.fileUrl).toBe("https://example.com/branding.pdf");
+
+    await store.removeReferenceDocument(doc.id);
+    const after = await store.listReferenceDocuments(ws.id);
+    expect(after).toHaveLength(0);
+  });
 });
