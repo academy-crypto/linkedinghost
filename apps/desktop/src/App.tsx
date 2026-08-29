@@ -43,14 +43,15 @@ export default function App() {
   return (
     <div className="min-h-screen bg-slate-50">
       <header className="border-b bg-white">
-        <div className="mx-auto flex max-w-4xl items-center justify-between px-4 py-3">
+        <div className="mx-auto flex max-w-page flex-wrap items-center justify-between gap-2 px-4 py-3">
           <span className="font-bold text-slate-800">Ghost Profile LinkedIn</span>
-          <div className="flex items-center gap-3">
-            <nav className="flex gap-1">
+          <div className="flex flex-wrap items-center gap-3">
+            <nav aria-label="Navegação principal" className="flex flex-wrap gap-1">
               {nav.map((item) => (
                 <button
                   key={item.key}
                   onClick={() => setPage(item.key)}
+                  aria-current={page === item.key ? "page" : undefined}
                   className={`rounded px-3 py-1.5 text-sm ${
                     page === item.key ? "bg-slate-800 text-white" : "text-slate-600 hover:bg-slate-100"
                   }`}
@@ -65,6 +66,7 @@ export default function App() {
                 setUser(null);
                 setPage("onboarding");
               }}
+              aria-label="Terminar sessão"
               className="rounded border px-2 py-1 text-xs text-slate-500 hover:bg-slate-50"
             >
               Sair
@@ -72,13 +74,13 @@ export default function App() {
           </div>
         </div>
         {workspace && (
-          <div className="mx-auto max-w-4xl px-4 pb-2 text-xs text-slate-400">
+          <div className="mx-auto max-w-page px-4 pb-2 text-xs text-slate-400">
             Conta: {workspace.name} · persona {workspace.persona} · sessão {user.email}
           </div>
         )}
       </header>
 
-      <main className="mx-auto max-w-4xl px-4 py-6">
+      <main className="mx-auto max-w-page px-4 py-6">
         {page === "onboarding" && <OnboardingPage />}
         {page === "dashboard" && <DashboardPage />}
         {page === "calendar" && <CalendarPage />}

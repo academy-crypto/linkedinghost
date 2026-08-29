@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MemoryStore } from "./store";
+import type { AiRun } from "@ghost/domain";
 
 describe("MemoryStore", () => {
   it("não deriva keywords do texto livre de objetivos; usa o preset da persona (T6.1.2)", async () => {
@@ -164,5 +165,79 @@ describe("MemoryStore", () => {
     await store.removeReferenceDocument(doc.id);
     const after = await store.listReferenceDocuments(ws.id);
     expect(after).toHaveLength(0);
+  });
+
+  it("regista AiRuns com idempotência por chave (T6.4.1)", async () => {
+    const store = new MemoryStore();
+    const ws = await store.createWorkspace({ name: "Conta AI", persona: "P2" });
+    const run: AiRun = {
+      id: crypto.randomUUID(),
+      workspaceId: ws.id,
+      operation: "generate_content",
+      model: "mock-v1",
+      promptVersion: "1.0.0",
+      inputTokens: 0,
+      outputTokens: 0,
+      status: "queued",
+      error: null,
+      idempotencyKey: "run-1",
+      startedAt: new Date().toISOString(),
+      completedAt: null,
+      createdAt: new Date().toISOString(),
+    };
+    const created = await store.createRun(run);
+    expect(created.id).toBe(run.id);
+
+    const again = await store.createRun({ ...run, id: crypto.randomUUID() });
+    expect(again.id).toBe(run.id); // mesma chave → devolve o existente
+
+    const found = await store.findByKey(ws.id, "run-1");
+    expect(found?.id).toBe(run.id);
+
+    await store.updateStatus(run.id, "succeeded", new Date().toISOString());
+    const updated = await store.findByKey(ws.id, "run-1");
+    expect(updated?.status).toBe("succeeded");
+  });
+
+  it("carrega e aplica a quota mensal de tokens (T6.4.1)", async () => {
+    const store = new MemoryStore();
+    const ws = await store.createWorkspace({ name: "Conta Quota", persona: "P3" });
+
+    const initial = await store.load(ws.id);
+    expect(initial.monthlyTokens).toBeGreaterThan(0);
+    expect(initial.usedTokens).toBe(0);
+
+    await store.save(ws.id, { monthlyTokens: 100_000, usedTokens: 1_500 });
+    const reloaded = await store.load(ws.id);
+    expect(reloaded.usedTokens).toBe(1_500);
+  });
+
+  it("marca conteúdo como publicado após aprovação (T6.4.2)", async () => {
+    const store = new MemoryStore();
+    const ws = await store.createWorkspace({ name: "Conta Pub", persona: "P2" });
+    const story = await store.createStory({
+      workspaceId: ws.id,
+      title: "Tema",
+      context: "Contexto",
+      fact: "Resultado",
+      categories: ["win"],
+    });
+    const { generateFirstDraft } = await import("@ghost/content-engine");
+    const generated = generateFirstDraft({
+      workspaceId: ws.id,
+      story: { title: story.title, context: story.context, fact: story.fact, categories: story.categories },
+      keywords: ["liderança"],
+      voice: ws.voice,
+      redactionRules: [],
+    });
+    const saved = await store.saveDraft(generated);
+    expect(saved.item.status).toBe("draft");
+
+    const published = await store.updateContentStatus(saved.item.id, "published");
+    expect(published.status).toBe("published");
+
+    const list = await store.listContent(ws.id, "published");
+    expect(list).toHaveLength(1);
+    expect(list[0]!.id).toBe(saved.item.id);
   });
 });

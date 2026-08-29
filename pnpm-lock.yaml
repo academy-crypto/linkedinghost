@@ -29,6 +29,9 @@ importers:
 
   apps/desktop:
     dependencies:
+      '@ghost/ai-gateway':
+        specifier: workspace:*
+        version: link:../../packages/ai-gateway
       '@ghost/concierge':
         specifier: workspace:*
         version: link:../../packages/concierge
@@ -38,6 +41,9 @@ importers:
       '@ghost/domain':
         specifier: workspace:*
         version: link:../../packages/domain
+      '@ghost/linkedin':
+        specifier: workspace:*
+        version: link:../../packages/linkedin
       '@ghost/sync':
         specifier: workspace:*
         version: link:../../packages/sync

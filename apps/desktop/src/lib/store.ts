@@ -10,6 +10,7 @@ import type {
   ProfileAudit,
   RedactionRule,
   ReferenceDocument,
+  AiRun,
   StoryBankItem,
   VoiceConfig,
   Workspace,
@@ -55,6 +56,13 @@ export interface AppStore {
   listReferenceDocuments(workspaceId: string): Promise<ReferenceDocument[]>;
   removeReferenceDocument(id: string): Promise<void>;
 
+  // AiGateway (T6.4.1) — AiRunStore + QuotaLoader
+  createRun(run: AiRun): Promise<AiRun>;
+  findByKey(workspaceId: string, idempotencyKey: string): Promise<AiRun | null>;
+  updateStatus(id: string, status: AiRun["status"], completedAt: string | null, error?: string | null): Promise<void>;
+  load(workspaceId: string): Promise<{ monthlyTokens: number; usedTokens: number }>;
+  save(workspaceId: string, quota: { monthlyTokens: number; usedTokens: number }): Promise<void>;
+
   // Profile + audit
   saveProfile(profile: Profile): Promise<void>;
   getProfile(workspaceId: string): Promise<Profile | null>;
@@ -63,6 +71,8 @@ export interface AppStore {
   // Content
   saveDraft(draft: GeneratedDraft): Promise<{ item: ContentItem; gate: ContentGateResult }>;
   listContent(workspaceId: string, status?: ContentStatus): Promise<ContentItem[]>;
+  /** Atualiza o estado de um conteúdo (ex: draft → published via T6.4.2). */
+  updateContentStatus(id: string, status: ContentStatus): Promise<ContentItem>;
 
   // Calendar
   upsertCalendarEntry(entry: Omit<CalendarEntry, "createdAt" | "updatedAt">): Promise<CalendarEntry>;
@@ -96,6 +106,8 @@ export class MemoryStore implements AppStore {
   private calendar = new Map<string, CalendarEntry>();
   private contacts = new Map<string, Contact>();
   private referenceDocuments = new Map<string, ReferenceDocument>();
+  private aiRuns = new Map<string, AiRun>();
+  private quotas = new Map<string, { monthlyTokens: number; usedTokens: number }>();
   private outbox: PendingOperation[] = [];
   private outboxSent = new Map<string, string>(); // id -> error | "" (sent)
   private outboxAttempts = new Map<string, number>();
@@ -315,6 +327,14 @@ export class MemoryStore implements AppStore {
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   }
 
+  async updateContentStatus(id: string, status: ContentStatus): Promise<ContentItem> {
+    const item = this.contents.get(id);
+    if (!item) throw new Error(`conteúdo não encontrado: ${id}`);
+    const updated: ContentItem = { ...item, status, updatedAt: new Date().toISOString() };
+    this.contents.set(id, updated);
+    return updated;
+  }
+
   async upsertCalendarEntry(entry: Omit<CalendarEntry, "createdAt" | "updatedAt">): Promise<CalendarEntry> {
     const now = new Date().toISOString();
     const full: CalendarEntry = { ...entry, createdAt: now, updatedAt: now };
@@ -378,6 +398,43 @@ export class MemoryStore implements AppStore {
 
   async removeReferenceDocument(id: string): Promise<void> {
     this.referenceDocuments.delete(id);
+  }
+
+  // ─── AiGateway (T6.4.1): AiRunStore ────────────────────────────────────
+  async createRun(run: AiRun): Promise<AiRun> {
+    if (run.idempotencyKey) {
+      const existing = await this.findByKey(run.workspaceId, run.idempotencyKey);
+      if (existing) return existing;
+    }
+    this.aiRuns.set(run.id, run);
+    return run;
+  }
+
+  async findByKey(workspaceId: string, idempotencyKey: string): Promise<AiRun | null> {
+    for (const run of this.aiRuns.values()) {
+      if (run.workspaceId === workspaceId && run.idempotencyKey === idempotencyKey) return run;
+    }
+    return null;
+  }
+
+  async updateStatus(id: string, status: AiRun["status"], completedAt: string | null, error: string | null = null): Promise<void> {
+    const run = this.aiRuns.get(id);
+    if (!run) return;
+    this.aiRuns.set(id, { ...run, status, completedAt, error });
+  }
+
+  // ─── AiGateway (T6.4.1): QuotaLoader ───────────────────────────────────
+  async load(workspaceId: string): Promise<{ monthlyTokens: number; usedTokens: number }> {
+    return (
+      this.quotas.get(workspaceId) ?? {
+        monthlyTokens: 100_000, // quota demo padrão por conta
+        usedTokens: 0,
+      }
+    );
+  }
+
+  async save(workspaceId: string, quota: { monthlyTokens: number; usedTokens: number }): Promise<void> {
+    this.quotas.set(workspaceId, quota);
   }
 }
 

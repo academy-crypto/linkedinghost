@@ -327,8 +327,39 @@ Typecheck, lint e testes verdes localmente.
 11 ai-gateway + 4 concierge + 7 sync + 9 linkedin + 13 desktop) + 1 E2E.
 Typecheck, lint e testes verdes localmente.
 
-**Bloco 6.3–6.4 (pendentes):** estética e UX (6.3), ligar ai-gateway real e
-publicação LinkedIn (6.4).
+**Bloco 6.3 — Estética e UX (concluído):**
+- **T6.3.1:** design system aplicado — `components/ui.tsx` (Card, Button,
+  EmptyState, StatusBadge, LoadingState, PageHeader) + cores de marca e
+  `max-w-page` no `tailwind.config.js`; navegação e main com `max-w-page`.
+- **T6.3.2:** microcopy no botão "Continuar" desativado do Onboarding — hint
+  visível a indicar o campo em falta (passos 1, 2 e 3).
+- **T6.3.3:** responsividade — Contactos com inputs `w-full`, lista em
+  `<ul>` com `divide-y`, main com `max-w-page` (ecrã já não corta à direita).
+- **T6.3.4:** acessibilidade — `aria-live`/`role="status"` nos badges de gate
+  (GateResult, Concierge), `role="alert"` nos erros, `aria-current="page"`
+  na navegação, `aria-label` em botões de remover/editar, `aria-busy` no
+  carregamento.
+- **T6.3.5:** estados vazios consistentes (EmptyState) e de carregamento
+  (LoadingState) em todos os módulos (Dashboard, Stories, Calendar,
+  Concierge, Contacts, Settings).
+
+**Bloco 6.4 — Ligar IA e LinkedIn reais (concluído):**
+- **T6.4.1:** `MemoryStore` implementa `AiRunStore` (createRun idempotente,
+  findByKey, updateStatus) e `QuotaLoader` (load/save quota mensal) — o
+  `@ghost/ai-gateway` (AiGateway) pode ser ligado com provedor mock/real.
+  Testes de idempotência e quota adicionados.
+- **T6.4.2:** `PublishDialog` com confirmação explícita (RF-05) antes de
+  publicar no LinkedIn — `publishService` usa `createPost` real com
+  `VITE_LINKEDIN_ACCESS_TOKEN`; sem token, modo demo com preview.
+  `updateContentStatus` (draft → published) no MemoryStore; botão
+  "Publicar" no Dashboard abre o diálogo.
+
+**Totais:** 135 unitários (49 domain + 27 local-store + 12 content-engine +
+11 ai-gateway + 4 concierge + 7 sync + 9 linkedin + 16 desktop) + 1 E2E.
+Typecheck, lint e testes verdes localmente.
+
+**Bloco 6.0.5 (pendente):** push + CI — sem remote configurado; precisa de
+decisão sobre o URL do repositório GitHub.
 
 ---
 

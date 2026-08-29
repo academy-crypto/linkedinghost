@@ -16,9 +16,11 @@
     "clean": "rimraf dist"
   },
   "dependencies": {
+    "@ghost/ai-gateway": "workspace:*",
     "@ghost/concierge": "workspace:*",
     "@ghost/content-engine": "workspace:*",
     "@ghost/domain": "workspace:*",
+    "@ghost/linkedin": "workspace:*",
     "@ghost/sync": "workspace:*",
     "@supabase/supabase-js": "^2.47.0",
     "@tanstack/react-query": "^5.62.0",

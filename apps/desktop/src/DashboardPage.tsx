@@ -3,16 +3,26 @@ import { useAppStore } from "./lib/appState";
 import { runSync } from "./lib/syncService";
 import { GateResult } from "./components/GateResult";
 import { SourceBadge } from "./components/SourceBadge";
+import { Card, CardHeader, Button, EmptyState, LoadingState, PageHeader, StatusBadge } from "./components/ui";
+import { PublishDialog } from "./components/PublishDialog";
 import type { ContentItem } from "@ghost/domain";
 
 export default function DashboardPage() {
   const appState = useAppStore();
   const [items, setItems] = useState<ContentItem[]>([]);
   const [syncing, setSyncing] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [showPublish, setShowPublish] = useState(false);
 
   useEffect(() => {
+    setLoading(true);
     if (appState.workspace) {
-      appState.store.listContent(appState.workspace.id).then(setItems);
+      appState.store.listContent(appState.workspace.id).then((list) => {
+        setItems(list);
+        setLoading(false);
+      });
+    } else {
+      setLoading(false);
     }
   }, [appState.workspace?.id]);
 
@@ -29,23 +39,25 @@ export default function DashboardPage() {
   const draft = appState.draft;
   const audit = appState.audit;
 
+  const statusColorMap: Record<string, string> = {
+    ready: "bg-emerald-100 text-emerald-800",
+    draft: "bg-slate-100 text-slate-600",
+    published: "bg-sky-100 text-sky-800",
+  };
+
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold">Dashboard</h1>
-        <div className="flex items-center gap-3">
-          <span className="text-sm text-slate-500">{appState.workspace?.name ?? "—"}</span>
-          <button
-            onClick={handleSync}
-            disabled={syncing}
-            className="rounded bg-sky-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-sky-500 disabled:opacity-50"
-          >
+      <PageHeader
+        title="Dashboard"
+        subtitle={appState.workspace?.name ?? "—"}
+        action={
+          <Button variant="primary" onClick={() => void handleSync()} disabled={syncing} aria-label="Sincronizar com o servidor">
             {syncing ? "A sincronizar..." : "Sincronizar"}
-          </button>
-        </div>
-      </div>
+          </Button>
+        }
+      />
       {appState.lastSync && (
-        <p className={`text-xs ${appState.lastSync.error ? "text-red-600" : "text-slate-400"}`}>
+        <p className={`text-xs ${appState.lastSync.error ? "text-red-600" : "text-slate-400"}`} role="status" aria-live="polite">
           Último sync: {appState.lastSync.sent} enviado(s), {appState.lastSync.failed} com erro
           às {new Date(appState.lastSync.at).toLocaleTimeString()}.
           {appState.lastSync.error && ` (${appState.lastSync.error})`}
@@ -54,8 +66,8 @@ export default function DashboardPage() {
 
       {/* Auditoria */}
       {audit && (
-        <div className="rounded-lg border bg-white p-4 shadow-sm">
-          <h2 className="mb-2 text-lg font-semibold">Auditoria do perfil</h2>
+        <Card>
+          <CardHeader>Auditoria do perfil</CardHeader>
           <div className="mb-2 flex items-center gap-3">
             <div className="text-3xl font-bold text-slate-700">{audit.completenessScore}</div>
             <div className="text-sm text-slate-500">/ 100</div>
@@ -71,38 +83,53 @@ export default function DashboardPage() {
           {audit.recommendations.length > 0 && (
             <div className="text-xs text-slate-500">{audit.recommendations[0]}</div>
           )}
-        </div>
+        </Card>
       )}
 
       {/* Último rascunho */}
       {draft && (
-        <div className="rounded-lg border bg-white p-4 shadow-sm">
-          <h2 className="mb-2 text-lg font-semibold">Último rascunho</h2>
+        <Card>
+          <CardHeader>Último rascunho</CardHeader>
           <div className="mb-2"><SourceBadge source={draft.item.source} /></div>
           <div className="mb-2 whitespace-pre-wrap rounded bg-slate-50 p-3 text-sm">{draft.item.body}</div>
           <GateResult gate={draft.gate} />
           <div className="mt-3 flex gap-2">
-            <button className="rounded bg-emerald-600 px-3 py-1.5 text-xs text-white hover:bg-emerald-500">Aprovar</button>
-            <button className="rounded border px-3 py-1.5 text-xs text-slate-600 hover:bg-slate-50">Editar</button>
+            <Button variant="cta" onClick={() => setShowPublish(true)} aria-label="Aprovar e publicar rascunho">Publicar</Button>
+            <Button variant="outline" aria-label="Editar rascunho">Editar</Button>
           </div>
-        </div>
+        </Card>
+      )}
+
+      {showPublish && draft && (
+        <PublishDialog
+          item={draft.item}
+          onClose={() => setShowPublish(false)}
+          onPublished={(_id) => {
+            // Atualizar o estado do conteúdo no MemoryStore.
+            appState.store.updateContentStatus(draft.item.id, "published");
+            setShowPublish(false);
+          }}
+        />
       )}
 
       {/* Conteúdos */}
-      <div className="rounded-lg border bg-white p-4 shadow-sm">
-        <h2 className="mb-2 text-lg font-semibold">Conteúdos ({items.length})</h2>
-        {items.length === 0 && <p className="text-sm text-slate-400">Nenhum conteúdo ainda.</p>}
-        {items.map((item) => (
-          <div key={item.id} className="flex items-center justify-between border-b py-2 text-sm last:border-0">
-            <span className="truncate text-slate-700">{item.topic}</span>
-            <span className={`rounded px-2 py-0.5 text-xs font-medium ${
-              item.status === "ready" ? "bg-emerald-100 text-emerald-800" :
-              item.status === "draft" ? "bg-slate-100 text-slate-600" :
-              "bg-amber-100 text-amber-800"
-            }`}>{item.status}</span>
-          </div>
-        ))}
-      </div>
+      <Card>
+        <CardHeader>Conteúdos ({items.length})</CardHeader>
+        {loading ? (
+          <LoadingState message="A carregar conteúdos..." />
+        ) : items.length === 0 ? (
+          <EmptyState message="Nenhum conteúdo ainda. Gera o primeiro rascunho no Onboarding." icon="📝" />
+        ) : (
+          <ul className="divide-y">
+            {items.map((item) => (
+              <li key={item.id} className="flex items-center justify-between py-2 text-sm">
+                <span className="truncate text-slate-700">{item.topic}</span>
+                <StatusBadge status={item.status} colorMap={statusColorMap} />
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
     </div>
   );
 }

@@ -10,6 +10,9 @@ export function GateResult({ gate }: { gate: ContentGateResult }) {
             ? "border-emerald-300 bg-emerald-50 text-emerald-900"
             : "border-red-300 bg-red-50 text-red-900"
         }`}
+        role="status"
+        aria-live="polite"
+        aria-label={`Gate: ${gate.status.toUpperCase()}`}
       >
         Gate: {gate.status.toUpperCase()} · v{gate.gateVersion}
       </div>
@@ -21,7 +24,7 @@ export function GateResult({ gate }: { gate: ContentGateResult }) {
               check.passed ? "border-emerald-200 bg-white" : "border-red-200 bg-white"
             }`}
           >
-            <span className={`font-bold ${check.passed ? "text-emerald-600" : "text-red-600"}`}>
+            <span className={`font-bold ${check.passed ? "text-emerald-600" : "text-red-600"}`} aria-hidden="true">
               {check.passed ? "✓" : "✗"}
             </span>
             <span className="min-w-0">

@@ -156,8 +156,8 @@ export default function SettingsPage() {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-bold">Definições</h1>
-      {error && <div className="rounded border border-red-300 bg-red-50 p-3 text-sm text-red-900">{error}</div>}
+      <h1 className="text-2xl font-bold text-slate-900">Definições</h1>
+      {error && <div className="rounded border border-red-300 bg-red-50 p-3 text-sm text-red-900" role="alert">{error}</div>}
 
       {/* T6.2.1 — Conta */}
       <section className="rounded-lg border bg-white p-4 shadow-sm">
@@ -231,13 +231,13 @@ export default function SettingsPage() {
                   {rule.forbiddenTerm} → {rule.substituteTerm}
                 </span>
                 <span className="flex gap-2">
-                  <button onClick={() => startEditRule(rule)} className="rounded border px-2 py-1 text-xs text-slate-600 hover:bg-slate-50">
+                  <button onClick={() => startEditRule(rule)} className="rounded border px-2 py-1 text-xs text-slate-600 hover:bg-slate-50" aria-label={`Editar regra ${rule.forbiddenTerm}`}>
                     Editar
                   </button>
-                  <button onClick={() => void toggleRule(rule)} className="rounded border px-2 py-1 text-xs text-slate-600 hover:bg-slate-50">
+                  <button onClick={() => void toggleRule(rule)} className="rounded border px-2 py-1 text-xs text-slate-600 hover:bg-slate-50" aria-label={`${rule.isActive ? "Desativar" : "Ativar"} regra ${rule.forbiddenTerm}`}>
                     {rule.isActive ? "Desativar" : "Ativar"}
                   </button>
-                  <button onClick={() => void removeRule(rule.id)} className="rounded border px-2 py-1 text-xs text-red-600 hover:bg-red-50">
+                  <button onClick={() => void removeRule(rule.id)} className="rounded border px-2 py-1 text-xs text-red-600 hover:bg-red-50" aria-label={`Remover regra ${rule.forbiddenTerm}`}>
                     Remover
                   </button>
                 </span>
@@ -292,7 +292,7 @@ export default function SettingsPage() {
                 <span className="ml-2 text-xs uppercase text-slate-400">{doc.contentType}</span>
                 <span className="ml-2 truncate text-xs text-slate-400">{doc.fileUrl}</span>
               </span>
-              <button onClick={() => void removeDoc(doc.id)} className="ml-3 shrink-0 rounded border px-2 py-1 text-xs text-red-600 hover:bg-red-50">
+              <button onClick={() => void removeDoc(doc.id)} className="ml-3 shrink-0 rounded border px-2 py-1 text-xs text-red-600 hover:bg-red-50" aria-label={`Remover documento ${doc.title}`}>
                 Remover
               </button>
             </li>

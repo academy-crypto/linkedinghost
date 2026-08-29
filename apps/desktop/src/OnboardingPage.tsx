@@ -95,7 +95,7 @@ export default function OnboardingPage() {
     return (
       <div className="space-y-4">
         <h2 className="text-xl font-bold">Primeiro rascunho gerado ✓</h2>
-        <p className="text-sm text-slate-500">Gate: {draft.gate.status.toUpperCase()} — {draft.gate.failedReasons.length === 0 ? "passou em todos os checks" : `${draft.gate.failedReasons.length} falha(s)`}</p>
+        <p className="text-sm text-slate-500" role="status" aria-live="polite">Gate: {draft.gate.status.toUpperCase()} — {draft.gate.failedReasons.length === 0 ? "passou em todos os checks" : `${draft.gate.failedReasons.length} falha(s)`}</p>
         <div className="flex items-center gap-2">
           <SourceBadge source={draft.item.source} />
         </div>
@@ -116,7 +116,7 @@ export default function OnboardingPage() {
       <h1 className="text-2xl font-bold">Bem-vindo ao Ghost Profile</h1>
       <p className="text-sm text-slate-500">Em três passos vais ter o teu primeiro rascunho pronto.</p>
 
-      {error && <div className="rounded border border-red-300 bg-red-50 p-3 text-sm text-red-900">{error}</div>}
+      {error && <div className="rounded border border-red-300 bg-red-50 p-3 text-sm text-red-900" role="alert">{error}</div>}
 
       {/* Passo 1: Conta */}
       {onboarding.step === "conta" && (
@@ -128,6 +128,11 @@ export default function OnboardingPage() {
             }
           }}
           disabled={!onboarding.name.trim() || !onboarding.goals.trim()}
+          disabledHint={
+            !onboarding.name.trim() || !onboarding.goals.trim()
+              ? "Preenche o nome da conta e os objetivos (público-alvo) para continuares."
+              : undefined
+          }
         >
           <label className="block text-sm font-medium">Nome da conta</label>
           <input className="w-full rounded border p-2 text-sm" value={onboarding.name} onChange={(e) => useOnboardingStore.setState({ name: e.target.value })} placeholder="Ex: A minha marca" />
@@ -159,6 +164,7 @@ export default function OnboardingPage() {
             }
           }}
           disabled={!onboarding.redactionForbidden.trim()}
+          disabledHint={!onboarding.redactionForbidden.trim() ? "Indica o termo proibido para continuares (o substituto é opcional)." : undefined}
         >
           <label className="block text-sm font-medium">Termo proibido</label>
           <input className="w-full rounded border p-2 text-sm" value={onboarding.redactionForbidden} onChange={(e) => useOnboardingStore.setState({ redactionForbidden: e.target.value })} placeholder="Ex: nome do cliente X" />
@@ -179,6 +185,11 @@ export default function OnboardingPage() {
           }}
           disabled={false}
           showGenerate
+          disabledHint={
+            !onboarding.storyTitle.trim() || !onboarding.storyContext.trim() || !onboarding.storyFact.trim()
+              ? "Preenche o título, o contexto e o facto para gerares o rascunho."
+              : undefined
+          }
         >
           <label className="block text-sm font-medium">Título (o tema)</label>
           <input className="w-full rounded border p-2 text-sm" value={onboarding.storyTitle} onChange={(e) => onboarding.setStory({ storyTitle: e.target.value })} placeholder="Ex: Como reduzimos o onboarding" />
@@ -225,25 +236,34 @@ function StepForm({
   onSubmit,
   disabled,
   showGenerate,
+  disabledHint,
 }: {
   title: string;
   children: React.ReactNode;
   onSubmit: () => void;
   disabled: boolean;
   showGenerate?: boolean;
+  disabledHint?: string;
 }) {
   return (
     <div className="rounded-lg border bg-white p-4 shadow-sm">
       <h2 className="mb-4 text-lg font-semibold">{title}</h2>
       <div className="space-y-2">{children}</div>
       {!showGenerate && (
-        <button
-          onClick={onSubmit}
-          disabled={disabled}
-          className="mt-4 rounded bg-slate-700 px-4 py-2 text-sm text-white hover:bg-slate-600 disabled:opacity-50"
-        >
-          Continuar
-        </button>
+        <>
+          <button
+            onClick={onSubmit}
+            disabled={disabled}
+            className="mt-4 rounded bg-slate-700 px-4 py-2 text-sm text-white hover:bg-slate-600 disabled:opacity-50"
+          >
+            Continuar
+          </button>
+          {disabled && disabledHint && (
+            <p className="mt-2 text-xs text-amber-700" role="status">
+              {disabledHint}
+            </p>
+          )}
+        </>
       )}
     </div>
   );

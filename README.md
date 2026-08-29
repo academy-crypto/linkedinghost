@@ -28,7 +28,7 @@ contactos.
 | 3 | IA segura: ai-gateway, quotas, prompts versionados | Concluída |
 | 4 | Integrações: LinkedIn API, CRM | Concluída |
 | 5 | Modo concierge e monetização (entrega em bloco; billing adiado) | Concluída (sem billing) |
-| 6 | Qualidade: correção de bugs (keywords, CTA/hashtags, source), configurações de conta, UX/acessibilidade, IA e LinkedIn reais | Em curso (6.0–6.2 concluídos) |
+| 6 | Qualidade: correção de bugs (keywords, CTA/hashtags, source), configurações de conta, UX/acessibilidade, IA e LinkedIn reais | Concluída (6.0–6.4) |
 
 ## Documentos
 

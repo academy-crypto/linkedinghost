@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useAppStore } from "./lib/appState";
+import { Card, CardHeader, Button, EmptyState } from "./components/ui";
 import type { Contact } from "@ghost/domain";
 
 /**
@@ -45,72 +46,74 @@ export default function ContactsPage() {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-bold">Contactos (CRM)</h1>
+      <h1 className="text-2xl font-bold text-slate-900">Contactos (CRM)</h1>
 
       {/* Novo contacto */}
-      <div className="rounded-lg border bg-white p-4 shadow-sm">
-        <h2 className="mb-3 text-lg font-semibold">Novo contacto</h2>
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+      <Card>
+        <CardHeader>Novo contacto</CardHeader>
+        <div className="grid w-full grid-cols-1 gap-2 overflow-x-auto sm:grid-cols-2">
           <input
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="Nome"
+            aria-label="Nome do contacto"
             data-testid="contact-name"
-            className="rounded border px-3 py-1.5 text-sm"
+            className="w-full rounded border px-3 py-1.5 text-sm"
           />
           <input
             value={company}
             onChange={(e) => setCompany(e.target.value)}
             placeholder="Empresa"
+            aria-label="Empresa do contacto"
             data-testid="contact-company"
-            className="rounded border px-3 py-1.5 text-sm"
+            className="w-full rounded border px-3 py-1.5 text-sm"
           />
           <input
             value={role}
             onChange={(e) => setRole(e.target.value)}
             placeholder="Função"
+            aria-label="Função do contacto"
             data-testid="contact-role"
-            className="rounded border px-3 py-1.5 text-sm"
+            className="w-full rounded border px-3 py-1.5 text-sm"
           />
           <input
             value={tags}
             onChange={(e) => setTags(e.target.value)}
             placeholder="Tags (separadas por vírgula)"
+            aria-label="Tags do contacto"
             data-testid="contact-tags"
-            className="rounded border px-3 py-1.5 text-sm"
+            className="w-full rounded border px-3 py-1.5 text-sm"
           />
         </div>
-        <button
-          onClick={handleAdd}
-          disabled={!name.trim()}
-          className="mt-3 rounded bg-slate-800 px-4 py-1.5 text-sm text-white hover:bg-slate-700 disabled:opacity-50"
-        >
+        <Button onClick={() => void handleAdd()} disabled={!name.trim()} className="mt-3">
           Adicionar contacto
-        </button>
-      </div>
+        </Button>
+      </Card>
 
       {/* Lista */}
-      <div className="rounded-lg border bg-white p-4 shadow-sm">
-        <h2 className="mb-3 text-lg font-semibold">Todos os contactos ({contacts.length})</h2>
-        {contacts.length === 0 && <p className="text-sm text-slate-400">Nenhum contacto ainda.</p>}
-        {contacts.map((c) => (
-          <div key={c.id} className="flex items-center justify-between border-b py-3 text-sm last:border-0">
-            <div className="min-w-0 flex-1">
-              <div className="font-medium text-slate-800">{c.name}</div>
-              <div className="text-xs text-slate-400">
-                {[c.company, c.role].filter(Boolean).join(" · ") || "—"}
-                {c.tags.length > 0 && <span className="ml-2 text-sky-600">#{c.tags.join(" #")}</span>}
-              </div>
-            </div>
-            <button
-              onClick={() => handleRemove(c.id)}
-              className="ml-3 shrink-0 rounded border px-2 py-1 text-xs text-red-600 hover:bg-red-50"
-            >
-              Remover
-            </button>
-          </div>
-        ))}
-      </div>
+      <Card>
+        <CardHeader>Todos os contactos ({contacts.length})</CardHeader>
+        {contacts.length === 0 ? (
+          <EmptyState message="Nenhum contacto ainda. Adiciona o primeiro acima." icon="👥" />
+        ) : (
+          <ul className="divide-y">
+            {contacts.map((c) => (
+              <li key={c.id} className="flex items-center justify-between py-3 text-sm">
+                <div className="min-w-0 flex-1">
+                  <div className="truncate font-medium text-slate-800">{c.name}</div>
+                  <div className="text-xs text-slate-400">
+                    {[c.company, c.role].filter(Boolean).join(" · ") || "—"}
+                    {c.tags.length > 0 && <span className="ml-2 text-sky-600">#{c.tags.join(" #")}</span>}
+                  </div>
+                </div>
+                <Button variant="danger" onClick={() => void handleRemove(c.id)} className="ml-3 shrink-0" aria-label={`Remover contacto ${c.name}`}>
+                  Remover
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
     </div>
   );
 }
