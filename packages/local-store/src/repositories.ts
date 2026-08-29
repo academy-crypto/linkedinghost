@@ -1,0 +1,668 @@
+import { randomUUID } from "node:crypto";
+import type { DatabaseSync } from "node:sqlite";
+import type {
+  CalendarEntry,
+  Contact,
+  ContentItem,
+  ContentStatus,
+  KeywordProfile,
+  PersonaType,
+  RedactionRule,
+  StoryBankItem,
+  StoryCategory,
+  VoiceConfig,
+  Workspace,
+  ContentGateResult,
+} from "@ghost/domain";
+import {
+  ContentItemSchema,
+  ContentGateResultSchema,
+  KeywordProfileSchema,
+  PERSONA_PRESETS,
+  RedactionRuleSchema,
+  StoryBankItemSchema,
+  WorkspaceSchema,
+} from "@ghost/domain";
+import { decryptString, encryptString, isEncrypted } from "./crypto.js";
+import type { Outbox } from "./outbox.js";
+
+/** Cifra uma string (campos vazios ficam vazios). */
+function enc(key: CryptoKey, value: string): Promise<string> {
+  return value === "" ? Promise.resolve("") : encryptString(key, value);
+}
+
+/** Descifra uma string (suporta plaintext legado apenas para leitura). */
+function dec(key: CryptoKey, value: string): Promise<string> {
+  if (value === "") return Promise.resolve("");
+  return isEncrypted(value) ? decryptString(key, value) : Promise.resolve(value);
+}
+
+interface DbRow {
+  [column: string]: unknown;
+}
+
+function rowGet(row: DbRow, col: string): string {
+  const v = row[col];
+  return v === null || v === undefined ? "" : String(v);
+}
+
+function rowBool(row: DbRow, col: string): boolean {
+  const v = row[col];
+  return v === 1 || v === true || v === "1";
+}
+
+// ------------------------------------------------------------
+// Workspace
+// ------------------------------------------------------------
+export class WorkspaceRepository {
+  constructor(
+    private db: DatabaseSync,
+    private key: CryptoKey,
+  ) {}
+
+  async create(input: {
+    name: string;
+    persona: PersonaType;
+    voice?: Partial<VoiceConfig>;
+  }): Promise<Workspace> {
+    const preset = PERSONA_PRESETS[input.persona];
+    const now = new Date().toISOString();
+    const workspace: Workspace = {
+      id: randomUUID(),
+      name: input.name,
+      persona: input.persona,
+      voice: { ...preset.voice, ...input.voice },
+      aiQuotaMonthlyTokens: 0,
+      aiQuotaUsedTokens: 0,
+      createdAt: now,
+      updatedAt: now,
+    };
+    WorkspaceSchema.parse(workspace);
+    this.db
+      .prepare(
+        `INSERT INTO workspaces (id, name, persona, voice_json, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        workspace.id,
+        await enc(this.key, workspace.name),
+        workspace.persona,
+        JSON.stringify(workspace.voice),
+        workspace.createdAt,
+        workspace.updatedAt,
+      );
+    return workspace;
+  }
+
+  async get(id: string): Promise<Workspace | null> {
+    const row = this.db.prepare(`SELECT * FROM workspaces WHERE id = ?`).get(id) as
+      | DbRow
+      | undefined;
+    if (!row) return null;
+    return {
+      id: rowGet(row, "id"),
+      name: await dec(this.key, rowGet(row, "name")),
+      persona: rowGet(row, "persona") as PersonaType,
+      voice: JSON.parse(rowGet(row, "voice_json")) as VoiceConfig,
+      aiQuotaMonthlyTokens: Number(row["ai_quota_monthly_tokens"] ?? 0),
+      aiQuotaUsedTokens: Number(row["ai_quota_used_tokens"] ?? 0),
+      createdAt: rowGet(row, "created_at"),
+      updatedAt: rowGet(row, "updated_at"),
+    };
+  }
+
+  async list(): Promise<Workspace[]> {
+    const rows = this.db.prepare(`SELECT * FROM workspaces ORDER BY created_at`).all() as DbRow[];
+    const out: Workspace[] = [];
+    for (const r of rows) {
+      out.push({
+        id: rowGet(r, "id"),
+        name: await dec(this.key, rowGet(r, "name")),
+        persona: rowGet(r, "persona") as PersonaType,
+        voice: JSON.parse(rowGet(r, "voice_json")) as VoiceConfig,
+        aiQuotaMonthlyTokens: Number(r["ai_quota_monthly_tokens"] ?? 0),
+        aiQuotaUsedTokens: Number(r["ai_quota_used_tokens"] ?? 0),
+        createdAt: rowGet(r, "created_at"),
+        updatedAt: rowGet(r, "updated_at"),
+      });
+    }
+    return out;
+  }
+}
+
+// ------------------------------------------------------------
+// Story bank
+// ------------------------------------------------------------
+export class StoryRepository {
+  constructor(
+    private db: DatabaseSync,
+    private key: CryptoKey,
+    private outbox: Outbox,
+  ) {}
+
+  async create(
+    input: Omit<
+      StoryBankItem,
+      "id" | "reuseCount" | "lastUsedAt" | "createdAt" | "updatedAt" | "sensitive"
+    > & {
+      id?: string;
+      sensitive?: boolean;
+    },
+  ): Promise<StoryBankItem> {
+    const now = new Date().toISOString();
+    const item: StoryBankItem = {
+      id: input.id ?? randomUUID(),
+      workspaceId: input.workspaceId,
+      title: input.title,
+      context: input.context,
+      fact: input.fact,
+      number: input.number,
+      categories: input.categories,
+      reuseCount: 0,
+      lastUsedAt: null,
+      sensitive: input.sensitive ?? false,
+      createdAt: now,
+      updatedAt: now,
+    };
+    StoryBankItemSchema.parse(item);
+    this.db
+      .prepare(
+        `INSERT INTO story_bank_items
+         (id, workspace_id, title, context, fact, number, categories_json, reuse_count, last_used_at, sensitive, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 0, NULL, ?, ?, ?)`,
+      )
+      .run(
+        item.id,
+        item.workspaceId,
+        await enc(this.key, item.title),
+        await enc(this.key, item.context),
+        await enc(this.key, item.fact),
+        item.number ? await enc(this.key, item.number) : null,
+        JSON.stringify(item.categories),
+        item.sensitive ? 1 : 0,
+        item.createdAt,
+        item.updatedAt,
+      );
+    await this.outbox.enqueue("insert", "story_bank_item", item.id, { id: item.id });
+    return item;
+  }
+
+  async get(id: string): Promise<StoryBankItem | null> {
+    const row = this.db.prepare(`SELECT * FROM story_bank_items WHERE id = ?`).get(id) as
+      | DbRow
+      | undefined;
+    if (!row) return null;
+    return this.rowToItem(row);
+  }
+
+  async listByWorkspace(workspaceId: string): Promise<StoryBankItem[]> {
+    const rows = this.db
+      .prepare(`SELECT * FROM story_bank_items WHERE workspace_id = ? ORDER BY created_at DESC`)
+      .all(workspaceId) as DbRow[];
+    const out: StoryBankItem[] = [];
+    for (const r of rows) out.push(await this.rowToItem(r));
+    return out;
+  }
+
+  /** RF-06: regista o uso de uma história (contador + data) e envia para a fila. */
+  async registerUse(id: string): Promise<void> {
+    const now = new Date().toISOString();
+    this.db
+      .prepare(
+        `UPDATE story_bank_items SET reuse_count = reuse_count + 1, last_used_at = ?, updated_at = ? WHERE id = ?`,
+      )
+      .run(now, now, id);
+    await this.outbox.enqueue("update", "story_bank_item", id, { id, action: "register_use" });
+  }
+
+  /**
+   * Jornada 4: sugere a história menos usada primeiro, com guarda de
+   * idempotência persistida — "história já sugerida hoje" (PLR secção 4).
+   * Devolve null se já foi sugerida para o idempotencyKey (ex.: dia).
+   */
+  async suggestLeastUsed(workspaceId: string, idempotencyKey: string): Promise<StoryBankItem | null> {
+    const already = this.db
+      .prepare(`SELECT id FROM story_suggestions WHERE workspace_id = ? AND idempotency_key = ?`)
+      .get(workspaceId, idempotencyKey);
+    if (already) return null;
+
+    const row = this.db
+      .prepare(
+        `SELECT * FROM story_bank_items
+         WHERE workspace_id = ?
+         ORDER BY reuse_count ASC, last_used_at ASC NULLS FIRST, created_at ASC
+         LIMIT 1`,
+      )
+      .get(workspaceId) as DbRow | undefined;
+    if (!row) return null;
+
+    const item = await this.rowToItem(row);
+    this.db
+      .prepare(
+        `INSERT INTO story_suggestions (id, workspace_id, story_bank_item_id, idempotency_key, suggested_at)
+         VALUES (?, ?, ?, ?, ?)`,
+      )
+      .run(randomUUID(), workspaceId, item.id, idempotencyKey, new Date().toISOString());
+    return item;
+  }
+
+  private async rowToItem(row: DbRow): Promise<StoryBankItem> {
+    return {
+      id: rowGet(row, "id"),
+      workspaceId: rowGet(row, "workspace_id"),
+      title: await dec(this.key, rowGet(row, "title")),
+      context: await dec(this.key, rowGet(row, "context")),
+      fact: await dec(this.key, rowGet(row, "fact")),
+      number: row["number"] ? await dec(this.key, rowGet(row, "number")) : undefined,
+      categories: JSON.parse(rowGet(row, "categories_json")) as StoryCategory[],
+      reuseCount: Number(row["reuse_count"] ?? 0),
+      lastUsedAt: row["last_used_at"] ? String(row["last_used_at"]) : null,
+      sensitive: rowBool(row, "sensitive"),
+      createdAt: rowGet(row, "created_at"),
+      updatedAt: rowGet(row, "updated_at"),
+    };
+  }
+}
+
+// ------------------------------------------------------------
+// Redaction rules
+// ------------------------------------------------------------
+export class RedactionRepository {
+  constructor(
+    private db: DatabaseSync,
+    private key: CryptoKey,
+  ) {}
+
+  async create(input: { workspaceId: string; forbiddenTerm: string; substituteTerm: string }): Promise<RedactionRule> {
+    const now = new Date().toISOString();
+    const rule: RedactionRule = {
+      id: randomUUID(),
+      workspaceId: input.workspaceId,
+      forbiddenTerm: input.forbiddenTerm,
+      substituteTerm: input.substituteTerm,
+      isActive: true,
+      createdAt: now,
+      updatedAt: now,
+    };
+    RedactionRuleSchema.parse(rule);
+    this.db
+      .prepare(
+        `INSERT INTO redaction_rules (id, workspace_id, forbidden_term, substitute_term, is_active, created_at, updated_at)
+         VALUES (?, ?, ?, ?, 1, ?, ?)`,
+      )
+      .run(
+        rule.id,
+        rule.workspaceId,
+        await enc(this.key, rule.forbiddenTerm),
+        await enc(this.key, rule.substituteTerm),
+        rule.createdAt,
+        rule.updatedAt,
+      );
+    return rule;
+  }
+
+  async listActive(workspaceId: string): Promise<RedactionRule[]> {
+    const rows = this.db
+      .prepare(`SELECT * FROM redaction_rules WHERE workspace_id = ? AND is_active = 1`)
+      .all(workspaceId) as DbRow[];
+    const out: RedactionRule[] = [];
+    for (const r of rows) {
+      out.push({
+        id: rowGet(r, "id"),
+        workspaceId: rowGet(r, "workspace_id"),
+        forbiddenTerm: await dec(this.key, rowGet(r, "forbidden_term")),
+        substituteTerm: await dec(this.key, rowGet(r, "substitute_term")),
+        isActive: rowBool(r, "is_active"),
+        createdAt: rowGet(r, "created_at"),
+        updatedAt: rowGet(r, "updated_at"),
+      });
+    }
+    return out;
+  }
+}
+
+// ------------------------------------------------------------
+// Keyword profiles
+// ------------------------------------------------------------
+export class KeywordRepository {
+  constructor(private db: DatabaseSync) {}
+
+  create(input: { workspaceId: string; priorityKeywords: string[]; differentiationKeywords: string[]; preset?: string | null }): KeywordProfile {
+    const now = new Date().toISOString();
+    const profile: KeywordProfile = {
+      id: randomUUID(),
+      workspaceId: input.workspaceId,
+      priorityKeywords: input.priorityKeywords,
+      differentiationKeywords: input.differentiationKeywords,
+      preset: input.preset ?? null,
+      isActive: true,
+      createdAt: now,
+      updatedAt: now,
+    };
+    KeywordProfileSchema.parse(profile);
+    this.db
+      .prepare(
+        `INSERT INTO keyword_profiles (id, workspace_id, priority_json, differentiation_json, preset, is_active, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, 1, ?, ?)`,
+      )
+      .run(
+        profile.id,
+        profile.workspaceId,
+        JSON.stringify(profile.priorityKeywords),
+        JSON.stringify(profile.differentiationKeywords),
+        profile.preset,
+        profile.createdAt,
+        profile.updatedAt,
+      );
+    return profile;
+  }
+
+  getActive(workspaceId: string): KeywordProfile | null {
+    const row = this.db
+      .prepare(`SELECT * FROM keyword_profiles WHERE workspace_id = ? AND is_active = 1 LIMIT 1`)
+      .get(workspaceId) as DbRow | undefined;
+    if (!row) return null;
+    return {
+      id: rowGet(row, "id"),
+      workspaceId: rowGet(row, "workspace_id"),
+      priorityKeywords: JSON.parse(rowGet(row, "priority_json")) as string[],
+      differentiationKeywords: JSON.parse(rowGet(row, "differentiation_json")) as string[],
+      preset: row["preset"] ? String(row["preset"]) : null,
+      isActive: rowBool(row, "is_active"),
+      createdAt: rowGet(row, "created_at"),
+      updatedAt: rowGet(row, "updated_at"),
+    };
+  }
+}
+
+// ------------------------------------------------------------
+// Calendar
+// ------------------------------------------------------------
+export class CalendarRepository {
+  constructor(
+    private db: DatabaseSync,
+    private key: CryptoKey,
+  ) {}
+
+  async upsert(entry: Omit<CalendarEntry, "createdAt" | "updatedAt">): Promise<CalendarEntry> {
+    const now = new Date().toISOString();
+    const full: CalendarEntry = { ...entry, createdAt: now, updatedAt: now };
+    this.db
+      .prepare(
+        `INSERT INTO calendar_entries (id, workspace_id, scheduled_for, week_key, topic, status, content_item_id, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           scheduled_for = excluded.scheduled_for,
+           week_key = excluded.week_key,
+           topic = excluded.topic,
+           status = excluded.status,
+           content_item_id = excluded.content_item_id,
+           updated_at = excluded.updated_at`,
+      )
+      .run(
+        full.id,
+        full.workspaceId,
+        full.scheduledFor,
+        full.weekKey,
+        full.topic ? await enc(this.key, full.topic) : null,
+        full.status,
+        full.contentItemId,
+        full.createdAt,
+        full.updatedAt,
+      );
+    return full;
+  }
+
+  async entriesForWeek(workspaceId: string, weekKey: string): Promise<CalendarEntry[]> {
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM calendar_entries WHERE workspace_id = ? AND week_key = ? ORDER BY scheduled_for ASC`,
+      )
+      .all(workspaceId, weekKey) as DbRow[];
+    const out: CalendarEntry[] = [];
+    for (const r of rows) {
+      out.push({
+        id: rowGet(r, "id"),
+        workspaceId: rowGet(r, "workspace_id"),
+        scheduledFor: rowGet(r, "scheduled_for"),
+        weekKey: rowGet(r, "week_key"),
+        topic: r["topic"] ? await dec(this.key, rowGet(r, "topic")) : null,
+        status: rowGet(r, "status") as CalendarEntry["status"],
+        contentItemId: r["content_item_id"] ? String(r["content_item_id"]) : null,
+        createdAt: rowGet(r, "created_at"),
+        updatedAt: rowGet(r, "updated_at"),
+      });
+    }
+    return out;
+  }
+}
+
+// ------------------------------------------------------------
+// Contacts — CRM de contactos (PRD P1)
+// ------------------------------------------------------------
+export class ContactRepository {
+  constructor(
+    private db: DatabaseSync,
+    private key: CryptoKey,
+  ) {}
+
+  async upsert(contact: Omit<Contact, "createdAt" | "updatedAt">): Promise<Contact> {
+    const now = new Date().toISOString();
+    const full: Contact = { ...contact, createdAt: now, updatedAt: now };
+    this.db
+      .prepare(
+        `INSERT INTO contacts (id, workspace_id, name, company, role, linkedin_url, email, tags_json, notes, last_interaction_at, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           name = excluded.name,
+           company = excluded.company,
+           role = excluded.role,
+           linkedin_url = excluded.linkedin_url,
+           email = excluded.email,
+           tags_json = excluded.tags_json,
+           notes = excluded.notes,
+           last_interaction_at = excluded.last_interaction_at,
+           updated_at = excluded.updated_at`,
+      )
+      .run(
+        full.id,
+        full.workspaceId,
+        await enc(this.key, full.name),
+        full.company ? await enc(this.key, full.company) : null,
+        full.role ? await enc(this.key, full.role) : null,
+        full.linkedinUrl ? await enc(this.key, full.linkedinUrl) : null,
+        full.email ? await enc(this.key, full.email) : null,
+        JSON.stringify(full.tags),
+        full.notes ? await enc(this.key, full.notes) : null,
+        full.lastInteractionAt,
+        full.createdAt,
+        full.updatedAt,
+      );
+    return full;
+  }
+
+  async list(workspaceId: string): Promise<Contact[]> {
+    const rows = this.db
+      .prepare(`SELECT * FROM contacts WHERE workspace_id = ? ORDER BY name ASC`)
+      .all(workspaceId) as DbRow[];
+    const out: Contact[] = [];
+    for (const r of rows) {
+      out.push({
+        id: rowGet(r, "id"),
+        workspaceId: rowGet(r, "workspace_id"),
+        name: r["name"] ? await dec(this.key, rowGet(r, "name")) : "",
+        company: r["company"] ? await dec(this.key, rowGet(r, "company")) : undefined,
+        role: r["role"] ? await dec(this.key, rowGet(r, "role")) : undefined,
+        linkedinUrl: r["linkedin_url"] ? await dec(this.key, rowGet(r, "linkedin_url")) : undefined,
+        email: r["email"] ? await dec(this.key, rowGet(r, "email")) : undefined,
+        tags: JSON.parse(rowGet(r, "tags_json") ?? "[]") as string[],
+        notes: r["notes"] ? await dec(this.key, rowGet(r, "notes")) : undefined,
+        lastInteractionAt: r["last_interaction_at"] ? rowGet(r, "last_interaction_at") : null,
+        createdAt: rowGet(r, "created_at"),
+        updatedAt: rowGet(r, "updated_at"),
+      });
+    }
+    return out;
+  }
+
+  async remove(id: string): Promise<void> {
+    this.db.prepare(`DELETE FROM contacts WHERE id = ?`).run(id);
+  }
+}
+
+// ------------------------------------------------------------
+// Content + gate (RF-03 garantido localmente)
+// ------------------------------------------------------------
+export class ContentRepository {
+  constructor(
+    private db: DatabaseSync,
+    private key: CryptoKey,
+    private outbox: Outbox,
+  ) {}
+
+  /**
+   * Guarda um ContentItem. RF-03: só é aceite fora de draft/rejected com um
+   * ContentGateResult aprovado associado (espelho local do trigger Supabase).
+   */
+  async save(item: ContentItem): Promise<ContentItem> {
+    const validated = ContentItemSchema.parse(item);
+    if (
+      validated.status !== "draft" &&
+      validated.status !== "rejected" &&
+      validated.lastGateResultId === null
+    ) {
+      throw new Error("RF-03: ContentItem não pode sair de draft sem gate aprovado");
+    }
+    if (validated.lastGateResultId !== null) {
+      const gate = this.db
+        .prepare(`SELECT status FROM content_gate_results WHERE id = ?`)
+        .get(validated.lastGateResultId) as DbRow | undefined;
+      if (!gate || gate["status"] !== "approved") {
+        throw new Error("RF-03: last_gate_result_id não aponta para um gate aprovado");
+      }
+    }
+    this.db
+      .prepare(
+        `INSERT INTO content_items
+         (id, workspace_id, type, status, topic, structure_json, body, hashtags_json, cta, keywords_json, story_bank_item_id, source, ai_run_id, last_gate_result_id, scheduled_for, published_at, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           type = excluded.type, status = excluded.status, topic = excluded.topic,
+           structure_json = excluded.structure_json, body = excluded.body,
+           hashtags_json = excluded.hashtags_json, cta = excluded.cta,
+           keywords_json = excluded.keywords_json, story_bank_item_id = excluded.story_bank_item_id,
+           source = excluded.source, ai_run_id = excluded.ai_run_id,
+           last_gate_result_id = excluded.last_gate_result_id,
+           scheduled_for = excluded.scheduled_for, published_at = excluded.published_at,
+           updated_at = excluded.updated_at`,
+      )
+      .run(
+        validated.id,
+        validated.workspaceId,
+        validated.type,
+        validated.status,
+        await enc(this.key, validated.topic),
+        validated.structure ? await enc(this.key, JSON.stringify(validated.structure)) : null,
+        await enc(this.key, validated.body),
+        JSON.stringify(validated.hashtags),
+        validated.cta ? await enc(this.key, validated.cta) : null,
+        JSON.stringify(validated.keywordsUsed),
+        validated.storyBankItemId,
+        validated.source,
+        validated.aiRunId,
+        validated.lastGateResultId,
+        validated.scheduledFor,
+        validated.publishedAt,
+        validated.createdAt,
+        validated.updatedAt,
+      );
+    await this.outbox.enqueue("upsert", "content_item", validated.id, {
+      id: validated.id,
+      status: validated.status,
+    });
+    return validated;
+  }
+
+  async get(id: string): Promise<ContentItem | null> {
+    const row = this.db.prepare(`SELECT * FROM content_items WHERE id = ?`).get(id) as
+      | DbRow
+      | undefined;
+    if (!row) return null;
+    return this.rowToItem(row);
+  }
+
+  async listByWorkspace(workspaceId: string, status?: ContentStatus): Promise<ContentItem[]> {
+    const rows = status
+      ? (this.db
+          .prepare(
+            `SELECT * FROM content_items WHERE workspace_id = ? AND status = ? ORDER BY updated_at DESC`,
+          )
+          .all(workspaceId, status) as DbRow[])
+      : (this.db
+          .prepare(`SELECT * FROM content_items WHERE workspace_id = ? ORDER BY updated_at DESC`)
+          .all(workspaceId) as DbRow[]);
+    const out: ContentItem[] = [];
+    for (const r of rows) out.push(await this.rowToItem(r));
+    return out;
+  }
+
+  async saveGateResult(result: ContentGateResult): Promise<void> {
+    ContentGateResultSchema.parse(result);
+    this.db
+      .prepare(
+        `INSERT INTO content_gate_results (id, content_item_id, status, checks_json, failed_reasons_json, gate_version, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        result.id,
+        result.contentItemId,
+        result.status,
+        JSON.stringify(result.checks),
+        JSON.stringify(result.failedReasons),
+        result.gateVersion,
+        result.createdAt,
+      );
+  }
+
+  async getLatestGateResult(contentItemId: string): Promise<ContentGateResult | null> {
+    const row = this.db
+      .prepare(
+        `SELECT * FROM content_gate_results WHERE content_item_id = ? ORDER BY created_at DESC LIMIT 1`,
+      )
+      .get(contentItemId) as DbRow | undefined;
+    if (!row) return null;
+    return {
+      id: rowGet(row, "id"),
+      contentItemId: rowGet(row, "content_item_id"),
+      status: rowGet(row, "status") as ContentGateResult["status"],
+      checks: JSON.parse(rowGet(row, "checks_json")),
+      failedReasons: JSON.parse(rowGet(row, "failed_reasons_json")) as string[],
+      gateVersion: rowGet(row, "gate_version"),
+      createdAt: rowGet(row, "created_at"),
+    };
+  }
+
+  private async rowToItem(row: DbRow): Promise<ContentItem> {
+    const structureRaw = row["structure_json"];
+    return {
+      id: rowGet(row, "id"),
+      workspaceId: rowGet(row, "workspace_id"),
+      type: rowGet(row, "type") as ContentItem["type"],
+      status: rowGet(row, "status") as ContentStatus,
+      topic: await dec(this.key, rowGet(row, "topic")),
+      structure: structureRaw ? (JSON.parse(await dec(this.key, String(structureRaw))) as ContentItem["structure"]) : undefined,
+      body: await dec(this.key, rowGet(row, "body")),
+      hashtags: JSON.parse(rowGet(row, "hashtags_json")) as string[],
+      cta: row["cta"] ? await dec(this.key, rowGet(row, "cta")) : undefined,
+      keywordsUsed: JSON.parse(rowGet(row, "keywords_json")) as string[],
+      storyBankItemId: row["story_bank_item_id"] ? String(row["story_bank_item_id"]) : null,
+      source: rowGet(row, "source") as ContentItem["source"],
+      aiRunId: row["ai_run_id"] ? String(row["ai_run_id"]) : null,
+      lastGateResultId: row["last_gate_result_id"] ? String(row["last_gate_result_id"]) : null,
+      scheduledFor: row["scheduled_for"] ? String(row["scheduled_for"]) : null,
+      publishedAt: row["published_at"] ? String(row["published_at"]) : null,
+      createdAt: rowGet(row, "created_at"),
+      updatedAt: rowGet(row, "updated_at"),
+    };
+  }
+}

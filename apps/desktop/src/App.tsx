@@ -1,0 +1,89 @@
+import { useAppStore } from "./lib/appState";
+import { signOut } from "./lib/authService";
+import LoginPage from "./LoginPage";
+import OnboardingPage from "./OnboardingPage";
+import DashboardPage from "./DashboardPage";
+import CalendarPage from "./CalendarPage";
+import StoriesPage from "./StoriesPage";
+import ContactsPage from "./ContactsPage";
+import ConciergePage from "./ConciergePage";
+
+/**
+ * Shell da aplicação.
+ * RF-01: nenhum dado é mostrado sem sessão autenticada — se não houver
+ * utilizador, renderiza apenas o LoginPage.
+ */
+export default function App() {
+  const page = useAppStore((s) => s.page);
+  const setPage = useAppStore((s) => s.setPage);
+  const workspace = useAppStore((s) => s.workspace);
+  const user = useAppStore((s) => s.user);
+  const setUser = useAppStore((s) => s.setUser);
+
+  // RF-01: exigir autenticação antes de mostrar qualquer dado.
+  if (!user) {
+    return (
+      <div className="min-h-screen bg-slate-50">
+        <LoginPage />
+      </div>
+    );
+  }
+
+  const nav = [
+    { key: "onboarding" as const, label: "Onboarding" },
+    { key: "dashboard" as const, label: "Dashboard" },
+    { key: "calendar" as const, label: "Calendário" },
+    { key: "stories" as const, label: "Histórias" },
+    { key: "contacts" as const, label: "Contactos" },
+    { key: "concierge" as const, label: "Concierge" },
+  ];
+
+  return (
+    <div className="min-h-screen bg-slate-50">
+      <header className="border-b bg-white">
+        <div className="mx-auto flex max-w-4xl items-center justify-between px-4 py-3">
+          <span className="font-bold text-slate-800">Ghost Profile LinkedIn</span>
+          <div className="flex items-center gap-3">
+            <nav className="flex gap-1">
+              {nav.map((item) => (
+                <button
+                  key={item.key}
+                  onClick={() => setPage(item.key)}
+                  className={`rounded px-3 py-1.5 text-sm ${
+                    page === item.key ? "bg-slate-800 text-white" : "text-slate-600 hover:bg-slate-100"
+                  }`}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </nav>
+            <button
+              onClick={() => {
+                void signOut();
+                setUser(null);
+                setPage("onboarding");
+              }}
+              className="rounded border px-2 py-1 text-xs text-slate-500 hover:bg-slate-50"
+            >
+              Sair
+            </button>
+          </div>
+        </div>
+        {workspace && (
+          <div className="mx-auto max-w-4xl px-4 pb-2 text-xs text-slate-400">
+            Conta: {workspace.name} · persona {workspace.persona} · sessão {user.email}
+          </div>
+        )}
+      </header>
+
+      <main className="mx-auto max-w-4xl px-4 py-6">
+        {page === "onboarding" && <OnboardingPage />}
+        {page === "dashboard" && <DashboardPage />}
+        {page === "calendar" && <CalendarPage />}
+        {page === "stories" && <StoriesPage />}
+        {page === "contacts" && <ContactsPage />}
+        {page === "concierge" && <ConciergePage />}
+      </main>
+    </div>
+  );
+}

@@ -1,0 +1,20 @@
+# Line endings: LF em scripts/hooks (CRLF quebra shell scripts no Git Bash)
+* text=auto
+*.sh text eol=lf
+.githooks/** text eol=lf
+*.ps1 text eol=crlf
+*.ts text eol=lf
+*.tsx text eol=lf
+*.md text eol=lf
+*.json text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.sql text eol=lf
+*.toml text eol=lf
+*.js text eol=lf
+*.mjs text eol=lf
+*.css text eol=lf
+*.html text eol=lf
+*.svg text eol=lf
+*.rs text eol=lf
+*.txt text eol=lf

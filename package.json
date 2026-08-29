@@ -1,0 +1,44 @@
+{
+  "name": "ghost-profile-linkedin",
+  "private": true,
+  "version": "0.0.1",
+  "type": "module",
+  "description": "Motor de ghostwriting para LinkedIn — auditoria, calendário, geração e gestão de contactos",
+  "scripts": {
+    "dev:desktop": "pnpm --filter @ghost/desktop run dev",
+    "dev:web": "pnpm --filter @ghost/desktop-web run dev",
+    "build": "pnpm run build:domain && pnpm run build:content-engine && pnpm run build:ai-gateway && pnpm run build:concierge && pnpm --filter @ghost/sync run build && pnpm --filter @ghost/linkedin run build && pnpm run build:desktop",
+    "build:domain": "pnpm --filter @ghost/domain run build",
+    "build:content-engine": "pnpm --filter @ghost/content-engine run build",
+    "build:ai-gateway": "pnpm --filter @ghost/ai-gateway run build",
+    "build:concierge": "pnpm --filter @ghost/concierge run build",
+    "build:desktop": "pnpm --filter @ghost/desktop run build",
+    "lint": "eslint \"packages/domain/src\" \"packages/domain/test\" \"packages/local-store/src\" \"packages/local-store/test\" \"packages/content-engine/src\" \"packages/content-engine/test\" \"packages/sync/src\" \"packages/sync/test\" \"packages/linkedin/src\" \"packages/linkedin/test\" \"packages/concierge/src\" \"packages/concierge/test\" \"apps/desktop/src\"",
+    "typecheck": "pnpm --filter @ghost/domain run typecheck && pnpm --filter @ghost/local-store run typecheck && pnpm --filter @ghost/content-engine run typecheck && pnpm --filter @ghost/ai-gateway run typecheck && pnpm --filter @ghost/concierge run typecheck && pnpm --filter @ghost/sync run typecheck && pnpm --filter @ghost/linkedin run typecheck && pnpm --filter @ghost/desktop run typecheck",
+    "test": "pnpm run test:domain && pnpm run test:local-store && pnpm run test:content-engine && pnpm run test:ai-gateway && pnpm run test:concierge && pnpm run test:sync && pnpm run test:linkedin && pnpm run test:desktop",
+    "test:domain": "pnpm --filter @ghost/domain run test",
+    "test:local-store": "pnpm --filter @ghost/local-store run test",
+    "test:content-engine": "pnpm --filter @ghost/content-engine run test",
+    "test:ai-gateway": "pnpm --filter @ghost/ai-gateway run test",
+    "test:concierge": "pnpm --filter @ghost/concierge run test",
+    "test:sync": "pnpm --filter @ghost/sync run test",
+    "test:linkedin": "pnpm --filter @ghost/linkedin run test",
+    "test:desktop": "pnpm --filter @ghost/desktop run test",
+    "test:e2e": "pnpm --filter @ghost/desktop run test:e2e",
+    "clean": "pnpm run -r clean",
+    "format": "prettier --write \"**/*.{ts,tsx,json,md,yaml}\""
+  },
+  "engines": {
+    "node": ">=20.0.0",
+    "pnpm": ">=9.0.0"
+  },
+  "packageManager": "pnpm@11.24.0",
+  "devDependencies": {
+    "@eslint/js": "^9.17.0",
+    "eslint": "^9.17.0",
+    "eslint-config-prettier": "^9.1.0",
+    "prettier": "^3.4.0",
+    "typescript": "^5.7.0",
+    "typescript-eslint": "^8.19.0"
+  }
+}

@@ -1,0 +1,55 @@
+# Dependências
+node_modules/
+.pnpm-store/
+
+# Build
+dist/
+build/
+out/
+*.tsbuildinfo
+target/
+
+# Tauri
+src-tauri/target/
+src-tauri/gen/
+
+# Env / segredos — nunca commitar
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+supabase/.temp/
+# Ficheiros de credenciais locais (Groq/LinkedIn/etc.)
+apikey.txt
+Application credentials_linkedin.txt
+*credentials*.txt
+*apikey*.txt
+mcp supbase.txt
+
+# Testes / cobertura
+coverage/
+playwright-report/
+test-results/
+
+# Logs
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# IDE / OS
+.idea/
+.vscode/
+*.suo
+*.user
+Thumbs.db
+.DS_Store
+
+# Sessão/extract e backups locais (o .7z contém os segredos acima)
+.dsh-session-extract/
+ghost-profile-linkedin_v1.7z
+
+# Supabase local
+supabase/.branches/
+supabase/.temp/
+supabase/.storage_v1/

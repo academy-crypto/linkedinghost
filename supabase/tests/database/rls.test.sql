@@ -1,0 +1,227 @@
+﻿-- ============================================================
+-- rls.test.sql — testes pgTAP de isolamento entre contas.
+-- Teste positivo: um membro vê os seus dados.
+-- Teste negativo: um utilizador de outra workspace NÃO vê os dados alheios.
+-- Também testa o invariante RF-03 via trigger content_gate_guard.
+-- Corrido por `supabase test db`.
+-- ============================================================
+
+begin;
+
+select plan(13);
+
+truncate auth.users cascade;
+truncate public.workspaces cascade;
+
+-- ------------------------------------------------------------
+-- Setup: alice e bob em workspaces separadas.
+-- ------------------------------------------------------------
+select tests.create_supabase_user('alice@example.com');
+select tests.create_supabase_user('bob@example.com');
+
+select tests.authenticate_as('alice@example.com');
+insert into public.workspaces (name, persona, owner_id)
+values ('ws-alice', 'P2', auth.uid());
+select tests.clear_authentication();
+
+select tests.authenticate_as('bob@example.com');
+insert into public.workspaces (name, persona, owner_id)
+values ('ws-bob', 'P3', auth.uid());
+select tests.clear_authentication();
+
+-- ------------------------------------------------------------
+-- 1) e 2) RLS sobre workspaces: cada um só vê o seu.
+-- ------------------------------------------------------------
+select tests.authenticate_as('alice@example.com');
+select is(
+  (select count(*)::int from public.workspaces),
+  1,
+  'alice vê apenas 1 workspace (o seu)'
+);
+select tests.clear_authentication();
+
+select tests.authenticate_as('bob@example.com');
+select is(
+  (select count(*)::int from public.workspaces),
+  1,
+  'bob vê apenas 1 workspace (o seu)'
+);
+select tests.clear_authentication();
+
+-- ------------------------------------------------------------
+-- 3) positive e 4) negative: story_bank_items isolado por workspace.
+-- ------------------------------------------------------------
+-- alice insere uma história no seu workspace (insert validado por RLS).
+select tests.authenticate_as('alice@example.com');
+insert into public.story_bank_items (workspace_id, title, context, fact, number, categories, sensitive)
+values (
+  (select id from public.workspaces where name = 'ws-alice'),
+  'Primeiro cliente',
+  'Estava a começar na empresa X.',
+  'Consegui um NPS de 85.',
+  '+85',
+  array['win', 'learning'],
+  false
+);
+select tests.clear_authentication();
+
+-- positivo: alice vê a sua história.
+select tests.authenticate_as('alice@example.com');
+select is(
+  (select count(*)::int from public.story_bank_items),
+  1,
+  'positivo: alice vê a sua história'
+);
+select tests.clear_authentication();
+
+-- negativo: bob NÃO vê a história de alice.
+select tests.authenticate_as('bob@example.com');
+select is(
+  (select count(*)::int from public.story_bank_items),
+  0,
+  'negativo: bob não vê a história de alice'
+);
+select tests.clear_authentication();
+
+-- ------------------------------------------------------------
+-- 5) Invariante RF-03: content_item só sai de draft com gate aprovado.
+-- ------------------------------------------------------------
+select is(
+  (select count(*)::int
+   from pg_proc p
+   where p.proname = 'content_gate_guard'),
+  1,
+  'trigger content_gate_guard existe'
+);
+
+-- Função auxiliar: tentar passar para ready em draft sem gate deve falhar.
+create or replace function public.try_draft_ready(ws_id uuid)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  update public.content_items
+  set status = 'ready'
+  where workspace_id = ws_id;
+  return true;
+exception
+  when others then
+    return false;
+end;
+$$;
+
+select tests.authenticate_as('alice@example.com');
+-- Insere conteúdo em draft (permitido).
+insert into public.content_items (workspace_id, topic, status)
+values (
+  (select id from public.workspaces where name = 'ws-alice'),
+  'Liderança em equipas',
+  'draft'
+);
+
+-- 6) RF-03: sem gate aprovado, a transição para ready é bloqueada.
+select is(
+  (select public.try_draft_ready((select id from public.workspaces where name = 'ws-alice'))),
+  false,
+  'RF-03: transição draft->ready bloqueada sem gate aprovado'
+);
+select tests.clear_authentication();
+
+drop function public.try_draft_ready(uuid);
+
+-- ------------------------------------------------------------
+-- 7) e 8) calendar_entries isolado por workspace (Jornada 2).
+-- ------------------------------------------------------------
+select tests.authenticate_as('alice@example.com');
+insert into public.calendar_entries (workspace_id, scheduled_for, week_key, topic)
+values (
+  (select id from public.workspaces where name = 'ws-alice'),
+  now() + interval '3 days',
+  '2026-03-09',
+  'Liderança prática'
+);
+select is(
+  (select count(*)::int from public.calendar_entries),
+  1,
+  'positivo: alice vê a sua entrada de calendário'
+);
+select tests.clear_authentication();
+
+select tests.authenticate_as('bob@example.com');
+select is(
+  (select count(*)::int from public.calendar_entries),
+  0,
+  'negativo: bob não vê a entrada de calendário de alice'
+);
+select tests.clear_authentication();
+
+-- ------------------------------------------------------------
+-- 9) e 10) contacts isolado por workspace (CRM — P1).
+-- ------------------------------------------------------------
+select tests.authenticate_as('alice@example.com');
+insert into public.contacts (workspace_id, name, company)
+values (
+  (select id from public.workspaces where name = 'ws-alice'),
+  'Ana Martins',
+  'Exemplo Lda'
+);
+select is(
+  (select count(*)::int from public.contacts),
+  1,
+  'positivo: alice vê o seu contacto'
+);
+select tests.clear_authentication();
+
+select tests.authenticate_as('bob@example.com');
+select is(
+  (select count(*)::int from public.contacts),
+  0,
+  'negativo: bob não vê o contacto de alice'
+);
+select tests.clear_authentication();
+
+-- ------------------------------------------------------------
+-- 11) Tabelas novas da Fase 2 existem com RLS ativo.
+-- ------------------------------------------------------------
+select is(
+  (select count(distinct t.tablename)::int
+   from pg_tables t
+   join pg_policies p on p.tablename = t.tablename and p.schemaname = t.schemaname
+   where t.schemaname = 'public'
+     and t.tablename in (
+       'calendar_entries', 'contacts', 'ai_runs',
+       'integration_connections', 'subscriptions', 'audit_events'
+     )),
+  6,
+  'todas as tabelas novas da Fase 2 têm políticas RLS'
+);
+
+-- ------------------------------------------------------------
+-- 12) ai_runs isolado por workspace (quota/custo por conta).
+-- ------------------------------------------------------------
+select tests.authenticate_as('alice@example.com');
+insert into public.ai_runs (workspace_id, operation, model)
+values (
+  (select id from public.workspaces where name = 'ws-alice'),
+  'generate_content',
+  'gpt-test'
+);
+select is(
+  (select count(*)::int from public.ai_runs),
+  1,
+  'positivo: alice vê os seus ai_runs'
+);
+select tests.clear_authentication();
+
+select tests.authenticate_as('bob@example.com');
+select is(
+  (select count(*)::int from public.ai_runs),
+  0,
+  'negativo: bob não vê os ai_runs de alice'
+);
+select tests.clear_authentication();
+
+select * from finish();
+rollback;

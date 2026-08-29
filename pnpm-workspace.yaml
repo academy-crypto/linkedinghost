@@ -1,0 +1,8 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+  - "supabase"
+allowBuilds:
+  esbuild: true
+  "@tauri-apps/cli": true
+  unrs-resolver: true

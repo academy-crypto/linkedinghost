@@ -1,0 +1,23 @@
+#!/bin/sh
+# Guardrail de push (T6.0.2 — equivalente manual ao git-guardrails-claude-code):
+# bloqueia push --force / --force-with-lease em qualquer branch.
+# O pre-push recebe refspecs no stdin; um push forçado usa o prefixo "+".
+set -e
+
+blocked=0
+while read local_ref local_sha remote_ref remote_sha; do
+  case "$local_ref" in
+    +*)
+      echo "[guardrails] BLOQUEADO: push forçado detetado ($local_ref)."
+      echo "[guardrails] O push --force / --force-with-lease está proibido neste repositório."
+      blocked=1
+      ;;
+  esac
+done
+
+if [ "$blocked" -ne 0 ]; then
+  echo "[guardrails] Abortar push. Se for realmente necessário, corrige a branch localmente e faz push normal."
+  exit 1
+fi
+
+exit 0

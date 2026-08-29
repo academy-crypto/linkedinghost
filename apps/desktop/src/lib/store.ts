@@ -1,0 +1,287 @@
+import type { OutboxSource, PendingOperation } from "@ghost/sync";
+import type {
+  CalendarEntry,
+  Contact,
+  ContentItem,
+  ContentGateResult,
+  ContentStatus,
+  KeywordProfile,
+  Profile,
+  ProfileAudit,
+  RedactionRule,
+  StoryBankItem,
+  VoiceConfig,
+  Workspace,
+  PersonaType,
+} from "@ghost/domain";
+import { auditProfile, type GeneratedDraft } from "@ghost/content-engine";
+
+/**
+ * Interface do armazenamento usada pela UI.
+ * No browser (dev/E2E) usa MemoryStore; na app Tauri real o mesmo contrato é
+ * servido pelo lado Rust (SQLite local cifrado — schema do @ghost/local-store),
+ * via comandos IPC (a implementar quando houver Rust na build).
+ */
+export interface AppStore {
+  // Workspaces
+  createWorkspace(input: { name: string; persona: PersonaType; voice?: Partial<VoiceConfig> }): Promise<Workspace>;
+  getWorkspace(id: string): Promise<Workspace | null>;
+
+  // Stories
+  createStory(input: { workspaceId: string; title: string; context: string; fact: string; number?: string; categories: StoryBankItem["categories"]; sensitive?: boolean }): Promise<StoryBankItem>;
+  listStories(workspaceId: string): Promise<StoryBankItem[]>;
+  registerStoryUse(storyId: string): Promise<void>;
+  suggestLeastUsedStory(workspaceId: string, idempotencyKey: string): Promise<StoryBankItem | null>;
+
+  // Redaction
+  createRedactionRule(input: { workspaceId: string; forbiddenTerm: string; substituteTerm: string }): Promise<RedactionRule>;
+  listRedactionRules(workspaceId: string): Promise<RedactionRule[]>;
+
+  // Keywords
+  getKeywordProfile(workspaceId: string): Promise<KeywordProfile | null>;
+
+  // Profile + audit
+  saveProfile(profile: Profile): Promise<void>;
+  getProfile(workspaceId: string): Promise<Profile | null>;
+  auditProfile(profile: Profile): Promise<ProfileAudit>;
+
+  // Content
+  saveDraft(draft: GeneratedDraft): Promise<{ item: ContentItem; gate: ContentGateResult }>;
+  listContent(workspaceId: string, status?: ContentStatus): Promise<ContentItem[]>;
+
+  // Calendar
+  upsertCalendarEntry(entry: Omit<CalendarEntry, "createdAt" | "updatedAt">): Promise<CalendarEntry>;
+  listCalendarWeek(workspaceId: string, weekKey: string): Promise<CalendarEntry[]>;
+
+  // Contacts (CRM)
+  upsertContact(contact: Omit<Contact, "createdAt" | "updatedAt">): Promise<Contact>;
+  listContacts(workspaceId: string): Promise<Contact[]>;
+  removeContact(id: string): Promise<void>;
+
+  /** Adaptador para o motor de sync (@ghost/sync). */
+  asOutboxSource(): OutboxSource;
+}
+
+/**
+ * MemoryStore — implementação em memória para o browser (dev + E2E).
+ * Reusa as regras puras do domínio e do content-engine (gate, auditoria,
+ * geração). NÃO persiste entre recarregamentos: a persistência real (SQLite
+ * cifrado) é feita pelo lado Rust/Tauri com o schema do @ghost/local-store.
+ */
+export class MemoryStore implements AppStore {
+  private workspaces = new Map<string, Workspace>();
+  private stories = new Map<string, StoryBankItem>();
+  private storySuggestions = new Map<string, string>(); // `${ws}:${idemKey}` -> storyId
+  private redactionRules = new Map<string, RedactionRule>();
+  private keywordProfiles = new Map<string, KeywordProfile>();
+  private profiles = new Map<string, Profile>();
+  private audits = new Map<string, ProfileAudit>();
+  private contents = new Map<string, ContentItem>();
+  private gates = new Map<string, ContentGateResult>();
+  private calendar = new Map<string, CalendarEntry>();
+  private contacts = new Map<string, Contact>();
+  private outbox: PendingOperation[] = [];
+  private outboxSent = new Map<string, string>(); // id -> error | "" (sent)
+  private outboxAttempts = new Map<string, number>();
+
+  /** A fila de outbox em memória (demo) — persistência real no SQLite. */
+  get pendingOutbox(): ReadonlyArray<PendingOperation> {
+    return this.outbox;
+  }
+
+  /** Adapta o MemoryStore à interface OutboxSource usada pelo @ghost/sync. */
+  asOutboxSource(): OutboxSource {
+    return {
+      pending: async (limit = 100) => this.outbox.slice(0, limit),
+      markSent: async (id: string) => {
+        this.outboxSent.set(id, "");
+      },
+      markFailed: async (id: string, error: string) => {
+        this.outboxSent.set(id, error);
+        this.outboxAttempts.set(id, (this.outboxAttempts.get(id) ?? 0) + 1);
+      },
+    };
+  }
+
+  /** Número de entradas ainda não sincronizadas. */
+  get outboxCount(): number {
+    return this.outbox.filter((o) => !this.outboxSent.has(o.id)).length;
+  }
+
+  async createWorkspace(input: { name: string; persona: PersonaType; voice?: Partial<VoiceConfig> }): Promise<Workspace> {
+    const defaults: VoiceConfig = { tone: "neutro", audience: "", language: "pt-PT", volume: "medium", preferredHook: null, offLimitsTopics: [] };
+    const voice: VoiceConfig = { ...defaults, ...input.voice };
+    const ws: Workspace = {
+      id: crypto.randomUUID(),
+      name: input.name,
+      persona: input.persona,
+      voice,
+      aiQuotaMonthlyTokens: 0,
+      aiQuotaUsedTokens: 0,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    this.workspaces.set(ws.id, ws);
+    // Keywords derivadas do público-alvo (separado por vírgulas); garante o
+    // mínimo de 2 exigido pelo gate (RF-03 / check min_keywords).
+    const fromAudience = (input.voice?.audience ?? "")
+      .split(",")
+      .map((k) => k.trim())
+      .filter((k) => k.length > 0);
+    const priorityKeywords =
+      fromAudience.length >= 2
+        ? fromAudience.slice(0, 5)
+        : [...fromAudience, "crescimento", "aprendizagem"].slice(0, 5);
+    this.keywordProfiles.set(ws.id, {
+      id: crypto.randomUUID(),
+      workspaceId: ws.id,
+      priorityKeywords,
+      differentiationKeywords: [],
+      preset: null,
+      isActive: true,
+      createdAt: ws.createdAt,
+      updatedAt: ws.updatedAt,
+    });
+    return ws;
+  }
+
+  async getWorkspace(id: string): Promise<Workspace | null> {
+    return this.workspaces.get(id) ?? null;
+  }
+
+  async createStory(input: { workspaceId: string; title: string; context: string; fact: string; number?: string; categories: StoryBankItem["categories"]; sensitive?: boolean }): Promise<StoryBankItem> {
+    const now = new Date().toISOString();
+    const story: StoryBankItem = {
+      id: crypto.randomUUID(),
+      workspaceId: input.workspaceId,
+      title: input.title,
+      context: input.context,
+      fact: input.fact,
+      number: input.number,
+      categories: input.categories,
+      reuseCount: 0,
+      lastUsedAt: null,
+      sensitive: input.sensitive ?? false,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.stories.set(story.id, story);
+    this.outbox.push({ id: crypto.randomUUID(), operation: "insert", entity: "story_bank_item", entityId: story.id, payload: story as unknown as Record<string, unknown> });
+    return story;
+  }
+
+  async listStories(workspaceId: string): Promise<StoryBankItem[]> {
+    return [...this.stories.values()].filter((s) => s.workspaceId === workspaceId);
+  }
+
+  async registerStoryUse(storyId: string): Promise<void> {
+    const story = this.stories.get(storyId);
+    if (!story) throw new Error("história não encontrada");
+    story.reuseCount += 1;
+    story.lastUsedAt = new Date().toISOString();
+    story.updatedAt = story.lastUsedAt;
+    this.outbox.push({ id: crypto.randomUUID(), operation: "update", entity: "story_bank_item", entityId: storyId, payload: story as unknown as Record<string, unknown> });
+  }
+
+  async suggestLeastUsedStory(workspaceId: string, idempotencyKey: string): Promise<StoryBankItem | null> {
+    const key = `${workspaceId}:${idempotencyKey}`;
+    if (this.storySuggestions.has(key)) return null;
+    const available = [...this.stories.values()]
+      .filter((s) => s.workspaceId === workspaceId)
+      .sort((a, b) => a.reuseCount - b.reuseCount || a.createdAt.localeCompare(b.createdAt));
+    const first = available[0];
+    if (!first) return null;
+    this.storySuggestions.set(key, first.id);
+    return first;
+  }
+
+  async createRedactionRule(input: { workspaceId: string; forbiddenTerm: string; substituteTerm: string }): Promise<RedactionRule> {
+    const now = new Date().toISOString();
+    const rule: RedactionRule = {
+      id: crypto.randomUUID(),
+      workspaceId: input.workspaceId,
+      forbiddenTerm: input.forbiddenTerm,
+      substituteTerm: input.substituteTerm,
+      isActive: true,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.redactionRules.set(rule.id, rule);
+    return rule;
+  }
+
+  async listRedactionRules(workspaceId: string): Promise<RedactionRule[]> {
+    return [...this.redactionRules.values()].filter((r) => r.workspaceId === workspaceId);
+  }
+
+  async getKeywordProfile(workspaceId: string): Promise<KeywordProfile | null> {
+    return this.keywordProfiles.get(workspaceId) ?? null;
+  }
+
+  async saveProfile(profile: Profile): Promise<void> {
+    this.profiles.set(profile.workspaceId, profile);
+  }
+
+  async getProfile(workspaceId: string): Promise<Profile | null> {
+    return this.profiles.get(workspaceId) ?? null;
+  }
+
+  async auditProfile(profile: Profile): Promise<ProfileAudit> {
+    const audit = auditProfile(profile);
+    this.audits.set(audit.id, audit);
+    return audit;
+  }
+
+  async saveDraft(draft: GeneratedDraft): Promise<{ item: ContentItem; gate: ContentGateResult }> {
+    // RF-03: guarda o gate primeiro e associa o item.
+    this.gates.set(draft.gateResult.id, draft.gateResult);
+    const item: ContentItem = {
+      ...draft.item,
+      lastGateResultId: draft.gateResult.status === "approved" ? draft.gateResult.id : null,
+    };
+    this.contents.set(item.id, item);
+    this.outbox.push({ id: crypto.randomUUID(), operation: "upsert", entity: "content_item", entityId: item.id, payload: item as unknown as Record<string, unknown> });
+    return { item, gate: draft.gateResult };
+  }
+
+  async listContent(workspaceId: string, status?: ContentStatus): Promise<ContentItem[]> {
+    return [...this.contents.values()]
+      .filter((c) => c.workspaceId === workspaceId && (!status || c.status === status))
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  }
+
+  async upsertCalendarEntry(entry: Omit<CalendarEntry, "createdAt" | "updatedAt">): Promise<CalendarEntry> {
+    const now = new Date().toISOString();
+    const full: CalendarEntry = { ...entry, createdAt: now, updatedAt: now };
+    this.calendar.set(full.id, full);
+    return full;
+  }
+
+  async listCalendarWeek(workspaceId: string, weekKey: string): Promise<CalendarEntry[]> {
+    return [...this.calendar.values()]
+      .filter((c) => c.workspaceId === workspaceId && c.weekKey === weekKey)
+      .sort((a, b) => a.scheduledFor.localeCompare(b.scheduledFor));
+  }
+
+  async upsertContact(contact: Omit<Contact, "createdAt" | "updatedAt">): Promise<Contact> {
+    const now = new Date().toISOString();
+    const full: Contact = { ...contact, createdAt: now, updatedAt: now };
+    this.contacts.set(full.id, full);
+    return full;
+  }
+
+  async listContacts(workspaceId: string): Promise<Contact[]> {
+    return [...this.contacts.values()]
+      .filter((c) => c.workspaceId === workspaceId)
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  async removeContact(id: string): Promise<void> {
+    this.contacts.delete(id);
+  }
+}
+
+/** Factory: devolve a instância de store usada pela UI. */
+export function createAppStore(): AppStore {
+  return new MemoryStore();
+}

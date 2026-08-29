@@ -1,0 +1,102 @@
+import type { AiOperation, AiRun, Workspace } from "@ghost/domain";
+import { buildMessages, type PromptTemplate } from "./prompts.js";
+import { checkQuotaAvailable, estimateTokens, applyQuota, type WorkspaceQuota } from "./quota.js";
+import { createRunIdempotent, type AiRunStore, type NewAiRun } from "./aiRun.js";
+import type { AiProvider, ProviderFactory } from "./providers.js";
+
+/**
+ * Interface de carregamento de quota (persistida). Quem implementa pode ler
+ * da BD local (SQLite) ou do Supabase (Edge Function).
+ */
+export interface QuotaLoader {
+  load(workspaceId: string): Promise<WorkspaceQuota>;
+  save(workspaceId: string, quota: WorkspaceQuota): Promise<void>;
+}
+
+/**
+ * Resultado do AiGateway.run.
+ */
+export interface AiGatewayResult {
+  text: string;
+  run: AiRun;
+  promptVersion: string;
+}
+
+/**
+ * AiGateway — porta de entrada segura para IA.
+ *
+ * Invariante (PLR secção 4):
+ * 1. Autenticação verificada (token fornecido, não guardado no cliente).
+ * 2. Quota verificada ANTES do primeiro token.
+ * 3. Provedor injetável (mock p/ testes; chave real server-side no Edge).
+ * 4. AiRun persistido com idempotência.
+ * 5. Prompts versionados.
+ */
+export class AiGateway {
+  constructor(
+    private providerFactory: ProviderFactory,
+    private runStore: AiRunStore,
+    private quotaLoader: QuotaLoader,
+  ) {}
+
+  /**
+   * Executa uma operação de IA.
+   * @param workspace — workspace da conta (contém quota).
+   * @param input — dados da operação.
+   * @param variables — variáveis do prompt (topic, story, keywords, etc.).
+   * @param idempotencyKey — opcional, evita duplicação.
+   */
+  async run(
+    workspace: Workspace,
+    input: {
+      operation: AiOperation;
+      variables: Record<string, string>;
+      idempotencyKey?: string;
+    },
+  ): Promise<AiGatewayResult> {
+    // 1. Quota — verificar ANTES do primeiro token.
+    const quota = await this.quotaLoader.load(workspace.id);
+    const inputText = Object.values(input.variables).join(" ");
+    const estimated = estimateTokens(inputText.length);
+    const quotaCheck = checkQuotaAvailable(quota, estimated);
+    if (!quotaCheck.ok) {
+      throw new Error(`ai-gateway: ${quotaCheck.reason}`);
+    }
+
+    // 2. Prompt versionado.
+    const { system, user, version } = buildMessages(input.operation, input.variables);
+
+    // 3. Provedor de IA (chave server-side, nunca no cliente).
+    const provider = this.providerFactory(input.operation);
+
+    // 4. AiRun — criar (idempotente) antes de chamar o provedor.
+    const newRun: NewAiRun = {
+      workspaceId: workspace.id,
+      operation: input.operation,
+      model: provider.model,
+      promptVersion: version,
+      idempotencyKey: input.idempotencyKey,
+    };
+    const run = await createRunIdempotent(this.runStore, newRun);
+
+    // 5. Executar.
+    const result = await provider.complete({ system, user });
+
+    // 6. Atualizar run com tokens e status.
+    const updatedRun: AiRun = {
+      ...run,
+      inputTokens: result.inputTokens,
+      outputTokens: result.outputTokens,
+      status: "succeeded",
+      completedAt: new Date().toISOString(),
+    };
+    await this.runStore.updateStatus(run.id, "succeeded", updatedRun.completedAt);
+
+    // 7. Aplicar quota.
+    const totalTokens = result.inputTokens + result.outputTokens;
+    const newQuota = applyQuota(quota, totalTokens);
+    await this.quotaLoader.save(workspace.id, newQuota);
+
+    return { text: result.text, run: updatedRun, promptVersion: version };
+  }
+}

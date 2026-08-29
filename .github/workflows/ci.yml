@@ -1,0 +1,140 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # ------------------------------------------------------------
+  # Typecheck + lint + unit tests (domain + desktop)
+  # ------------------------------------------------------------
+  check:
+    name: Typecheck, lint e testes
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Instalar dependências
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm run typecheck
+
+      - name: Lint
+        run: pnpm run lint
+
+      - name: Testes unitários
+        run: pnpm run test
+
+  # ------------------------------------------------------------
+  # Build (domain + content-engine + local-store + vite desktop)
+  # ------------------------------------------------------------
+  build:
+    name: Build do frontend
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Instalar dependências
+        run: pnpm install --frozen-lockfile
+      - name: Build domain
+        run: pnpm run build:domain
+      - name: Build content-engine
+        run: pnpm run build:content-engine
+      - name: Build ai-gateway
+        run: pnpm run build:ai-gateway
+      - name: Build concierge
+        run: pnpm run build:concierge
+      - name: Build sync
+        run: pnpm --filter @ghost/sync run build
+      - name: Build linkedin
+        run: pnpm --filter @ghost/linkedin run build
+      - name: Build desktop (vite)
+        run: pnpm run build:desktop
+
+  # ------------------------------------------------------------
+  # E2E do fluxo crítico (Playwright + Chromium)
+  # ------------------------------------------------------------
+  e2e:
+    name: E2E (Playwright)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Instalar dependências
+        run: pnpm install --frozen-lockfile
+      - name: Instalar browsers do Playwright
+        run: pnpm --filter @ghost/desktop exec playwright install --with-deps chromium
+      - name: Testes E2E
+        run: pnpm run test:e2e
+
+  # ------------------------------------------------------------
+  # Base de dados: migrations + RLS com teste positivo e negativo
+  # (requer Docker — disponível nos runners ubuntu-latest)
+  # ------------------------------------------------------------
+  db-tests:
+    name: Migrations e testes de RLS (pgTAP)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+
+      - name: Aplicar migrations e arrancar serviços locais
+        run: supabase start
+
+      - name: Correr testes de base de dados (pgTAP)
+        run: supabase test db
+
+  # ------------------------------------------------------------
+  # Build Tauri desktop (avalizado na CI — sem Rust local no dev)
+  # ------------------------------------------------------------
+  tauri:
+    name: Build Tauri (Windows)
+    needs: [check]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Instalar dependências
+        run: pnpm install --frozen-lockfile
+      - name: Gerar ícones Tauri a partir do SVG de origem
+        working-directory: apps/desktop
+        run: pnpm tauri icon src-tauri/icons/icon.svg
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

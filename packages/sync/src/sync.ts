@@ -1,0 +1,78 @@
+import { toDbRow, tableFor } from "./map.js";
+import type { CloudGateway } from "./gateway.js";
+
+/**
+ * Fonte do outbox local. Desacoplada do node:sqlite para permitir testes com
+ * fakes — a implementação real (SQLite cifrado) vive no @ghost/local-store e
+ * será exposta pelo lado Rust/Tauri na app desktop.
+ */
+export interface OutboxSource {
+  /** Lê entradas pendentes/falhadas, mais antigas primeiro. */
+  pending(limit?: number): Promise<PendingOperation[]>;
+  markSent(id: string): Promise<void>;
+  markFailed(id: string, error: string): Promise<void>;
+}
+
+export type SyncOperation = "insert" | "update" | "delete" | "upsert";
+
+export interface PendingOperation {
+  id: string;
+  operation: SyncOperation;
+  entity: string;
+  entityId: string;
+  payload: Record<string, unknown>;
+}
+
+export interface SyncResult {
+  sent: number;
+  failed: number;
+  errors: { entryId: string; message: string }[];
+}
+
+/**
+ * Motor de sincronização outbox → cloud.
+ * - Por cada entrada pendente, converte o payload para snake_case e faz
+ *   upsert/delete com on_conflict no id (idempotente na cloud).
+ * - Sucesso → markSent; falha → markFailed (retry na próxima execução).
+ * - Nunca guarda estado em memória (PLR secção 4).
+ */
+export class SyncEngine {
+  constructor(
+    private outbox: OutboxSource,
+    private gateway: CloudGateway,
+  ) {}
+
+  async runOnce(limit = 100): Promise<SyncResult> {
+    const entries = await this.outbox.pending(limit);
+    const result: SyncResult = { sent: 0, failed: 0, errors: [] };
+
+    for (const entry of entries) {
+      try {
+        await this.send(entry);
+        await this.outbox.markSent(entry.id);
+        result.sent += 1;
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        await this.outbox.markFailed(entry.id, message);
+        result.failed += 1;
+        result.errors.push({ entryId: entry.id, message });
+      }
+    }
+
+    return result;
+  }
+
+  private async send(entry: PendingOperation): Promise<void> {
+    const table = tableFor(entry.entity);
+
+    if (entry.operation === "delete") {
+      await this.gateway.delete(table, entry.entityId);
+      return;
+    }
+
+    // insert/update/upsert convergem para upsert idempotente por id.
+    const row = toDbRow(entry.payload);
+    if (!row.id) row.id = entry.entityId;
+    await this.gateway.upsert(table, row, "id");
+  }
+}

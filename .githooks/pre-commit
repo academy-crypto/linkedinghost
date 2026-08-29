@@ -1,0 +1,20 @@
+#!/bin/sh
+# Guardrail de commit (T6.0.3 — equivalente manual ao setup-pre-commit):
+# nenhum commit com typecheck, lint ou testes a falhar.
+# Executado via core.hooksPath = .githooks (sem Husky/lint-staged, que
+# exigiriam novas dependências; o espírito da skill setup-pre-commit é o mesmo).
+set -e
+
+echo "[guardrails] pre-commit: typecheck + lint + testes..."
+
+# Deteta o pnpm (via shell do Git Bash / PATH normal).
+if command -v pnpm >/dev/null 2>&1; then
+  pnpm run typecheck
+  pnpm run lint
+  pnpm run test
+else
+  echo "[guardrails] pnpm não encontrado — a correr via cmd.exe fallback"
+  cmd //c "pnpm run typecheck && pnpm run lint && pnpm run test"
+fi
+
+echo "[guardrails] pre-commit OK"

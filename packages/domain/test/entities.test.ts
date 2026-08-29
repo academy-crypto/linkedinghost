@@ -1,0 +1,330 @@
+import { describe, expect, it } from "vitest";
+import {
+  WorkspaceSchema,
+  PersonaTypeSchema,
+  ProfileSchema,
+  ContentItemSchema,
+  ContentGateResultSchema,
+  StoryBankItemSchema,
+  RedactionRuleSchema,
+  KeywordProfileSchema,
+  CalendarEntrySchema,
+  AiRunSchema,
+  IntegrationConnectionSchema,
+  SubscriptionSchema,
+  AuditEventSchema,
+} from "../src/index.js";
+
+const UUID = "00000000-0000-4000-8000-000000000000";
+const DATE = "2026-01-01T00:00:00.000Z";
+
+describe("WorkspaceSchema", () => {
+  it("aceita uma workspace válida", () => {
+    expect(
+      WorkspaceSchema.parse({
+        id: UUID,
+        name: "Minha Conta",
+        persona: "P1",
+        voice: {
+          tone: "próximo",
+          audience: "iniciantes",
+          language: "pt-PT",
+          volume: "low",
+          preferredHook: null,
+          offLimitsTopics: [],
+        },
+        aiQuotaMonthlyTokens: 10000,
+        aiQuotaUsedTokens: 0,
+        createdAt: DATE,
+        updatedAt: DATE,
+      }),
+    ).toBeDefined();
+  });
+
+  it("rejeita persona inválida", () => {
+    expect(() => PersonaTypeSchema.parse("P0")).toThrow();
+    expect(() => PersonaTypeSchema.parse("p1")).toThrow();
+  });
+
+  it("rejeita workspace sem nome", () => {
+    expect(() =>
+      WorkspaceSchema.parse({
+        id: UUID,
+        name: "",
+        persona: "P1",
+        voice: { tone: "x", audience: "y", language: "pt-PT", volume: "medium", preferredHook: null, offLimitsTopics: [] },
+        createdAt: DATE,
+        updatedAt: DATE,
+      }),
+    ).toThrow();
+  });
+});
+
+describe("ProfileSchema", () => {
+  const valid = {
+    id: UUID,
+    workspaceId: UUID,
+    fullName: "João Silva",
+    headline: "Engenheiro de Software @ Empresa",
+    summary: "Profissional com 10 anos de experiência.",
+    experience: [
+      {
+        title: "Engenheiro Sénior",
+        company: "Empresa X",
+        startDate: "2020-01",
+        isCurrent: true,
+      },
+    ],
+    skills: ["TypeScript", "React"],
+    languages: ["Português", "Inglês"],
+    createdAt: DATE,
+    updatedAt: DATE,
+  };
+
+  it("aceita perfil válido", () => {
+    expect(ProfileSchema.parse(valid)).toBeDefined();
+  });
+
+  it("rejeita experiência sem título", () => {
+    expect(() =>
+      ProfileSchema.parse({
+        ...valid,
+        experience: [{ company: "", startDate: "2020" }],
+      }),
+    ).toThrow();
+  });
+});
+
+describe("ContentItemSchema", () => {
+  const base = {
+    id: UUID,
+    workspaceId: UUID,
+    type: "post",
+    status: "draft",
+    topic: "Liderança em equipas",
+    body: "Conteúdo do post.",
+    hashtags: ["#liderança"],
+    cta: "Concordas?",
+    keywordsUsed: ["liderança"],
+    storyBankItemId: null,
+    source: "ai_generated" as const,
+    aiRunId: null,
+    lastGateResultId: null,
+    scheduledFor: null,
+    publishedAt: null,
+    createdAt: DATE,
+    updatedAt: DATE,
+  };
+
+  it("aceita draft sem gate result", () => {
+    expect(ContentItemSchema.parse(base)).toBeDefined();
+  });
+
+  it("rejeita ready sem lastGateResultId", () => {
+    expect(() => ContentItemSchema.parse({ ...base, status: "ready" })).toThrow();
+  });
+});
+
+describe("ContentGateResultSchema", () => {
+  it("aceita resultado aprovado com todos os checks", () => {
+    expect(
+      ContentGateResultSchema.parse({
+        id: UUID,
+        contentItemId: UUID,
+        status: "approved",
+        checks: [
+          { key: "hook_present", passed: true, message: "Ok" },
+          { key: "three_acts", passed: true, message: "Ok" },
+          { key: "min_keywords", passed: true, message: "Ok" },
+          { key: "cta_specific", passed: true, message: "Ok" },
+          { key: "max_hashtags", passed: true, message: "Ok" },
+          { key: "no_redaction_terms", passed: true, message: "Ok" },
+          { key: "no_forbidden_cliches", passed: true, message: "Ok" },
+        ],
+        failedReasons: [],
+        gateVersion: "1.0.0",
+        createdAt: DATE,
+      }),
+    ).toBeDefined();
+  });
+});
+
+describe("StoryBankItemSchema", () => {
+  const valid = {
+    id: UUID,
+    workspaceId: UUID,
+    title: "Primeiro cliente",
+    context: "Estava a começar na empresa X.",
+    fact: "Consegui um NPS de 85.",
+    number: "+32%",
+    categories: ["win", "learning"],
+    reuseCount: 0,
+    lastUsedAt: null,
+    sensitive: false,
+    createdAt: DATE,
+    updatedAt: DATE,
+  };
+
+  it("aceita história válida", () => {
+    expect(StoryBankItemSchema.parse(valid)).toBeDefined();
+  });
+
+  it("rejeita categoria inválida", () => {
+    expect(() =>
+      StoryBankItemSchema.parse({ ...valid, categories: ["invalid"] }),
+    ).toThrow();
+  });
+
+  it("rejeita sem contexto", () => {
+    expect(() => StoryBankItemSchema.parse({ ...valid, context: "" })).toThrow();
+  });
+
+  it("rejeita sem categorias", () => {
+    expect(() => StoryBankItemSchema.parse({ ...valid, categories: [] })).toThrow();
+  });
+});
+
+describe("RedactionRuleSchema", () => {
+  it("aceita regra ativa", () => {
+    expect(
+      RedactionRuleSchema.parse({
+        id: UUID,
+        workspaceId: UUID,
+        forbiddenTerm: "Nome do Cliente",
+        substituteTerm: "Um cliente do setor",
+        isActive: true,
+        createdAt: DATE,
+        updatedAt: DATE,
+      }),
+    ).toBeDefined();
+  });
+});
+
+describe("KeywordProfileSchema", () => {
+  it("aceita perfil de keywords", () => {
+    expect(
+      KeywordProfileSchema.parse({
+        id: UUID,
+        workspaceId: UUID,
+        priorityKeywords: ["liderança", "gestão"],
+        differentiationKeywords: ["liderança prática"],
+        preset: "P1-keywords",
+        isActive: true,
+        createdAt: DATE,
+        updatedAt: DATE,
+      }),
+    ).toBeDefined();
+  });
+});
+
+describe("CalendarEntrySchema", () => {
+  it("aceita entrada de calendário", () => {
+    expect(
+      CalendarEntrySchema.parse({
+        id: UUID,
+        workspaceId: UUID,
+        scheduledFor: DATE,
+        weekKey: "2026-01-06",
+        topic: "Liderança em equipas",
+        status: "draft",
+        contentItemId: null,
+        createdAt: DATE,
+        updatedAt: DATE,
+      }),
+    ).toBeDefined();
+  });
+
+  it("rejeita weekKey mal formatado", () => {
+    expect(() =>
+      CalendarEntrySchema.parse({
+        id: UUID,
+        workspaceId: UUID,
+        scheduledFor: DATE,
+        weekKey: "2026-01", // incompleto
+        topic: null,
+        status: "draft",
+        contentItemId: null,
+        createdAt: DATE,
+        updatedAt: DATE,
+      }),
+    ).toThrow();
+  });
+});
+
+describe("AiRunSchema", () => {
+  it("aceita AiRun válido", () => {
+    expect(
+      AiRunSchema.parse({
+        id: UUID,
+        workspaceId: UUID,
+        operation: "generate_content",
+        model: "gpt-4o",
+        promptVersion: "1.0.0",
+        inputTokens: 150,
+        outputTokens: 300,
+        status: "succeeded",
+        error: null,
+        idempotencyKey: "gen-20260101-001",
+        startedAt: DATE,
+        completedAt: DATE,
+        createdAt: DATE,
+      }),
+    ).toBeDefined();
+  });
+});
+
+describe("IntegrationConnectionSchema", () => {
+  it("aceita ligação LinkedIn", () => {
+    expect(
+      IntegrationConnectionSchema.parse({
+        id: UUID,
+        workspaceId: UUID,
+        provider: "linkedin",
+        status: "connected",
+        scopes: ["w_member_social", "r_liteprofile"],
+        tokenRef: "secret-manager/ref-001",
+        connectedAt: DATE,
+        expiresAt: "2027-01-01T00:00:00.000Z",
+        createdAt: DATE,
+        updatedAt: DATE,
+      }),
+    ).toBeDefined();
+  });
+});
+
+describe("SubscriptionSchema", () => {
+  it("aceita subscrição ativa", () => {
+    expect(
+      SubscriptionSchema.parse({
+        id: UUID,
+        workspaceId: UUID,
+        plan: "pro",
+        status: "active",
+        providerRef: "stripe-sub-001",
+        currentPeriodStart: DATE,
+        currentPeriodEnd: "2027-01-01T00:00:00.000Z",
+        createdAt: DATE,
+        updatedAt: DATE,
+      }),
+    ).toBeDefined();
+  });
+});
+
+describe("AuditEventSchema", () => {
+  it("aceita evento de auditoria", () => {
+    expect(
+      AuditEventSchema.parse({
+        id: UUID,
+        workspaceId: UUID,
+        actorId: UUID,
+        action: "content.generate",
+        resourceType: "content_item",
+        resourceId: UUID,
+        metadata: { model: "gpt-4o" },
+        ipAddress: "192.168.1.1",
+        userAgent: "Mozilla/5.0",
+        createdAt: DATE,
+      }),
+    ).toBeDefined();
+  });
+});
