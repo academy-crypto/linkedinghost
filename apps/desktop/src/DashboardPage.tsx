@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useAppStore } from "./lib/appState";
 import { runSync } from "./lib/syncService";
 import { GateResult } from "./components/GateResult";
+import { SourceBadge } from "./components/SourceBadge";
 import type { ContentItem } from "@ghost/domain";
 
 export default function DashboardPage() {
@@ -77,6 +78,7 @@ export default function DashboardPage() {
       {draft && (
         <div className="rounded-lg border bg-white p-4 shadow-sm">
           <h2 className="mb-2 text-lg font-semibold">Último rascunho</h2>
+          <div className="mb-2"><SourceBadge source={draft.item.source} /></div>
           <div className="mb-2 whitespace-pre-wrap rounded bg-slate-50 p-3 text-sm">{draft.item.body}</div>
           <GateResult gate={draft.gate} />
           <div className="mt-3 flex gap-2">

@@ -72,4 +72,46 @@ describe("generateFirstDraft", () => {
 
     expect(result.item.structure?.hook.trim().endsWith("?")).toBe(true);
   });
+
+  it("marca a origem como template_offline, não ai_generated (T6.1.4)", () => {
+    const result = generateFirstDraft({
+      workspaceId: "22222222-2222-4222-8222-222222222222",
+      story: {
+        title: "Origem do rascunho",
+        context: "Contexto offline",
+        fact: "facto determinístico",
+        categories: ["learning"],
+      },
+      keywords: ["liderança", "equipas"],
+      voice,
+      redactionRules: [],
+    });
+
+    // O motor offline (Fase 1) nunca deve rotular-se como IA gerada.
+    expect(result.item.source).toBe("template_offline");
+    expect(result.item.source).not.toBe("ai_generated");
+  });
+
+  it("inclui CTA e hashtags no body apresentado (T6.1.3)", () => {
+    const result = generateFirstDraft({
+      workspaceId: "22222222-2222-4222-8222-222222222222",
+      story: {
+        title: "CTA no corpo",
+        context: "Contexto",
+        fact: "facto",
+        categories: ["learning"],
+      },
+      keywords: ["liderança", "equipas"],
+      voice,
+      redactionRules: [],
+    });
+
+    // A UI (Onboarding/Dashboard/Concierge/Calendar) só renderiza item.body:
+    // o body tem de conter o CTA (pergunta específica) e as hashtags.
+    expect(result.item.cta).toBeTruthy();
+    expect(result.item.body).toContain(result.item.cta!);
+    for (const tag of result.item.hashtags) {
+      expect(result.item.body).toContain(tag);
+    }
+  });
 });

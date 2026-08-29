@@ -2,15 +2,22 @@ import { describe, expect, it } from "vitest";
 import { MemoryStore } from "./store";
 
 describe("MemoryStore", () => {
-  it("cria workspace com keywords derivadas do público-alvo (mínimo 2)", async () => {
+  it("não deriva keywords do texto livre de objetivos; usa o preset da persona (T6.1.2)", async () => {
     const store = new MemoryStore();
     const ws = await store.createWorkspace({
       name: "Conta A",
       persona: "P2",
-      voice: { tone: "direto", audience: "gestores de equipa", language: "pt-PT", volume: "medium", preferredHook: null, offLimitsTopics: [] },
+      voice: { tone: "direto", audience: "gestores de equipa em scale-ups em crescimento rápido com foco em product-led growth", language: "pt-PT", volume: "medium", preferredHook: null, offLimitsTopics: [] },
     });
     const kw = await store.getKeywordProfile(ws.id);
-    expect(kw?.priorityKeywords.length).toBeGreaterThanOrEqual(2);
+    // A frase inteira de objetivos NÃO pode virar keyword (bug T6.1.2).
+    const all = [...(kw?.priorityKeywords ?? []), ...(kw?.differentiationKeywords ?? [])];
+    for (const k of all) {
+      expect(kw?.priorityKeywords).not.toContain("gestores de equipa em scale-ups em crescimento rápido com foco em product-led growth");
+      expect(k.length).toBeLessThanOrEqual(30);
+    }
+    // Keywords vêm do preset da persona P2 (liderança, gestão de equipa, decisão).
+    expect(kw?.priorityKeywords).toEqual(["liderança", "gestão de equipa", "decisão"]);
   });
 
   it("guarda rascunho e associa gate apenas quando aprovado (RF-03)", async () => {

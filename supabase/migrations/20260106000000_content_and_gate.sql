@@ -20,7 +20,7 @@ create table public.content_items (
   cta text check (cta is null or char_length(cta) <= 300),
   keywords_used text[] not null default '{}',
   story_bank_item_id uuid references public.story_bank_items (id) on delete set null,
-  source text not null default 'ai_generated' check (source in ('ai_generated', 'user_written')),
+  source text not null default 'ai_generated' check (source in ('ai_generated', 'template_offline', 'user_written')),
   ai_run_id uuid,
   last_gate_result_id uuid,
   scheduled_for timestamptz,

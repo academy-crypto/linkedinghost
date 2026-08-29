@@ -108,6 +108,19 @@ function buildHashtags(keywords: string[]): string[] {
 }
 
 /**
+ * Monta o corpo final apresentado: hook + desenvolvimento + conclusão, com
+ * CTA e hashtags no fim (T6.1.3). As telas (Onboarding/Dashboard/Concierge/
+ * Calendar) renderizam só `item.body`, por isso o CTA e as hashtags têm de
+ * estar lá para chegar ao utilizador — o gate valida-os nos campos próprios.
+ */
+function buildBody(structure: ThreeActStructure, cta: string, hashtags: string[]): string {
+  const parts = [structure.hook, structure.development, structure.conclusion];
+  if (cta.trim()) parts.push(cta.trim());
+  if (hashtags.length > 0) parts.push(hashtags.join(" "));
+  return parts.join("\n\n");
+}
+
+/**
  * Gera o primeiro rascunho (Jornada 1) e valida pelo gate.
  * Se o gate falhar, aplica correções iterativas limitadas (injetar keywords,
  * reduzir hashtags) e revalida. Devolve sempre o resultado final, aprovado
@@ -133,12 +146,12 @@ export function generateFirstDraft(input: FirstDraftInput): GeneratedDraft {
     status: "draft",
     topic,
     structure: { hook, development, conclusion } satisfies ThreeActStructure,
-    body: `${hook}\n\n${development}\n\n${conclusion}`,
+    body: buildBody({ hook, development, conclusion }, cta, hashtags),
     hashtags,
     cta,
     keywordsUsed,
     storyBankItemId: null,
-    source: "ai_generated",
+    source: "template_offline",
     aiRunId: null,
     lastGateResultId: null,
     scheduledFor: null,
@@ -181,6 +194,10 @@ export function generateFirstDraft(input: FirstDraftInput): GeneratedDraft {
         .slice(0, 1);
       if (missing[0]) {
         development = `${development} Uma das ideias centrais aqui é ${missing[0]}.`;
+        // Recalcula hashtags a partir das keywords agora presentes (T6.1.3):
+        // se keywords vieram vazias e o gate exigir ≥2, o body fica sem
+        // hashtags — regenerar mantém o corpo coerente com as keywords usadas.
+        hashtags = buildHashtags(input.keywords);
         changed = true;
       }
     }
@@ -199,7 +216,14 @@ export function generateFirstDraft(input: FirstDraftInput): GeneratedDraft {
     const newDevelopment = applyRedaction(development, rules);
     item = {
       ...item,
-      body: applyRedaction(`${item.structure!.hook}\n\n${newDevelopment}\n\n${item.structure!.conclusion}`, rules),
+      body: applyRedaction(
+        buildBody(
+          { hook: item.structure!.hook, development: newDevelopment, conclusion: item.structure!.conclusion },
+          item.cta ?? "",
+          hashtags,
+        ),
+        rules,
+      ),
       structure: {
         hook: item.structure!.hook,
         development: newDevelopment,

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useAppStore } from "./lib/appState";
+import { SourceBadge } from "./components/SourceBadge";
 import { generateConciergePackage, type ConciergePackage } from "@ghost/concierge";
 
 /**
@@ -139,7 +140,10 @@ export default function ConciergePage() {
                     Gate: {d.gateResult.status.toUpperCase()}
                   </span>
                 </div>
-                <p className="mt-1 text-xs text-slate-500">{d.item.body.slice(0, 160)}…</p>
+                <div className="mt-1 flex items-center gap-2 text-xs text-slate-500">
+                  <SourceBadge source={d.item.source} />
+                  <span>{d.item.body.slice(0, 160)}…</span>
+                </div>
               </div>
             ))}
           </div>

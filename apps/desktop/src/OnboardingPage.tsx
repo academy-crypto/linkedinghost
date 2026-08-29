@@ -3,6 +3,7 @@ import { useOnboardingStore } from "./stores/onboarding";
 import { useAppStore } from "./lib/appState";
 import { generateFirstDraft } from "@ghost/content-engine";
 import { GateResult } from "./components/GateResult";
+import { SourceBadge } from "./components/SourceBadge";
 import type { ContentItem, ContentGateResult, PersonaType, Profile, StoryCategory } from "@ghost/domain";
 
 export default function OnboardingPage() {
@@ -56,7 +57,7 @@ export default function OnboardingPage() {
           number: story.number,
           categories: story.categories,
         },
-        keywords: kwProfile?.priorityKeywords ?? ["crescimento", "aprendizagem"],
+        keywords: kwProfile?.priorityKeywords ?? [],
         voice: ws.voice,
         redactionRules: [rule],
       });
@@ -95,6 +96,9 @@ export default function OnboardingPage() {
       <div className="space-y-4">
         <h2 className="text-xl font-bold">Primeiro rascunho gerado ✓</h2>
         <p className="text-sm text-slate-500">Gate: {draft.gate.status.toUpperCase()} — {draft.gate.failedReasons.length === 0 ? "passou em todos os checks" : `${draft.gate.failedReasons.length} falha(s)`}</p>
+        <div className="flex items-center gap-2">
+          <SourceBadge source={draft.item.source} />
+        </div>
         <div className="rounded border bg-white p-4 text-sm whitespace-pre-wrap">{draft.item.body}</div>
         <GateResult gate={draft.gate} />
         <button

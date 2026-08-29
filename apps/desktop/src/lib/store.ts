@@ -14,6 +14,7 @@ import type {
   Workspace,
   PersonaType,
 } from "@ghost/domain";
+import { getPersonaPreset } from "@ghost/domain";
 import { auditProfile, type GeneratedDraft } from "@ghost/content-engine";
 
 /**
@@ -122,22 +123,16 @@ export class MemoryStore implements AppStore {
       updatedAt: new Date().toISOString(),
     };
     this.workspaces.set(ws.id, ws);
-    // Keywords derivadas do público-alvo (separado por vírgulas); garante o
-    // mínimo de 2 exigido pelo gate (RF-03 / check min_keywords).
-    const fromAudience = (input.voice?.audience ?? "")
-      .split(",")
-      .map((k) => k.trim())
-      .filter((k) => k.length > 0);
-    const priorityKeywords =
-      fromAudience.length >= 2
-        ? fromAudience.slice(0, 5)
-        : [...fromAudience, "crescimento", "aprendizagem"].slice(0, 5);
+    // Keywords iniciais vêm do preset da persona (RF-07: configuração por
+    // conta, nunca derivada do texto livre de objetivos — bug T6.1.2).
+    // O utilizador pode editá-las explicitamente via T6.2.3.
+    const preset = getPersonaPreset(input.persona);
     this.keywordProfiles.set(ws.id, {
       id: crypto.randomUUID(),
       workspaceId: ws.id,
-      priorityKeywords,
-      differentiationKeywords: [],
-      preset: null,
+      priorityKeywords: [...preset.priorityKeywords],
+      differentiationKeywords: [...preset.differentiationKeywords],
+      preset: input.persona,
       isActive: true,
       createdAt: ws.createdAt,
       updatedAt: ws.updatedAt,

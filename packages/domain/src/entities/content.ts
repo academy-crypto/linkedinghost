@@ -54,7 +54,7 @@ export const ContentItemSchema = z
     cta: z.string().max(300).optional(),
     keywordsUsed: z.array(z.string()).default([]),
     storyBankItemId: z.string().uuid().nullable().default(null),
-    source: z.enum(["ai_generated", "user_written"]).default("ai_generated"),
+    source: z.enum(["ai_generated", "template_offline", "user_written"]).default("ai_generated"),
     aiRunId: z.string().uuid().nullable().default(null),
     /** Id do último ContentGateResult associado a este item. */
     lastGateResultId: z.string().uuid().nullable().default(null),

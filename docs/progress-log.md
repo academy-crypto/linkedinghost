@@ -268,7 +268,54 @@ coberta no lado nativo; o MemoryStore é apenas demo/sessão.
 
 ---
 
-## Estado final do roadmap
+## Fase 6 — Qualidade, correções e ligação ao real (revista)
+
+### Sessão 2026-08-29 (turno 7 — higiene de repositório + bugs confirmados)
+
+**Bloco 6.0 — Higiene de repositório (concluído):**
+- **T6.0.1:** git inicializado (`git init`, `core.hooksPath=.githooks`). Primeiro
+  commit `d677095` — 157 ficheiros, 0 segredos.
+- **T6.0.2 (equivalente manual):** as skills `git-guardrails-claude-code` e
+  `setup-pre-commit` vivem no repo `skills-main` (não disponível neste
+  ambiente); implementadas à mão: `.githooks/pre-push` bloqueia
+  `push --force`; `scripts/git-guardrails.ps1` bloqueia `reset --hard`,
+  `clean -f` e `branch -D` na shell (estes não disparam hooks).
+- **T6.0.3 (equivalente manual):** `.githooks/pre-commit` corre typecheck +
+  lint + testes em cada commit (espírito do setup-pre-commit, sem Husky).
+- **T6.0.4:** `.gitignore` cobre `apikey.txt`, `Application credentials_linkedin.txt`,
+  `*credentials*.txt`, `.env` e agora `mcp supbase.txt` + `ghost-profile-linkedin_v1.7z`
+  (o backup .7z contém os segredos) + `.dsh-session-extract/`. Verificado no
+  stage: nenhum ficheiro sensível entra.
+- **T6.0.5 (pendente):** push + primeira CI real — sem remote configurado;
+  precisa de decisão do utilizador (URL do repo GitHub).
+
+**Bloco 6.1 — Bugs confirmados na fonte (concluído, TDD):**
+- **T6.1.1 (descartado):** "eficinete" era texto digitado manualmente, não bug.
+- **T6.1.2:** `MemoryStore.createWorkspace` deixa de derivar `priorityKeywords`
+  do texto livre de "Objetivos" (fallback `["crescimento","aprendizagem"]`
+  removido dos 3 sítios: store, onboarding, concierge). Keywords iniciais agora
+  vêm do preset da persona (`getPersonaPreset`). Teste novo em
+  `store.test.ts` (frase sem vírgulas não vira keyword).
+- **T6.1.3:** `generateFirstDraft` monta o `body` com hook + desenvolvimento +
+  conclusão + **CTA + hashtags** (helper `buildBody`, usado também no loop de
+  correção). As 4 telas (Onboarding, Dashboard, Concierge, Calendar) renderizam
+  só `item.body`, logo o CTA/hashtags chegam finalmente ao ecrã. Teste novo.
+- **T6.1.4:** `ContentItem.source` do gerador offline passou de `"ai_generated"`
+  para `"template_offline"`; enum do domínio e check da migration atualizados.
+  Teste novo (nunca rotular-se como IA).
+- **T6.1.5:** componente `SourceBadge` — badge visível (⚙️ Gerado offline /
+  ✨ Gerado por IA / ✍️ Escrito à mão) no Onboarding, Dashboard e Concierge.
+
+**Totais:** 128 unitários (49 domain + 27 local-store + 12 content-engine +
+11 ai-gateway + 4 concierge + 7 sync + 9 linkedin + 9 desktop) + 1 E2E.
+Typecheck, lint e testes verdes localmente.
+
+**Bloco 6.2–6.4 (pendentes):** Definições/perfil (6.2), estética e UX (6.3),
+ligar ai-gateway real e publicação LinkedIn (6.4).
+
+---
+
+## Estado final do roadmap (Fases 0–5, histórico)
 
 **Fases 0–5 concluídas** (decidido pelo Luciano: a Fase 5 fecha sem billing — a
 monetização fica para uma fase futura quando houver decisão de pricing).
