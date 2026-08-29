@@ -373,8 +373,16 @@ Typecheck, lint e testes verdes localmente.
 11 ai-gateway + 4 concierge + 7 sync + 9 linkedin + 19 desktop) + 1 E2E.
 Typecheck, lint e testes verdes localmente.
 
-**Bloco 6.0.5 (pendente):** push + CI — sem remote configurado; precisa de
-decisão sobre o URL do repositório GitHub.
+**Bloco 6.0.5 — push + CI (concluído):**
+- Remote `origin` configurado → `https://github.com/academy-crypto/linkedinghost.git`.
+- `git push -u origin master` OK (branch rastreada; remote em
+  `15ac284`). Credential Manager autenticou (sem token em VITE_/env).
+- CI `.github/workflows/ci.yml` já versionado; ajustado para disparar em
+  `main` e `master` (o push local usa `master`). O GitHub Actions corre
+  typecheck+lint+test, build, E2E, pgTAP e build Tauri.
+
+**Fase 6 concluída** — blocos 6.0 → 6.4 + push/CI. Total: 138 unitários +
+1 E2E local (E2E completo na CI); typecheck, lint e testes verdes.
 
 ---
 
