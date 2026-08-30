@@ -449,14 +449,38 @@ export class ContactRepository {
   ) {}
 
   async upsert(
-    contact: Omit<Contact, "createdAt" | "updatedAt" | "priority"> & { priority?: Contact["priority"] },
+    contact: Omit<
+      Contact,
+      | "createdAt"
+      | "updatedAt"
+      | "priority"
+      | "tier"
+      | "connectionPhase"
+      | "lastDMAt"
+      | "commentActivityStartedAt"
+    > & {
+      priority?: Contact["priority"];
+      tier?: Contact["tier"];
+      connectionPhase?: Contact["connectionPhase"];
+      lastDMAt?: Contact["lastDMAt"];
+      commentActivityStartedAt?: Contact["commentActivityStartedAt"];
+    },
   ): Promise<Contact> {
     const now = new Date().toISOString();
-    const full: Contact = { priority: "standard", ...contact, createdAt: now, updatedAt: now };
+    const full: Contact = {
+      priority: "standard",
+      tier: 2,
+      connectionPhase: "observing",
+      lastDMAt: null,
+      commentActivityStartedAt: null,
+      ...contact,
+      createdAt: now,
+      updatedAt: now,
+    };
     this.db
       .prepare(
-        `INSERT INTO contacts (id, workspace_id, name, company, role, linkedin_url, email, tags_json, priority, notes, last_interaction_at, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO contacts (id, workspace_id, name, company, role, linkedin_url, email, tags_json, priority, tier, connection_phase, last_dm_at, comment_activity_started_at, notes, last_interaction_at, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET
            name = excluded.name,
            company = excluded.company,
@@ -465,6 +489,10 @@ export class ContactRepository {
            email = excluded.email,
            tags_json = excluded.tags_json,
            priority = excluded.priority,
+           tier = excluded.tier,
+           connection_phase = excluded.connection_phase,
+           last_dm_at = excluded.last_dm_at,
+           comment_activity_started_at = excluded.comment_activity_started_at,
            notes = excluded.notes,
            last_interaction_at = excluded.last_interaction_at,
            updated_at = excluded.updated_at`,
@@ -479,6 +507,10 @@ export class ContactRepository {
         full.email ? await enc(this.key, full.email) : null,
         JSON.stringify(full.tags),
         full.priority,
+        full.tier,
+        full.connectionPhase,
+        full.lastDMAt,
+        full.commentActivityStartedAt,
         full.notes ? await enc(this.key, full.notes) : null,
         full.lastInteractionAt,
         full.createdAt,
@@ -503,6 +535,12 @@ export class ContactRepository {
         email: r["email"] ? await dec(this.key, rowGet(r, "email")) : undefined,
         tags: JSON.parse(rowGet(r, "tags_json") ?? "[]") as string[],
         priority: rowGet(r, "priority") as Contact["priority"],
+        tier: Number(r["tier"] ?? 2) as Contact["tier"],
+        connectionPhase: rowGet(r, "connection_phase") as Contact["connectionPhase"],
+        lastDMAt: r["last_dm_at"] ? rowGet(r, "last_dm_at") : null,
+        commentActivityStartedAt: r["comment_activity_started_at"]
+          ? rowGet(r, "comment_activity_started_at")
+          : null,
         notes: r["notes"] ? await dec(this.key, rowGet(r, "notes")) : undefined,
         lastInteractionAt: r["last_interaction_at"] ? rowGet(r, "last_interaction_at") : null,
         createdAt: rowGet(r, "created_at"),

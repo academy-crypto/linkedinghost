@@ -83,7 +83,24 @@ export interface AppStore {
   listCalendarWeek(workspaceId: string, weekKey: string): Promise<CalendarEntry[]>;
 
   // Contacts (CRM)
-  upsertContact(contact: Omit<Contact, "createdAt" | "updatedAt" | "priority"> & { priority?: Contact["priority"] }): Promise<Contact>;
+  upsertContact(
+    contact: Omit<
+      Contact,
+      | "createdAt"
+      | "updatedAt"
+      | "priority"
+      | "tier"
+      | "connectionPhase"
+      | "lastDMAt"
+      | "commentActivityStartedAt"
+    > & {
+      priority?: Contact["priority"];
+      tier?: Contact["tier"];
+      connectionPhase?: Contact["connectionPhase"];
+      lastDMAt?: Contact["lastDMAt"];
+      commentActivityStartedAt?: Contact["commentActivityStartedAt"];
+    },
+  ): Promise<Contact>;
   listContacts(workspaceId: string): Promise<Contact[]>;
   removeContact(id: string): Promise<void>;
 
@@ -390,9 +407,35 @@ export class MemoryStore implements AppStore {
       .sort((a, b) => a.scheduledFor.localeCompare(b.scheduledFor));
   }
 
-  async upsertContact(contact: Omit<Contact, "createdAt" | "updatedAt" | "priority"> & { priority?: Contact["priority"] }): Promise<Contact> {
+  async upsertContact(
+    contact: Omit<
+      Contact,
+      | "createdAt"
+      | "updatedAt"
+      | "priority"
+      | "tier"
+      | "connectionPhase"
+      | "lastDMAt"
+      | "commentActivityStartedAt"
+    > & {
+      priority?: Contact["priority"];
+      tier?: Contact["tier"];
+      connectionPhase?: Contact["connectionPhase"];
+      lastDMAt?: Contact["lastDMAt"];
+      commentActivityStartedAt?: Contact["commentActivityStartedAt"];
+    },
+  ): Promise<Contact> {
     const now = new Date().toISOString();
-    const full: Contact = { priority: "standard", ...contact, createdAt: now, updatedAt: now };
+    const full: Contact = {
+      priority: "standard",
+      tier: 2,
+      connectionPhase: "observing",
+      lastDMAt: null,
+      commentActivityStartedAt: null,
+      ...contact,
+      createdAt: now,
+      updatedAt: now,
+    };
     this.contacts.set(full.id, full);
     return full;
   }

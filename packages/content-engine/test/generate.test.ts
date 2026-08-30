@@ -73,6 +73,42 @@ describe("generateFirstDraft", () => {
     expect(result.item.structure?.hook.trim().endsWith("?")).toBe(true);
   });
 
+  it("gera hook polarizante quando voice.preferredHook=polarizing_statement (RF-2.1)", () => {
+    const result = generateFirstDraft({
+      workspaceId: "22222222-2222-4222-8222-222222222222",
+      story: {
+        title: "O que separa bons líderes",
+        context: "No setor hoteleiro de luxo em Angola",
+        fact: "a maioria ainda ignora os dados de retenção",
+        categories: ["vision"],
+      },
+      keywords: ["liderança", "retenção"],
+      voice: { ...voice, preferredHook: "polarizing_statement" },
+      redactionRules: [],
+    });
+
+    expect(result.item.structure?.hook).toContain("A maioria ainda");
+    expect(result.gateResult.status).toBe("approved");
+  });
+
+  it("CTA corrigido não usa «o que achas» (RF-2.3)", () => {
+    const result = generateFirstDraft({
+      workspaceId: "22222222-2222-4222-8222-222222222222",
+      story: {
+        title: "CTA limpo",
+        context: "Contexto offline",
+        fact: "facto determinístico",
+        categories: ["learning"],
+      },
+      keywords: ["liderança", "equipas"],
+      voice,
+      redactionRules: [],
+    });
+
+    expect(result.item.cta?.toLowerCase()).not.toContain("o que achas");
+    expect(result.item.cta?.toLowerCase()).not.toContain("o que acha");
+  });
+
   it("marca a origem como template_offline, não ai_generated (T6.1.4)", () => {
     const result = generateFirstDraft({
       workspaceId: "22222222-2222-4222-8222-222222222222",

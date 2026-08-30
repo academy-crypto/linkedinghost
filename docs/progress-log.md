@@ -591,3 +591,43 @@ aparece em posts publicados) não era testável.
   bloqueia sem confirmação mesmo em demo).
 - Totais: desktop 34→36; suite global **198 unitários**; typecheck/lint/build
   verdes.
+
+### Sessão PRD v1.2 — Fase A (fundação do motor de skills)
+
+**Contexto:** os 16 ficheiros `SKILL_REFERENCE/` foram analisados (4 blocos:
+ghostwriting, analytics, networking/interview, perfil/compliance/orquestração).
+Síntese consolidada em `docs/PRD-Motor-Ghost-Profile-v1.2.md` (28 correções face
+à v1.1) + `docs/plano-implementacao-motor-ghost.md` (4 fases). Fase A delegada
+a 2 subagentes paralelos + integração A3.
+
+**Fase A entregue (TDD, um teste por critério):**
+
+- **A1/A2 — writing module** (`packages/domain/src/writing/`): `rules.ts`
+  (BANNED_WORDS 17, BANNED_TRANSITIONS 9, BANNED_PUNCTUATION 3, isTitleCase,
+  re-export FORBIDDEN_CLICHES sem duplicar), `validate.ts`
+  (`validateWriting(text, outputType)` pura com posição+blocking). Barrel +
+  export no index do domain.
+- **A5 — referência ao empregador no gate**: `GateInput` +
+  `employerReferenceLevel`/`blockedEmployerNames`; novo check bloqueante
+  `no_employer_reference`; `GATE_VERSION` 0.1.0→0.2.0 (8 checks).
+- **A6 — hooks 5 categorias + CTA corrigido**: `polarizing_statement` em
+  `HOOK_STRUCTURES`/`detectHookStructure` (+ `preferredHook` enum estendido);
+  `isCtaSpecific` rejeita "o que achas"/"o que acha" mesmo com `?` (P3);
+  `generate.ts` com pickHookStructure/buildHook/buildCta para polarizing;
+  mensagens de maturidade atualizadas ("polarização").
+- **A4 — Contact extension (RF-4.1)**: `tier` (1|2|3), `connectionPhase`
+  (observing→relationship), `lastDMAt`, `commentActivityStartedAt`,
+  `linkedinSsiRelevance`; `SCHEMA_VERSION` 4→5 com migração incremental
+  idempotente (ALTER TABLE + catch duplicate column); ContactRepository
+  estendido; MemoryStore com defaults; migration Supabase
+  `20260830143654_contact_tier_phase.sql` + RLS testado (+7 asserts pgTAP,
+  plan 20→27).
+- **A3 — DraftEditor (RF-1.3)**: `apps/desktop/src/components/DraftEditor.tsx`
+  (validação em tempo real com debounce, sublinha o trecho problemático) +
+  `lib/draftValidation.ts` (lógica pura testável) + ligação ao DashboardPage
+  (botão Editar com modo de edição).
+- Decisões: `employerReferenceLevel` opcional (default 2, não quebra callers);
+  `vitest.config.ts` inclui `src/**/*.test.ts`; count 7→8 no teste de
+  local-store (8º check); `"não é sobre"` movido para marcadores polarizantes.
+- Totais: domain 115→116 + content-engine + desktop; **suite global 246
+  unitários**; typecheck/lint/build verdes; dev server reiniciado.

@@ -3,6 +3,7 @@ import { useAppStore } from "./lib/appState";
 import { runSync } from "./lib/syncService";
 import { GateResult } from "./components/GateResult";
 import { SourceBadge } from "./components/SourceBadge";
+import { DraftEditor } from "./components/DraftEditor";
 import { Card, CardHeader, Button, EmptyState, LoadingState, PageHeader, StatusBadge } from "./components/ui";
 import { PublishDialog } from "./components/PublishDialog";
 import type { ContentItem, PostEngagement } from "@ghost/domain";
@@ -13,6 +14,7 @@ export default function DashboardPage() {
   const [syncing, setSyncing] = useState(false);
   const [loading, setLoading] = useState(true);
   const [showPublish, setShowPublish] = useState(false);
+  const [editingDraft, setEditingDraft] = useState(false);
   const [engagements, setEngagements] = useState<PostEngagement[]>([]);
   const [engagementInputs, setEngagementInputs] = useState<Record<string, { likes: string; comments: string }>>({});
 
@@ -118,12 +120,29 @@ export default function DashboardPage() {
         <Card>
           <CardHeader>Último rascunho</CardHeader>
           <div className="mb-2"><SourceBadge source={draft.item.source} /></div>
-          <div className="mb-2 whitespace-pre-wrap rounded bg-slate-50 p-3 text-sm">{draft.item.body}</div>
-          <GateResult gate={draft.gate} />
-          <div className="mt-3 flex gap-2">
-            <Button variant="cta" onClick={() => setShowPublish(true)} aria-label="Aprovar e publicar rascunho">Publicar</Button>
-            <Button variant="outline" aria-label="Editar rascunho">Editar</Button>
-          </div>
+          {editingDraft ? (
+            <>
+              <DraftEditor
+                initialText={draft.item.body}
+                outputType="post"
+                label="Editar rascunho"
+                readOnly={false}
+              />
+              <div className="mt-3 flex gap-2">
+                <Button variant="cta" onClick={() => setShowPublish(true)} aria-label="Aprovar e publicar rascunho">Publicar</Button>
+                <Button variant="outline" onClick={() => setEditingDraft(false)} aria-label="Voltar a visualização">Cancelar</Button>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="mb-2 whitespace-pre-wrap rounded bg-slate-50 p-3 text-sm">{draft.item.body}</div>
+              <GateResult gate={draft.gate} />
+              <div className="mt-3 flex gap-2">
+                <Button variant="cta" onClick={() => setShowPublish(true)} aria-label="Aprovar e publicar rascunho">Publicar</Button>
+                <Button variant="outline" onClick={() => setEditingDraft(true)} aria-label="Editar rascunho">Editar</Button>
+              </div>
+            </>
+          )}
         </Card>
       )}
 

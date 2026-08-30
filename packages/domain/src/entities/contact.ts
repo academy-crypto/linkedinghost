@@ -8,6 +8,26 @@ export const ContactPrioritySchema = z.enum(["standard", "high", "critical"]);
 export type ContactPriority = z.infer<typeof ContactPrioritySchema>;
 
 /**
+ * Tier do contacto (RF-4.1) — nível de profundidade da relação.
+ * 1 = novo/descoberto, 2 = ativo, 3 = prioridade máxima (relação forte).
+ */
+export const ContactTierSchema = z.union([z.literal(1), z.literal(2), z.literal(3)]);
+export type ContactTier = z.infer<typeof ContactTierSchema>;
+
+/**
+ * Fase do ciclo de relação no LinkedIn (RF-4.1):
+ * observing → commenting → connect_requested → connected → relationship.
+ */
+export const ContactConnectionPhaseSchema = z.enum([
+  "observing",
+  "commenting",
+  "connect_requested",
+  "connected",
+  "relationship",
+]);
+export type ContactConnectionPhase = z.infer<typeof ContactConnectionPhaseSchema>;
+
+/**
  * Contacto do CRM de contactos (PRD P1).
  * Networking de alto nível: guarda contexto da relação para personalizar follow-up.
  */
@@ -21,6 +41,12 @@ export const ContactSchema = z.object({
   email: z.string().email().optional(),
   tags: z.array(z.string().max(60)).default([]),
   priority: ContactPrioritySchema.default("standard"),
+  // RF-4.1 — extensão do Contact (motor ghost de gestão de contactos).
+  tier: ContactTierSchema.default(2),
+  connectionPhase: ContactConnectionPhaseSchema.default("observing"),
+  lastDMAt: z.string().datetime().nullable().default(null),
+  commentActivityStartedAt: z.string().datetime().nullable().default(null),
+  linkedinSsiRelevance: z.number().min(0).max(100).optional(),
   notes: z.string().max(5000).optional(),
   lastInteractionAt: z.string().datetime().nullable().default(null),
   createdAt: z.string().datetime(),

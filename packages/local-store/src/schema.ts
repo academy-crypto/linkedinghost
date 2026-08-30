@@ -8,7 +8,7 @@
  * schema via rusqlite (mesmo DDL) quando houver Rust na build.
  */
 
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 
 export const SCHEMA_DDL = `
 CREATE TABLE IF NOT EXISTS meta (
@@ -131,6 +131,11 @@ CREATE TABLE IF NOT EXISTS contacts (
   tags_json TEXT NOT NULL DEFAULT '[]',
   priority TEXT NOT NULL DEFAULT 'standard'
     CHECK (priority IN ('standard', 'high', 'critical')),
+  -- RF-4.1 — extensão do Contact (motor ghost).
+  tier INTEGER NOT NULL DEFAULT 2,
+  connection_phase TEXT NOT NULL DEFAULT 'observing',
+  last_dm_at TEXT,
+  comment_activity_started_at TEXT,
   notes TEXT,                       -- [cifrada]
   last_interaction_at TEXT,
   created_at TEXT NOT NULL,
@@ -196,9 +201,34 @@ CREATE INDEX IF NOT EXISTS idx_engagement_ws ON post_engagements(workspace_id);
 CREATE INDEX IF NOT EXISTS idx_engagement_item ON post_engagements(content_item_id);
 `;
 
+/**
+ * Migrações incrementais para bases criadas com versões anteriores.
+ * O DDL usa CREATE TABLE IF NOT EXISTS, que NÃO altera tabelas existentes,
+ * por isso as colunas novas são adicionadas via ALTER TABLE.
+ *
+ * Cada bloco é idempotente: se a coluna já existir, o SQLite lança
+ * "duplicate column name" e o erro é ignorado. Numa base nova as colunas já
+ * vêm no CREATE TABLE, pelo que o ALTER TABLE é inócuo.
+ */
+const CONTACT_V5_MIGRATIONS: string[] = [
+  `ALTER TABLE contacts ADD COLUMN tier INTEGER NOT NULL DEFAULT 2`,
+  `ALTER TABLE contacts ADD COLUMN connection_phase TEXT NOT NULL DEFAULT 'observing'`,
+  `ALTER TABLE contacts ADD COLUMN last_dm_at TEXT`,
+  `ALTER TABLE contacts ADD COLUMN comment_activity_started_at TEXT`,
+];
+
 /** Aplica o schema e regista a versão. Chamado na abertura da base de dados. */
 export function applySchema(exec: (sql: string) => void): void {
   exec(SCHEMA_DDL);
+  for (const migration of CONTACT_V5_MIGRATIONS) {
+    try {
+      exec(migration);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      // Coluna já presente (base nova ou migração reaplicada) → inócuo.
+      if (!/duplicate column name/i.test(message)) throw err;
+    }
+  }
   exec(
     `INSERT INTO meta (key, value) VALUES ('schema_version', '${SCHEMA_VERSION}') ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
   );

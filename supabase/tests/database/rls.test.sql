@@ -8,7 +8,7 @@
 
 begin;
 
-select plan(20);
+select plan(27);
 
 truncate auth.users cascade;
 truncate public.workspaces cascade;
@@ -311,6 +311,76 @@ select is(
   4,
   'post_engagements tem 4 políticas RLS (select/insert/update/delete)'
 );
+
+-- ------------------------------------------------------------
+-- 21) RF-4.1: contacts tem as colunas novas (tier, fase, DM, comentários).
+-- ------------------------------------------------------------
+select is(
+  (select count(*)::int
+   from information_schema.columns
+   where table_schema = 'public'
+     and table_name = 'contacts'
+     and column_name in (
+       'tier', 'connection_phase', 'last_dm_at', 'comment_activity_started_at'
+     )),
+  4,
+  'contacts tem as 4 colunas novas do RF-4.1'
+);
+
+-- ------------------------------------------------------------
+-- 22) RF-4.1: defaults de tier=2 e connection_phase=observing.
+-- (Ana Martins foi inserida sem estes campos no teste 9.)
+-- ------------------------------------------------------------
+select tests.authenticate_as('alice@example.com');
+select is(
+  (select tier from public.contacts where name = 'Ana Martins'),
+  2,
+  'contact tier default é 2'
+);
+select is(
+  (select connection_phase from public.contacts where name = 'Ana Martins'),
+  'observing',
+  'contact connection_phase default é observing'
+);
+select tests.clear_authentication();
+
+-- ------------------------------------------------------------
+-- 23) RF-4.1: alice atualiza e lê os novos campos do contacto (positivo).
+-- ------------------------------------------------------------
+select tests.authenticate_as('alice@example.com');
+update public.contacts
+set tier = 1,
+    connection_phase = 'relationship',
+    last_dm_at = now(),
+    comment_activity_started_at = now()
+where name = 'Ana Martins';
+select is(
+  (select tier from public.contacts where name = 'Ana Martins'),
+  1,
+  'positivo: alice lê o tier atualizado do contacto'
+);
+select is(
+  (select connection_phase from public.contacts where name = 'Ana Martins'),
+  'relationship',
+  'positivo: alice lê a connection_phase atualizada do contacto'
+);
+select is(
+  (select last_dm_at is not null from public.contacts where name = 'Ana Martins'),
+  true,
+  'positivo: alice lê o last_dm_at do contacto'
+);
+select tests.clear_authentication();
+
+-- ------------------------------------------------------------
+-- 24) RF-4.1: bob NÃO vê o contacto de alice (RLS continua a filtrar).
+-- ------------------------------------------------------------
+select tests.authenticate_as('bob@example.com');
+select is(
+  (select count(*)::int from public.contacts where connection_phase = 'relationship'),
+  0,
+  'negativo: bob não vê o contacto de alice com os novos campos'
+);
+select tests.clear_authentication();
 
 select * from finish();
 rollback;

@@ -42,7 +42,7 @@ export const VoiceConfigSchema = z.object({
    * Estilo de abertura preferido (uma das quatro estruturas de hook do gate).
    * null = sem preferência, o motor escolhe.
    */
-  preferredHook: z.enum(["contradiction", "number_result", "story_open", "question_challenge"]).nullable().default(null),
+  preferredHook: z.enum(["contradiction", "number_result", "story_open", "question_challenge", "polarizing_statement"]).nullable().default(null),
   /** Tópicos a evitar por política da conta. */
   offLimitsTopics: z.array(z.string()).default([]),
 });

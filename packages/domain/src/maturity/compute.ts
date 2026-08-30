@@ -196,7 +196,7 @@ export function computeMaturity(input: MaturityInput): MaturityResult {
   checks.push(
     hookTypes.size >= 3
       ? pass("hook_diversity_3_of_4", `Usa ${hookTypes.size} tipos de abertura diferentes.`)
-      : fail("hook_diversity_3_of_4", "Usa pelo menos 3 tipos de abertura (número, história, pergunta, contradição)."),
+      : fail("hook_diversity_3_of_4", "Usa pelo menos 3 tipos de abertura (número, história, pergunta, contradição ou polarização)."),
   );
 
   // format_diversity_2_types: ≥2 formatos distintos.
@@ -290,7 +290,7 @@ const RECOMMENDATIONS: Record<MaturityCriterionKey, { action: string; ctaHref: s
   voice_configured: { action: "Define o tom de voz e o público-alvo nas Definições.", ctaHref: "/settings" },
   audit_completeness_70: { action: "Corre uma nova auditoria do perfil para atingir 70 pontos.", ctaHref: "/dashboard" },
   cadence_met_6_weeks: { action: "Publica com regularidade nas próximas semanas (alvo por volume de conta).", ctaHref: "/calendar" },
-  hook_diversity_3_of_4: { action: "Usa aberturas diferentes nos próximos posts (número, história, pergunta, contradição).", ctaHref: "/calendar" },
+  hook_diversity_3_of_4: { action: "Usa aberturas diferentes nos próximos posts (número, história, pergunta, contradição ou polarização).", ctaHref: "/calendar" },
   format_diversity_2_types: { action: "Publica em pelo menos 2 formatos (post, artigo ou carrossel).", ctaHref: "/calendar" },
   stories_used_recently: { action: "Usa uma história do teu banco no próximo post.", ctaHref: "/stories" },
   high_priority_contact_active: { action: "Regista uma interação recente com um contacto de prioridade alta.", ctaHref: "/contacts" },

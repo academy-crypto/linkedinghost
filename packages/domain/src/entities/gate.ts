@@ -4,13 +4,14 @@ import { z } from "zod";
  * Check do gate de validação. Cada item da checklist produz um GateCheck.
  */
 export const GateCheckKeySchema = z.enum([
-  "hook_present", // hook nas duas primeiras linhas, numa das quatro estruturas
+  "hook_present", // hook nas duas primeiras linhas, numa das cinco estruturas
   "three_acts", // narrativa em três atos (hook/desenvolvimento/conclusão)
   "min_keywords", // mínimo de 2 keywords do KeywordProfile
   "cta_specific", // CTA como pergunta específica
   "max_hashtags", // máximo de 5 hashtags
   "no_redaction_terms", // ausência de qualquer termo de RedactionRule
   "no_forbidden_cliches", // ausência dos clichês da lista de voz
+  "no_employer_reference", // ausência de referência ao empregador (RF-5.1)
 ]);
 export type GateCheckKey = z.infer<typeof GateCheckKeySchema>;
 

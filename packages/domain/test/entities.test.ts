@@ -360,6 +360,77 @@ describe("ContactSchema — prioridade (Escala Ghost)", () => {
   });
 });
 
+describe("ContactSchema — extensão RF-4.1 (tier, connectionPhase, DM, SSI)", () => {
+  const valid = {
+    id: UUID,
+    workspaceId: UUID,
+    name: "Diretora de Marketing",
+    company: "Exemplo Lda",
+    tags: ["board"],
+    lastInteractionAt: DATE,
+    createdAt: DATE,
+    updatedAt: DATE,
+  };
+
+  it("aplica defaults de tier=2 e connectionPhase=observing quando omissos", () => {
+    const parsed = ContactSchema.parse(valid);
+    expect(parsed.tier).toBe(2);
+    expect(parsed.connectionPhase).toBe("observing");
+    expect(parsed.lastDMAt).toBeNull();
+    expect(parsed.commentActivityStartedAt).toBeNull();
+    expect(parsed.linkedinSsiRelevance).toBeUndefined();
+  });
+
+  it("aceita tier 1, 2 e 3", () => {
+    expect(ContactSchema.parse({ ...valid, tier: 1 }).tier).toBe(1);
+    expect(ContactSchema.parse({ ...valid, tier: 2 }).tier).toBe(2);
+    expect(ContactSchema.parse({ ...valid, tier: 3 }).tier).toBe(3);
+  });
+
+  it("rejeita tier inválido (fora de 1..3)", () => {
+    expect(() => ContactSchema.parse({ ...valid, tier: 0 })).toThrow();
+    expect(() => ContactSchema.parse({ ...valid, tier: 4 })).toThrow();
+    expect(() => ContactSchema.parse({ ...valid, tier: "2" })).toThrow();
+  });
+
+  it("rejeita connectionPhase inválido", () => {
+    expect(() => ContactSchema.parse({ ...valid, connectionPhase: "ghosted" })).toThrow();
+  });
+
+  it("aceita todos os connectionPhase válidos", () => {
+    const phases = ["observing", "commenting", "connect_requested", "connected", "relationship"];
+    for (const phase of phases) {
+      expect(ContactSchema.parse({ ...valid, connectionPhase: phase }).connectionPhase).toBe(phase);
+    }
+  });
+
+  it("aceita lastDMAt e commentActivityStartedAt como datas ISO", () => {
+    const parsed = ContactSchema.parse({
+      ...valid,
+      lastDMAt: DATE,
+      commentActivityStartedAt: DATE,
+    });
+    expect(parsed.lastDMAt).toBe(DATE);
+    expect(parsed.commentActivityStartedAt).toBe(DATE);
+  });
+
+  it("rejeita datas inválidas em lastDMAt/commentActivityStartedAt", () => {
+    expect(() => ContactSchema.parse({ ...valid, lastDMAt: "ontem" })).toThrow();
+    expect(() => ContactSchema.parse({ ...valid, commentActivityStartedAt: "2026-13-99" })).toThrow();
+  });
+
+  it("aceita linkedinSsiRelevance opcional entre 0 e 100", () => {
+    expect(ContactSchema.parse({ ...valid, linkedinSsiRelevance: 0 }).linkedinSsiRelevance).toBe(0);
+    expect(ContactSchema.parse({ ...valid, linkedinSsiRelevance: 100 }).linkedinSsiRelevance).toBe(100);
+    expect(ContactSchema.parse({ ...valid, linkedinSsiRelevance: 62 }).linkedinSsiRelevance).toBe(62);
+  });
+
+  it("rejeita linkedinSsiRelevance fora de 0..100", () => {
+    expect(() => ContactSchema.parse({ ...valid, linkedinSsiRelevance: -1 })).toThrow();
+    expect(() => ContactSchema.parse({ ...valid, linkedinSsiRelevance: 101 })).toThrow();
+  });
+});
+
 describe("MaturitySnapshotSchema (Escala Ghost)", () => {
   it("aceita um snapshot de maturidade válido", () => {
     expect(

@@ -1,14 +1,16 @@
 /**
- * As quatro estruturas de hook que o gate reconhece (PLR secção 3:
- * "hook nas duas primeiras linhas numa das quatro estruturas definidas").
- * O motor de geração deve produzir hooks que encaixem numa destas formas;
- * o gate valida com heurísticas textuais simples (MVP determinístico).
+ * As cinco estruturas de hook que o gate reconhece (PRD secção 7.2:
+ * contradição chocante, número + promessa, afirmação polarizante, pergunta
+ * que corta, abertura de história). O motor de geração deve produzir hooks
+ * que encaixem numa destas formas; o gate valida com heurísticas textuais
+ * simples (MVP determinístico).
  */
 export const HOOK_STRUCTURES = [
   "contradiction", // contrário ao esperado: "Achava que X? Na verdade..."
   "number_result", // número + resultado: "Este número mudou a minha semana: ..."
   "story_open", // abre no meio da história: "Há três meses estava numa sala..."
   "question_challenge", // pergunta que desafia uma crença
+  "polarizing_statement", // afirmação polarizante: "A maioria ainda acha que..."
 ] as const;
 
 export type HookStructure = (typeof HOOK_STRUCTURES)[number];
@@ -24,7 +26,6 @@ const CONTRADICTION_MARKERS = [
   "engano",
   "ao contrário do que",
   "spoiler",
-  "não é sobre",
   "não é o que",
   "errado",
   "acontece que",
@@ -90,6 +91,16 @@ const QUESTION_WORDS = [
   "onde",
 ];
 
+/** Marcadores de afirmação polarizante — estrutura "polarizing_statement". */
+const POLARIZING_MARKERS = [
+  "a maioria ainda",
+  "muitos acreditam",
+  "a maioria dos",
+  "não é sobre",
+  "pensam que",
+  "acham que",
+];
+
 /** Parte um texto no máximo em duas linhas (para avaliar só o hook). */
 export function firstTwoLines(text: string): string {
   const lines = text
@@ -123,6 +134,11 @@ export function detectHookStructure(text: string): HookStructure | null {
   // 4. story_open — marcadores de narrativa.
   if (STORY_OPEN_MARKERS.some((m) => hook.includes(m))) {
     return "story_open";
+  }
+
+  // 5. polarizing_statement — afirmação polarizante.
+  if (POLARIZING_MARKERS.some((m) => hook.includes(m))) {
+    return "polarizing_statement";
   }
 
   return null;

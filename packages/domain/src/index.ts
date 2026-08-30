@@ -18,3 +18,4 @@ export * from "./entities/engagement.js";
 export * from "./personas.js";
 export * from "./gate/index.js";
 export * from "./maturity/index.js";
+export * from "./writing/index.js";

@@ -133,6 +133,27 @@ describe("computeMaturity — um teste por critério (check individual falha iso
     expect(check?.passed).toBe(false);
   });
 
+  it("hook_diversity_3_of_4 passa com 5 tipos de abertura (5 estruturas)", () => {
+    const five = [
+      ...PUBLISHED,
+      {
+        type: "post" as const,
+        body: "A maioria ainda acha que escala é só contratação.",
+        publishedAt: "2026-06-29T00:00:00.000Z",
+      },
+      {
+        type: "post" as const,
+        body: "Porque é que a maioria das equipas falha na passagem à escala?",
+        publishedAt: "2026-06-30T00:00:00.000Z",
+      },
+    ];
+    const result = computeMaturity(baseInput({ recentPublishedContent: five }));
+    expect(result.metrics!.hookTypesCount).toBe(5);
+    const check = result.checks.find((c) => c.key === "hook_diversity_3_of_4");
+    expect(check?.passed).toBe(true);
+    expect(check?.message).toContain("5 tipos");
+  });
+
   it("format_diversity_2_types falha com um único formato", () => {
     const onlyPost = PUBLISHED.map((c) => ({ ...c, type: "post" as const }));
     const result = computeMaturity(baseInput({ recentPublishedContent: onlyPost }));

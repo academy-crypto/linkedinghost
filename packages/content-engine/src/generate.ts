@@ -42,6 +42,7 @@ function pickHookStructure(voice: VoiceConfig, categories: StoryCategory[]): Hoo
   if (categories.includes("win")) return "number_result";
   if (categories.includes("learning") || categories.includes("failure")) return "story_open";
   if (categories.includes("team") || categories.includes("decision")) return "question_challenge";
+  if (categories.includes("vision") || categories.includes("brand")) return "polarizing_statement";
   return "contradiction";
 }
 
@@ -63,12 +64,17 @@ function buildHook(
       return `Há algum tempo estava ${story.context.trim().replace(/\.$/, "")} — e foi aí que percebi ${topic}.`;
     case "question_challenge":
       return `Porque é que tanta gente ainda ignora ${topic}?`;
+    case "polarizing_statement":
+      return `A maioria ainda pensa que ${topic} é só intuição — mas o dado mostra o contrário.`;
   }
 }
 
 /** Constrói o CTA (pergunta específica — check do gate). */
 function buildCta(categories: StoryCategory[]): string {
-  if (categories.includes("win") || categories.includes("vision")) {
+  if (categories.includes("vision") || categories.includes("brand")) {
+    return "Concordas? Ou discordas? O que mudarias na tua estratégia?";
+  }
+  if (categories.includes("win")) {
     return "Concordas? O que mudarias na tua abordagem depois de ler isto?";
   }
   if (categories.includes("learning") || categories.includes("failure")) {

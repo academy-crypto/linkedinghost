@@ -279,6 +279,58 @@ describe("MemoryStore", () => {
     expect(list[0]!.priority).toBe("critical");
   });
 
+  it("aplica defaults RF-4.1 (tier=2, observing, DM null) quando omissos no upsertContact", async () => {
+    const store = new MemoryStore();
+    const ws = await store.createWorkspace({ name: "Conta RF41", persona: "P4" });
+    const c = await store.upsertContact({
+      id: crypto.randomUUID(),
+      workspaceId: ws.id,
+      name: "Diretora de Marketing",
+      tags: [],
+      lastInteractionAt: null,
+    });
+    expect(c.tier).toBe(2);
+    expect(c.connectionPhase).toBe("observing");
+    expect(c.lastDMAt).toBeNull();
+    expect(c.commentActivityStartedAt).toBeNull();
+
+    const list = await store.listContacts(ws.id);
+    expect(list[0]!.tier).toBe(2);
+    expect(list[0]!.connectionPhase).toBe("observing");
+    expect(list[0]!.lastDMAt).toBeNull();
+    expect(list[0]!.commentActivityStartedAt).toBeNull();
+  });
+
+  it("aceita valores explícitos RF-4.1 no upsertContact", async () => {
+    const store = new MemoryStore();
+    const ws = await store.createWorkspace({ name: "Conta RF41-expl", persona: "P4" });
+    const lastDMAt = new Date("2026-08-20T10:00:00.000Z").toISOString();
+    const startedAt = new Date("2026-08-01T09:00:00.000Z").toISOString();
+    const c = await store.upsertContact({
+      id: crypto.randomUUID(),
+      workspaceId: ws.id,
+      name: "CTO Partner",
+      tags: ["decisor"],
+      tier: 1,
+      connectionPhase: "connect_requested",
+      lastDMAt,
+      commentActivityStartedAt: startedAt,
+      linkedinSsiRelevance: 88,
+      lastInteractionAt: null,
+    });
+    expect(c.tier).toBe(1);
+    expect(c.connectionPhase).toBe("connect_requested");
+    expect(c.lastDMAt).toBe(lastDMAt);
+    expect(c.commentActivityStartedAt).toBe(startedAt);
+    expect(c.linkedinSsiRelevance).toBe(88);
+
+    const list = await store.listContacts(ws.id);
+    expect(list[0]!.tier).toBe(1);
+    expect(list[0]!.connectionPhase).toBe("connect_requested");
+    expect(list[0]!.lastDMAt).toBe(lastDMAt);
+    expect(list[0]!.linkedinSsiRelevance).toBe(88);
+  });
+
   it("grava novo snapshot quando o nível sobe (política: nível mudou)", async () => {
     const store = new MemoryStore();
     const ws = await store.createWorkspace({
