@@ -570,3 +570,24 @@ snapshots — a infra já grava, falta o ecrã de evolução".
   mais recente), atualizado a cada recálculo.
 - Totais: domain 83→85; suite global **195 unitários**; typecheck/lint/build
   verdes.
+
+### Sessão v0.3 — simulação de publicação no demo (commit pendente)
+
+**Problema reportado pelo Luciano:** ao tentar publicar no demo, o fluxo
+parava em "Modo de demonstração: nada foi publicado" — sem OAuth LinkedIn era
+impossível chegar ao estado `published`, logo o engagement manual (que só
+aparece em posts publicados) não era testável.
+
+**Decisão:** simular publicação localmente no demo (etiqueta clara "simulado").
+
+- `publishToLinkedIn` sem token devolve `success: true` + `demo: true` +
+  `id: "demo-<itemId>"` (nunca fabrica sucesso de API; a chamada à API só
+  acontece com token real).
+- `PublishDialog`: em demo mostra "🧪 Publicado em modo de demonstração
+  (simulado localmente — nada enviado à API)" e chama `onPublished`.
+- `updateContentStatus` passa a registar `publishedAt` ao publicar (a cadência
+  da maturidade usa esse campo); DashboardPage atualiza a lista imediatamente.
+- Testes: `publishService.test.ts` (2 novos — demo simula com id demo; RF-05
+  bloqueia sem confirmação mesmo em demo).
+- Totais: desktop 34→36; suite global **198 unitários**; typecheck/lint/build
+  verdes.

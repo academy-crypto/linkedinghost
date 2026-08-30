@@ -365,7 +365,14 @@ export class MemoryStore implements AppStore {
   async updateContentStatus(id: string, status: ContentStatus): Promise<ContentItem> {
     const item = this.contents.get(id);
     if (!item) throw new Error(`conteúdo não encontrado: ${id}`);
-    const updated: ContentItem = { ...item, status, updatedAt: new Date().toISOString() };
+    const now = new Date().toISOString();
+    const updated: ContentItem = {
+      ...item,
+      status,
+      // Ao publicar, regista publishedAt (a cadência da maturidade usa este campo).
+      publishedAt: status === "published" ? (item.publishedAt ?? now) : item.publishedAt,
+      updatedAt: now,
+    };
     this.contents.set(id, updated);
     return updated;
   }

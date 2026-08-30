@@ -134,7 +134,9 @@ export default function DashboardPage() {
           authorUrn={undefined}
           onClose={() => setShowPublish(false)}
           onPublished={(_id) => {
-            appState.store.updateContentStatus(draft.item.id, "published");
+            appState.store.updateContentStatus(draft.item.id, "published").then((updated) => {
+              setItems((prev) => prev.map((i) => (i.id === updated.id ? updated : i)));
+            });
             setShowPublish(false);
           }}
         />

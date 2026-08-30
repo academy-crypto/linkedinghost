@@ -37,7 +37,11 @@ export function PublishDialog({
     setError(null);
     try {
       const res = await publishToLinkedIn(item, true, token, authorUrn);
-      if (res.success) {
+      if (res.success && res.demo) {
+        // Demo: simula localmente para permitir testar o fluxo (v0.3).
+        onPublished(item.id);
+        setResult("🧪 Publicado em modo de demonstração (simulado localmente — nada enviado à API). O post ficou marcado como publicado para testares o fluxo.");
+      } else if (res.success) {
         setResult("✅ Publicado no LinkedIn com sucesso!");
         onPublished(res.id!);
       } else if (res.demo) {

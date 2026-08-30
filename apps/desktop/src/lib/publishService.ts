@@ -39,10 +39,11 @@ export async function publishToLinkedIn(
 
   if (!token) {
     return {
-      success: false,
+      success: true,
       demo: true,
       preview: item.body,
-      error: "LinkedIn não ligado — modo de demonstração (nada foi publicado).",
+      id: `demo-${item.id}`,
+      error: "Simulado em modo de demonstração (nada enviado à API).",
     };
   }
 
