@@ -11,7 +11,9 @@ export * from "./entities/contact.js";
 export * from "./entities/ai.js";
 export * from "./entities/integration.js";
 export * from "./entities/subscription.js";
+export * from "./entities/maturity.js";
 
 // Regras puras e configuração
 export * from "./personas.js";
 export * from "./gate/index.js";
+export * from "./maturity/index.js";

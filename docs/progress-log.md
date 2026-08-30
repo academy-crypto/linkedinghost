@@ -406,3 +406,114 @@ Entregas por fase:
 
 **Totais finais:** 126 unitários + 1 E2E; 8 pacotes com typecheck/lint/build
 verdes; threat-model e este log atualizados a cada fase.
+
+---
+
+## Fase 7 — Escala Ghost (roadmap de maturidade)
+
+### Sessão 2026-09-XX (turno pós-review)
+
+**Origem:** code-review (eixos Standards + Spec) da
+`docs/ghost-profile-linkedin-roadmap-maturidade-spec.md` (v0.1 → v0.2), ancorado
+na lacuna 4 do mapa competitivo ("Jornada completa: de perfil vazio até
+autoridade e potencial Top Voice"). Correções confirmadas no código antes de
+escrever (Contact sem prioridade, CalendarEntry sem publishedAt, StoryBankItem
+sem log mensal de uso, `ContentItem.type`/`publishedAt` existentes,
+`detectHookStructure` existente, RLS é Supabase não SQLite).
+
+**Tarefas concluídas (F7.1 → F7.4):**
+
+- **F7.1 Domain — `Contact.priority`:** `ContactPrioritySchema` (`standard` |
+  `high` | `critical`, default `standard`) em `entities/contact.ts`; testes no
+  `entities.test.ts` (default, valores válidos, rejeição de inválido).
+- **F7.2 Domain — módulo `maturity/`:** `entities/maturity.ts`
+  (`MaturityLevelSchema`, `MaturityCriterionKeySchema` — fonte única dos 10
+  critérios, `MaturityCheckSchema` padrão GateCheck, `MaturitySnapshotSchema`
+  com `selfReportedSSI`/`selfNominationSubmitted`/`updatedAt`,
+  `MaturityRecommendationSchema`); `maturity/compute.ts`
+  (`MATURITY_VERSION = "0.2.0"`, `VOLUME_TARGET_POSTS_PER_WEEK` 1/2/3,
+  `computeMaturity` pura com `now` injetável, `deriveRecommendations`
+  determinística); barrel `maturity/index.ts` + `index.ts`.
+  **23 testes** (um por critério + níveis + recomendações + constantes).
+- **F7.3 Local-store:** coluna `priority` na tabela `contacts` (SQLite,
+  `SCHEMA_VERSION` 2→3); `ContactRepository.upsert/list` com prioridade; teste
+  de persistência/default no `store.test.ts`.
+- **F7.4 Migrações Supabase:** `20260108000000_contacts_priority.sql` (coluna
+  com check) e `20260109000000_maturity_snapshots.sql` (tabela + RLS 4
+  políticas + nota de segurança do `self_reported_ssi`); `rls.test.sql`
+  atualizado para `plan(17)` com testes de prioridade default, snapshot
+  positivo/negativo e contagem de RLS.
+- **F7.5 Desktop — ecrã "Progresso":** `ProgressPage.tsx` (nível atual, barra,
+  checklist com mensagens, recomendações acionáveis, SSI autorreportado e
+  auto-nomeação opcionais, recálculo; sem promessa de badge — DoD); navegação
+  "Progresso" no `App.tsx`; seletor de prioridade no `ContactsPage`;
+  `MemoryStore.computeMaturity` agrega auditorias/conteúdo publicado/histórias/
+  contactos e grava snapshot só quando o nível muda ou passam 30 dias;
+  `AppStore.computeMaturity` + `listMaturitySnapshots`; 2 testes novos.
+
+**Decisões de produto (v0.2, registadas na spec):**
+- `Contact.priority` entra nesta ronda (extensão mínima para o critério de
+  nível 3); sem ele o nível 3 arrancava sem o critério do CRM.
+- `VOLUME_TARGET_POSTS_PER_WEEK` = 1/2/3 (low/medium/high) — chute de produto,
+  documentado, não fonte de mercado.
+- Nível 4 sem exigência de duração sustentada (a fonte diz que o badge dura
+  ≥6 meses, não que a elegibilidade exige 6 meses de desempenho); se quiser,
+  é decisão de produto à parte.
+- Coaching por IA adiado (depende de provedor real no ai-gateway, hoje
+  MockProvider); entregue como `MaturityRecommendation` determinística.
+- Qualidade de interações adiada para v0.3 (sem dados de engagement recebido
+  no domínio — exigiria API de analytics ou input manual).
+
+**Totais:** 79 domain (49→79 com maturity+contact) + 28 local-store + 12
+content-engine + 11 ai-gateway + 4 concierge + 7 sync + 9 linkedin + 21
+desktop = **171 unitários** + 1 E2E. Typecheck global verde (exit 0).
+
+### Correções do code-review (pré-commit, eixos Standards + Spec)
+
+**Standards (0 violações duras, 5 juízos aplicados):**
+- `MATURITY_VERSION` agora é **persistida de facto** no snapshot
+  (`maturityVersion` no `MaturitySnapshotSchema`, coluna na migration com
+  default `'0.2.0'`, setada no `MemoryStore`) — o comentário prometia o que o
+  código não fazia; o gate persiste `GATE_VERSION`, paridade restaurada.
+- `LEVEL_ORDER` exportado do domínio (`compute.ts`) e usado no `ProgressPage`
+  (fim da duplicação com array hardcoded).
+- `CRITERION_LABEL` tipado `Record<MaturityCriterionKey, string>` (amarra ao
+  enum — typo deixava de passar em runtime).
+- Helper `withinWindowMs` partilhado no `compute.ts` (as 4 janelas temporais
+  repetiam `new Date(x).getTime() >= nowMs - X`).
+- `now?` no `MaturityInput` mantido: desvio justificado para testes
+  determinísticos; default `priority: "standard"` reaplicado nos
+  repositórios é necessário (o default do schema só aplica em `parse`, e o
+  upsert constrói o objeto sem parse).
+
+**Spec (achados reais corrigidos):**
+- **Estado da ligação LinkedIn no Progresso** (v0.2 l.25): `ProgressPage`
+  mostra "Ligação LinkedIn" como informação à parte, nunca bloqueia níveis;
+  `AppStore.getLinkedInConnection` + `MemoryStore` implementam.
+- **Testes da política de snapshot** (v0.2): além de "mesmo nível não
+  duplica", agora há "nível sobe → novo snapshot" (auditoria ≥70 via
+  `saveProfile`+`auditProfile`) e "30 dias → novo snapshot" (via `opts.now`
+  determinístico no `computeMaturity`).
+- **Revisão de segurança do `selfReportedSSI`** (DoD v0.2): entrada no
+  `threat-model.md` (secção 4 + checklist §5) — dado autorreportado isolado
+  por workspace, sem exposição pública.
+- **Stories "≥1 em 90 dias" e cadência sem `scheduledFor`**: NÃO são bugs —
+  são a v0.2 a supersedir a v0.1 (input define 90 dias e fonte
+  `ContentItem.publishedAt`); registados como coerentes, sem alteração.
+- **Cadência semanal de recálculo** (v0.1 l.96-99): registada como pendente —
+  exige scheduler/Rust com persistência real; no demo o cálculo corre sob
+  pedido e a cada abertura do ecrã.
+
+**Totais finais da ronda:** 79 + 28 + 12 + 11 + 4 + 7 + 9 + 23 = **173
+unitários** + 1 E2E; typecheck/lint/test verdes em todos os pacotes;
+`threat-model.md` atualizado; README e este log coerentes.
+
+**Decisões de produto registadas (v0.2 → resposta do Luciano):**
+- **SSI pedido logo no início** (onboarding) — decisão tomada, a implementar
+  na próxima tarefa; a v0.2 fica com o campo opcional no Progresso até lá.
+- **Nível 4 sem exigência de duração** — confirmado (SEM EXIGÊNCIA DE
+  DURAÇÃO); os snapshots já gravam o necessário para exigir retroativamente.
+- **Provedor de IA real: qualquer LLM compatível com o protocolo
+  OpenAI-completions** (modelos free) — a Edge Function já fala
+  `/chat/completions` com `AI_BASE_URL`/`AI_MODEL`/`AI_PROVIDER_API_KEY`
+  configuráveis; falta torná-lo genérico e ligar ao coaching da maturidade.

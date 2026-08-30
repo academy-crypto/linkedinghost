@@ -22,12 +22,14 @@ contactos.
 
 | Fase | O quê | Estado |
 |------|-------|--------|
-| 0 | Fundação: monorepo, CI, threat model, migrações | Ativa |
-| 1 | MVP local-first: onboarding, auditoria, geração, calendário, histórias | Pendente |
-| 2 | Conta e cloud: Supabase Auth, RLS, sync | Pendente |
-| 3 | IA segura: ai-gateway, quotas, prompts versionados | Pendente |
-| 4 | Integrações: LinkedIn API, CRM | Pendente |
-| 5 | Modo concierge e monetização | Pendente |
+| 0 | Fundação: monorepo, CI, threat model, migrações | Concluída |
+| 1 | MVP local-first: onboarding, auditoria, geração, calendário, histórias | Concluída |
+| 2 | Conta e cloud: Supabase Auth, RLS, sync | Concluída |
+| 3 | IA segura: ai-gateway, quotas, prompts versionados | Concluída |
+| 4 | Integrações: LinkedIn API, CRM | Concluída |
+| 5 | Modo concierge e monetização | Concluída |
+| 6 | Corretivas e UX: bugs, Definições, design system, AI gateway, LinkedIn real | Concluída |
+| 7 | Escala Ghost: roadmap de maturidade, ecrã de Progresso, Contact.priority | Ativa |
 
 ## Documentos
 

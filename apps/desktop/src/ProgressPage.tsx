@@ -1,0 +1,217 @@
+import { useEffect, useMemo, useState } from "react";
+import { useAppStore } from "./lib/appState";
+import { Card, CardHeader, Button, StatusBadge, LoadingState, PageHeader } from "./components/ui";
+import type { MaturityLevel, MaturityCriterionKey, MaturityResult } from "@ghost/domain";
+import { deriveRecommendations, LEVEL_ORDER } from "@ghost/domain";
+
+/**
+ * Ecrã "Progresso" — Escala Ghost (roadmap de maturidade).
+ * Mostra o nível atual, a checklist de critérios e recomendações acionáveis.
+ * NUNCA promete o badge de Top Voice (spec v0.2, DoD): só elegibilidade.
+ * O estado da ligação LinkedIn aparece como informação à parte (v0.2 l.25),
+ * nunca bloqueia nenhum nível.
+ */
+const LEVEL_LABEL: Record<MaturityLevel, string> = {
+  foundation: "Fundação",
+  solid_profile: "Perfil robusto",
+  consistent_content: "Conteúdo consistente",
+  topical_authority: "Autoridade temática",
+  top_voice_eligible: "Elegível para Top Voice",
+};
+
+const LEVEL_COLOR: Record<MaturityLevel, string> = {
+  foundation: "bg-slate-100 text-slate-600",
+  solid_profile: "bg-sky-100 text-sky-700",
+  consistent_content: "bg-emerald-100 text-emerald-700",
+  topical_authority: "bg-amber-100 text-amber-700",
+  top_voice_eligible: "bg-violet-100 text-violet-700",
+};
+
+const CRITERION_LABEL: Record<MaturityCriterionKey, string> = {
+  workspace_configured: "Conta criada",
+  voice_configured: "Voz e público definidos",
+  audit_completeness_70: "Auditoria ≥ 70",
+  cadence_met_6_weeks: "Cadência nas últimas 6 semanas",
+  hook_diversity_3_of_4: "3 tipos de abertura diferentes",
+  format_diversity_2_types: "2 formatos de conteúdo",
+  stories_used_recently: "História usada recentemente",
+  high_priority_contact_active: "Contacto prioritário ativo",
+  audit_reaudit_85_90d: "Reauditoria ≥ 85",
+  self_nomination_submitted: "Auto-nomeação submetida",
+};
+
+export default function ProgressPage() {
+  const appState = useAppStore();
+  const ws = appState.workspace;
+  const [result, setResult] = useState<MaturityResult | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [ssi, setSsi] = useState("");
+  const [nomination, setNomination] = useState(false);
+  const [linkedInConnected, setLinkedInConnected] = useState<boolean | null>(null);
+
+  const recalc = async (ssiValue: number | null, nominationValue: boolean) => {
+    if (!ws) return;
+    setLoading(true);
+    try {
+      const r = await appState.store.computeMaturity(ws.id, {
+        selfReportedSSI: ssiValue,
+        selfNominationSubmitted: nominationValue,
+      });
+      setResult(r);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Primeiro cálculo ao entrar / quando muda a workspace.
+  useEffect(() => {
+    if (!ws) return;
+    void recalc(null, false);
+    setNomination(false);
+    setSsi("");
+    void appState.store.getLinkedInConnection(ws.id).then((c) => {
+      setLinkedInConnected(c !== null && c.status === "connected");
+    });
+  }, [ws?.id]);
+
+  const recommendations = useMemo(
+    () => (result ? deriveRecommendations(result) : []),
+    [result],
+  );
+
+  if (!ws) return <LoadingState message="Sem conta ativa." />;
+
+  const levelIndex = result ? LEVEL_ORDER.indexOf(result.level) : 0;
+  const pct = result ? Math.round((levelIndex / (LEVEL_ORDER.length - 1)) * 100) : 0;
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="Progresso"
+        subtitle="O teu roadmap até à autoridade temática — critérios exatos, sem promessas de badge."
+      />
+
+      {loading && !result && <LoadingState message="A calcular maturidade..." />}
+
+      {result && (
+        <>
+          {/* Nível atual + barra */}
+          <Card>
+            <CardHeader>Nível atual</CardHeader>
+            <div className="flex items-center gap-3">
+              <StatusBadge
+                status={result.level}
+                label={LEVEL_LABEL[result.level]}
+                colorMap={LEVEL_COLOR}
+                aria-label={`Nível: ${LEVEL_LABEL[result.level]}`}
+              />
+              <span className="text-sm text-slate-400">
+                {result.criteriaMet.length}/{result.checks.length} critérios cumpridos
+              </span>
+            </div>
+            <div
+              className="mt-3 h-2 w-full overflow-hidden rounded bg-slate-100"
+              role="progressbar"
+              aria-valuenow={pct}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-label="Progresso até ao nível máximo"
+            >
+              <div className="h-full bg-brand transition-all" style={{ width: `${pct}%` }} />
+            </div>
+            <p className="mt-2 text-xs text-slate-400">
+              A elegibilidade para Top Voice segue os critérios públicos do LinkedIn; a decisão final não é do produto.
+            </p>
+          </Card>
+
+          {/* Estado da ligação LinkedIn — informação à parte, não bloqueia níveis (v0.2 l.25). */}
+          <Card>
+            <CardHeader>Ligação LinkedIn</CardHeader>
+            <p className="text-sm text-slate-700">
+              {linkedInConnected === null
+                ? "A verificar ligação..."
+                : linkedInConnected
+                  ? "Ligada. Publicação real disponível."
+                  : "Não ligada — publicação em modo de demonstração."}
+            </p>
+            <p className="mt-1 text-xs text-slate-400">
+              A ligação é independente do nível de maturidade (não bloqueia nenhum critério).
+            </p>
+          </Card>
+
+          {/* Checklist de critérios */}
+          <Card>
+            <CardHeader>Checklist de critérios</CardHeader>
+            <ul className="divide-y">
+              {result.checks.map((check) => (
+                <li key={check.key} className="flex items-start gap-3 py-2 text-sm" role="status">
+                  <span aria-hidden="true" className={`mt-0.5 ${check.passed ? "text-emerald-500" : "text-slate-300"}`}>
+                    {check.passed ? "✓" : "○"}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="font-medium text-slate-800">
+                      {CRITERION_LABEL[check.key] ?? check.key}
+                    </div>
+                    <div className="text-xs text-slate-400">{check.message}</div>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </Card>
+
+          {/* Recomendações acionáveis */}
+          {recommendations.length > 0 && (
+            <Card>
+              <CardHeader>O que fazer a seguir</CardHeader>
+              <ul className="space-y-2">
+                {recommendations.map((rec) => (
+                  <li key={rec.criterionKey} className="flex items-center justify-between gap-3 text-sm">
+                    <span className="text-slate-700">{rec.action}</span>
+                    {rec.ctaHref && <span className="shrink-0 text-xs text-slate-400">{rec.ctaHref}</span>}
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          )}
+
+          {/* SSI autorreportado + auto-nomeação */}
+          <Card>
+            <CardHeader>Dados opcionais</CardHeader>
+            <div className="space-y-3">
+              <label className="block text-sm text-slate-700">
+                SSI autorreportado (0–100) — cola o valor do teu próprio LinkedIn
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  value={ssi}
+                  onChange={(e) => setSsi(e.target.value)}
+                  placeholder="—"
+                  aria-label="SSI autorreportado"
+                  className="mt-1 w-full rounded border px-3 py-1.5 text-sm"
+                />
+              </label>
+              <label className="flex items-center gap-2 text-sm text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={nomination}
+                  onChange={(e) => setNomination(e.target.checked)}
+                  aria-label="Formulário de auto-nomeação submetido"
+                  className="rounded"
+                />
+                Formulário de auto-nomeação submetido
+              </label>
+              <Button
+                onClick={() => void recalc(ssi.trim() === "" ? null : Number(ssi), nomination)}
+                disabled={ssi.trim() !== "" && (Number.isNaN(Number(ssi)) || Number(ssi) < 0 || Number(ssi) > 100)}
+                className="mt-1"
+              >
+                Recalcular
+              </Button>
+            </div>
+          </Card>
+        </>
+      )}
+    </div>
+  );
+}

@@ -13,6 +13,9 @@ import {
   IntegrationConnectionSchema,
   SubscriptionSchema,
   AuditEventSchema,
+  ContactSchema,
+  ContactPrioritySchema,
+  MaturitySnapshotSchema,
 } from "../src/index.js";
 
 const UUID = "00000000-0000-4000-8000-000000000000";
@@ -326,5 +329,96 @@ describe("AuditEventSchema", () => {
         createdAt: DATE,
       }),
     ).toBeDefined();
+  });
+});
+
+describe("ContactSchema — prioridade (Escala Ghost)", () => {
+  const valid = {
+    id: UUID,
+    workspaceId: UUID,
+    name: "Ana Martins",
+    company: "Exemplo Lda",
+    tags: ["board"],
+    lastInteractionAt: DATE,
+    createdAt: DATE,
+    updatedAt: DATE,
+  };
+
+  it("aceita contacto válido com prioridade por omissão 'standard'", () => {
+    expect(ContactSchema.parse(valid).priority).toBe("standard");
+  });
+
+  it("aceita prioridade high e critical", () => {
+    expect(ContactSchema.parse({ ...valid, priority: "high" }).priority).toBe("high");
+    expect(ContactSchema.parse({ ...valid, priority: "critical" }).priority).toBe("critical");
+  });
+
+  it("rejeita prioridade inválida", () => {
+    expect(() => ContactSchema.parse({ ...valid, priority: "urgent" })).toThrow();
+    expect(() => ContactPrioritySchema.parse("urgent")).toThrow();
+  });
+});
+
+describe("MaturitySnapshotSchema (Escala Ghost)", () => {
+  it("aceita um snapshot de maturidade válido", () => {
+    expect(
+      MaturitySnapshotSchema.parse({
+        id: UUID,
+        workspaceId: UUID,
+        level: "topical_authority",
+        checks: [{ key: "audit_completeness_70", passed: true, message: "Ok" }],
+        maturityVersion: "0.2.0",
+        selfReportedSSI: 70,
+        selfNominationSubmitted: false,
+        computedAt: DATE,
+        createdAt: DATE,
+        updatedAt: DATE,
+      }),
+    ).toBeDefined();
+  });
+
+  it("aceita SSI nulo por omissão", () => {
+    const parsed = MaturitySnapshotSchema.parse({
+      id: UUID,
+      workspaceId: UUID,
+      level: "foundation",
+      checks: [],
+      maturityVersion: "0.2.0",
+      computedAt: DATE,
+      createdAt: DATE,
+      updatedAt: DATE,
+    });
+    expect(parsed.selfReportedSSI).toBeNull();
+  });
+
+  it("rejeita SSI fora do intervalo 0–100", () => {
+    expect(() =>
+      MaturitySnapshotSchema.parse({
+        id: UUID,
+        workspaceId: UUID,
+        level: "foundation",
+        checks: [],
+        maturityVersion: "0.2.0",
+        selfReportedSSI: 150,
+        computedAt: DATE,
+        createdAt: DATE,
+        updatedAt: DATE,
+      }),
+    ).toThrow();
+  });
+
+  it("rejeita nível inválido", () => {
+    expect(() =>
+      MaturitySnapshotSchema.parse({
+        id: UUID,
+        workspaceId: UUID,
+        level: "top_voice",
+        checks: [],
+        maturityVersion: "0.2.0",
+        computedAt: DATE,
+        createdAt: DATE,
+        updatedAt: DATE,
+      }),
+    ).toThrow();
   });
 });

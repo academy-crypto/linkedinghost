@@ -15,8 +15,11 @@ import type {
   VoiceConfig,
   Workspace,
   PersonaType,
+  MaturityResult,
+  MaturitySnapshot,
+  IntegrationConnection,
 } from "@ghost/domain";
-import { getPersonaPreset } from "@ghost/domain";
+import { getPersonaPreset, computeMaturity, MATURITY_VERSION, type MaturityInput } from "@ghost/domain";
 import { auditProfile, type GeneratedDraft } from "@ghost/content-engine";
 
 /**
@@ -79,9 +82,20 @@ export interface AppStore {
   listCalendarWeek(workspaceId: string, weekKey: string): Promise<CalendarEntry[]>;
 
   // Contacts (CRM)
-  upsertContact(contact: Omit<Contact, "createdAt" | "updatedAt">): Promise<Contact>;
+  upsertContact(contact: Omit<Contact, "createdAt" | "updatedAt" | "priority"> & { priority?: Contact["priority"] }): Promise<Contact>;
   listContacts(workspaceId: string): Promise<Contact[]>;
   removeContact(id: string): Promise<void>;
+
+  // Maturity (Escala Ghost)
+  /** Calcula o nível de maturidade atual a partir dos dados da conta. */
+  computeMaturity(
+    workspaceId: string,
+    opts?: { selfReportedSSI?: number | null; selfNominationSubmitted?: boolean; now?: string },
+  ): Promise<MaturityResult>;
+  /** Histórico de snapshots (ordenado do mais recente para o mais antigo). */
+  listMaturitySnapshots(workspaceId: string): Promise<MaturitySnapshot[]>;
+  /** Estado da ligação a uma API autorizada (LinkedIn — informação à parte no Progresso, não bloqueia níveis). */
+  getLinkedInConnection(workspaceId: string): Promise<IntegrationConnection | null>;
 
   /** Adaptador para o motor de sync (@ghost/sync). */
   asOutboxSource(): OutboxSource;
@@ -108,6 +122,9 @@ export class MemoryStore implements AppStore {
   private referenceDocuments = new Map<string, ReferenceDocument>();
   private aiRuns = new Map<string, AiRun>();
   private quotas = new Map<string, { monthlyTokens: number; usedTokens: number }>();
+  private maturitySnapshots = new Map<string, MaturitySnapshot>();
+  private maturityPrefs = new Map<string, { selfReportedSSI: number | null; selfNominationSubmitted: boolean }>();
+  private integrations = new Map<string, IntegrationConnection>();
   private outbox: PendingOperation[] = [];
   private outboxSent = new Map<string, string>(); // id -> error | "" (sent)
   private outboxAttempts = new Map<string, number>();
@@ -350,9 +367,9 @@ export class MemoryStore implements AppStore {
       .sort((a, b) => a.scheduledFor.localeCompare(b.scheduledFor));
   }
 
-  async upsertContact(contact: Omit<Contact, "createdAt" | "updatedAt">): Promise<Contact> {
+  async upsertContact(contact: Omit<Contact, "createdAt" | "updatedAt" | "priority"> & { priority?: Contact["priority"] }): Promise<Contact> {
     const now = new Date().toISOString();
-    const full: Contact = { ...contact, createdAt: now, updatedAt: now };
+    const full: Contact = { priority: "standard", ...contact, createdAt: now, updatedAt: now };
     this.contacts.set(full.id, full);
     return full;
   }
@@ -438,6 +455,131 @@ export class MemoryStore implements AppStore {
   async save(workspaceId: string, quota: { monthlyTokens: number; usedTokens: number }): Promise<void> {
     this.quotas.set(workspaceId, quota);
   }
+
+  // ─── Escala Ghost: maturidade (computeMaturity + snapshot) ─────────────
+  private lastMaturitySnapshot(workspaceId: string): MaturitySnapshot | null {
+    let last: MaturitySnapshot | null = null;
+    for (const s of this.maturitySnapshots.values()) {
+      if (s.workspaceId !== workspaceId) continue;
+      if (!last || s.computedAt > last.computedAt) last = s;
+    }
+    return last;
+  }
+
+  async computeMaturity(
+    workspaceId: string,
+    opts?: { selfReportedSSI?: number | null; selfNominationSubmitted?: boolean; now?: string },
+  ): Promise<MaturityResult> {
+    const ws = this.workspaces.get(workspaceId);
+    if (!ws) throw new Error(`workspace não encontrado: ${workspaceId}`);
+
+    const now = opts?.now ?? new Date().toISOString();
+
+    // Auditorias: mais recente + últimas 90 dias (reauditoria ≥85).
+    const audits = [...this.audits.values()]
+      .filter((a) => a.workspaceId === workspaceId)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    const latestAudit = audits[0] ?? null;
+    const recentAudits = audits
+      .filter((a) => withinDays(a.createdAt, 90, now))
+      .map((a) => ({ completenessScore: a.completenessScore, createdAt: a.createdAt }));
+
+    // Conteúdo publicado nos últimos 90 dias (cadência, hooks, formatos).
+    const recentPublishedContent = [...this.contents.values()]
+      .filter(
+        (c) =>
+          c.workspaceId === workspaceId &&
+          c.status === "published" &&
+          c.publishedAt !== null &&
+          withinDays(c.publishedAt, 90, now),
+      )
+      .map((c) => ({ type: c.type, body: c.body, publishedAt: c.publishedAt as string }));
+
+    // Histórias com uso registado nos últimos 90 dias.
+    const recentlyUsedStories = [...this.stories.values()]
+      .filter(
+        (s) =>
+          s.workspaceId === workspaceId &&
+          s.lastUsedAt !== null &&
+          withinDays(s.lastUsedAt, 90, now),
+      )
+      .map((s) => ({ id: s.id, lastUsedAt: s.lastUsedAt as string }));
+
+    // Contactos de prioridade alta/critical (interação nos últimos 60 dias é
+    // avaliada dentro do computeMaturity).
+    const activeHighPriorityContacts = [...this.contacts.values()]
+      .filter(
+        (c) =>
+          c.workspaceId === workspaceId &&
+          (c.priority === "high" || c.priority === "critical"),
+      )
+      .map((c) => ({ priority: c.priority, lastInteractionAt: c.lastInteractionAt }));
+
+    const prefs = this.maturityPrefs.get(workspaceId) ?? {
+      selfReportedSSI: null,
+      selfNominationSubmitted: false,
+    };
+    const selfReportedSSI = opts?.selfReportedSSI ?? prefs.selfReportedSSI;
+    const selfNominationSubmitted = opts?.selfNominationSubmitted ?? prefs.selfNominationSubmitted;
+
+    const input: MaturityInput = {
+      workspace: { persona: ws.persona, voice: ws.voice },
+      latestAudit: latestAudit
+        ? { completenessScore: latestAudit.completenessScore, createdAt: latestAudit.createdAt }
+        : null,
+      recentAudits,
+      recentPublishedContent,
+      recentlyUsedStories,
+      activeHighPriorityContacts,
+      selfReportedSSI,
+      selfNominationSubmitted,
+      now,
+    };
+
+    const result = computeMaturity(input);
+    this.maturityPrefs.set(workspaceId, { selfReportedSSI, selfNominationSubmitted });
+
+    // Política de snapshot: grava só quando o nível muda ou passam 30 dias
+    // desde o último snapshot (spec v0.2, não a cada view).
+    const lastSnap = this.lastMaturitySnapshot(workspaceId);
+    const stale = !lastSnap || !withinDays(lastSnap.computedAt, 30, now);
+    if (stale || (lastSnap && lastSnap.level !== result.level)) {
+      const snap: MaturitySnapshot = {
+        id: crypto.randomUUID(),
+        workspaceId,
+        level: result.level,
+        checks: result.checks,
+        maturityVersion: MATURITY_VERSION,
+        selfReportedSSI,
+        selfNominationSubmitted,
+        computedAt: now,
+        createdAt: now,
+        updatedAt: now,
+      };
+      this.maturitySnapshots.set(snap.id, snap);
+    }
+    return result;
+  }
+
+  async getLinkedInConnection(workspaceId: string): Promise<IntegrationConnection | null> {
+    for (const c of this.integrations.values()) {
+      if (c.workspaceId === workspaceId && c.provider === "linkedin") return c;
+    }
+    return null;
+  }
+
+  async listMaturitySnapshots(workspaceId: string): Promise<MaturitySnapshot[]> {
+    return [...this.maturitySnapshots.values()]
+      .filter((s) => s.workspaceId === workspaceId)
+      .sort((a, b) => b.computedAt.localeCompare(a.computedAt));
+  }
+}
+
+/** Verdadeiro se `iso` está dentro dos últimos `days` dias antes de `nowIso`. */
+function withinDays(iso: string, days: number, nowIso: string): boolean {
+  const t = new Date(iso).getTime();
+  const now = new Date(nowIso).getTime();
+  return t >= now - days * 24 * 60 * 60 * 1000 && t <= now;
 }
 
 /** Factory: devolve a instância de store usada pela UI. */

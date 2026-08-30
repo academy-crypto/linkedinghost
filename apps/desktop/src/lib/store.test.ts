@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MemoryStore } from "./store";
-import type { AiRun } from "@ghost/domain";
+import type { AiRun, Profile } from "@ghost/domain";
 
 describe("MemoryStore", () => {
   it("não deriva keywords do texto livre de objetivos; usa o preset da persona (T6.1.2)", async () => {
@@ -239,5 +239,116 @@ describe("MemoryStore", () => {
     const list = await store.listContent(ws.id, "published");
     expect(list).toHaveLength(1);
     expect(list[0]!.id).toBe(saved.item.id);
+  });
+
+  it("calcula a maturidade e guarda o primeiro snapshot (Escala Ghost)", async () => {
+    const store = new MemoryStore();
+    const ws = await store.createWorkspace({
+      name: "Conta Maturidade",
+      persona: "P2",
+      voice: { tone: "direto", audience: "gestores de equipa", language: "pt-PT", volume: "medium", preferredHook: null, offLimitsTopics: [] },
+    });
+
+    // Só a conta existe → nível foundation.
+    const result = await store.computeMaturity(ws.id);
+    expect(result.level).toBe("foundation");
+    expect(result.checks.some((c) => c.key === "voice_configured" && c.passed)).toBe(true);
+
+    const snaps = await store.listMaturitySnapshots(ws.id);
+    expect(snaps).toHaveLength(1);
+    expect(snaps[0]!.level).toBe("foundation");
+
+    // Mesmo nível em chamada imediata → NÃO duplica o snapshot (política 30 dias).
+    await store.computeMaturity(ws.id);
+    expect(await store.listMaturitySnapshots(ws.id)).toHaveLength(1);
+  });
+
+  it("guarda a prioridade do contacto (CRM, Escala Ghost)", async () => {
+    const store = new MemoryStore();
+    const ws = await store.createWorkspace({ name: "Conta Prioridade", persona: "P4" });
+    const c = await store.upsertContact({
+      id: crypto.randomUUID(),
+      workspaceId: ws.id,
+      name: "Board Member",
+      tags: [],
+      priority: "critical",
+      lastInteractionAt: null,
+    });
+    expect(c.priority).toBe("critical");
+    const list = await store.listContacts(ws.id);
+    expect(list[0]!.priority).toBe("critical");
+  });
+
+  it("grava novo snapshot quando o nível sobe (política: nível mudou)", async () => {
+    const store = new MemoryStore();
+    const ws = await store.createWorkspace({
+      name: "Conta Evolução",
+      persona: "P2",
+      voice: { tone: "direto", audience: "gestores de equipa", language: "pt-PT", volume: "medium", preferredHook: null, offLimitsTopics: [] },
+    });
+
+    const t0 = new Date("2026-01-01T00:00:00.000Z").toISOString();
+    // Só a conta existe → foundation, 1º snapshot.
+    await store.computeMaturity(ws.id, { now: t0 });
+    expect(await store.listMaturitySnapshots(ws.id)).toHaveLength(1);
+
+    // Perfil completo → auditoria ≥70 → nível sobe para solid_profile.
+    const t1 = new Date("2026-01-02T00:00:00.000Z").toISOString();
+    const profile: Profile = {
+      id: crypto.randomUUID(),
+      workspaceId: ws.id,
+      fullName: "Teste Ghost",
+      headline: "Diretor de Produto com 10 anos de experiência em escala",
+      summary: "Lidero equipas de produto há uma década, com foco em growth. Construí plataformas usadas por milhares de pessoas em três continentes, coordenando engenharia, design e dados. Acredito em decisões informadas por métricas e em equipas com autonomia para experimentar. Ao longo dos anos desenvolvi uma rotina de melhoria contínua que aplico a cada produto que toco, do primeiro esboço à escala internacional.",
+      experience: [
+        {
+          title: "Diretor de Produto",
+          company: "Scale Co",
+          startDate: "2020-01",
+          description: "Lidero o roadmap de produto e a estratégia de growth da plataforma.",
+          isCurrent: true,
+        },
+        {
+          title: "Product Manager",
+          company: "Growth Lda",
+          startDate: "2015-01",
+          description: "Gestão de ciclo de vida de produto e métricas de retenção da base.",
+          isCurrent: false,
+        },
+      ],
+      skills: ["produto", "growth", "estratégia", "analítica", "roadmap", "liderança", "OKR", "kanban", "entrevistas", "priorização"],
+      languages: ["Português", "Inglês"],
+      photoUrl: "https://example.com/foto.jpg",
+      createdAt: t1,
+      updatedAt: t1,
+    };
+    await store.saveProfile(profile);
+    await store.auditProfile(profile);
+
+    const result = await store.computeMaturity(ws.id, { now: t1 });
+    expect(result.level).toBe("solid_profile");
+    const snaps = await store.listMaturitySnapshots(ws.id);
+    expect(snaps).toHaveLength(2);
+    expect(snaps[0]!.level).toBe("solid_profile");
+  });
+
+  it("grava novo snapshot quando passam 30 dias (política: stale)", async () => {
+    const store = new MemoryStore();
+    const ws = await store.createWorkspace({
+      name: "Conta Stale",
+      persona: "P2",
+      voice: { tone: "direto", audience: "gestores de equipa", language: "pt-PT", volume: "medium", preferredHook: null, offLimitsTopics: [] },
+    });
+
+    const t0 = new Date("2026-01-01T00:00:00.000Z").toISOString();
+    await store.computeMaturity(ws.id, { now: t0 });
+    expect(await store.listMaturitySnapshots(ws.id)).toHaveLength(1);
+
+    // Mesmo nível, mas 31 dias depois → grava novo snapshot (política 30 dias).
+    const t1 = new Date("2026-02-01T00:00:00.000Z").toISOString();
+    const r = await store.computeMaturity(ws.id, { now: t1 });
+    expect(r.level).toBe("foundation");
+    const snaps = await store.listMaturitySnapshots(ws.id);
+    expect(snaps).toHaveLength(2);
   });
 });

@@ -8,7 +8,7 @@
  * schema via rusqlite (mesmo DDL) quando houver Rust na build.
  */
 
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 export const SCHEMA_DDL = `
 CREATE TABLE IF NOT EXISTS meta (
@@ -129,6 +129,8 @@ CREATE TABLE IF NOT EXISTS contacts (
   linkedin_url TEXT,                -- [cifrada]
   email TEXT,                       -- [cifrada]
   tags_json TEXT NOT NULL DEFAULT '[]',
+  priority TEXT NOT NULL DEFAULT 'standard'
+    CHECK (priority IN ('standard', 'high', 'critical')),
   notes TEXT,                       -- [cifrada]
   last_interaction_at TEXT,
   created_at TEXT NOT NULL,

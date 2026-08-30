@@ -176,4 +176,30 @@ describe("contacts (CRM)", () => {
     expect(raw).not.toContain("nome-ultra-secreto-contacto");
     expect(raw).not.toContain("empresa-secreta");
   });
+
+  it("guarda e devolve a prioridade do contacto (Escala Ghost)", async () => {
+    const ws = await store.workspaces.create({ name: "crm-priority", persona: "P4" });
+    await store.contacts.upsert({
+      id: crypto.randomUUID(),
+      workspaceId: ws.id,
+      name: "Membro do Board",
+      tags: [],
+      priority: "high",
+      lastInteractionAt: null,
+    });
+    await store.contacts.upsert({
+      id: crypto.randomUUID(),
+      workspaceId: ws.id,
+      name: "Contacto Normal",
+      tags: [],
+      lastInteractionAt: null,
+    });
+
+    const list = await store.contacts.list(ws.id);
+    const board = list.find((c) => c.name === "Membro do Board");
+    const normal = list.find((c) => c.name === "Contacto Normal");
+    expect(board?.priority).toBe("high");
+    // sem prioridade explícita → "standard" (default da entidade)
+    expect(normal?.priority).toBe("standard");
+  });
 });

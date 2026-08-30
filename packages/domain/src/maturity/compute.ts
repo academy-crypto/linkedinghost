@@ -1,0 +1,267 @@
+import { detectHookStructure } from "../gate/hooks.js";
+import type { ContentVolume } from "../entities/workspace.js";
+import type { Workspace } from "../entities/workspace.js";
+import type { ProfileAudit } from "../entities/audit.js";
+import type { ContentItem } from "../entities/content.js";
+import type { StoryBankItem } from "../entities/story.js";
+import type { Contact } from "../entities/contact.js";
+import type { MaturitySnapshot } from "../entities/maturity.js";
+import type {
+  MaturityLevel,
+  MaturityCriterionKey,
+  MaturityCheck,
+  MaturityRecommendation,
+} from "../entities/maturity.js";
+import { MaturityLevelSchema } from "../entities/maturity.js";
+
+/** Versão desta implementação do computeMaturity. Persistida em cada MaturitySnapshot (maturityVersion). */
+export const MATURITY_VERSION = "0.2.0";
+
+/**
+ * Cadência alvo por volume (decisão de produto — não vem de fonte externa).
+ * Confirmado na ronda v0.2: low=1, medium=2, high=3 posts/semana.
+ */
+export const VOLUME_TARGET_POSTS_PER_WEEK: Record<ContentVolume, number> = {
+  low: 1,
+  medium: 2,
+  high: 3,
+};
+
+const SIX_WEEKS_MS = 42 * 24 * 60 * 60 * 1000;
+const NINETY_DAYS_MS = 90 * 24 * 60 * 60 * 1000;
+const SIXTY_DAYS_MS = 60 * 24 * 60 * 60 * 1000;
+
+/** Verdadeiro se `iso` está dentro da janela `windowMs` antes de `nowMs`. */
+function withinWindowMs(iso: string, nowMs: number, windowMs: number): boolean {
+  const t = new Date(iso).getTime();
+  return t >= nowMs - windowMs && t <= nowMs;
+}
+
+/**
+ * Entrada para o cálculo de maturidade. O computeMaturity é puro: recebe
+ * apenas os dados de que precisa (Pick<> das entidades) e um instante de
+ * referência opcional (`now`) para os critérios temporais.
+ */
+export interface MaturityInput {
+  workspace: Pick<Workspace, "persona" | "voice">;
+  latestAudit: Pick<ProfileAudit, "completenessScore" | "createdAt"> | null;
+  /** Auditorias dos últimos 90 dias (para reauditoria ≥85). */
+  recentAudits: Pick<ProfileAudit, "completenessScore" | "createdAt">[];
+  /** ContentItems publicados (status "published") dos últimos 90 dias. */
+  recentPublishedContent: Pick<ContentItem, "type" | "body" | "publishedAt">[];
+  /** Histórias com uso registado (lastUsedAt) nos últimos 90 dias. */
+  recentlyUsedStories: Pick<StoryBankItem, "id" | "lastUsedAt">[];
+  /** Contactos de prioridade alta/critical (para interação recente). */
+  activeHighPriorityContacts: Pick<Contact, "priority" | "lastInteractionAt">[];
+  selfReportedSSI: MaturitySnapshot["selfReportedSSI"];
+  selfNominationSubmitted: MaturitySnapshot["selfNominationSubmitted"];
+  /** Instante de referência (ISO) — default agora. Permite testes determinísticos. */
+  now?: string;
+}
+
+/** Resultado do cálculo: nível atingido + todos os checks + critérios met/falta. */
+export interface MaturityResult {
+  level: MaturityLevel;
+  checks: MaturityCheck[];
+  criteriaMet: MaturityCriterionKey[];
+  criteriaMissing: MaturityCriterionKey[];
+}
+
+/** Critérios exigidos por nível (cumulativos — um nível exige todos os anteriores). */
+const LEVEL_CRITERIA: Record<MaturityLevel, MaturityCriterionKey[]> = {
+  foundation: ["workspace_configured", "voice_configured"],
+  solid_profile: ["workspace_configured", "voice_configured", "audit_completeness_70"],
+  consistent_content: [
+    "workspace_configured",
+    "voice_configured",
+    "audit_completeness_70",
+    "cadence_met_6_weeks",
+  ],
+  topical_authority: [
+    "workspace_configured",
+    "voice_configured",
+    "audit_completeness_70",
+    "cadence_met_6_weeks",
+    "hook_diversity_3_of_4",
+    "format_diversity_2_types",
+    "stories_used_recently",
+    "high_priority_contact_active",
+    "audit_reaudit_85_90d",
+  ],
+  top_voice_eligible: [
+    "workspace_configured",
+    "voice_configured",
+    "audit_completeness_70",
+    "cadence_met_6_weeks",
+    "hook_diversity_3_of_4",
+    "format_diversity_2_types",
+    "stories_used_recently",
+    "high_priority_contact_active",
+    "audit_reaudit_85_90d",
+    "self_nomination_submitted",
+  ],
+};
+
+export const LEVEL_ORDER = MaturityLevelSchema.options;
+
+function fail(key: MaturityCriterionKey, message: string): MaturityCheck {
+  return { key, passed: false, message };
+}
+function pass(key: MaturityCriterionKey, message: string): MaturityCheck {
+  return { key, passed: true, message };
+}
+
+/**
+ * Calcula o nível de maturidade da conta (Escala Ghost).
+ * Função pura e versionada (padrão do gate): um teste por critério.
+ */
+export function computeMaturity(input: MaturityInput): MaturityResult {
+  const nowMs = new Date(input.now ?? new Date().toISOString()).getTime();
+  const checks: MaturityCheck[] = [];
+
+  // ── Nível 0 ─────────────────────────────────────────────────────────
+  // workspace_configured: a conta existe.
+  checks.push(
+    input.workspace
+      ? pass("workspace_configured", "Conta criada.")
+      : fail("workspace_configured", "Cria a tua conta para começar."),
+  );
+
+  // voice_configured: tom e público preenchidos.
+  const tone = input.workspace?.voice.tone.trim() ?? "";
+  const audience = input.workspace?.voice.audience.trim() ?? "";
+  checks.push(
+    tone.length > 0 && audience.length > 0
+      ? pass("voice_configured", "Tom de voz e público-alvo definidos.")
+      : fail("voice_configured", "Define o tom de voz e o público-alvo da conta."),
+  );
+
+  // ── Nível 1 ─────────────────────────────────────────────────────────
+  const auditOk = input.latestAudit !== null && input.latestAudit.completenessScore >= 70;
+  checks.push(
+    auditOk
+      ? pass("audit_completeness_70", `Auditoria mais recente ≥ 70 (${input.latestAudit?.completenessScore}).`)
+      : fail("audit_completeness_70", "A auditoria mais recente ainda não atinge 70 pontos."),
+  );
+
+  // ── Nível 2 ─────────────────────────────────────────────────────────
+  const volume = input.workspace?.voice.volume ?? "medium";
+  const weeklyTarget = VOLUME_TARGET_POSTS_PER_WEEK[volume];
+  const expected = weeklyTarget * 6;
+  const publishedInWindow = input.recentPublishedContent.filter(
+    (c) => c.publishedAt && withinWindowMs(c.publishedAt, nowMs, SIX_WEEKS_MS),
+  ).length;
+  const cadenceMet = publishedInWindow >= Math.ceil(expected * 0.7);
+  checks.push(
+    cadenceMet
+      ? pass(
+          "cadence_met_6_weeks",
+          `${publishedInWindow} de ${expected} publicações esperadas nas últimas 6 semanas.`,
+        )
+      : fail(
+          "cadence_met_6_weeks",
+          `Publica pelo menos ${Math.ceil(expected * 0.7)} posts nas últimas 6 semanas (alvo ${weeklyTarget}/semana).`,
+        ),
+  );
+
+  // ── Nível 3 ─────────────────────────────────────────────────────────
+  // hook_diversity_3_of_4: ≥3 tipos de hook distintos nos posts publicados.
+  const hookTypes = new Set<string>();
+  for (const c of input.recentPublishedContent) {
+    const s = detectHookStructure(c.body);
+    if (s) hookTypes.add(s);
+  }
+  checks.push(
+    hookTypes.size >= 3
+      ? pass("hook_diversity_3_of_4", `Usa ${hookTypes.size} tipos de abertura diferentes.`)
+      : fail("hook_diversity_3_of_4", "Usa pelo menos 3 tipos de abertura (número, história, pergunta, contradição)."),
+  );
+
+  // format_diversity_2_types: ≥2 formatos distintos.
+  const formats = new Set(input.recentPublishedContent.map((c) => c.type));
+  checks.push(
+    formats.size >= 2
+      ? pass("format_diversity_2_types", `Publica em ${formats.size} formatos (post/artigo/carrossel).`)
+      : fail("format_diversity_2_types", "Publica em pelo menos 2 formatos (post, artigo ou carrossel)."),
+  );
+
+  // stories_used_recently: pelo menos 1 história usada nos últimos 90 dias.
+  const storyUsedRecently = input.recentlyUsedStories.some(
+    (s) => s.lastUsedAt && withinWindowMs(s.lastUsedAt, nowMs, NINETY_DAYS_MS),
+  );
+  checks.push(
+    storyUsedRecently
+      ? pass("stories_used_recently", "Uma história do banco foi usada recentemente.")
+      : fail("stories_used_recently", "Usa uma história do teu banco no próximo post."),
+  );
+
+  // high_priority_contact_active: contacto de prioridade alta/critical com
+  // interação nos últimos 60 dias.
+  const highContactActive = input.activeHighPriorityContacts.some(
+    (c) =>
+      (c.priority === "high" || c.priority === "critical") &&
+      c.lastInteractionAt !== null &&
+      withinWindowMs(c.lastInteractionAt, nowMs, SIXTY_DAYS_MS),
+  );
+  checks.push(
+    highContactActive
+      ? pass("high_priority_contact_active", "Contacto de prioridade alta ativo nos últimos 60 dias.")
+      : fail("high_priority_contact_active", "Regista uma interação recente com um contacto de prioridade alta."),
+  );
+
+  // audit_reaudit_85_90d: reauditoria ≥85 nos últimos 90 dias.
+  const reauditOk = input.recentAudits.some(
+    (a) => a.completenessScore >= 85 && withinWindowMs(a.createdAt, nowMs, NINETY_DAYS_MS),
+  );
+  checks.push(
+    reauditOk
+      ? pass("audit_reaudit_85_90d", "Reauditoria ≥85 nos últimos 90 dias.")
+      : fail("audit_reaudit_85_90d", "Corre uma reauditoria do perfil para atingir 85 pontos."),
+  );
+
+  // ── Nível 4 ─────────────────────────────────────────────────────────
+  checks.push(
+    input.selfNominationSubmitted
+      ? pass("self_nomination_submitted", "Formulário de auto-nomeação submetido.")
+      : fail("self_nomination_submitted", "Marca o formulário de auto-nomeação como submetido."),
+  );
+
+  const passedKeys = new Set(checks.filter((c) => c.passed).map((c) => c.key));
+  let level: MaturityLevel = "foundation";
+  for (const lvl of LEVEL_ORDER) {
+    if (LEVEL_CRITERIA[lvl].every((k) => passedKeys.has(k))) level = lvl;
+  }
+
+  return {
+    level,
+    checks,
+    criteriaMet: checks.filter((c) => c.passed).map((c) => c.key),
+    criteriaMissing: checks.filter((c) => !c.passed).map((c) => c.key),
+  };
+}
+
+/** Ação e destino (CTA) por critério em falta — mapa fixo (V1 determinística). */
+const RECOMMENDATIONS: Record<MaturityCriterionKey, { action: string; ctaHref: string }> = {
+  workspace_configured: { action: "Cria e configura a tua conta.", ctaHref: "/onboarding" },
+  voice_configured: { action: "Define o tom de voz e o público-alvo nas Definições.", ctaHref: "/settings" },
+  audit_completeness_70: { action: "Corre uma nova auditoria do perfil para atingir 70 pontos.", ctaHref: "/dashboard" },
+  cadence_met_6_weeks: { action: "Publica com regularidade nas próximas semanas (alvo por volume de conta).", ctaHref: "/calendar" },
+  hook_diversity_3_of_4: { action: "Usa aberturas diferentes nos próximos posts (número, história, pergunta, contradição).", ctaHref: "/calendar" },
+  format_diversity_2_types: { action: "Publica em pelo menos 2 formatos (post, artigo ou carrossel).", ctaHref: "/calendar" },
+  stories_used_recently: { action: "Usa uma história do teu banco no próximo post.", ctaHref: "/stories" },
+  high_priority_contact_active: { action: "Regista uma interação recente com um contacto de prioridade alta.", ctaHref: "/contacts" },
+  audit_reaudit_85_90d: { action: "Corre uma reauditoria do perfil para atingir 85 pontos.", ctaHref: "/dashboard" },
+  self_nomination_submitted: { action: "Marca o formulário de auto-nomeação como submetido.", ctaHref: "/progress" },
+};
+
+/**
+ * Devolve uma recomendação acionável por critério em falta.
+ * V2 (com ai-gateway real): personalizar e priorizar a mensagem.
+ */
+export function deriveRecommendations(result: MaturityResult): MaturityRecommendation[] {
+  return result.criteriaMissing.map((key) => ({
+    criterionKey: key,
+    action: RECOMMENDATIONS[key].action,
+    ctaHref: RECOMMENDATIONS[key].ctaHref,
+  }));
+}

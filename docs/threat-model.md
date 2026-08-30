@@ -93,6 +93,11 @@ editorial, geração de conteúdo com gate de validação e gestão de contactos
 - **Publicação LinkedIn (Fase 4)**: `createPost` **exige `confirmed: true`**
   (RF-05) — sem confirmação explícita a publicação é bloqueada no código e
   testada.
+- **`maturity_snapshots` + `self_reported_ssi` (Escala Ghost, Fase 7)**:
+  o SSI é dado autorreportado do utilizador sobre si próprio — mesmo
+  isolamento por `workspace_id` (RLS positivo/negativo testado), nunca exposto
+  em endpoint público. A coluna tem check `between 0 and 100`. A
+  `maturity_version` é persistida por snapshot para auditoria histórica.
 
 ## 5. Checklist de segurança (a rever antes de fechar cada tarefa — PLR secção 4)
 
@@ -110,3 +115,6 @@ editorial, geração de conteúdo com gate de validação e gestão de contactos
 - [x] Nenhum ContentItem "ready" sem ContentGateResult aprovado (gate local no
   `ContentRepository` do local-store + trigger na BD).
 - [x] `search_path` fixo em toda função `security definer`.
+- [x] `self_reported_ssi` (Escala Ghost) isolado por `workspace_id` e sem
+  exposição pública — dado autorreportado do utilizador (migration + teste
+  RLS positivo/negativo).

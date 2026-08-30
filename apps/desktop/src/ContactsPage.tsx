@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useAppStore } from "./lib/appState";
 import { Card, CardHeader, Button, EmptyState } from "./components/ui";
-import type { Contact } from "@ghost/domain";
+import type { Contact, ContactPriority } from "@ghost/domain";
 
 /**
  * CRM de contactos (PRD P1): networking de alto nível com contexto da relação
@@ -15,6 +15,7 @@ export default function ContactsPage() {
   const [company, setCompany] = useState("");
   const [role, setRole] = useState("");
   const [tags, setTags] = useState("");
+  const [priority, setPriority] = useState<ContactPriority>("standard");
 
   useEffect(() => {
     if (!ws) return;
@@ -30,6 +31,7 @@ export default function ContactsPage() {
       company: company.trim() || undefined,
       role: role.trim() || undefined,
       tags: tags.split(",").map((t) => t.trim()).filter(Boolean),
+      priority,
       lastInteractionAt: null,
     });
     setContacts((prev) => [...prev, contact].sort((a, b) => a.name.localeCompare(b.name)));
@@ -37,6 +39,7 @@ export default function ContactsPage() {
     setCompany("");
     setRole("");
     setTags("");
+    setPriority("standard");
   };
 
   const handleRemove = async (id: string) => {
@@ -84,6 +87,17 @@ export default function ContactsPage() {
             data-testid="contact-tags"
             className="w-full rounded border px-3 py-1.5 text-sm"
           />
+          <select
+            value={priority}
+            onChange={(e) => setPriority(e.target.value as ContactPriority)}
+            aria-label="Prioridade do contacto"
+            data-testid="contact-priority"
+            className="w-full rounded border px-3 py-1.5 text-sm"
+          >
+            <option value="standard">Prioridade: standard</option>
+            <option value="high">Prioridade: alta</option>
+            <option value="critical">Prioridade: crítica</option>
+          </select>
         </div>
         <Button onClick={() => void handleAdd()} disabled={!name.trim()} className="mt-3">
           Adicionar contacto
@@ -103,6 +117,11 @@ export default function ContactsPage() {
                   <div className="truncate font-medium text-slate-800">{c.name}</div>
                   <div className="text-xs text-slate-400">
                     {[c.company, c.role].filter(Boolean).join(" · ") || "—"}
+                    {c.priority !== "standard" && (
+                      <span className={`ml-2 ${c.priority === "critical" ? "text-red-600" : "text-amber-600"}`}>
+                        {c.priority === "critical" ? "crítica" : "alta"}
+                      </span>
+                    )}
                     {c.tags.length > 0 && <span className="ml-2 text-sky-600">#{c.tags.join(" #")}</span>}
                   </div>
                 </div>

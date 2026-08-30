@@ -1,4 +1,4 @@
-﻿-- ============================================================
+-- ============================================================
 -- rls.test.sql — testes pgTAP de isolamento entre contas.
 -- Teste positivo: um membro vê os seus dados.
 -- Teste negativo: um utilizador de outra workspace NÃO vê os dados alheios.
@@ -8,7 +8,7 @@
 
 begin;
 
-select plan(13);
+select plan(17);
 
 truncate auth.users cascade;
 truncate public.workspaces cascade;
@@ -192,10 +192,11 @@ select is(
    where t.schemaname = 'public'
      and t.tablename in (
        'calendar_entries', 'contacts', 'ai_runs',
-       'integration_connections', 'subscriptions', 'audit_events'
+       'integration_connections', 'subscriptions', 'audit_events',
+       'maturity_snapshots'
      )),
-  6,
-  'todas as tabelas novas da Fase 2 têm políticas RLS'
+  7,
+  'todas as tabelas novas da Fase 2+Escala Ghost têm políticas RLS'
 );
 
 -- ------------------------------------------------------------
@@ -222,6 +223,56 @@ select is(
   'negativo: bob não vê os ai_runs de alice'
 );
 select tests.clear_authentication();
+
+-- ------------------------------------------------------------
+-- 14) Contact priority default é 'standard' (Escala Ghost).
+-- ------------------------------------------------------------
+select tests.authenticate_as('alice@example.com');
+select is(
+  (select priority from public.contacts where name = 'Ana Martins'),
+  'standard',
+  'contact priority default é standard'
+);
+select tests.clear_authentication();
+
+-- ------------------------------------------------------------
+-- 15) e 16) maturity_snapshots isolado por workspace.
+-- ------------------------------------------------------------
+select tests.authenticate_as('alice@example.com');
+insert into public.maturity_snapshots (workspace_id, level, checks_json, computed_at)
+values (
+  (select id from public.workspaces where name = 'ws-alice'),
+  'topical_authority',
+  '[{"key":"audit_completeness_70","passed":true,"message":"Ok"}]',
+  now()
+);
+select is(
+  (select count(*)::int from public.maturity_snapshots),
+  1,
+  'positivo: alice vê o seu snapshot de maturidade'
+);
+select tests.clear_authentication();
+
+select tests.authenticate_as('bob@example.com');
+select is(
+  (select count(*)::int from public.maturity_snapshots),
+  0,
+  'negativo: bob não vê o snapshot de maturidade de alice'
+);
+select tests.clear_authentication();
+
+-- ------------------------------------------------------------
+-- 17) maturity_snapshots está na contagem de RLS (teste 11 acima).
+-- ------------------------------------------------------------
+select is(
+  (select count(*)::int
+   from pg_policies p
+   join pg_class c on c.oid = p.tablename
+   where c.relname = 'maturity_snapshots'
+     and p.schemaname = 'public'),
+  4,
+  'maturity_snapshots tem 4 políticas RLS (select/insert/update/delete)'
+);
 
 select * from finish();
 rollback;

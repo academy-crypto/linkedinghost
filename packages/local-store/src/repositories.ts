@@ -446,13 +446,15 @@ export class ContactRepository {
     private key: CryptoKey,
   ) {}
 
-  async upsert(contact: Omit<Contact, "createdAt" | "updatedAt">): Promise<Contact> {
+  async upsert(
+    contact: Omit<Contact, "createdAt" | "updatedAt" | "priority"> & { priority?: Contact["priority"] },
+  ): Promise<Contact> {
     const now = new Date().toISOString();
-    const full: Contact = { ...contact, createdAt: now, updatedAt: now };
+    const full: Contact = { priority: "standard", ...contact, createdAt: now, updatedAt: now };
     this.db
       .prepare(
-        `INSERT INTO contacts (id, workspace_id, name, company, role, linkedin_url, email, tags_json, notes, last_interaction_at, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO contacts (id, workspace_id, name, company, role, linkedin_url, email, tags_json, priority, notes, last_interaction_at, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET
            name = excluded.name,
            company = excluded.company,
@@ -460,6 +462,7 @@ export class ContactRepository {
            linkedin_url = excluded.linkedin_url,
            email = excluded.email,
            tags_json = excluded.tags_json,
+           priority = excluded.priority,
            notes = excluded.notes,
            last_interaction_at = excluded.last_interaction_at,
            updated_at = excluded.updated_at`,
@@ -473,6 +476,7 @@ export class ContactRepository {
         full.linkedinUrl ? await enc(this.key, full.linkedinUrl) : null,
         full.email ? await enc(this.key, full.email) : null,
         JSON.stringify(full.tags),
+        full.priority,
         full.notes ? await enc(this.key, full.notes) : null,
         full.lastInteractionAt,
         full.createdAt,
@@ -496,6 +500,7 @@ export class ContactRepository {
         linkedinUrl: r["linkedin_url"] ? await dec(this.key, rowGet(r, "linkedin_url")) : undefined,
         email: r["email"] ? await dec(this.key, rowGet(r, "email")) : undefined,
         tags: JSON.parse(rowGet(r, "tags_json") ?? "[]") as string[],
+        priority: rowGet(r, "priority") as Contact["priority"],
         notes: r["notes"] ? await dec(this.key, rowGet(r, "notes")) : undefined,
         lastInteractionAt: r["last_interaction_at"] ? rowGet(r, "last_interaction_at") : null,
         createdAt: rowGet(r, "created_at"),

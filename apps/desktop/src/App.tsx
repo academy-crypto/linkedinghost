@@ -8,6 +8,7 @@ import StoriesPage from "./StoriesPage";
 import ContactsPage from "./ContactsPage";
 import ConciergePage from "./ConciergePage";
 import SettingsPage from "./SettingsPage";
+import ProgressPage from "./ProgressPage";
 
 /**
  * Shell da aplicação.
@@ -37,6 +38,7 @@ export default function App() {
     { key: "stories" as const, label: "Histórias" },
     { key: "contacts" as const, label: "Contactos" },
     { key: "concierge" as const, label: "Concierge" },
+    { key: "progress" as const, label: "Progresso" },
     { key: "settings" as const, label: "Definições" },
   ];
 
@@ -87,6 +89,7 @@ export default function App() {
         {page === "stories" && <StoriesPage />}
         {page === "contacts" && <ContactsPage />}
         {page === "concierge" && <ConciergePage />}
+        {page === "progress" && <ProgressPage />}
         {page === "settings" && <SettingsPage />}
       </main>
     </div>
