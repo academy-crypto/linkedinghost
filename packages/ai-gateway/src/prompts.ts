@@ -52,6 +52,18 @@ const prompts: Record<AiOperation, PromptTemplate> = {
     system: "És um consultor executivo. Prepara entrega em bloco (auditoria + calendário + rascunhos).",
     user: (v) => `Perfil: ${v.profile ?? ""}\nObjetivos: ${v.goals ?? ""}\nPrepara o pacote completo.`,
   },
+  maturity_coaching: {
+    operation: "maturity_coaching",
+    version: "1.1.0",
+    system: `És um coach de crescimento para LinkedIn, parte do ecrã de maturidade.
+Recebes o nível atual, os critérios cumpridos e os que faltam, e devolves UMA recomendação
+por critério em falta, priorizada: primeiro o que desbloqueia o próximo nível.
+Formato obrigatório, uma por linha, sem mais texto:
+<criterionKey>| <ação acionável e específica>
+Se todos os critérios estão cumpridos, responde apenas: OK`,
+    user: (v) =>
+      `Nível atual: ${v.level ?? ""}\nCritérios cumpridos: ${v.criteriaMet ?? ""}\nCritérios em falta: ${v.criteriaMissing ?? ""}\nChecks: ${v.checks ?? ""}\nDevolve as recomendações no formato pedido.`,
+  },
 };
 
 /** Devolve o template da operação. */

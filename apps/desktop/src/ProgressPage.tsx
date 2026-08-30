@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { useAppStore } from "./lib/appState";
 import { Card, CardHeader, Button, StatusBadge, LoadingState, PageHeader } from "./components/ui";
-import type { MaturityLevel, MaturityCriterionKey, MaturityResult } from "@ghost/domain";
+import type { MaturityLevel, MaturityCriterionKey, MaturityRecommendation, MaturityResult } from "@ghost/domain";
 import { deriveRecommendations, LEVEL_ORDER } from "@ghost/domain";
+import { coachMaturityWithAI } from "./lib/maturityCoach";
 
 /**
  * Ecrã "Progresso" — Escala Ghost (roadmap de maturidade).
@@ -48,6 +49,19 @@ export default function ProgressPage() {
   const [ssi, setSsi] = useState("");
   const [nomination, setNomination] = useState(false);
   const [linkedInConnected, setLinkedInConnected] = useState<boolean | null>(null);
+  const [coaching, setCoaching] = useState<{ recommendations: MaturityRecommendation[]; source: "ai" | "deterministic" } | null>(null);
+  const [coachingLoading, setCoachingLoading] = useState(false);
+
+  const handleCoaching = async () => {
+    if (!ws || !result) return;
+    setCoachingLoading(true);
+    try {
+      const out = await coachMaturityWithAI(appState.store, ws, result);
+      setCoaching(out);
+    } finally {
+      setCoachingLoading(false);
+    }
+  };
 
   const recalc = async (ssiValue: number | null, nominationValue: boolean) => {
     if (!ws) return;
@@ -173,6 +187,39 @@ export default function ProgressPage() {
               </ul>
             </Card>
           )}
+
+          {/* Coaching por IA (v0.3) — personalizado quando há provedor real, determinístico em demo. */}
+          <Card>
+            <CardHeader>Coaching por IA</CardHeader>
+            <p className="mb-3 text-sm text-slate-600">
+              Recomendações priorizadas e personalizadas para o teu estado atual.
+            </p>
+            {coaching && coaching.recommendations.length > 0 && (
+              <ul className="mb-3 space-y-2">
+                {coaching.recommendations.map((rec) => (
+                  <li key={rec.criterionKey} className="flex items-start gap-3 text-sm">
+                    <span className="mt-0.5 shrink-0 font-mono text-xs text-slate-400">{rec.criterionKey}</span>
+                    <span className="text-slate-700">{rec.action}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {coaching && coaching.recommendations.length === 0 && (
+              <p className="mb-3 text-sm text-emerald-600" role="status">
+                Todos os critérios estão cumpridos — segue a estratégia atual.
+              </p>
+            )}
+            <div className="flex items-center gap-3">
+              <Button onClick={() => void handleCoaching()} disabled={coachingLoading || !result}>
+                {coachingLoading ? "A gerar coaching..." : "Gerar recomendações por IA"}
+              </Button>
+              {coaching && (
+                <span className="text-xs text-slate-400" role="status">
+                  {coaching.source === "ai" ? "Recomendações por IA (provedor configurado)." : "Provedor não configurado — recomendações determinísticas."}
+                </span>
+              )}
+            </div>
+          </Card>
 
           {/* SSI autorreportado + auto-nomeação */}
           <Card>

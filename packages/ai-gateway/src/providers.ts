@@ -37,4 +37,75 @@ export class MockProvider implements AiProvider {
   }
 }
 
+/**
+ * Provedor genérico para QUALQUER LLM compatível com o protocolo
+ * OpenAI /chat/completions (OpenAI, Groq, OpenRouter, Together, e outros
+ * com modelos free). Configuração por env (server-side):
+ *   AI_PROVIDER_API_KEY — chave (nunca no cliente)
+ *   AI_BASE_URL         — ex.: https://api.groq.com/openai/v1
+ *   AI_MODEL            — ex.: llama-3.3-70b-versatile
+ * O baseUrl aponta para a raiz; o endpoint /chat/completions é anexado.
+ */
+export class OpenAICompatibleProvider implements AiProvider {
+  readonly model: string;
+  constructor(
+    private readonly baseUrl: string,
+    private readonly apiKey: string,
+    model: string,
+  ) {
+    this.model = model;
+  }
+
+  async complete(messages: { system: string; user: string }): Promise<{
+    text: string;
+    inputTokens: number;
+    outputTokens: number;
+  }> {
+    const url = `${this.baseUrl.replace(/\/+$/, "")}/chat/completions`;
+    const resp = await fetch(url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${this.apiKey}`,
+      },
+      body: JSON.stringify({
+        model: this.model,
+        messages: [
+          { role: "system", content: messages.system },
+          { role: "user", content: messages.user },
+        ],
+      }),
+    });
+    if (!resp.ok) {
+      throw new Error(`ai-gateway: provedor respondeu HTTP ${resp.status}`);
+    }
+    const data = (await resp.json()) as {
+      choices?: { message?: { content?: string } }[];
+      usage?: { prompt_tokens?: number; completion_tokens?: number };
+    };
+    return {
+      text: data.choices?.[0]?.message?.content ?? "",
+      inputTokens: data.usage?.prompt_tokens ?? 0,
+      outputTokens: data.usage?.completion_tokens ?? 0,
+    };
+  }
+}
+
 export type ProviderFactory = (operation: AiOperation) => AiProvider;
+
+/**
+ * Factory por omissão: se AI_PROVIDER_API_KEY existir no ambiente, devolve um
+ * OpenAICompatibleProvider (modelos free); senão, o MockProvider (offline).
+ * A chave é lida server-side — nunca de VITE_* no cliente.
+ */
+export function providerFromEnv(env: {
+  AI_PROVIDER_API_KEY?: string;
+  AI_BASE_URL?: string;
+  AI_MODEL?: string;
+} = process.env): ProviderFactory {
+  const key = env.AI_PROVIDER_API_KEY;
+  if (!key) return () => new MockProvider();
+  const baseUrl = env.AI_BASE_URL ?? "https://api.openai.com/v1";
+  const model = env.AI_MODEL ?? "gpt-4o-mini";
+  return () => new OpenAICompatibleProvider(baseUrl, key, model);
+}

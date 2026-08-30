@@ -6,6 +6,7 @@ export const AiOperationSchema = z.enum([
   "suggest_story",
   "generate_calendar",
   "concierge_package",
+  "maturity_coaching",
 ]);
 export type AiOperation = z.infer<typeof AiOperationSchema>;
 
