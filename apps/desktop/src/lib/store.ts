@@ -30,7 +30,7 @@ import { auditProfile, type GeneratedDraft } from "@ghost/content-engine";
  */
 export interface AppStore {
   // Workspaces
-  createWorkspace(input: { name: string; persona: PersonaType; voice?: Partial<VoiceConfig> }): Promise<Workspace>;
+  createWorkspace(input: { name: string; persona: PersonaType; voice?: Partial<VoiceConfig>; selfReportedSSI?: number | null }): Promise<Workspace>;
   getWorkspace(id: string): Promise<Workspace | null>;
   /** Atualiza nome, persona e voz da conta (ecrã Definições — T6.2.1). */
   updateWorkspace(id: string, patch: { name?: string; persona?: PersonaType; voice?: Partial<VoiceConfig> }): Promise<Workspace>;
@@ -153,7 +153,7 @@ export class MemoryStore implements AppStore {
     return this.outbox.filter((o) => !this.outboxSent.has(o.id)).length;
   }
 
-  async createWorkspace(input: { name: string; persona: PersonaType; voice?: Partial<VoiceConfig> }): Promise<Workspace> {
+  async createWorkspace(input: { name: string; persona: PersonaType; voice?: Partial<VoiceConfig>; selfReportedSSI?: number | null }): Promise<Workspace> {
     const defaults: VoiceConfig = { tone: "neutro", audience: "", language: "pt-PT", volume: "medium", preferredHook: null, offLimitsTopics: [] };
     const voice: VoiceConfig = { ...defaults, ...input.voice };
     const ws: Workspace = {
@@ -169,6 +169,14 @@ export class MemoryStore implements AppStore {
       updatedAt: new Date().toISOString(),
     };
     this.workspaces.set(ws.id, ws);
+    // SSI autorreportado pedido logo no início (decisão v0.2): persiste nas
+    // preferências de maturidade para o computeMaturity o reutilizar.
+    if (input.selfReportedSSI !== undefined) {
+      this.maturityPrefs.set(ws.id, {
+        selfReportedSSI: input.selfReportedSSI,
+        selfNominationSubmitted: false,
+      });
+    }
     // Keywords iniciais vêm do preset da persona (RF-07: configuração por
     // conta, nunca derivada do texto livre de objetivos — bug T6.1.2).
     // O utilizador pode editá-las explicitamente via T6.2.3.

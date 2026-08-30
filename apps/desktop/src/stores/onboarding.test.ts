@@ -9,6 +9,7 @@ describe("onboarding store", () => {
       persona: "P2",
       goals: "",
       tone: "prático e direto",
+      ssi: "",
       redactionForbidden: "",
       redactionSubstitute: "",
       storyTitle: "",
@@ -49,5 +50,10 @@ describe("onboarding store", () => {
   it("regista a história parcialmente", () => {
     useOnboardingStore.getState().setStory({ storyNumber: "+32%" });
     expect(useOnboardingStore.getState().storyNumber).toBe("+32%");
+  });
+
+  it("aceita o SSI autorreportado logo no passo de conta (0–100, opcional)", () => {
+    useOnboardingStore.setState({ ssi: "45" });
+    expect(useOnboardingStore.getState().ssi).toBe("45");
   });
 });

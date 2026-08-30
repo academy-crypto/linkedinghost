@@ -17,6 +17,14 @@ export default function OnboardingPage() {
     setGenerating(true);
     setError(null);
     try {
+      // Validar SSI se preenchido
+      const ssiRaw = onboarding.ssi.trim();
+      if (ssiRaw !== "") {
+        const n = Number(ssiRaw);
+        if (Number.isNaN(n) || n < 0 || n > 100) {
+          throw new Error("O SSI autorreportado deve ser um número entre 0 e 100.");
+        }
+      }
       const store = appState.store;
       const ws = await store.createWorkspace({
         name: onboarding.name,
@@ -29,8 +37,8 @@ export default function OnboardingPage() {
           preferredHook: null,
           offLimitsTopics: [],
         },
-      });
-      appState.setWorkspace(ws);
+        selfReportedSSI: onboarding.ssi.trim() === "" ? null : Number(onboarding.ssi),
+      });      appState.setWorkspace(ws);
 
       const rule = await store.createRedactionRule({
         workspaceId: ws.id,
@@ -148,6 +156,18 @@ export default function OnboardingPage() {
 
           <label className="mt-3 block text-sm font-medium">Objetivos (público-alvo)</label>
           <textarea className="w-full rounded border p-2 text-sm" value={onboarding.goals} onChange={(e) => useOnboardingStore.setState({ goals: e.target.value })} rows={2} placeholder="Ex: Gestores de equipa em scale-ups" />
+
+          <label className="mt-3 block text-sm font-medium">SSI autorreportado (0–100, opcional)</label>
+          <input
+            type="number"
+            min={0}
+            max={100}
+            className="w-full rounded border p-2 text-sm"
+            value={onboarding.ssi}
+            onChange={(e) => useOnboardingStore.setState({ ssi: e.target.value })}
+            placeholder="Ex: 45 — cola o valor do teu próprio LinkedIn"
+            aria-label="SSI autorreportado (0 a 100)"
+          />
 
           <label className="mt-3 block text-sm font-medium">Tom de voz</label>
           <input className="w-full rounded border p-2 text-sm" value={onboarding.tone} onChange={(e) => useOnboardingStore.setState({ tone: e.target.value })} placeholder="Ex: prático e direto" />

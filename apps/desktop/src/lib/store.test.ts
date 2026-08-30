@@ -351,4 +351,19 @@ describe("MemoryStore", () => {
     const snaps = await store.listMaturitySnapshots(ws.id);
     expect(snaps).toHaveLength(2);
   });
+
+  it("persiste o SSI autorreportado pedido no onboarding (Escala Ghost)", async () => {
+    const store = new MemoryStore();
+    const ws = await store.createWorkspace({
+      name: "Conta SSI",
+      persona: "P2",
+      voice: { tone: "direto", audience: "gestores de equipa", language: "pt-PT", volume: "medium", preferredHook: null, offLimitsTopics: [] },
+      selfReportedSSI: 62,
+    });
+
+    const result = await store.computeMaturity(ws.id);
+    expect(result.level).toBe("foundation");
+    const snaps = await store.listMaturitySnapshots(ws.id);
+    expect(snaps[0]!.selfReportedSSI).toBe(62);
+  });
 });

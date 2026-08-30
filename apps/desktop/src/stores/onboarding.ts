@@ -13,6 +13,8 @@ export interface OnboardingState {
   persona: PersonaType;
   goals: string;
   tone: string;
+  /** SSI autorreportado (0–100, opcional) — pedido logo no início (v0.2). */
+  ssi: string;
   redactionForbidden: string;
   redactionSubstitute: string;
   storyTitle: string;
@@ -49,6 +51,7 @@ export const useOnboardingStore = create<OnboardingState>((set) => ({
   persona: "P2",
   goals: "",
   tone: "prático e direto",
+  ssi: "",
   redactionForbidden: "",
   redactionSubstitute: "",
   storyTitle: "",
