@@ -237,6 +237,18 @@ describe("OpenAICompatibleProvider (protocolo /chat/completions, modelos free)",
     expect(factory("generate_content")).toBeInstanceOf(MockProvider);
   });
 
+  it("providerFromEnv é seguro no browser (sem process) → MockProvider", () => {
+    // Simula ambiente browser: `process` não existe.
+    const saved = globalThis.process;
+    Reflect.deleteProperty(globalThis, "process");
+    try {
+      const factory = providerFromEnv();
+      expect(factory("maturity_coaching")).toBeInstanceOf(MockProvider);
+    } finally {
+      globalThis.process = saved;
+    }
+  });
+
   it("providerFromEnv com chave devolve OpenAICompatibleProvider", () => {
     const factory = providerFromEnv({
       AI_PROVIDER_API_KEY: "sk-livre",

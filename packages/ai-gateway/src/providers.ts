@@ -93,16 +93,22 @@ export class OpenAICompatibleProvider implements AiProvider {
 
 export type ProviderFactory = (operation: AiOperation) => AiProvider;
 
+/** Lê o ambiente de forma segura no browser (onde `process` não existe). */
+function readEnv(): Record<string, string | undefined> {
+  if (typeof process !== "undefined" && typeof process.env === "object" && process.env !== null) {
+    return process.env as Record<string, string | undefined>;
+  }
+  return {};
+}
+
 /**
  * Factory por omissão: se AI_PROVIDER_API_KEY existir no ambiente, devolve um
  * OpenAICompatibleProvider (modelos free); senão, o MockProvider (offline).
  * A chave é lida server-side — nunca de VITE_* no cliente.
  */
-export function providerFromEnv(env: {
-  AI_PROVIDER_API_KEY?: string;
-  AI_BASE_URL?: string;
-  AI_MODEL?: string;
-} = process.env): ProviderFactory {
+export function providerFromEnv(
+  env: Record<string, string | undefined> = readEnv(),
+): ProviderFactory {
   const key = env.AI_PROVIDER_API_KEY;
   if (!key) return () => new MockProvider();
   const baseUrl = env.AI_BASE_URL ?? "https://api.openai.com/v1";

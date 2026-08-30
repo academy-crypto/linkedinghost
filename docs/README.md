@@ -29,7 +29,7 @@ contactos.
 | 4 | Integrações: LinkedIn API, CRM | Concluída |
 | 5 | Modo concierge e monetização | Concluída |
 | 6 | Corretivas e UX: bugs, Definições, design system, AI gateway, LinkedIn real | Concluída |
-| 7 | Escala Ghost: roadmap de maturidade, ecrã de Progresso, Contact.priority | Ativa |
+| 7 | Escala Ghost: roadmap de maturidade, ecrã de Progresso, Contact.priority, SSI, coaching IA, engagement manual, KPIs/histórico | Ativa (v0.3) |
 
 ## Documentos
 
