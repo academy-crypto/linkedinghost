@@ -18,6 +18,7 @@ import type {
   MaturityResult,
   MaturitySnapshot,
   IntegrationConnection,
+  PostEngagement,
 } from "@ghost/domain";
 import { getPersonaPreset, computeMaturity, MATURITY_VERSION, type MaturityInput } from "@ghost/domain";
 import { auditProfile, type GeneratedDraft } from "@ghost/content-engine";
@@ -86,6 +87,12 @@ export interface AppStore {
   listContacts(workspaceId: string): Promise<Contact[]>;
   removeContact(id: string): Promise<void>;
 
+  // Engagement (v0.3 — input manual de interações em posts publicados)
+  /** Regista uma leitura de interações de um post publicado (manual). */
+  recordEngagement(input: Omit<PostEngagement, "createdAt" | "updatedAt">): Promise<PostEngagement>;
+  /** Lista as leituras de interações da workspace (mais recentes primeiro). */
+  listEngagements(workspaceId: string): Promise<PostEngagement[]>;
+
   // Maturity (Escala Ghost)
   /** Calcula o nível de maturidade atual a partir dos dados da conta. */
   computeMaturity(
@@ -119,6 +126,7 @@ export class MemoryStore implements AppStore {
   private gates = new Map<string, ContentGateResult>();
   private calendar = new Map<string, CalendarEntry>();
   private contacts = new Map<string, Contact>();
+  private engagements = new Map<string, PostEngagement>();
   private referenceDocuments = new Map<string, ReferenceDocument>();
   private aiRuns = new Map<string, AiRun>();
   private quotas = new Map<string, { monthlyTokens: number; usedTokens: number }>();
@@ -390,6 +398,19 @@ export class MemoryStore implements AppStore {
 
   async removeContact(id: string): Promise<void> {
     this.contacts.delete(id);
+  }
+
+  async recordEngagement(input: Omit<PostEngagement, "createdAt" | "updatedAt">): Promise<PostEngagement> {
+    const now = new Date().toISOString();
+    const full: PostEngagement = { ...input, createdAt: now, updatedAt: now };
+    this.engagements.set(full.id, full);
+    return full;
+  }
+
+  async listEngagements(workspaceId: string): Promise<PostEngagement[]> {
+    return [...this.engagements.values()]
+      .filter((e) => e.workspaceId === workspaceId)
+      .sort((a, b) => b.recordedAt.localeCompare(a.recordedAt));
   }
 
   async createReferenceDocument(input: {

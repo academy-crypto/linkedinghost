@@ -16,6 +16,7 @@ import {
   ContactSchema,
   ContactPrioritySchema,
   MaturitySnapshotSchema,
+  PostEngagementSchema,
 } from "../src/index.js";
 
 const UUID = "00000000-0000-4000-8000-000000000000";
@@ -416,6 +417,66 @@ describe("MaturitySnapshotSchema (Escala Ghost)", () => {
         checks: [],
         maturityVersion: "0.2.0",
         computedAt: DATE,
+        createdAt: DATE,
+        updatedAt: DATE,
+      }),
+    ).toThrow();
+  });
+});
+
+describe("PostEngagementSchema (v0.3, interações manuais)", () => {
+  it("aceita uma leitura de interações válida", () => {
+    expect(
+      PostEngagementSchema.parse({
+        id: UUID,
+        workspaceId: UUID,
+        contentItemId: UUID,
+        likes: 42,
+        comments: 3,
+        shares: 1,
+        impressions: 1000,
+        recordedAt: DATE,
+        createdAt: DATE,
+        updatedAt: DATE,
+      }),
+    ).toBeDefined();
+  });
+
+  it("defaults de contadores são 0 (registos sem números)", () => {
+    const parsed = PostEngagementSchema.parse({
+      id: UUID,
+      workspaceId: UUID,
+      contentItemId: UUID,
+      recordedAt: DATE,
+      createdAt: DATE,
+      updatedAt: DATE,
+    });
+    expect(parsed.likes).toBe(0);
+    expect(parsed.comments).toBe(0);
+    expect(parsed.shares).toBe(0);
+    expect(parsed.impressions).toBe(0);
+  });
+
+  it("rejeita contadores negativos", () => {
+    expect(() =>
+      PostEngagementSchema.parse({
+        id: UUID,
+        workspaceId: UUID,
+        contentItemId: UUID,
+        likes: -1,
+        recordedAt: DATE,
+        createdAt: DATE,
+        updatedAt: DATE,
+      }),
+    ).toThrow();
+  });
+
+  it("rejeita sem contentItemId (engagement é por post publicado)", () => {
+    expect(() =>
+      PostEngagementSchema.parse({
+        id: UUID,
+        workspaceId: UUID,
+        recordedAt: DATE,
         createdAt: DATE,
         updatedAt: DATE,
       }),

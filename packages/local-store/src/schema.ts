@@ -8,7 +8,7 @@
  * schema via rusqlite (mesmo DDL) quando houver Rust na build.
  */
 
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 
 export const SCHEMA_DDL = `
 CREATE TABLE IF NOT EXISTS meta (
@@ -178,6 +178,22 @@ CREATE TABLE IF NOT EXISTS ai_runs (
 );
 CREATE INDEX IF NOT EXISTS idx_ai_runs_ws ON ai_runs(workspace_id);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_ai_runs_idem ON ai_runs(workspace_id, idempotency_key) WHERE idempotency_key IS NOT NULL;
+
+-- Interações manuais por post publicado (v0.3: input manual de engagement).
+CREATE TABLE IF NOT EXISTS post_engagements (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  content_item_id TEXT NOT NULL,
+  likes INTEGER NOT NULL DEFAULT 0,
+  comments INTEGER NOT NULL DEFAULT 0,
+  shares INTEGER NOT NULL DEFAULT 0,
+  impressions INTEGER NOT NULL DEFAULT 0,
+  recorded_at TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_engagement_ws ON post_engagements(workspace_id);
+CREATE INDEX IF NOT EXISTS idx_engagement_item ON post_engagements(content_item_id);
 `;
 
 /** Aplica o schema e regista a versão. Chamado na abertura da base de dados. */

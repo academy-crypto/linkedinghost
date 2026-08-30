@@ -517,3 +517,38 @@ unitários** + 1 E2E; typecheck/lint/test verdes em todos os pacotes;
   OpenAI-completions** (modelos free) — a Edge Function já fala
   `/chat/completions` com `AI_BASE_URL`/`AI_MODEL`/`AI_PROVIDER_API_KEY`
   configuráveis; falta torná-lo genérico e ligar ao coaching da maturidade.
+
+### Sessão v0.3 — provedor IA real + coaching (commit `af0a87b`)
+
+- **`OpenAICompatibleProvider`** no `@ghost/ai-gateway`: fala o protocolo
+  `/chat/completions` (base_url/model/chave configuráveis via env
+  server-side `AI_BASE_URL`/`AI_MODEL`/`AI_PROVIDER_API_KEY`), serve para
+  QUALQUER LLM compatível — OpenAI, Groq, OpenRouter, Together e outros com
+  modelos free (decisão do Luciano). `providerFromEnv` devolve
+  `MockProvider` (offline) se não houver chave.
+- **Operação `maturity_coaching`** no domínio (`AiOperationSchema`) + prompt
+  versionado (`prompts.ts`, formato `<criterionKey>| <ação>`).
+- **Coaching por IA no Progresso**: `coachMaturityWithAI` (parser +
+  AiGateway) com **fallback determinístico** `deriveRecommendations` quando
+  não há provedor real (demo/offline) ou a operação falha — nunca bloqueia o
+  ecrã. Testes: parser (3) + coaching (4).
+- Totais: ai-gateway 11→16, desktop 25→32; suite global **187 unitários**.
+
+### Sessão v0.3 — input manual de engagement (commit pendente)
+
+**Decisão do Luciano:** "input manual de engagement" (sem API de analytics,
+ADR-004). O utilizador regista as interações que observa nos próprios posts.
+
+- **`PostEngagement`** no domínio (`entities/engagement.ts`): várias leituras
+  por post (`recordedAt`), contadores `likes/comments/shares/impressions`
+  validados `>= 0` (Zod + check na BD).
+- **Local**: `SCHEMA_VERSION 3→4`, tabela `post_engagements` +
+  `EngagementRepository` (upsert/list/listByContentItem/remove).
+- **Desktop**: `AppStore.recordEngagement`/`listEngagements` no MemoryStore;
+  no Dashboard cada post **publicado** tem inputs "Likes/Comentários" +
+  botão "Registar interações" e um resumo das últimas leituras.
+- **Cloud**: migration `20260111000000_post_engagements.sql` com RLS
+  positivo/negativo; pgTAP plan(17)→**plan(20)** (testes 18–20).
+- **Segurança**: entrada no `threat-model.md` (§4 + checklist §5).
+- Totais: domain 79→83, desktop 32→34; suite global **193 unitários**;
+  typecheck/lint/build verdes.

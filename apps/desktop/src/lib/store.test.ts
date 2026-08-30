@@ -366,4 +366,88 @@ describe("MemoryStore", () => {
     const snaps = await store.listMaturitySnapshots(ws.id);
     expect(snaps[0]!.selfReportedSSI).toBe(62);
   });
+
+  it("regista e lista interações manuais de um post publicado (v0.3)", async () => {
+    const store = new MemoryStore();
+    const ws = await store.createWorkspace({ name: "Conta Engagement", persona: "P2" });
+
+    const item = await store.saveDraft({
+      item: {
+        id: crypto.randomUUID(),
+        workspaceId: ws.id,
+        type: "post",
+        status: "draft",
+        topic: "Liderança",
+        body: "Corpo do post.",
+        hashtags: [],
+        keywordsUsed: [],
+        source: "user_written",
+        aiRunId: null,
+        storyBankItemId: null,
+        lastGateResultId: null,
+        scheduledFor: null,
+        publishedAt: null,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      },
+      gateResult: {
+        id: crypto.randomUUID(),
+        contentItemId: "x",
+        status: "approved",
+        checks: [],
+        failedReasons: [],
+        gateVersion: "1.0.0",
+        createdAt: new Date().toISOString(),
+      },
+      correctionIterations: 0,
+    });
+
+    const recordedAt = new Date().toISOString();
+    const eng = await store.recordEngagement({
+      id: crypto.randomUUID(),
+      workspaceId: ws.id,
+      contentItemId: item.item.id,
+      likes: 42,
+      comments: 3,
+      shares: 1,
+      impressions: 1200,
+      recordedAt,
+    });
+
+    expect(eng.likes).toBe(42);
+    const list = await store.listEngagements(ws.id);
+    expect(list).toHaveLength(1);
+    expect(list[0]!.contentItemId).toBe(item.item.id);
+  });
+
+  it("lista interações por workspace, sem misturar contas", async () => {
+    const store = new MemoryStore();
+    const ws1 = await store.createWorkspace({ name: "Conta A", persona: "P2" });
+    const ws2 = await store.createWorkspace({ name: "Conta B", persona: "P3" });
+
+    await store.recordEngagement({
+      id: crypto.randomUUID(),
+      workspaceId: ws1.id,
+      contentItemId: crypto.randomUUID(),
+      likes: 10,
+      comments: 0,
+      shares: 0,
+      impressions: 0,
+      recordedAt: new Date().toISOString(),
+    });
+    await store.recordEngagement({
+      id: crypto.randomUUID(),
+      workspaceId: ws2.id,
+      contentItemId: crypto.randomUUID(),
+      likes: 99,
+      comments: 0,
+      shares: 0,
+      impressions: 0,
+      recordedAt: new Date().toISOString(),
+    });
+
+    const list1 = await store.listEngagements(ws1.id);
+    expect(list1).toHaveLength(1);
+    expect(list1[0]!.likes).toBe(10);
+  });
 });

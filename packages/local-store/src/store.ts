@@ -8,6 +8,7 @@ import {
   CalendarRepository,
   ContactRepository,
   ContentRepository,
+  EngagementRepository,
   KeywordRepository,
   RedactionRepository,
   StoryRepository,
@@ -27,6 +28,7 @@ export class LocalStore {
   readonly calendar: CalendarRepository;
   readonly contacts: ContactRepository;
   readonly content: ContentRepository;
+  readonly engagements: EngagementRepository;
 
   constructor(
     private db: DatabaseSync,
@@ -40,6 +42,7 @@ export class LocalStore {
     this.calendar = new CalendarRepository(db, cipherKey);
     this.contacts = new ContactRepository(db, cipherKey);
     this.content = new ContentRepository(db, cipherKey, this.outbox);
+    this.engagements = new EngagementRepository(db);
   }
 
   close(): void {

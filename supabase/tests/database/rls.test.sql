@@ -8,7 +8,7 @@
 
 begin;
 
-select plan(17);
+select plan(20);
 
 truncate auth.users cascade;
 truncate public.workspaces cascade;
@@ -183,7 +183,7 @@ select is(
 select tests.clear_authentication();
 
 -- ------------------------------------------------------------
--- 11) Tabelas novas da Fase 2 existem com RLS ativo.
+-- 11) Tabelas novas da Fase 2+Escala Ghost têm RLS ativo.
 -- ------------------------------------------------------------
 select is(
   (select count(distinct t.tablename)::int
@@ -193,9 +193,9 @@ select is(
      and t.tablename in (
        'calendar_entries', 'contacts', 'ai_runs',
        'integration_connections', 'subscriptions', 'audit_events',
-       'maturity_snapshots'
+       'maturity_snapshots', 'post_engagements'
      )),
-  7,
+  8,
   'todas as tabelas novas da Fase 2+Escala Ghost têm políticas RLS'
 );
 
@@ -272,6 +272,44 @@ select is(
      and p.schemaname = 'public'),
   4,
   'maturity_snapshots tem 4 políticas RLS (select/insert/update/delete)'
+);
+
+-- ------------------------------------------------------------
+-- 18) e 19) post_engagements isolado por workspace (v0.3).
+-- ------------------------------------------------------------
+select tests.authenticate_as('alice@example.com');
+insert into public.post_engagements (workspace_id, content_item_id, likes, comments, recorded_at)
+values (
+  (select id from public.workspaces where name = 'ws-alice'),
+  gen_random_uuid(),
+  42, 3, now()
+);
+select is(
+  (select count(*)::int from public.post_engagements),
+  1,
+  'positivo: alice vê o seu engagement'
+);
+select tests.clear_authentication();
+
+select tests.authenticate_as('bob@example.com');
+select is(
+  (select count(*)::int from public.post_engagements),
+  0,
+  'negativo: bob não vê o engagement de alice'
+);
+select tests.clear_authentication();
+
+-- ------------------------------------------------------------
+-- 20) post_engagements tem 4 políticas RLS.
+-- ------------------------------------------------------------
+select is(
+  (select count(*)::int
+   from pg_policies p
+   join pg_class c on c.oid = p.tablename
+   where c.relname = 'post_engagements'
+     and p.schemaname = 'public'),
+  4,
+  'post_engagements tem 4 políticas RLS (select/insert/update/delete)'
 );
 
 select * from finish();

@@ -98,6 +98,11 @@ editorial, geração de conteúdo com gate de validação e gestão de contactos
   isolamento por `workspace_id` (RLS positivo/negativo testado), nunca exposto
   em endpoint público. A coluna tem check `between 0 and 100`. A
   `maturity_version` é persistida por snapshot para auditoria histórica.
+- **`post_engagements` (v0.3, input manual de engagement)**: interações
+  observadas pelo utilizador nos seus próprios posts — mesmo isolamento por
+  `workspace_id` (RLS positivo/negativo testado). Contadores validados `>= 0`
+  no domínio e na BD. Não há analytics API externa (ADR-004): é um registo
+  autorreportado, sem endpoint público.
 
 ## 5. Checklist de segurança (a rever antes de fechar cada tarefa — PLR secção 4)
 
@@ -118,3 +123,6 @@ editorial, geração de conteúdo com gate de validação e gestão de contactos
 - [x] `self_reported_ssi` (Escala Ghost) isolado por `workspace_id` e sem
   exposição pública — dado autorreportado do utilizador (migration + teste
   RLS positivo/negativo).
+- [x] `post_engagements` (v0.3) isolado por `workspace_id` com RLS
+  positivo/negativo e contadores `>= 0` (domínio + BD) — engagement
+  autorreportado, sem analytics externa (ADR-004).

@@ -5,7 +5,7 @@ import { GateResult } from "./components/GateResult";
 import { SourceBadge } from "./components/SourceBadge";
 import { Card, CardHeader, Button, EmptyState, LoadingState, PageHeader, StatusBadge } from "./components/ui";
 import { PublishDialog } from "./components/PublishDialog";
-import type { ContentItem } from "@ghost/domain";
+import type { ContentItem, PostEngagement } from "@ghost/domain";
 
 export default function DashboardPage() {
   const appState = useAppStore();
@@ -13,6 +13,8 @@ export default function DashboardPage() {
   const [syncing, setSyncing] = useState(false);
   const [loading, setLoading] = useState(true);
   const [showPublish, setShowPublish] = useState(false);
+  const [engagements, setEngagements] = useState<PostEngagement[]>([]);
+  const [engagementInputs, setEngagementInputs] = useState<Record<string, { likes: string; comments: string }>>({});
 
   useEffect(() => {
     setLoading(true);
@@ -25,6 +27,31 @@ export default function DashboardPage() {
       setLoading(false);
     }
   }, [appState.workspace?.id]);
+
+  useEffect(() => {
+    if (!appState.workspace) return;
+    appState.store.listEngagements(appState.workspace.id).then(setEngagements);
+  }, [appState.workspace?.id]);
+
+  const handleRecordEngagement = async (itemId: string) => {
+    if (!appState.workspace) return;
+    const input = engagementInputs[itemId];
+    const likes = Number(input?.likes ?? "0");
+    const comments = Number(input?.comments ?? "0");
+    if (Number.isNaN(likes) || Number.isNaN(comments) || likes < 0 || comments < 0) return;
+    const eng = await appState.store.recordEngagement({
+      id: crypto.randomUUID(),
+      workspaceId: appState.workspace.id,
+      contentItemId: itemId,
+      likes,
+      comments,
+      shares: 0,
+      impressions: 0,
+      recordedAt: new Date().toISOString(),
+    });
+    setEngagements((prev) => [eng, ...prev]);
+    setEngagementInputs((prev) => ({ ...prev, [itemId]: { likes: "", comments: "" } }));
+  };
 
   const handleSync = async () => {
     setSyncing(true);
@@ -123,14 +150,61 @@ export default function DashboardPage() {
         ) : (
           <ul className="divide-y">
             {items.map((item) => (
-              <li key={item.id} className="flex items-center justify-between py-2 text-sm">
-                <span className="truncate text-slate-700">{item.topic}</span>
-                <StatusBadge status={item.status} colorMap={statusColorMap} />
+              <li key={item.id} className="py-2 text-sm">
+                <div className="flex items-center justify-between">
+                  <span className="truncate text-slate-700">{item.topic}</span>
+                  <StatusBadge status={item.status} colorMap={statusColorMap} />
+                </div>
+                {item.status === "published" && (
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    <input
+                      value={engagementInputs[item.id]?.likes ?? ""}
+                      onChange={(e) => setEngagementInputs((prev) => ({
+                        ...prev,
+                        [item.id]: { likes: e.target.value, comments: prev[item.id]?.comments ?? "" },
+                      }))}
+                      placeholder="Likes"
+                      type="number"
+                      min={0}
+                      aria-label={`Likes do post ${item.topic}`}
+                      className="w-20 rounded border px-2 py-1 text-xs"
+                    />
+                    <input
+                      value={engagementInputs[item.id]?.comments ?? ""}
+                      onChange={(e) => setEngagementInputs((prev) => ({
+                        ...prev,
+                        [item.id]: { likes: prev[item.id]?.likes ?? "", comments: e.target.value },
+                      }))}
+                      placeholder="Comentários"
+                      type="number"
+                      min={0}
+                      aria-label={`Comentários do post ${item.topic}`}
+                      className="w-24 rounded border px-2 py-1 text-xs"
+                    />
+                    <Button variant="outline" size="sm" onClick={() => void handleRecordEngagement(item.id)} aria-label={`Registar interações de ${item.topic}`}>
+                      Registar interações
+                    </Button>
+                    <EngagementSummary itemId={item.id} engagements={engagements} />
+                  </div>
+                )}
               </li>
             ))}
           </ul>
         )}
       </Card>
     </div>
+  );
+}
+
+/** Mostra o total de interações já registadas num post (input manual v0.3). */
+function EngagementSummary({ itemId, engagements }: { itemId: string; engagements: PostEngagement[] }) {
+  const mine = engagements.filter((e) => e.contentItemId === itemId);
+  if (mine.length === 0) return <span className="text-xs text-slate-400">sem interações registadas</span>;
+  const latest = mine[0]!;
+  const total = mine.reduce((acc, e) => acc + e.likes + e.comments + e.shares, 0);
+  return (
+    <span className="text-xs text-slate-500" role="status">
+      {latest.likes} 👍 · {latest.comments} 💬 · {latest.shares} ↗ (última leitura · {total} no total)
+    </span>
   );
 }
