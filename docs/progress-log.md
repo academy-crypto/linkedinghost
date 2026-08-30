@@ -534,7 +534,7 @@ unitários** + 1 E2E; typecheck/lint/test verdes em todos os pacotes;
   ecrã. Testes: parser (3) + coaching (4).
 - Totais: ai-gateway 11→16, desktop 25→32; suite global **187 unitários**.
 
-### Sessão v0.3 — input manual de engagement (commit pendente)
+### Sessão v0.3 — input manual de engagement (commit `abb44e8`)
 
 **Decisão do Luciano:** "input manual de engagement" (sem API de analytics,
 ADR-004). O utilizador regista as interações que observa nos próprios posts.
@@ -552,3 +552,21 @@ ADR-004). O utilizador regista as interações que observa nos próprios posts.
 - **Segurança**: entrada no `threat-model.md` (§4 + checklist §5).
 - Totais: domain 79→83, desktop 32→34; suite global **193 unitários**;
   typecheck/lint/build verdes.
+
+### Sessão v0.3 — KPIs contínuos + histórico visual de snapshots (commit pendente)
+
+**Pedido do Luciano:** "KPIs contínuos (não só binários) e histórico visual de
+snapshots — a infra já grava, falta o ecrã de evolução".
+
+- **`MaturityMetrics`** no domínio (`compute.ts`): métricas contínuas
+  extraídas do cálculo — `auditScore`, `postsPublished6Weeks/Expected`,
+  `hookTypesCount`, `formatTypesCount`, `highPriorityContactsActive`,
+  `reauditScore`, `selfReportedSSI`. Devolvidas em `MaturityResult.metrics`.
+- **`computeMaturity`** recolhe os valores já computados (publicados na janela,
+  hooks, formatos, reauditoria) — sem recálculo duplicado. Puro e testado
+  (2 testes novos no `maturity.test.ts`).
+- **Progresso**: card "Métricas contínuas" (grid de KPIs não-binárias) + card
+  "Evolução" (timeline de snapshots: nível + data + SSI, do mais antigo ao
+  mais recente), atualizado a cada recálculo.
+- Totais: domain 83→85; suite global **195 unitários**; typecheck/lint/build
+  verdes.

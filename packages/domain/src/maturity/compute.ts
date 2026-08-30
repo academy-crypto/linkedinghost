@@ -11,8 +11,7 @@ import type {
   MaturityCriterionKey,
   MaturityCheck,
   MaturityRecommendation,
-} from "../entities/maturity.js";
-import { MaturityLevelSchema } from "../entities/maturity.js";
+} from "../entities/maturity.js";import { MaturityLevelSchema } from "../entities/maturity.js";
 
 /** Versão desta implementação do computeMaturity. Persistida em cada MaturitySnapshot (maturityVersion). */
 export const MATURITY_VERSION = "0.2.0";
@@ -59,12 +58,35 @@ export interface MaturityInput {
   now?: string;
 }
 
-/** Resultado do cálculo: nível atingido + todos os checks + critérios met/falta. */
+/** Resultado do cálculo: nível atingido + todos os checks + critérios met/falta + métricas contínuas. */
 export interface MaturityResult {
   level: MaturityLevel;
   checks: MaturityCheck[];
   criteriaMet: MaturityCriterionKey[];
   criteriaMissing: MaturityCriterionKey[];
+  /** Métricas contínuas (não-binárias) para KPIs visuais (v0.3). */
+  metrics?: MaturityMetrics;
+}
+
+/** Métricas contínuas extraídas do cálculo (KPIs não-binários, v0.3). */
+export interface MaturityMetrics {
+  /** Score da auditoria mais recente (0–100), ou null se nunca auditou. */
+  auditScore: number | null;
+  /** Número de posts publicados nas últimas 6 semanas. */
+  postsPublished6Weeks: number;
+  /** Número esperado de posts no período (alvo × 6). */
+  postsExpected6Weeks: number;
+  /** Número de tipos de abertura distintos detetados. */
+  hookTypesCount: number;
+  /** Número de formatos de conteúdo distintos publicados. */
+  formatTypesCount: number;
+  /** Se existe pelo menos uma história usada nos últimos 90 dias. */
+  hasStoriesUsedRecently: boolean;
+  /** Número de contactos de prioridade alta/critical com interação recente. */
+  highPriorityContactsActive: number;
+  /** Score da melhor reauditoria nos últimos 90 dias, ou null. */
+  reauditScore: number | null;
+  selfReportedSSI: MaturitySnapshot["selfReportedSSI"];
 }
 
 /** Critérios exigidos por nível (cumulativos — um nível exige todos os anteriores). */
@@ -232,11 +254,33 @@ export function computeMaturity(input: MaturityInput): MaturityResult {
     if (LEVEL_CRITERIA[lvl].every((k) => passedKeys.has(k))) level = lvl;
   }
 
+  // Métricas contínuas (KPIs não-binários, v0.3) — recolhidas dos cálculos acima.
+  const bestReaudit = input.recentAudits
+    .filter((a) => withinWindowMs(a.createdAt, nowMs, NINETY_DAYS_MS))
+    .reduce<number | null>((best, a) => (best === null || a.completenessScore > best ? a.completenessScore : best), null);
+  const metrics: MaturityMetrics = {
+    auditScore: input.latestAudit?.completenessScore ?? null,
+    postsPublished6Weeks: publishedInWindow,
+    postsExpected6Weeks: expected,
+    hookTypesCount: hookTypes.size,
+    formatTypesCount: formats.size,
+    hasStoriesUsedRecently: storyUsedRecently,
+    highPriorityContactsActive: input.activeHighPriorityContacts.filter(
+      (c) =>
+        (c.priority === "high" || c.priority === "critical") &&
+        c.lastInteractionAt !== null &&
+        withinWindowMs(c.lastInteractionAt, nowMs, SIXTY_DAYS_MS),
+    ).length,
+    reauditScore: bestReaudit,
+    selfReportedSSI: input.selfReportedSSI,
+  };
+
   return {
     level,
     checks,
     criteriaMet: checks.filter((c) => c.passed).map((c) => c.key),
     criteriaMissing: checks.filter((c) => !c.passed).map((c) => c.key),
+    metrics,
   };
 }
 

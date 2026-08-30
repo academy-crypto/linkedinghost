@@ -209,3 +209,38 @@ describe("constantes", () => {
     expect(VOLUME_TARGET_POSTS_PER_WEEK).toEqual({ low: 1, medium: 2, high: 3 });
   });
 });
+
+describe("computeMaturity — métricas contínuas (KPIs não-binários, v0.3)", () => {
+  it("expõe as métricas contínuas a partir dos dados do cálculo", () => {
+    const result = computeMaturity(baseInput());
+    expect(result.metrics).toBeDefined();
+    expect(result.metrics!.auditScore).toBe(85);
+    expect(result.metrics!.postsPublished6Weeks).toBe(9); // PUBLISHED tem 9 posts
+    expect(result.metrics!.postsExpected6Weeks).toBe(12); // medium → 2/semana × 6
+    expect(result.metrics!.hookTypesCount).toBe(3);
+    expect(result.metrics!.formatTypesCount).toBe(3); // post, article, carousel
+    expect(result.metrics!.hasStoriesUsedRecently).toBe(true);
+    expect(result.metrics!.highPriorityContactsActive).toBe(1);
+    expect(result.metrics!.reauditScore).toBe(88);
+  });
+
+  it("reflete a falta de dados em valores null/0 (sem auditoria, sem conteúdo)", () => {
+    const result = computeMaturity(
+      baseInput({
+        latestAudit: null,
+        recentAudits: [],
+        recentPublishedContent: [],
+        recentlyUsedStories: [],
+        activeHighPriorityContacts: [],
+        selfReportedSSI: 62,
+      }),
+    );
+    expect(result.metrics!.auditScore).toBeNull();
+    expect(result.metrics!.postsPublished6Weeks).toBe(0);
+    expect(result.metrics!.hookTypesCount).toBe(0);
+    expect(result.metrics!.hasStoriesUsedRecently).toBe(false);
+    expect(result.metrics!.highPriorityContactsActive).toBe(0);
+    expect(result.metrics!.reauditScore).toBeNull();
+    expect(result.metrics!.selfReportedSSI).toBe(62);
+  });
+});

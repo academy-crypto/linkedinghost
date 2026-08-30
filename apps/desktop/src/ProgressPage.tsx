@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useAppStore } from "./lib/appState";
 import { Card, CardHeader, Button, StatusBadge, LoadingState, PageHeader } from "./components/ui";
-import type { MaturityLevel, MaturityCriterionKey, MaturityRecommendation, MaturityResult } from "@ghost/domain";
+import type { MaturityLevel, MaturityCriterionKey, MaturityRecommendation, MaturityResult, MaturitySnapshot } from "@ghost/domain";
 import { deriveRecommendations, LEVEL_ORDER } from "@ghost/domain";
 import { coachMaturityWithAI } from "./lib/maturityCoach";
 
@@ -51,6 +51,7 @@ export default function ProgressPage() {
   const [linkedInConnected, setLinkedInConnected] = useState<boolean | null>(null);
   const [coaching, setCoaching] = useState<{ recommendations: MaturityRecommendation[]; source: "ai" | "deterministic" } | null>(null);
   const [coachingLoading, setCoachingLoading] = useState(false);
+  const [snapshots, setSnapshots] = useState<MaturitySnapshot[]>([]);
 
   const handleCoaching = async () => {
     if (!ws || !result) return;
@@ -72,6 +73,8 @@ export default function ProgressPage() {
         selfNominationSubmitted: nominationValue,
       });
       setResult(r);
+      const snaps = await appState.store.listMaturitySnapshots(ws.id);
+      setSnapshots(snaps);
     } finally {
       setLoading(false);
     }
@@ -86,6 +89,7 @@ export default function ProgressPage() {
     void appState.store.getLinkedInConnection(ws.id).then((c) => {
       setLinkedInConnected(c !== null && c.status === "connected");
     });
+    void appState.store.listMaturitySnapshots(ws.id).then(setSnapshots);
   }, [ws?.id]);
 
   const recommendations = useMemo(
@@ -138,6 +142,21 @@ export default function ProgressPage() {
             </p>
           </Card>
 
+          {/* KPIs contínuos (v0.3) — valores não-binários do cálculo atual. */}
+          {result.metrics && (
+            <Card>
+              <CardHeader>Métricas contínuas</CardHeader>
+              <dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-3">
+                <Metric label="Auditoria (score)" value={result.metrics.auditScore === null ? "—" : `${result.metrics.auditScore}/100`} />
+                <Metric label="Posts nas últimas 6 semanas" value={`${result.metrics.postsPublished6Weeks}/${result.metrics.postsExpected6Weeks}`} />
+                <Metric label="Tipos de abertura" value={`${result.metrics.hookTypesCount}/4`} />
+                <Metric label="Formatos usados" value={`${result.metrics.formatTypesCount}/3`} />
+                <Metric label="Contactos prioritários ativos" value={String(result.metrics.highPriorityContactsActive)} />
+                <Metric label="Melhor reauditoria (90d)" value={result.metrics.reauditScore === null ? "—" : `${result.metrics.reauditScore}/100`} />
+              </dl>
+            </Card>
+          )}
+
           {/* Estado da ligação LinkedIn — informação à parte, não bloqueia níveis (v0.2 l.25). */}
           <Card>
             <CardHeader>Ligação LinkedIn</CardHeader>
@@ -152,6 +171,27 @@ export default function ProgressPage() {
               A ligação é independente do nível de maturidade (não bloqueia nenhum critério).
             </p>
           </Card>
+
+          {/* Evolução dos snapshots (v0.3) — timeline de níveis ao longo do tempo. */}
+          {snapshots.length > 0 && (
+            <Card>
+              <CardHeader>Evolução ({snapshots.length} snapshots)</CardHeader>
+              <ul className="space-y-2">
+                {[...snapshots].reverse().map((s, i) => (
+                  <li key={s.id} className="flex items-center gap-3 text-sm">
+                    <span className="shrink-0 text-xs text-slate-400">
+                      {new Date(s.computedAt).toLocaleDateString()}
+                    </span>
+                    <StatusBadge status={s.level} label={LEVEL_LABEL[s.level]} colorMap={LEVEL_COLOR} />
+                    {s.selfReportedSSI !== null && (
+                      <span className="text-xs text-slate-400">SSI: {s.selfReportedSSI}</span>
+                    )}
+                    {i < snapshots.length - 1 && <span className="text-xs text-slate-300">↓</span>}
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          )}
 
           {/* Checklist de critérios */}
           <Card>
@@ -259,6 +299,16 @@ export default function ProgressPage() {
           </Card>
         </>
       )}
+    </div>
+  );
+}
+
+/** Valor pontual de uma KPI contínua (rótulo + valor), usado em "Métricas contínuas". */
+function Metric({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded bg-slate-50 p-2">
+      <dt className="text-xs text-slate-400">{label}</dt>
+      <dd className="mt-0.5 font-medium text-slate-800">{value}</dd>
     </div>
   );
 }
