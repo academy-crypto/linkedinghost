@@ -2,7 +2,7 @@ import { create } from "zustand";
 import type { ContentGateResult, ContentItem, ProfileAudit, Workspace } from "@ghost/domain";
 import { createAppStore, type AppStore } from "./store";
 
-export type Page = "onboarding" | "dashboard" | "calendar" | "stories" | "contacts" | "concierge" | "settings" | "progress";
+export type Page = "onboarding" | "dashboard" | "calendar" | "stories" | "contacts" | "networking" | "concierge" | "settings" | "progress";
 
 export interface SessionUser {
   id: string;

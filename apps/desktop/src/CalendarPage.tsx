@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useAppStore } from "./lib/appState";
 import { suggestCalendarTopics, generateFirstDraft } from "@ghost/content-engine";
 import { generateDraftWithAI } from "./lib/generateAi";
+import { formatWeekKey } from "./lib/dates";
 import { GateResult } from "./components/GateResult";
 import { Card, CardHeader, Button, EmptyState, LoadingState, PageHeader } from "./components/ui";
 import type { StoryBankItem, CalendarEntry, ContentItem, ContentGateResult } from "@ghost/domain";
@@ -17,13 +18,7 @@ export default function CalendarPage() {
   const [useAI, setUseAI] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const weekKey = (() => {
-    const d = new Date();
-    const day = d.getDay();
-    const monday = new Date(d);
-    monday.setDate(d.getDate() - (day === 0 ? 6 : day - 1));
-    return monday.toISOString().slice(0, 10);
-  })();
+  const weekKey = formatWeekKey();
 
   useEffect(() => {
     if (!ws) return;
@@ -65,8 +60,9 @@ export default function CalendarPage() {
       };
       // T6.4.1: com IA, passa pelo AiGateway (quota + AiRun + provedor);
       // sem IA, usa o motor offline determinístico.
+      // R5: com sessão Supabase real, a IA vem da Edge Function (bridge).
       const generated = useAI
-        ? await generateDraftWithAI(appState.store, ws, baseInput)
+        ? await generateDraftWithAI(appState.store, ws, baseInput, undefined, appState.user?.accessToken)
         : generateFirstDraft(baseInput);
       const saved = await appState.store.saveDraft(generated);
       setGenerated(saved);
@@ -106,6 +102,12 @@ export default function CalendarPage() {
         <span className="text-slate-600">Gerar com IA (AiGateway, requere quota)</span>
         <span className="text-xs text-slate-400">(sem IA usa o motor offline determinístico)</span>
       </label>
+      {useAI && !appState.user?.accessToken && (
+        <p className="rounded border border-amber-200 bg-amber-50 p-2 text-xs text-amber-800" role="status">
+          ⚠️ A geração com IA usa o motor offline (provedor real não configurado).
+          O conteúdo gerado é determinístico, não IA real.
+        </p>
+      )}
 
       {error && <p className="rounded border border-red-300 bg-red-50 p-2 text-xs text-red-800" role="alert">{error}</p>}
 

@@ -1,5 +1,8 @@
 import {
   runGate,
+  validateWriting,
+  buildGateResult,
+  GATE_VERSION,
   type ContentGateResult,
   type ContentItem,
   type GateCheck,
@@ -63,6 +66,10 @@ function buildHook(
       return `Há algum tempo estava ${story.context.trim().replace(/\.$/, "")}. Foi esse contexto que me fez ligar a ${topic} de forma mais profunda.`;
     case "question_challenge":
       return `Porque é que tanta gente ainda ignora ${topic}?`;
+    case "polarizing_statement":
+      return `A maioria ainda pensa que ${topic} é simples. A verdade é mais interessante.`;
+    default:
+      return `Achava que ${topic} era simples. Na verdade, aprendi que é onde crescemos mais.`;
   }
 }
 
@@ -108,6 +115,26 @@ function buildHashtags(keywords: string[]): string[] {
 }
 
 /**
+ * Monta o body completo: hook + desenvolvimento + conclusão + CTA + hashtags.
+ * O CTA é incluído como pergunta final; as hashtags são listadas no fim.
+ */
+function buildBody(
+  hook: string,
+  development: string,
+  conclusion: string,
+  cta: string,
+  hashtags: string[],
+): string {
+  const parts = [hook, development, conclusion];
+  if (cta.trim()) parts.push(cta.trim());
+  if (hashtags.length > 0) {
+    const tags = hashtags.map((h) => (h.startsWith("#") ? h : `#${h}`));
+    parts.push(tags.join(" "));
+  }
+  return parts.join("\n\n");
+}
+
+/**
  * Gera o primeiro rascunho (Jornada 1) e valida pelo gate.
  * Se o gate falhar, aplica correções iterativas limitadas (injetar keywords,
  * reduzir hashtags) e revalida. Devolve sempre o resultado final, aprovado
@@ -133,12 +160,12 @@ export function generateFirstDraft(input: FirstDraftInput): GeneratedDraft {
     status: "draft",
     topic,
     structure: { hook, development, conclusion } satisfies ThreeActStructure,
-    body: `${hook}\n\n${development}\n\n${conclusion}`,
+    body: buildBody(hook, development, conclusion, cta, hashtags),
     hashtags,
     cta,
     keywordsUsed,
     storyBankItemId: null,
-    source: "ai_generated",
+    source: "template_offline",
     aiRunId: null,
     lastGateResultId: null,
     scheduledFor: null,
@@ -197,14 +224,19 @@ export function generateFirstDraft(input: FirstDraftInput): GeneratedDraft {
 
     // Reconstrução SEMPRE re-aplica a redação (o loop pode ter injetado texto).
     const newDevelopment = applyRedaction(development, rules);
+    const newCta = applyRedaction(item.cta ?? "", rules);
     item = {
       ...item,
-      body: applyRedaction(`${item.structure!.hook}\n\n${newDevelopment}\n\n${item.structure!.conclusion}`, rules),
+      body: applyRedaction(
+        buildBody(item.structure!.hook, newDevelopment, item.structure!.conclusion, newCta, hashtags),
+        rules,
+      ),
       structure: {
         hook: item.structure!.hook,
         development: newDevelopment,
         conclusion: item.structure!.conclusion,
       },
+      cta: newCta,
     };
     gateResult = runGate({
       content: item,
@@ -213,6 +245,24 @@ export function generateFirstDraft(input: FirstDraftInput): GeneratedDraft {
       language: input.voice.language ?? "pt-PT",
     });
     iterations++;
+  }
+
+  // RF-1.1/1.2: validação determinística de escrita (palavras banidas,
+  // travessões, transições proibidas). Violações bloqueantes são acrescentadas
+  // como checks extra ao gate e forçam o status a "failed".
+  const writingViolations = validateWriting(item.body, "post");
+  const blockingViolations = writingViolations.filter((v) => v.blocking);
+  if (blockingViolations.length > 0) {
+    const writingChecks: GateCheck[] = blockingViolations.map((v) => ({
+      key: "writing_violation",
+      passed: false,
+      message: v.message,
+    }));
+    gateResult = buildGateResult(
+      item.id,
+      [...gateResult.checks, ...writingChecks],
+      GATE_VERSION,
+    );
   }
 
   return { item, gateResult, correctionIterations: iterations };

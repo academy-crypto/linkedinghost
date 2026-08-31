@@ -11,6 +11,8 @@ export const GateCheckKeySchema = z.enum([
   "max_hashtags", // máximo de 5 hashtags
   "no_redaction_terms", // ausência de qualquer termo de RedactionRule
   "no_forbidden_cliches", // ausência dos clichês da lista de voz
+  "no_employer_reference", // ausência de referência ao empregador (PRD v1.2, A5)
+  "writing_violation", // violação das regras de escrita (RF-1.1/1.2)
 ]);
 export type GateCheckKey = z.infer<typeof GateCheckKeySchema>;
 

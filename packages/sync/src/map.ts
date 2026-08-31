@@ -31,7 +31,7 @@ export function camelToSnake(key: string): string {
 export function toDbRow(payload: Record<string, unknown>): Record<string, unknown> {
   const row: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(payload)) {
-    if (value === undefined || value === null) continue;
+    if (value === undefined) continue;
     row[camelToSnake(key)] = value;
   }
   return row;

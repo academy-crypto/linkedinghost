@@ -4,6 +4,7 @@ import { Card, CardHeader, Button, StatusBadge, LoadingState, PageHeader } from 
 import type { MaturityLevel, MaturityCriterionKey, MaturityRecommendation, MaturityResult, MaturitySnapshot } from "@ghost/domain";
 import { deriveRecommendations, LEVEL_ORDER } from "@ghost/domain";
 import { coachMaturityWithAI } from "./lib/maturityCoach";
+import { parseSsi } from "./lib/ssi";
 
 /**
  * Ecrã "Progresso" — Escala Ghost (roadmap de maturidade).
@@ -47,6 +48,7 @@ export default function ProgressPage() {
   const [result, setResult] = useState<MaturityResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [ssi, setSsi] = useState("");
+  const [ssiError, setSsiError] = useState<string | null>(null);
   const [nomination, setNomination] = useState(false);
   const [linkedInConnected, setLinkedInConnected] = useState<boolean | null>(null);
   const [coaching, setCoaching] = useState<{ recommendations: MaturityRecommendation[]; source: "ai" | "deterministic" } | null>(null);
@@ -57,15 +59,14 @@ export default function ProgressPage() {
     if (!ws || !result) return;
     setCoachingLoading(true);
     try {
-      const out = await coachMaturityWithAI(appState.store, ws, result);
+      const out = await coachMaturityWithAI(appState.store, ws, result, undefined, appState.user?.accessToken);
       setCoaching(out);
     } finally {
       setCoachingLoading(false);
     }
   };
 
-  const recalc = async (ssiValue: number | null, nominationValue: boolean) => {
-    if (!ws) return;
+  const recalc = async (ssiValue: number | null, nominationValue: boolean) => {    if (!ws) return;
     setLoading(true);
     try {
       const r = await appState.store.computeMaturity(ws.id, {
@@ -271,13 +272,22 @@ export default function ProgressPage() {
                   type="number"
                   min={0}
                   max={100}
+                  step={1}
+                  inputMode="numeric"
                   value={ssi}
-                  onChange={(e) => setSsi(e.target.value)}
+                  onChange={(e) => {
+                    setSsi(e.target.value);
+                    setSsiError(null);
+                  }}
                   placeholder="—"
                   aria-label="SSI autorreportado"
+                  aria-invalid={ssiError !== null}
                   className="mt-1 w-full rounded border px-3 py-1.5 text-sm"
                 />
               </label>
+              {ssiError && (
+                <p className="text-xs text-red-600" role="alert">{ssiError}</p>
+              )}
               <label className="flex items-center gap-2 text-sm text-slate-700">
                 <input
                   type="checkbox"
@@ -289,8 +299,18 @@ export default function ProgressPage() {
                 Formulário de auto-nomeação submetido
               </label>
               <Button
-                onClick={() => void recalc(ssi.trim() === "" ? null : Number(ssi), nomination)}
-                disabled={ssi.trim() !== "" && (Number.isNaN(Number(ssi)) || Number(ssi) < 0 || Number(ssi) > 100)}
+                onClick={() => {
+                  if (ssi.trim() === "") {
+                    void recalc(null, nomination);
+                    return;
+                  }
+                  const parsed = parseSsi(ssi);
+                  if (!parsed.ok) {
+                    setSsiError(parsed.error);
+                    return;
+                  }
+                  void recalc(parsed.value, nomination);
+                }}
                 className="mt-1"
               >
                 Recalcular

@@ -10,7 +10,7 @@ import { hasValidHook } from "./hooks.js";
 import { getForbiddenClichés } from "./cliches.js";
 
 /** Versão desta implementação do gate. Persistida em cada ContentGateResult. */
-export const GATE_VERSION = "0.1.0";
+export const GATE_VERSION = "0.2.0";
 
 /**
  * Entrada para a validação. O gate é puro: recebe o ContentItem gerado, o
@@ -23,6 +23,16 @@ export interface GateInput {
   redactionRules: Pick<RedactionRule, "forbiddenTerm" | "isActive">[];
   /** Idioma do conteúdo — escolhe a lista de clichês. */
   language?: string;
+  /**
+   * Nível de referência ao empregador permitido (PRD v1.2, A5):
+   * - "explicit": o texto pode nomear o empregador (ex.: posts internos).
+   * - "implicit": só referências indiretas ("na minha empresa").
+   * - "none" (default): nenhuma referência ao empregador em conteúdo público.
+   * Quando "none", qualquer nome em `blockedEmployerNames` bloqueia o gate.
+   */
+  employerReferenceLevel?: "explicit" | "implicit" | "none";
+  /** Nomes do empregador a bloquear (case-insensitive) — default vazio. */
+  blockedEmployerNames?: string[];
 }
 
 /** Mínimo de keywords do KeywordProfile exigidas no texto (PLR secção 3). */
@@ -142,6 +152,8 @@ export function isCtaSpecific(cta: string | undefined): boolean {
 export function runGate(input: GateInput): ContentGateResult {
   const { content, keywordProfile, redactionRules } = input;
   const language = input.language ?? "pt-PT";
+  const employerReferenceLevel = input.employerReferenceLevel ?? "none";
+  const blockedEmployerNames = (input.blockedEmployerNames ?? []).filter((n) => n.trim().length > 0);
   const body = content.body ?? "";
   const paragraphs = splitParagraphs(body);
   const fullText = [
@@ -231,6 +243,22 @@ export function runGate(input: GateInput): ContentGateResult {
     message: clichésOk
       ? "Nenhum cliché proibido presente."
       : `Clichês proibidos encontrados: ${clichéHits.join("; ")}.`,
+  });
+
+  // 8. Sem referência ao empregador (PRD v1.2, A5 — check no_employer_reference).
+  //    Apenas quando employerReferenceLevel é "none" e há nomes bloqueados:
+  //    qualquer nome do empregador no texto bloqueia a aprovação.
+  const employerHits =
+    employerReferenceLevel === "none"
+      ? blockedEmployerNames.filter((name) => fullText.toLowerCase().includes(name.toLowerCase()))
+      : [];
+  const employerOk = employerHits.length === 0;
+  checks.push({
+    key: "no_employer_reference",
+    passed: employerOk,
+    message: employerOk
+      ? "Nenhuma referência ao empregador detetada."
+      : `Referência ao empregador detetada: ${employerHits.join(", ")}.`,
   });
 
   return buildGateResult(content.id, checks, GATE_VERSION);

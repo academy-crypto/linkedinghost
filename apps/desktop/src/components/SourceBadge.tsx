@@ -13,6 +13,13 @@ export function SourceBadge({ source }: { source: ContentItem["source"] }) {
       </span>
     );
   }
+  if (source === "template_offline") {
+    return (
+      <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800" role="status" aria-label="Gerado pelo motor offline determinístico">
+        ⚙️ Gerado offline
+      </span>
+    );
+  }
   return (
     <span className="rounded-full bg-sky-100 px-2 py-0.5 text-xs font-medium text-sky-800" role="status" aria-label="Escrito manualmente">
       ✍️ Escrito à mão

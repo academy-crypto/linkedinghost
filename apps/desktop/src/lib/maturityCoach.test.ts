@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { MemoryStore } from "./store";
 import { coachMaturityWithAI, parseCoachingText } from "./maturityCoach";
 import { OpenAICompatibleProvider } from "@ghost/ai-gateway";
@@ -95,5 +95,45 @@ describe("coachMaturityWithAI", () => {
     const out = await coachMaturityWithAI(store, ws, result(["voice_configured"]), () => provider);
     expect(out.source).toBe("deterministic");
     expect(out.recommendations.length).toBe(1);
+  });
+
+  describe("R5 — bridge Edge Function (accessToken)", () => {
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    });
+
+    it("com accessToken + env + bridge ok, usa a resposta da Edge Function", async () => {
+      vi.stubEnv("VITE_SUPABASE_URL", "https://proj.supabase.co");
+      vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          text: "voice_configured| Define a voz e o público agora.\naudit_completeness_70| Corre uma auditoria.",
+          runId: "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+          promptVersion: "1.0.0",
+        }),
+      } as unknown as Response));
+
+      const store = new MemoryStore();
+      const ws = await store.createWorkspace({ name: "R5 coaching", persona: "P2" });
+      const out = await coachMaturityWithAI(store, ws, result(["voice_configured", "audit_completeness_70"]), undefined, "real-session-token");
+
+      expect(out.source).toBe("ai");
+      expect(out.recommendations).toEqual([
+        { criterionKey: "voice_configured", action: "Define a voz e o público agora.", ctaHref: undefined },
+        { criterionKey: "audit_completeness_70", action: "Corre uma auditoria.", ctaHref: undefined },
+      ]);
+    });
+
+    it("com accessToken mas bridge offline cai para determinístico", async () => {
+      vi.stubEnv("VITE_SUPABASE_URL", "");
+      const store = new MemoryStore();
+      const ws = await store.createWorkspace({ name: "R5 offline", persona: "P2" });
+      const out = await coachMaturityWithAI(store, ws, result(["voice_configured"]), undefined, "ignored-token");
+
+      expect(out.source).toBe("deterministic");
+      expect(out.recommendations.length).toBe(1);
+    });
   });
 });

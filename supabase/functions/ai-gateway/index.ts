@@ -1,4 +1,4 @@
-﻿// Edge Function: ai-gateway (Fase 3 - IA segura).
+// Edge Function: ai-gateway (Fase 3 - IA segura).
 //
 // Invariantes do PLR secção 4:
 //  1. Exige autenticação (Bearer JWT válido) antes de qualquer token.
@@ -18,7 +18,30 @@ const ENV_AI_KEY = Deno.env.get("AI_PROVIDER_API_KEY");
 const ENV_AI_BASE_URL = Deno.env.get("AI_BASE_URL");
 const ENV_AI_MODEL = Deno.env.get("AI_MODEL");
 
+// Versão base partilhada com o cliente (packages/ai-gateway/src/prompts.ts).
 const PROMPT_VERSION = "1.0.0";
+
+// Versões por operação — espelho do lado cliente (packages/ai-gateway/src/prompts.ts).
+// A Edge Function é um gateway fino e desacoplado (deploy independente em Supabase,
+// sem importar o pacote pnpm), por isso as versões por operação são mantidas aqui e
+// verificadas pelo contrato em packages/ai-gateway/test/edge-function-contract.test.ts.
+// Divergência intencional: o SYSTEM_PROMPT/userPrompt aqui são genéricos (a mesma
+// persona ghostwriter base para todas as operações) — os templates detalhados por
+// operação vivem no cliente, que os usa para preview/validação. As operações e as
+// versões são o invariante partilhado (R24/A2).
+const OPERATION_PROMPT_VERSIONS: Record<string, string> = {
+  audit_profile: "1.0.0",
+  generate_content: "1.0.0",
+  suggest_story: "1.0.0",
+  generate_calendar: "1.0.0",
+  concierge_package: "1.0.0",
+  generate_cold_connection: "1.0.0",
+  generate_follow_up: "1.0.0",
+  generate_post_connect_dm: "1.0.0",
+  generate_dm_conversion: "1.0.0",
+  generate_strategic_comment: "1.0.0",
+  maturity_coaching: "1.1.0",
+};
 
 const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
   global: { headers: { Authorization: `Bearer ${SUPABASE_ANON_KEY}` } },
@@ -26,6 +49,14 @@ const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
 
 const adminClient = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
 
+// Divergência intencional vs. packages/ai-gateway/src/prompts.ts (R24/A2):
+// aqui o SYSTEM_PROMPT é único e genérico (a persona ghostwriter base) para todas
+// as operações, em vez dos templates por operação do cliente. A Edge Function é
+// um gateway fino (auth + quota + chamada ao provedor) que deploya de forma
+// independente em Supabase sem importar o pacote pnpm; os templates detalhados
+// por operação vivem no cliente (preview/validação). As operações e as versões
+// são o invariante partilhado e são verificadas pelo contrato em
+// packages/ai-gateway/test/edge-function-contract.test.ts.
 const SYSTEM_PROMPT = `És o Ghost Profile, um ghostwriter especialista em LinkedIn.
 Escreve em português europeu, primeira pessoa, com a estrutura: hook, desenvolvimento, conclusão e CTA-pergunta.
 Respeita as keywords e nunca uses termos proibidos.`;
@@ -59,6 +90,13 @@ Deno.serve(async (req: Request) => {
   if (!body.workspaceId || !body.operation || !body.variables) {
     return json({ error: "faltam workspaceId/operation/variables" }, 400, cors);
   }
+
+  // As operações válidas são exatamente as de AiOperationSchema (11) — espelho
+  // do cliente. Qualquer outra é rejeitada (contrato R24/A2).
+  if (!(body.operation in OPERATION_PROMPT_VERSIONS)) {
+    return json({ error: `operação desconhecida: ${body.operation}` }, 400, cors);
+  }
+  const promptVersion = OPERATION_PROMPT_VERSIONS[body.operation] ?? PROMPT_VERSION;
 
   // 2) Membro do workspace?
   const { data: member } = await supabase
@@ -111,6 +149,9 @@ Deno.serve(async (req: Request) => {
 
   const baseUrl = ENV_AI_BASE_URL ?? (apiKey.startsWith("gsk_") ? "https://api.groq.com/openai/v1/chat/completions" : "https://api.openai.com/v1/chat/completions");
 
+  // Divergência intencional (R24/A2): o userPrompt é construído genericamente aqui
+  // (só generate_content tem formato próprio). Os templates exatos por operação
+  // vivem no cliente — a Edge Function não os duplica para não criar drift de texto.
   const userPrompt = body.operation === "generate_content"
     ? `Tema: ${body.variables.topic ?? ""}\nHistória: ${body.variables.story ?? ""}\nKeywords: ${body.variables.keywords ?? ""}\nRegras: ${body.variables.redaction ?? ""}\nGera o rascunho.`
     : Object.entries(body.variables).map(([k, v]) => `${k}: ${v}`).join("\n");
@@ -130,7 +171,7 @@ Deno.serve(async (req: Request) => {
     workspace_id: body.workspaceId,
     operation: body.operation,
     model: model,
-    prompt_version: PROMPT_VERSION,
+    prompt_version: promptVersion,
     input_tokens: completion.inputTokens,
     output_tokens: completion.outputTokens,
     status: "succeeded",
@@ -143,7 +184,7 @@ Deno.serve(async (req: Request) => {
     .update({ ai_quota_used_tokens: used + completion.inputTokens + completion.outputTokens })
     .eq("id", body.workspaceId);
 
-  return json({ text: completion.text, runId, promptVersion: PROMPT_VERSION }, 200, cors);
+  return json({ text: completion.text, runId, promptVersion }, 200, cors);
 });
 
 async function callProvider(baseUrl: string, apiKey: string, model: string, userPrompt: string): Promise<{ text: string; inputTokens: number; outputTokens: number }> {

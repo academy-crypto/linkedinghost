@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useAppStore } from "./lib/appState";
 import { runSync } from "./lib/syncService";
 import { GateResult } from "./components/GateResult";
@@ -7,6 +7,7 @@ import { DraftEditor } from "./components/DraftEditor";
 import { Card, CardHeader, Button, EmptyState, LoadingState, PageHeader, StatusBadge } from "./components/ui";
 import { PublishDialog } from "./components/PublishDialog";
 import type { ContentItem, PostEngagement } from "@ghost/domain";
+import { weightedScore, WEIGHTS } from "@ghost/domain";
 
 export default function DashboardPage() {
   const appState = useAppStore();
@@ -17,6 +18,7 @@ export default function DashboardPage() {
   const [editingDraft, setEditingDraft] = useState(false);
   const [engagements, setEngagements] = useState<PostEngagement[]>([]);
   const [engagementInputs, setEngagementInputs] = useState<Record<string, { likes: string; comments: string }>>({});
+  const debounceRef = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   useEffect(() => {
     setLoading(true);
@@ -127,6 +129,15 @@ export default function DashboardPage() {
                 outputType="post"
                 label="Editar rascunho"
                 readOnly={false}
+                onChange={(text) => {
+                  // R23: debounce de 500ms para persistir edição de rascunho.
+                  clearTimeout(debounceRef.current);
+                  debounceRef.current = setTimeout(() => {
+                    appState.store.updateContentBody(draft.item.id, text).then((updated) => {
+                      setItems((prev) => prev.map((i) => (i.id === updated.id ? updated : i)));
+                    });
+                  }, 500);
+                }}
               />
               <div className="mt-3 flex gap-2">
                 <Button variant="cta" onClick={() => setShowPublish(true)} aria-label="Aprovar e publicar rascunho">Publicar</Button>
@@ -217,15 +228,19 @@ export default function DashboardPage() {
   );
 }
 
-/** Mostra o total de interações já registadas num post (input manual v0.3). */
+/** Mostra o score ponderado de um post (RF-3.1) + interações da última leitura. */
 function EngagementSummary({ itemId, engagements }: { itemId: string; engagements: PostEngagement[] }) {
   const mine = engagements.filter((e) => e.contentItemId === itemId);
   if (mine.length === 0) return <span className="text-xs text-slate-400">sem interações registadas</span>;
   const latest = mine[0]!;
+  const score = weightedScore(latest);
   const total = mine.reduce((acc, e) => acc + e.likes + e.comments + e.shares, 0);
+  const boosted = latest.repliedWithin90min ? ` ×${WEIGHTS.reply90minMultiplier}` : "";
   return (
-    <span className="text-xs text-slate-500" role="status">
-      {latest.likes} 👍 · {latest.comments} 💬 · {latest.shares} ↗ (última leitura · {total} no total)
+    <span className="text-xs text-slate-500" role="status" aria-label={`Score ponderado ${score}`}>
+      <span className="font-semibold text-slate-700">Score {score}</span>
+      {boosted}
+      <span className="ml-1">({latest.likes} 👍 · {latest.comments} 💬 · {latest.shares} ↗ · {total} no total)</span>
     </span>
   );
 }

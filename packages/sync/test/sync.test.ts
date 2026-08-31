@@ -42,9 +42,9 @@ describe("map (camelCase → snake_case)", () => {
     expect(camelToSnake("lastGateResultId")).toBe("last_gate_result_id");
   });
 
-  it("omite valores null/undefined no upsert", () => {
+  it("inclui null (para limpar campos na cloud) mas omite undefined", () => {
     const row = toDbRow({ id: "1", workspaceId: WS, topic: null, body: "x", aiRunId: undefined });
-    expect(row).toEqual({ id: "1", workspace_id: WS, body: "x" });
+    expect(row).toEqual({ id: "1", workspace_id: WS, topic: null, body: "x" });
   });
 
   it("mapeia entidades conhecidas e rejeita desconhecidas", () => {

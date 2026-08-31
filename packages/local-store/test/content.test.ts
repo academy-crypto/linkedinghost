@@ -134,7 +134,7 @@ describe("ContentRepository — persistência", () => {
     expect(found?.hashtags).toEqual(item.hashtags);
     const gate = await store.content.getLatestGateResult(item.id);
     expect(gate?.status).toBe("approved");
-    expect(gate?.checks).toHaveLength(7);
+    expect(gate?.checks).toHaveLength(8);
   });
 
   it("lista por workspace e estado", async () => {

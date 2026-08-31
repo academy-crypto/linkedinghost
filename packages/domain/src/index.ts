@@ -21,3 +21,7 @@ export * from "./gate/index.js";
 // Módulos de lógica determinística
 export * from "./maturity/index.js";
 export * from "./writing/index.js";
+
+// Módulos de lógica de engagement e networking
+export * from "./engagement/index.js";
+export * from "./networking/index.js";

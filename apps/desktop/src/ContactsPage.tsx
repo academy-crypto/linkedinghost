@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useAppStore } from "./lib/appState";
 import { Card, CardHeader, Button, EmptyState } from "./components/ui";
-import type { Contact, ContactPriority } from "@ghost/domain";
+import type { Contact, ContactPriority, ContactTier, ContactConnectionPhase } from "@ghost/domain";
 
 /**
  * CRM de contactos (PRD P1): networking de alto nível com contexto da relação
@@ -16,6 +16,11 @@ export default function ContactsPage() {
   const [role, setRole] = useState("");
   const [tags, setTags] = useState("");
   const [priority, setPriority] = useState<ContactPriority>("standard");
+  // RF-4.1 — tier, fase de relação e tracking de DM/comment activity.
+  const [tier, setTier] = useState<ContactTier>(2);
+  const [connectionPhase, setConnectionPhase] = useState<ContactConnectionPhase>("observing");
+  const [lastDMAt, setLastDMAt] = useState("");
+  const [commentActivityStartedAt, setCommentActivityStartedAt] = useState("");
 
   useEffect(() => {
     if (!ws) return;
@@ -32,6 +37,10 @@ export default function ContactsPage() {
       role: role.trim() || undefined,
       tags: tags.split(",").map((t) => t.trim()).filter(Boolean),
       priority,
+      tier,
+      connectionPhase,
+      lastDMAt: lastDMAt ? new Date(`${lastDMAt}T12:00:00Z`).toISOString() : null,
+      commentActivityStartedAt: commentActivityStartedAt ? new Date(`${commentActivityStartedAt}T12:00:00Z`).toISOString() : null,
       lastInteractionAt: null,
     });
     setContacts((prev) => [...prev, contact].sort((a, b) => a.name.localeCompare(b.name)));
@@ -40,6 +49,10 @@ export default function ContactsPage() {
     setRole("");
     setTags("");
     setPriority("standard");
+    setTier(2);
+    setConnectionPhase("observing");
+    setLastDMAt("");
+    setCommentActivityStartedAt("");
   };
 
   const handleRemove = async (id: string) => {
@@ -98,6 +111,46 @@ export default function ContactsPage() {
             <option value="high">Prioridade: alta</option>
             <option value="critical">Prioridade: crítica</option>
           </select>
+          <select
+            value={tier}
+            onChange={(e) => setTier(Number(e.target.value) as ContactTier)}
+            aria-label="Tier do contacto"
+            data-testid="contact-tier"
+            className="w-full rounded border px-3 py-1.5 text-sm"
+          >
+            <option value={1}>Tier 1 — novo/descoberto</option>
+            <option value={2}>Tier 2 — ativo</option>
+            <option value={3}>Tier 3 — prioridade máxima</option>
+          </select>
+          <select
+            value={connectionPhase}
+            onChange={(e) => setConnectionPhase(e.target.value as ContactConnectionPhase)}
+            aria-label="Fase de relação"
+            data-testid="contact-connection-phase"
+            className="w-full rounded border px-3 py-1.5 text-sm"
+          >
+            <option value="observing">Fase: a observar</option>
+            <option value="commenting">Fase: a comentar</option>
+            <option value="connect_requested">Fase: convite enviado</option>
+            <option value="connected">Fase: conectado</option>
+            <option value="relationship">Fase: relação</option>
+          </select>
+          <input
+            type="date"
+            value={lastDMAt}
+            onChange={(e) => setLastDMAt(e.target.value)}
+            aria-label="Data do último DM"
+            data-testid="contact-last-dm"
+            className="w-full rounded border px-3 py-1.5 text-sm"
+          />
+          <input
+            type="date"
+            value={commentActivityStartedAt}
+            onChange={(e) => setCommentActivityStartedAt(e.target.value)}
+            aria-label="Início de atividade de comentário"
+            data-testid="contact-comment-activity-start"
+            className="w-full rounded border px-3 py-1.5 text-sm"
+          />
         </div>
         <Button onClick={() => void handleAdd()} disabled={!name.trim()} className="mt-3">
           Adicionar contacto
@@ -121,6 +174,13 @@ export default function ContactsPage() {
                       <span className={`ml-2 ${c.priority === "critical" ? "text-red-600" : "text-amber-600"}`}>
                         {c.priority === "critical" ? "crítica" : "alta"}
                       </span>
+                    )}
+                    {c.tier !== 2 && <span className="ml-2 text-violet-600">tier {c.tier}</span>}
+                    {c.connectionPhase !== "observing" && (
+                      <span className="ml-2 text-emerald-600">{c.connectionPhase}</span>
+                    )}
+                    {c.lastDMAt && (
+                      <span className="ml-2">DM {new Date(c.lastDMAt).toLocaleDateString()}</span>
                     )}
                     {c.tags.length > 0 && <span className="ml-2 text-sky-600">#{c.tags.join(" #")}</span>}
                   </div>

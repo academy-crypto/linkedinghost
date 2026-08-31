@@ -48,7 +48,11 @@ export function validateCallbackState(expected: string, received: string): boole
 }
 
 /**
- * Troca o código de autorização por token — SERVER-SIDE apenas.
+ * Troca o código de autorização por token — SERVER-SIDE apenas (Edge Function).
+ * @deprecated Não expor ao cliente. A troca acontece na Edge Function
+ * `linkedin-oauth-callback` (Vault + client secret); o bundle do cliente
+ * nunca deve conter esta função (PLR secção 4). Mantida aqui apenas para
+ * testes unitários do módulo.
  * @returns payload de token (access_token, expires_in, scope).
  */
 export async function exchangeCodeForToken(

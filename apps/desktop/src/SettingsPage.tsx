@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { useAppStore } from "./lib/appState";
+import { parseSsi } from "./lib/ssi";
+import { buildAuthorizeRedirect } from "./lib/linkedinConnect";
 import type { KeywordProfile, PersonaType, RedactionRule, ReferenceDocument, VoiceConfig } from "@ghost/domain";
 
 type ReferenceContentType = "branding" | "seo" | "industry" | "voice";
@@ -41,6 +43,15 @@ export default function SettingsPage() {
   const [docUrl, setDocUrl] = useState("");
   const [docType, setDocType] = useState<ReferenceContentType>("branding");
 
+  // R20 — SSI autorreportado (0-100, inteiro) persistido nas prefs de maturidade.
+  const [ssiInput, setSsiInput] = useState("");
+  const [ssiError, setSsiError] = useState<string | null>(null);
+  const [ssiSaved, setSsiSaved] = useState(false);
+
+  // R19 — LinkedIn OAuth connect (honesto: sem client_id, mostra estado demo).
+  const [linkedInStatus, setLinkedInStatus] = useState("A verificar ligação...");
+  const [linkedInError, setLinkedInError] = useState<string | null>(null);
+
   // Erro de escrita (gap de tratamento de erro apontado na code-review)
   const [error, setError] = useState<string | null>(null);
 
@@ -57,6 +68,12 @@ export default function SettingsPage() {
       setDifferentiationKeywords((k?.differentiationKeywords ?? []).join(", "));
     });
     appState.store.listReferenceDocuments(ws.id).then(setDocs);
+    appState.store.getMaturityPrefs(ws.id).then((prefs) => {
+      setSsiInput(prefs.selfReportedSSI === null ? "" : String(prefs.selfReportedSSI));
+    });
+    appState.store.getLinkedInConnection(ws.id).then((c) => {
+      setLinkedInStatus(c && c.status === "connected" ? "Ligada ✓" : "Não ligada — publicação em modo demo.");
+    });
   }, [ws?.id]);
 
   if (!ws) {
@@ -152,6 +169,40 @@ export default function SettingsPage() {
       setDocs((prev) => prev.filter((d) => d.id !== id));
     });
 
+  const saveSsi = () =>
+    guard(async () => {
+      if (ssiInput.trim() === "") {
+        // Limpar SSI (não declarado).
+        await appState.store.computeMaturity(ws.id, { selfReportedSSI: null });
+        setSsiError(null);
+        setSsiSaved(true);
+        setTimeout(() => setSsiSaved(false), 2000);
+        return;
+      }
+      const parsed = parseSsi(ssiInput);
+      if (!parsed.ok) {
+        setSsiError(parsed.error);
+        return;
+      }
+      await appState.store.computeMaturity(ws.id, { selfReportedSSI: parsed.value });
+      setSsiError(null);
+      setSsiSaved(true);
+      setTimeout(() => setSsiSaved(false), 2000);
+    });
+
+  const handleLinkedInConnect = async () => {
+    setLinkedInError(null);
+    const result = await buildAuthorizeRedirect();
+    if (!result.ok) {
+      setLinkedInError(result.error);
+      return;
+    }
+    // Persistir state/verifier para a página de callback validar (PLR §4).
+    sessionStorage.setItem("linkedin_oauth_state", result.state);
+    sessionStorage.setItem("linkedin_oauth_verifier", result.verifier);
+    window.location.href = result.url;
+  };
+
   const personaChanged = persona !== ws.persona;
 
   return (
@@ -187,6 +238,61 @@ export default function SettingsPage() {
           Guardar alterações
         </button>
         {saved && <span className="ml-3 text-sm text-emerald-600">Guardado ✓</span>}
+      </section>
+
+      {/* R20 — SSI autorreportado (alimenta a maturidade, 0-100 inteiro) */}
+      <section className="rounded-lg border bg-white p-4 shadow-sm">
+        <h2 className="mb-3 text-lg font-semibold">SSI (autorreportado)</h2>
+        <p className="mb-2 text-sm text-slate-600">
+          O teu próprio Social Selling Index (0-100) — usado como dado opcional na Escala Ghost (não é obrigatório nem bloqueia níveis).
+        </p>
+        <div className="flex items-end gap-2">
+          <div className="flex-1">
+            <label className="text-sm font-medium" htmlFor="ssi-input">SSI (0-100, inteiro)</label>
+            <input
+              id="ssi-input"
+              type="number"
+              min={0}
+              max={100}
+              step={1}
+              inputMode="numeric"
+              value={ssiInput}
+              onChange={(e) => { setSsiInput(e.target.value); setSsiError(null); }}
+              aria-invalid={ssiError !== null}
+              placeholder="Ex: 62"
+              className="mt-1 w-full rounded border px-3 py-1.5 text-sm"
+            />
+          </div>
+          <button
+            onClick={() => void saveSsi()}
+            className="rounded bg-slate-800 px-4 py-1.5 text-sm text-white hover:bg-slate-700"
+          >
+            Guardar SSI
+          </button>
+        </div>
+        {ssiError && <p className="mt-2 text-xs text-red-600" role="alert">{ssiError}</p>}
+        {ssiSaved && <span className="mt-2 block text-sm text-emerald-600">Guardado ✓</span>}
+      </section>
+
+      {/* R19 — Ligações (LinkedIn OAuth) */}
+      <section className="rounded-lg border bg-white p-4 shadow-sm">
+        <h2 className="mb-3 text-lg font-semibold">Ligações</h2>
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            onClick={() => void handleLinkedInConnect()}
+            className="rounded bg-[#0A66C2] px-4 py-2 text-sm font-medium text-white hover:bg-[#004182]"
+          >
+            Ligar LinkedIn
+          </button>
+          <span className="text-sm text-slate-500" role="status">
+            {linkedInStatus}
+          </span>
+        </div>
+        {linkedInError && <p className="mt-2 text-xs text-amber-700" role="alert">{linkedInError}</p>}
+        <p className="mt-2 text-xs text-slate-400">
+          A ligação usa OAuth Authorization Code + PKCE; a troca do código por token acontece na Edge Function
+          (o client secret nunca chega ao browser). Requer o client_id em VITE_LINKEDIN_CLIENT_ID.
+        </p>
       </section>
 
       {/* T6.2.2 — Regras de redação */}

@@ -3,6 +3,7 @@ import { useAppStore } from "./lib/appState";
 import { SourceBadge } from "./components/SourceBadge";
 import { Card, CardHeader, Button, EmptyState, LoadingState, PageHeader } from "./components/ui";
 import { generateConciergePackage, type ConciergePackage } from "@ghost/concierge";
+import { formatWeekKey } from "./lib/dates";
 
 /**
  * Concierge (P1/P2): pacote mensal em bloco — auditoria + calendário +
@@ -14,13 +15,7 @@ export default function ConciergePage() {
   const [pkg, setPkg] = useState<ConciergePackage | null>(null);
   const [loading, setLoading] = useState(false);
 
-  const weekKey = (() => {
-    const d = new Date();
-    const day = (d.getDay() + 6) % 7; // segunda = 0
-    const monday = new Date(d);
-    monday.setDate(d.getDate() - day);
-    return monday.toISOString().slice(0, 10);
-  })();
+  const weekKey = formatWeekKey();
 
   const generate = async () => {
     if (!ws) return;
@@ -58,6 +53,11 @@ export default function ConciergePage() {
         weekKey,
       });
       setPkg(result);
+
+      // Persistir rascunhos aprovados na store (RF-03: gate integrado).
+      for (const draft of result.drafts) {
+        await appState.store.saveDraft(draft);
+      }
     } finally {
       setLoading(false);
     }

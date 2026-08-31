@@ -8,7 +8,7 @@
  * schema via rusqlite (mesmo DDL) quando houver Rust na build.
  */
 
-export const SCHEMA_VERSION = 6;
+export const SCHEMA_VERSION = 7;
 
 export const SCHEMA_DDL = `
 CREATE TABLE IF NOT EXISTS meta (
@@ -136,6 +136,9 @@ CREATE TABLE IF NOT EXISTS contacts (
   connection_phase TEXT NOT NULL DEFAULT 'observing',
   last_dm_at TEXT,
   comment_activity_started_at TEXT,
+  -- R14 — relevância no SSI (Social Selling Index) do LinkedIn, 0-100.
+  linkedin_ssi_relevance INTEGER
+    CHECK (linkedin_ssi_relevance IS NULL OR (linkedin_ssi_relevance BETWEEN 0 AND 100)),
   notes TEXT,                       -- [cifrada]
   last_interaction_at TEXT,
   created_at TEXT NOT NULL,
@@ -229,10 +232,19 @@ const ENGAGEMENT_V6_MIGRATIONS: string[] = [
   `ALTER TABLE post_engagements ADD COLUMN replied_within_90min INTEGER NOT NULL DEFAULT 0`,
 ];
 
+/** R14 — relevância SSI do contacto (v6 → v7). */
+const CONTACT_V7_MIGRATIONS: string[] = [
+  `ALTER TABLE contacts ADD COLUMN linkedin_ssi_relevance INTEGER CHECK (linkedin_ssi_relevance IS NULL OR (linkedin_ssi_relevance BETWEEN 0 AND 100))`,
+];
+
 /** Aplica o schema e regista a versão. Chamado na abertura da base de dados. */
 export function applySchema(exec: (sql: string) => void): void {
   exec(SCHEMA_DDL);
-  for (const migration of [...CONTACT_V5_MIGRATIONS, ...ENGAGEMENT_V6_MIGRATIONS]) {
+  for (const migration of [
+    ...CONTACT_V5_MIGRATIONS,
+    ...ENGAGEMENT_V6_MIGRATIONS,
+    ...CONTACT_V7_MIGRATIONS,
+  ]) {
     try {
       exec(migration);
     } catch (err) {

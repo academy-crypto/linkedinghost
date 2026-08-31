@@ -72,8 +72,8 @@ describe("runGate — conteúdo válido", () => {
     expect(result.gateVersion).toBe(GATE_VERSION);
   });
 
-  it("regista os 7 checks com todos aprovados", () => {
-    expect(result.checks).toHaveLength(7);
+  it("regista os 8 checks com todos aprovados", () => {
+    expect(result.checks).toHaveLength(8);
     expect(result.checks.every((c) => c.passed)).toBe(true);
     expect(result.failedReasons).toEqual([]);
   });
@@ -301,5 +301,62 @@ describe("detecção de hook", () => {
     expect(
       hasValidHook("Hoje vou partilhar um apontamento sobre trabalho.\nAchava que era fácil."),
     ).toBe(true);
+  });
+});
+
+describe("runGate — no_employer_reference (PRD v1.2, A5)", () => {
+  it("aprova quando employerReferenceLevel é 'none' sem nomes bloqueados", () => {
+    const result = runGate({
+      content: makeItem(),
+      keywordProfile: keywords,
+      redactionRules,
+      language: "pt-PT",
+      employerReferenceLevel: "none",
+      blockedEmployerNames: [],
+    });
+    const check = result.checks.find((c) => c.key === "no_employer_reference");
+    expect(check?.passed).toBe(true);
+    expect(result.status).toBe("approved");
+  });
+
+  it("reprova quando um nome bloqueado aparece no texto (default 'none')", () => {
+    const result = runGate({
+      content: makeItem({
+        body: "Na Acme Corp aprendi a liderar equipas.\n\nDesenvolvimento sobre gestão.\n\nConclusão prática.",
+        structure: {
+          hook: "Na Acme Corp aprendi a liderar equipas.",
+          development: "Desenvolvimento sobre gestão de equipa.",
+          conclusion: "Conclusão prática sobre liderança.",
+        },
+      }),
+      keywordProfile: keywords,
+      redactionRules,
+      language: "pt-PT",
+      blockedEmployerNames: ["acme corp"],
+    });
+    const check = result.checks.find((c) => c.key === "no_employer_reference");
+    expect(check?.passed).toBe(false);
+    expect(result.status).toBe("failed");
+    expect(result.failedReasons.some((r) => /empregador/i.test(r))).toBe(true);
+  });
+
+  it("não reprova quando employerReferenceLevel é 'explicit'", () => {
+    const result = runGate({
+      content: makeItem({
+        body: "Na Acme Corp aprendi a liderar equipas.\n\nDesenvolvimento sobre gestão.\n\nConclusão prática.",
+        structure: {
+          hook: "Na Acme Corp aprendi a liderar equipas.",
+          development: "Desenvolvimento sobre gestão de equipa.",
+          conclusion: "Conclusão prática sobre liderança.",
+        },
+      }),
+      keywordProfile: keywords,
+      redactionRules,
+      language: "pt-PT",
+      employerReferenceLevel: "explicit",
+      blockedEmployerNames: ["acme corp"],
+    });
+    const check = result.checks.find((c) => c.key === "no_employer_reference");
+    expect(check?.passed).toBe(true);
   });
 });

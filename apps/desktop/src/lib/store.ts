@@ -77,6 +77,8 @@ export interface AppStore {
   listContent(workspaceId: string, status?: ContentStatus): Promise<ContentItem[]>;
   /** Atualiza o estado de um conteúdo (ex: draft → published via T6.4.2). */
   updateContentStatus(id: string, status: ContentStatus): Promise<ContentItem>;
+  /** Persiste o body editado de um rascunho (R23 — DraftEditor). */
+  updateContentBody(id: string, body: string): Promise<ContentItem>;
 
   // Calendar
   upsertCalendarEntry(entry: Omit<CalendarEntry, "createdAt" | "updatedAt">): Promise<CalendarEntry>;
@@ -119,6 +121,8 @@ export interface AppStore {
     workspaceId: string,
     opts?: { selfReportedSSI?: number | null; selfNominationSubmitted?: boolean; now?: string },
   ): Promise<MaturityResult>;
+  /** Lê as preferências de maturidade guardadas (SSI autorreportado, nomeação). */
+  getMaturityPrefs(workspaceId: string): Promise<{ selfReportedSSI: number | null; selfNominationSubmitted: boolean }>;
   /** Histórico de snapshots (ordenado do mais recente para o mais antigo). */
   listMaturitySnapshots(workspaceId: string): Promise<MaturitySnapshot[]>;
   /** Estado da ligação a uma API autorizada (LinkedIn — informação à parte no Progresso, não bloqueia níveis). */
@@ -397,6 +401,14 @@ export class MemoryStore implements AppStore {
     return updated;
   }
 
+  async updateContentBody(id: string, body: string): Promise<ContentItem> {
+    const item = this.contents.get(id);
+    if (!item) throw new Error(`conteúdo não encontrado: ${id}`);
+    const updated: ContentItem = { ...item, body, updatedAt: new Date().toISOString() };
+    this.contents.set(id, updated);
+    return updated;
+  }
+
   async upsertCalendarEntry(entry: Omit<CalendarEntry, "createdAt" | "updatedAt">): Promise<CalendarEntry> {
     const now = new Date().toISOString();
     const full: CalendarEntry = { ...entry, createdAt: now, updatedAt: now };
@@ -557,6 +569,10 @@ export class MemoryStore implements AppStore {
       if (!last || s.computedAt > last.computedAt) last = s;
     }
     return last;
+  }
+
+  async getMaturityPrefs(workspaceId: string): Promise<{ selfReportedSSI: number | null; selfNominationSubmitted: boolean }> {
+    return this.maturityPrefs.get(workspaceId) ?? { selfReportedSSI: null, selfNominationSubmitted: false };
   }
 
   async computeMaturity(

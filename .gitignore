@@ -58,3 +58,8 @@ SKILL_REFERENCE/
 supabase/.branches/
 supabase/.temp/
 supabase/.storage_v1/
+
+# Artefactos de projetos externos (não pertencem a este repo)
+sindicate_Linkedin/
+sindicate_Linkedin.zip
+

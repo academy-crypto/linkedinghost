@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MemoryStore } from "./store";
+import { generateFirstDraft } from "@ghost/content-engine";
 import type { AiRun, Profile } from "@ghost/domain";
 
 describe("MemoryStore", () => {
@@ -239,6 +240,34 @@ describe("MemoryStore", () => {
     const list = await store.listContent(ws.id, "published");
     expect(list).toHaveLength(1);
     expect(list[0]!.id).toBe(saved.item.id);
+  });
+
+  it("persiste o body editado de um rascunho (R23 — updateContentBody)", async () => {
+    const store = new MemoryStore();
+    const ws = await store.createWorkspace({ name: "Conta Edição", persona: "P2" });
+    const story = await store.createStory({
+      workspaceId: ws.id,
+      title: "História para editar",
+      context: "Contexto de teste",
+      fact: "Facto de teste",
+      categories: ["learning"],
+    });
+    const generated = generateFirstDraft({
+      workspaceId: ws.id,
+      story: { title: story.title, context: story.context, fact: story.fact, categories: story.categories },
+      keywords: ["liderança"],
+      voice: ws.voice,
+      redactionRules: [],
+    });
+    const saved = await store.saveDraft(generated);
+    const originalBody = saved.item.body;
+
+    const edited = await store.updateContentBody(saved.item.id, `${originalBody}\n\nParágrafo editado à mão.`);
+    expect(edited.body).toContain("Parágrafo editado à mão.");
+    expect(edited.updatedAt).not.toBe(saved.item.updatedAt);
+
+    const reloaded = await store.listContent(ws.id);
+    expect(reloaded.find((c) => c.id === saved.item.id)?.body).toContain("Parágrafo editado à mão.");
   });
 
   it("calcula a maturidade e guarda o primeiro snapshot (Escala Ghost)", async () => {

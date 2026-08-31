@@ -41,3 +41,25 @@ export const AiRunSchema = z.object({
   createdAt: z.string().datetime(),
 });
 export type AiRun = z.infer<typeof AiRunSchema>;
+
+/**
+ * Pedido para a Edge Function ai-gateway (R5).
+ * Espelha o body esperado em POST /functions/v1/ai-gateway.
+ */
+export const AiGatewayRequestSchema = z.object({
+  workspaceId: z.string().uuid(),
+  operation: AiOperationSchema,
+  variables: z.record(z.string(), z.string()),
+  idempotencyKey: z.string().min(1).max(100).optional(),
+});
+export type AiGatewayRequest = z.infer<typeof AiGatewayRequestSchema>;
+
+/**
+ * Resposta da Edge Function ai-gateway (200 OK).
+ */
+export const AiGatewayResponseSchema = z.object({
+  text: z.string().min(1),
+  runId: z.string().uuid(),
+  promptVersion: z.string().min(1).max(50),
+});
+export type AiGatewayResponse = z.infer<typeof AiGatewayResponseSchema>;

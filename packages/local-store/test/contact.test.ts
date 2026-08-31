@@ -66,6 +66,37 @@ describe("ContactRepository — extensão RF-4.1", () => {
     expect(c?.commentActivityStartedAt).toBeNull();
   });
 
+  it("persiste linkedinSsiRelevance no upsert e devolve-o na leitura", async () => {
+    const ws = await store.workspaces.create({ name: "crm-ssi", persona: "P4" });
+    await store.contacts.upsert({
+      id: crypto.randomUUID(),
+      workspaceId: ws.id,
+      name: "Contacto SSI 88",
+      tags: [],
+      lastInteractionAt: null,
+      linkedinSsiRelevance: 88,
+    });
+
+    const list = await store.contacts.list(ws.id);
+    const c = list.find((x) => x.name === "Contacto SSI 88");
+    expect(c).toBeDefined();
+    expect(c?.linkedinSsiRelevance).toBe(88);
+  });
+
+  it("devolve linkedinSsiRelevance indefinido quando a coluna está ausente", async () => {
+    const ws = await store.workspaces.create({ name: "crm-ssi-absent", persona: "P4" });
+    await store.contacts.upsert({
+      id: crypto.randomUUID(),
+      workspaceId: ws.id,
+      name: "Contacto Sem SSI",
+      tags: [],
+      lastInteractionAt: null,
+    });
+
+    const list = await store.contacts.list(ws.id);
+    expect(list[0]?.linkedinSsiRelevance).toBeUndefined();
+  });
+
   it("upsert atualiza os novos campos em contacto existente", async () => {
     const ws = await store.workspaces.create({ name: "crm-rf41-update", persona: "P4" });
     const first = await store.contacts.upsert({
@@ -95,9 +126,9 @@ describe("ContactRepository — extensão RF-4.1", () => {
   });
 });
 
-describe("migração incremental de schema (v4 → v6)", () => {
-  it("regista SCHEMA_VERSION = 6", () => {
-    expect(SCHEMA_VERSION).toBe(6);
+describe("migração incremental de schema (v4 → v7)", () => {
+  it("regista SCHEMA_VERSION = 7", () => {
+    expect(SCHEMA_VERSION).toBe(7);
   });
 
   it("adiciona as colunas RF-4.1 a uma base criada antes da extensão", () => {
@@ -140,11 +171,12 @@ describe("migração incremental de schema (v4 → v6)", () => {
       expect(names).toContain("connection_phase");
       expect(names).toContain("last_dm_at");
       expect(names).toContain("comment_activity_started_at");
+      expect(names).toContain("linkedin_ssi_relevance");
 
       const version = db
         .prepare(`SELECT value FROM meta WHERE key = 'schema_version'`)
         .get() as { value: string };
-      expect(version.value).toBe("6");
+      expect(version.value).toBe("7");
     } finally {
       db.close();
     }
@@ -158,7 +190,10 @@ describe("migração incremental de schema (v4 → v6)", () => {
       // já presentes têm de ser inócuos (migração idempotente).
       expect(() => applySchema((sql) => db.exec(sql))).not.toThrow();
       const cols = db.prepare(`PRAGMA table_info(contacts)`).all() as { name: string }[];
-      expect(cols.map((c) => c.name)).toContain("tier");
+      const names = cols.map((c) => c.name);
+      expect(names).toContain("tier");
+      expect(names).toContain("linkedin_ssi_relevance");
+      expect(names).toContain("comment_activity_started_at");
     } finally {
       db.close();
     }

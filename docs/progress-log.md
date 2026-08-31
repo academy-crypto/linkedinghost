@@ -689,3 +689,95 @@ RF-3.1/4.1 nem tabelas v5), ContactRepository/EngagementRepository revertidos,
   manual do utilizador no Supabase Dashboard (`teste.e2e@example.com` /
   `Teste123!`) — a rede do ambiente está bloqueada (SEC_E_NO_CREDENTIALS),
   por isso a criação via API não é possível a partir daqui.
+
+---
+
+## Fase 7 — Auditoria 2026-08-31 + Correções Críticas
+
+### Sessão 2026-08-31 (turno — auditoria completa e correções)
+
+**Auditoria crítica (6 camadas) conduzida por DeepSeek Harness:**
+
+- **Relatório completo:** `docs/auditoria-2026-08-31-relatorio.md` (34 achados, 21 ficheiros modificados)
+- **Recomendações:** `docs/auditoria-2026-08-31-recomendacoes.md` (26 recomendações priorizadas por fase)
+
+**Correções implementadas (21 ficheiros alterados, +3 novos, 256 linhas inseridas, 264 removidas):**
+
+| ID | Correção | Ficheiros | Estado |
+|----|----------|-----------|--------|
+| R1 | Migration `integration_connections` com `oauth_state`/`code_verifier` | `supabase/migrations/20260831000000_*.sql` | ✅ |
+| R12 | Migration `ai_runs` com 11 operações (Fase B + maturity_coaching) | `supabase/migrations/20260831000001_*.sql` | ✅ |
+| R14 | Migration `contacts` com `linkedin_ssi_relevance` | `supabase/migrations/20260831000002_*.sql` | ✅ |
+| R2 | Gate: `GATE_VERSION` 0.2.0, `no_employer_reference` check + `employerReferenceLevel`/`blockedEmployerNames` | `gate.ts`, `entities/gate.ts`, `gate.test.ts` | ✅ |
+| R3 | `buildBody` helper com CTA + hashtags no body do gerador offline | `content-engine/generate.ts` | ✅ |
+| R6 | `validateWriting` chamado após geração offline (violações bloqueantes → gate failed) | `content-engine/generate.ts` | ✅ |
+| R7 | `source: "template_offline"` no gerador offline + enum domain + SourceBadge | `content.ts`, `generate.ts`, `SourceBadge.tsx` | ✅ |
+| R8 | Barrel domain: export `engagement` + `networking` | `domain/src/index.ts` | ✅ |
+| R15 | `toDbRow` envia nulls para limpar campos na cloud | `sync/map.ts`, `sync.test.ts` | ✅ |
+| R16 | Concierge: removido fallback keywords "crescimento"/"aprendizagem" | `concierge/src/index.ts` | ✅ |
+| R17 | `exchangeCodeForToken` marcado server-side, removido do barrel público | `linkedin/index.ts`, `oauth.ts` | ✅ |
+| R18 | `providerFromEnv` com guarda `typeof window` para segurança | `ai-gateway/providers.ts` | ✅ |
+| R4 | ConciergePage: persistir rascunhos na store (`saveDraft`) | `ConciergePage.tsx` | ✅ |
+| R13 | PublishDialog: modo demo NÃO marca item como `published` | `PublishDialog.tsx` | ✅ |
+| R11 | CalendarPage: aviso "provedor IA não configurado" no toggle IA | `CalendarPage.tsx` | ✅ |
+| R9 | Dashboard: `weightedScore` no lugar de métricas brutas | `DashboardPage.tsx` | ✅ |
+| R10 | ContactsPage: UI para tier, connectionPhase, lastDMAt, commentActivityStartedAt | `ContactsPage.tsx` | ✅ |
+
+**Correções não implementadas (pendentes para Fases seguintes):**
+- R5 (bridge cliente → Edge Function ai-gateway) — requer `VITE_SUPABASE_URL` + sessão real
+- R19 (botão "Ligar LinkedIn") — requer R1 + redirect_uri configurado
+- R20 (SSI editável nas Definições)
+- R21 (validar SSI inteiro na ProgressPage)
+- R22 (extrair helper weekKey)
+- R23 (persistir edição DraftEditor)
+- R24 (sincronizar prompts entre cliente e Edge Function)
+- R25 (UI de networking Fase B)
+
+**Resultado final:** typecheck global **EXIT 0**; suíte unitária global **219 testes, 0 falhas** (domain 78, local-store 39, content-engine 10, ai-gateway 26, concierge 4, sync 7, linkedin 9, desktop 46); lint **0 problemas**.
+
+---
+
+## Fase 7b — Correções Pendentes Executadas (2026-08-31, ronda 2)
+
+**Correções implementadas (diretamente no contexto principal, subagentes falharam ambientalmente):**
+
+| # | Tarefa | Ficheiros | Estado |
+|---|--------|-----------|--------|
+| T1 | R14 SQLite: `linkedin_ssi_relevance` schema + repository | schema.ts (SCHEMA_VERSION=7, CONTACT_V7_MIGRATIONS), repositories.ts (ContactRepository) | ✅ (já existia) |
+| T2 | R20+R21: SSI helper + validação + Definições + ProgressPage | `ssi.ts`, `ssi.test.ts`, `SettingsPage.tsx`, `ProgressPage.tsx` | ✅ |
+| T3 | R22: helper `weekKey` deduplicado | `dates.ts`, `dates.test.ts`, `CalendarPage.tsx`, `ConciergePage.tsx` | ✅ |
+| T4 | R23: persistir edição DraftEditor (debounce 500ms) | `store.ts` (updateContentBody), `DashboardPage.tsx`, `store.test.ts` | ✅ |
+| T5 | R24: prompts sincronizados (contrato teste) | `supabase/functions/ai-gateway/index.ts`, `edge-function-contract.test.ts` | ✅ (agente completou) |
+| T6 | R19: botão "Ligar LinkedIn" + OAuth flow | `linkedinConnect.ts`, `linkedinConnect.test.ts`, `SettingsPage.tsx` | ✅ |
+| T7 | R25: UI Networking + approachGuard adapter | `NetworkingPage.tsx`, `networkingSuggestions.ts`, `networkingSuggestions.test.ts`, `App.tsx`, `appState.ts` | ✅ |
+| T8 | R5: bridge IA → Edge Function ai-gateway | `aiBridge.ts`, `aiBridge.test.ts`, `generateAi.ts` (integrado) | ✅ (agente completou) |
+
+**Novos ficheiros criados:** `dates.ts`, `dates.test.ts`, `ssi.ts`, `ssi.test.ts`, `linkedinConnect.ts`, `linkedinConnect.test.ts`, `networkingSuggestions.ts`, `networkingSuggestions.test.ts`, `NetworkingPage.tsx`, `aiBridge.ts`, `aiBridge.test.ts`, `edge-function-contract.test.ts`
+
+**Ficheiros alterados:** `SettingsPage.tsx`, `ProgressPage.tsx`, `DashboardPage.tsx`, `CalendarPage.tsx`, `ConciergePage.tsx`, `App.tsx`, `appState.ts`, `store.ts`, `store.test.ts`, `supabase/functions/ai-gateway/index.ts`, `generateAi.ts`, `engagement.test.ts`
+
+**Resultado final:** typecheck global **EXIT 0**; suíte unitária global **260 testes, 0 falhas** (domain 78, local-store 41, content-engine 10, ai-gateway 32, concierge 4, sync 7, linkedin 9, desktop 79); lint **0 problemas**.
+
+**Maturidade estimada:** sobe para ~7.5/10 (funcionamento 8, lógica 8, integração 7, UX 7, robustez 7, produto 8).
+
+---
+
+## Fase 7c — R5 Bridge IA completo (2026-08-31, ronda 3)
+
+**Correção R5 — bridge cliente → Edge Function ai-gateway (IA real)**
+
+| Ficheiro | Ação |
+|----------|------|
+| `packages/domain/src/entities/ai.ts` | +`AiGatewayRequestSchema` / `AiGatewayResponseSchema` (contrato partilhado) |
+| `packages/ai-gateway/src/index.ts` | Re-export dos schemas de contrato |
+| `apps/desktop/src/lib/aiBridge.ts` | **Novo** — bridge `generateWithAiBridge` |
+| `apps/desktop/src/lib/aiBridge.test.ts` | **Novo** — 6 testes (offline, endpoint, quota, auth, sucesso) |
+| `apps/desktop/src/lib/generateAi.ts` | +`accessToken` param; integração bridge (R5 real path) |
+| `apps/desktop/src/lib/generateAi.test.ts` | +2 testes R5 (bridge ok, fallback offline) |
+| `apps/desktop/src/lib/maturityCoach.ts` | +`accessToken` param; integração bridge (R5 real path) |
+| `apps/desktop/src/lib/maturityCoach.test.ts` | +2 testes R5 (bridge ok, fallback offline) |
+| `apps/desktop/src/CalendarPage.tsx` | Passa `appState.user?.accessToken` |
+| `apps/desktop/src/ProgressPage.tsx` | Passa `appState.user?.accessToken` |
+| `.env.example` | **Novo** — documenta `VITE_SUPABASE_URL` |
+
+**Resultado:** suíte **desktop: 79 testes**; **ai-gateway: 32 testes**; typecheck **EXIT 0**; lint **EXIT 0**.

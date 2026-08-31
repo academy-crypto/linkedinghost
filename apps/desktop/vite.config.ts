@@ -15,6 +15,12 @@ export default defineConfig({
   server: {
     port: 1420,
     strictPort: true,
+    watch: {
+      // Ignora ficheiros temporários (ex.: .maturityCoach.ts.<pid>.tmpdir/*.tmp)
+      // que outros processos (editor/ferramentas) criam em src — vigiá-los
+      // causa EBUSY no Windows e derruba o dev server.
+      ignored: ["**/*.tmp", "**/*.tmpdir/**", "**/.*.tmpdir*/**", "**/~*"],
+    },
   },
   test: {
     globals: true,
