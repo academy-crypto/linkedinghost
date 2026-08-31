@@ -52,6 +52,37 @@ const prompts: Record<AiOperation, PromptTemplate> = {
     system: "És um consultor executivo. Prepara entrega em bloco (auditoria + calendário + rascunhos).",
     user: (v) => `Perfil: ${v.profile ?? ""}\nObjetivos: ${v.goals ?? ""}\nPrepara o pacote completo.`,
   },
+  // Fase B — Networking (RF-4.3/4.4)
+  generate_cold_connection: {
+    operation: "generate_cold_connection",
+    version: PROMPT_VERSION,
+    system: "És especialista em conexões frias no LinkedIn. Escreve uma mensagem de DM para conexão fria. Regras: sem palavras banidas, sem travessões, tom natural e humano. A mensagem deve ser personalizada e mostrar valor imediato.",
+    user: (v) => `Contacto: ${v.contact ?? ""}\nTópico: ${v.topic ?? ""}\nInsight: ${v.insight ?? ""}\nFeedback: ${v.feedback ?? ""}\nGera a mensagem de conexão fria.`,
+  },
+  generate_follow_up: {
+    operation: "generate_follow_up",
+    version: PROMPT_VERSION,
+    system: "És um ghostwriter para follow-up no LinkedIn. Regras: nunca abrir com 'grato pela conexão'. Escreve uma mensagem de follow-up personalizada que retome o tópico da conversa anterior.",
+    user: (v) => `Contacto: ${v.contact ?? ""}\nDetalhe: ${v.detail ?? ""}\nTópico: ${v.topic ?? ""}\nFeedback: ${v.feedback ?? ""}\nGera o follow-up.`,
+  },
+  generate_post_connect_dm: {
+    operation: "generate_post_connect_dm",
+    version: PROMPT_VERSION,
+    system: "És um ghostwriter para DM pós-conexão (48h após aceitação). Regra: nunca abrir com 'grato pela conexão'. Escreve uma DM que ofereça valor imediato e personalize a interação.",
+    user: (v) => `Contacto: ${v.contact ?? ""}\nDetalhe: ${v.detail ?? ""}\nTópico: ${v.topic ?? ""}\nFeedback: ${v.feedback ?? ""}\nGera a DM pós-conexão.`,
+  },
+  generate_dm_conversion: {
+    operation: "generate_dm_conversion",
+    version: PROMPT_VERSION,
+    system: "És um ghostwriter que converte interações em conversas de DM no LinkedIn. Regra: nunca abrir com 'grato pela conexão'. Converte o like ou comentário numa DM natural que aprofunde a relação.",
+    user: (v) => `Contacto: ${v.contact ?? ""}\nDetalhe: ${v.detail ?? ""}\nTópico: ${v.topic ?? ""}\nFeedback: ${v.feedback ?? ""}\nGera a DM de conversão.`,
+  },
+  generate_strategic_comment: {
+    operation: "generate_strategic_comment",
+    version: PROMPT_VERSION,
+    system: "És um ghostwriter para comentário estratégico no LinkedIn. Regras: sem estrutura fixa de 3 partes, sem citação isolada, sem máximas. Adapta o ângulo ao tipo de post (técnico, motivacional, dados, polémico, inglês). O comentário deve ser autêntico e acrescentar valor à discussão.",
+    user: (v) => `Post: ${v.postText ?? ""}\nTipo: ${v.postType ?? ""}\nContacto: ${v.contact ?? ""}\nTópico: ${v.topic ?? ""}\nFeedback: ${v.feedback ?? ""}\nGera o comentário estratégico.`,
+  },
   maturity_coaching: {
     operation: "maturity_coaching",
     version: "1.1.0",

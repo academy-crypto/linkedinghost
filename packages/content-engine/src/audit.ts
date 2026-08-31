@@ -17,14 +17,14 @@ interface AuditComponent {
 function headlineScore(profile: Profile): AuditComponent {
   const h = profile.headline ?? "";
   if (h.length >= 40) return { score: 20, max: 20, name: "headline", ok: true };
-  if (h.length >= 15) return { score: 10, max: 20, name: "headline", ok: false, feedback: "A headline é curta — inclui a tua função e o valor que entregas." };
+  if (h.length >= 15) return { score: 10, max: 20, name: "headline", ok: false, feedback: "A headline é curta: inclui a tua função e o valor que entregas." };
   return { score: 0, max: 20, name: "headline", ok: false, feedback: "Sem headline: define a tua função e proposta de valor em menos de 220 caracteres." };
 }
 
 function summaryScore(profile: Profile): AuditComponent {
   const s = profile.summary ?? "";
   if (s.length >= 300) return { score: 25, max: 25, name: "summary", ok: true };
-  if (s.length >= 100) return { score: 15, max: 25, name: "summary", ok: false, feedback: "O resumo está curto — desenvolve em 3–5 parágrafos com contexto, resultados e objetivos." };
+  if (s.length >= 100) return { score: 15, max: 25, name: "summary", ok: false, feedback: "O resumo está curto: desenvolve em 3-5 parágrafos com contexto, resultados e objetivos." };
   return { score: 0, max: 25, name: "summary", ok: false, feedback: "Sem resumo: escreve a tua história em primeira pessoa com números." };
 }
 

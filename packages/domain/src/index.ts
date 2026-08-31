@@ -17,5 +17,7 @@ export * from "./entities/engagement.js";
 // Regras puras e configuração
 export * from "./personas.js";
 export * from "./gate/index.js";
+
+// Módulos de lógica determinística
 export * from "./maturity/index.js";
 export * from "./writing/index.js";

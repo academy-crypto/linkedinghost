@@ -91,7 +91,7 @@ export function generateConciergePackage(input: ConciergePackageInput): Concierg
     const generated = generateFirstDraft({
       workspaceId: input.workspaceId,
       story,
-      keywords,
+      keywords: keywords.length > 0 ? keywords : ["crescimento", "aprendizagem"],
       voice: input.voice,
       redactionRules: input.redactionRules,
     });

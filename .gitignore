@@ -47,7 +47,12 @@ Thumbs.db
 
 # Sessão/extract e backups locais (o .7z contém os segredos acima)
 .dsh-session-extract/
+.dsh/
 ghost-profile-linkedin_v1.7z
+dsh-session-*.zip
+
+# Material de referência local (guias de terceiros analisados — não é código)
+SKILL_REFERENCE/
 
 # Supabase local
 supabase/.branches/

@@ -556,6 +556,102 @@ export class ContactRepository {
 }
 
 // ------------------------------------------------------------
+// Engagement — interações manuais em posts publicados (RF-3.1)
+// ------------------------------------------------------------
+export class EngagementRepository {
+  constructor(private db: DatabaseSync) {}
+
+  async upsert(
+    engagement: Omit<
+      PostEngagement,
+      "createdAt" | "updatedAt" | "saves" | "longComments" | "repliedWithin90min"
+    > & {
+      saves?: PostEngagement["saves"];
+      longComments?: PostEngagement["longComments"];
+      repliedWithin90min?: PostEngagement["repliedWithin90min"];
+    },
+  ): Promise<PostEngagement> {
+    const now = new Date().toISOString();
+    const full: PostEngagement = {
+      saves: 0,
+      longComments: 0,
+      repliedWithin90min: false,
+      ...engagement,
+      createdAt: now,
+      updatedAt: now,
+    };
+    PostEngagementSchema.parse(full);
+    this.db
+      .prepare(
+        `INSERT INTO post_engagements (id, workspace_id, content_item_id, likes, comments, shares, impressions, saves, long_comments, replied_within_90min, recorded_at, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           likes = excluded.likes,
+           comments = excluded.comments,
+           shares = excluded.shares,
+           impressions = excluded.impressions,
+           saves = excluded.saves,
+           long_comments = excluded.long_comments,
+           replied_within_90min = excluded.replied_within_90min,
+           recorded_at = excluded.recorded_at,
+           updated_at = excluded.updated_at`,
+      )
+      .run(
+        full.id,
+        full.workspaceId,
+        full.contentItemId,
+        full.likes,
+        full.comments,
+        full.shares,
+        full.impressions,
+        full.saves,
+        full.longComments,
+        full.repliedWithin90min ? 1 : 0,
+        full.recordedAt,
+        full.createdAt,
+        full.updatedAt,
+      );
+    return full;
+  }
+
+  list(workspaceId: string): PostEngagement[] {
+    const rows = this.db
+      .prepare(`SELECT * FROM post_engagements WHERE workspace_id = ? ORDER BY recorded_at DESC`)
+      .all(workspaceId) as DbRow[];
+    return rows.map((r) => this.rowToEngagement(r));
+  }
+
+  listByContentItem(contentItemId: string): PostEngagement[] {
+    const rows = this.db
+      .prepare(`SELECT * FROM post_engagements WHERE content_item_id = ? ORDER BY recorded_at DESC`)
+      .all(contentItemId) as DbRow[];
+    return rows.map((r) => this.rowToEngagement(r));
+  }
+
+  remove(id: string): void {
+    this.db.prepare(`DELETE FROM post_engagements WHERE id = ?`).run(id);
+  }
+
+  private rowToEngagement(r: DbRow): PostEngagement {
+    return {
+      id: rowGet(r, "id"),
+      workspaceId: rowGet(r, "workspace_id"),
+      contentItemId: rowGet(r, "content_item_id"),
+      likes: Number(rowGet(r, "likes")),
+      comments: Number(rowGet(r, "comments")),
+      shares: Number(rowGet(r, "shares")),
+      impressions: Number(rowGet(r, "impressions")),
+      saves: Number(rowGet(r, "saves")),
+      longComments: Number(rowGet(r, "long_comments")),
+      repliedWithin90min: rowBool(r, "replied_within_90min"),
+      recordedAt: rowGet(r, "recorded_at"),
+      createdAt: rowGet(r, "created_at"),
+      updatedAt: rowGet(r, "updated_at"),
+    } as PostEngagement;
+  }
+}
+
+// ------------------------------------------------------------
 // Content + gate (RF-03 garantido localmente)
 // ------------------------------------------------------------
 export class ContentRepository {
@@ -709,85 +805,5 @@ export class ContentRepository {
       createdAt: rowGet(row, "created_at"),
       updatedAt: rowGet(row, "updated_at"),
     };
-  }
-}
-
-// ------------------------------------------------------------
-// Interações (engagement) em posts publicados — v0.3 manual input
-// ------------------------------------------------------------
-export class EngagementRepository {
-  constructor(
-    private db: DatabaseSync,
-  ) {}
-
-  async upsert(engagement: Omit<PostEngagement, "createdAt" | "updatedAt">): Promise<PostEngagement> {
-    const now = new Date().toISOString();
-    const full: PostEngagement = { ...engagement, createdAt: now, updatedAt: now };
-    PostEngagementSchema.parse(full);
-    this.db
-      .prepare(
-        `INSERT INTO post_engagements (id, workspace_id, content_item_id, likes, comments, shares, impressions, recorded_at, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT(id) DO UPDATE SET
-           likes = excluded.likes,
-           comments = excluded.comments,
-           shares = excluded.shares,
-           impressions = excluded.impressions,
-           recorded_at = excluded.recorded_at,
-           updated_at = excluded.updated_at`,
-      )
-      .run(
-        full.id,
-        full.workspaceId,
-        full.contentItemId,
-        full.likes,
-        full.comments,
-        full.shares,
-        full.impressions,
-        full.recordedAt,
-        full.createdAt,
-        full.updatedAt,
-      );
-    return full;
-  }
-
-  list(workspaceId: string): PostEngagement[] {
-    const rows = this.db
-      .prepare(`SELECT * FROM post_engagements WHERE workspace_id = ? ORDER BY recorded_at DESC`)
-      .all(workspaceId) as DbRow[];
-    return rows.map((r) => ({
-      id: rowGet(r, "id"),
-      workspaceId: rowGet(r, "workspace_id"),
-      contentItemId: rowGet(r, "content_item_id"),
-      likes: Number(rowGet(r, "likes")),
-      comments: Number(rowGet(r, "comments")),
-      shares: Number(rowGet(r, "shares")),
-      impressions: Number(rowGet(r, "impressions")),
-      recordedAt: rowGet(r, "recorded_at"),
-      createdAt: rowGet(r, "created_at"),
-      updatedAt: rowGet(r, "updated_at"),
-    })) as PostEngagement[];
-  }
-
-  listByContentItem(contentItemId: string): PostEngagement[] {
-    const rows = this.db
-      .prepare(`SELECT * FROM post_engagements WHERE content_item_id = ? ORDER BY recorded_at DESC`)
-      .all(contentItemId) as DbRow[];
-    return rows.map((r) => ({
-      id: rowGet(r, "id"),
-      workspaceId: rowGet(r, "workspace_id"),
-      contentItemId: rowGet(r, "content_item_id"),
-      likes: Number(rowGet(r, "likes")),
-      comments: Number(rowGet(r, "comments")),
-      shares: Number(rowGet(r, "shares")),
-      impressions: Number(rowGet(r, "impressions")),
-      recordedAt: rowGet(r, "recorded_at"),
-      createdAt: rowGet(r, "created_at"),
-      updatedAt: rowGet(r, "updated_at"),
-    })) as PostEngagement[];
-  }
-
-  remove(id: string): void {
-    this.db.prepare(`DELETE FROM post_engagements WHERE id = ?`).run(id);
   }
 }

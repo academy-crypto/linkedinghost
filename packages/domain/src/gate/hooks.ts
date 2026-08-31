@@ -144,7 +144,7 @@ export function detectHookStructure(text: string): HookStructure | null {
   return null;
 }
 
-/** Verifica se o hook (2 primeiras linhas) está numa das quatro estruturas. */
+/** Verifica se o hook (2 primeiras linhas) está numa das cinco estruturas. */
 export function hasValidHook(text: string): boolean {
   return detectHookStructure(text) !== null;
 }

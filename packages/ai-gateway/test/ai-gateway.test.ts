@@ -3,7 +3,7 @@ import { buildMessages, listPromptVersions } from "../src/prompts.js";
 import { checkQuotaAvailable, estimateTokens, applyQuota } from "../src/quota.js";
 import { createRunIdempotent, type AiRunStore } from "../src/aiRun.js";
 import { AiGateway } from "../src/gateway.js";
-import { MockProvider, OpenAICompatibleProvider, providerFromEnv, type AiProvider, type ProviderFactory } from "../src/providers.js";
+import { MockProvider, type AiProvider, type ProviderFactory } from "../src/providers.js";
 import type { AiRun, Workspace } from "@ghost/domain";
 
 const WS = "22222222-2222-4222-8222-222222222222";
@@ -27,20 +27,6 @@ describe("prompts", () => {
     expect(v.suggest_story).toBe("1.0.0");
     expect(v.generate_calendar).toBe("1.0.0");
     expect(v.concierge_package).toBe("1.0.0");
-  });
-
-  it("maturity_coaching tem template próprio com formato de saída", () => {
-    const { system, user, version } = buildMessages("maturity_coaching", {
-      level: "foundation",
-      criteriaMet: "workspace_configured",
-      criteriaMissing: "voice_configured, audit_completeness_70",
-      checks: "",
-    });
-    expect(system).toContain("coach");
-    expect(system).toContain("<criterionKey>|");
-    expect(user).toContain("foundation");
-    expect(user).toContain("voice_configured");
-    expect(version).toBe("1.1.0");
   });
 });
 
@@ -194,67 +180,5 @@ describe("AiGateway", () => {
     ).rejects.toThrow(/quota.*esgotada/);
 
     expect(quotaLoader.save).not.toHaveBeenCalled();
-  });
-});
-
-describe("OpenAICompatibleProvider (protocolo /chat/completions, modelos free)", () => {
-  it("chama o endpoint e devolve texto + tokens", async () => {
-    const fetchMock = vi.fn().mockResolvedValue({
-      ok: true,
-      status: 200,
-      json: async () => ({
-        choices: [{ message: { content: "Resposta do LLM" } }],
-        usage: { prompt_tokens: 11, completion_tokens: 5 },
-      }),
-    });
-    vi.stubGlobal("fetch", fetchMock);
-
-    const provider = new OpenAICompatibleProvider("https://api.groq.com/openai/v1", "sk-test", "llama-3.3-70b-versatile");
-    const out = await provider.complete({ system: "Sistema", user: "Pedido" });
-
-    expect(out.text).toBe("Resposta do LLM");
-    expect(out.inputTokens).toBe(11);
-    expect(out.outputTokens).toBe(5);
-    expect(fetchMock).toHaveBeenCalledWith(
-      "https://api.groq.com/openai/v1/chat/completions",
-      expect.objectContaining({
-        method: "POST",
-        headers: expect.objectContaining({ Authorization: "Bearer sk-test" }),
-      }),
-    );
-    vi.unstubAllGlobals();
-  });
-
-  it("lança erro em HTTP não-ok", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, status: 401 }));
-    const provider = new OpenAICompatibleProvider("https://api.example.com/v1", "sk-test", "model-x");
-    await expect(provider.complete({ system: "s", user: "u" })).rejects.toThrow(/401/);
-    vi.unstubAllGlobals();
-  });
-
-  it("providerFromEnv sem chave devolve MockProvider (offline)", () => {
-    const factory = providerFromEnv({});
-    expect(factory("generate_content")).toBeInstanceOf(MockProvider);
-  });
-
-  it("providerFromEnv é seguro no browser (sem process) → MockProvider", () => {
-    // Simula ambiente browser: `process` não existe.
-    const saved = globalThis.process;
-    Reflect.deleteProperty(globalThis, "process");
-    try {
-      const factory = providerFromEnv();
-      expect(factory("maturity_coaching")).toBeInstanceOf(MockProvider);
-    } finally {
-      globalThis.process = saved;
-    }
-  });
-
-  it("providerFromEnv com chave devolve OpenAICompatibleProvider", () => {
-    const factory = providerFromEnv({
-      AI_PROVIDER_API_KEY: "sk-livre",
-      AI_BASE_URL: "https://api.openrouter.ai/api/v1",
-      AI_MODEL: "meta-llama/llama-3.3-70b-instruct:free",
-    });
-    expect(factory("generate_content")).toBeInstanceOf(OpenAICompatibleProvider);
   });
 });

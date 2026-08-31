@@ -8,7 +8,7 @@
 
 begin;
 
-select plan(27);
+select plan(30);
 
 truncate auth.users cascade;
 truncate public.workspaces cascade;
@@ -313,7 +313,45 @@ select is(
 );
 
 -- ------------------------------------------------------------
--- 21) RF-4.1: contacts tem as colunas novas (tier, fase, DM, comentários).
+-- 21) RF-3.1: post_engagements tem as 3 colunas novas (qualidade).
+-- ------------------------------------------------------------
+select is(
+  (select count(*)::int
+   from information_schema.columns
+   where table_schema = 'public'
+     and table_name = 'post_engagements'
+     and column_name in ('saves', 'long_comments', 'replied_within_90min')),
+  3,
+  'post_engagements tem as 3 colunas novas do RF-3.1'
+);
+
+-- ------------------------------------------------------------
+-- 22) RF-3.1: alice atualiza e lê os novos campos do engagement (positivo).
+-- ------------------------------------------------------------
+select tests.authenticate_as('alice@example.com');
+update public.post_engagements
+set saves = 7, long_comments = 2, replied_within_90min = true
+where likes = 42;
+select is(
+  (select saves from public.post_engagements where likes = 42),
+  7,
+  'positivo: alice lê o saves atualizado do engagement'
+);
+select tests.clear_authentication();
+
+-- ------------------------------------------------------------
+-- 23) RF-3.1: bob NÃO vê o engagement de alice com os novos campos.
+-- ------------------------------------------------------------
+select tests.authenticate_as('bob@example.com');
+select is(
+  (select count(*)::int from public.post_engagements where saves = 7),
+  0,
+  'negativo: bob não vê o engagement de alice com os novos campos'
+);
+select tests.clear_authentication();
+
+-- ------------------------------------------------------------
+-- 24) RF-4.1: contacts tem as colunas novas (tier, fase, DM, comentários).
 -- ------------------------------------------------------------
 select is(
   (select count(*)::int
@@ -328,7 +366,7 @@ select is(
 );
 
 -- ------------------------------------------------------------
--- 22) RF-4.1: defaults de tier=2 e connection_phase=observing.
+-- 25) RF-4.1: defaults de tier=2 e connection_phase=observing.
 -- (Ana Martins foi inserida sem estes campos no teste 9.)
 -- ------------------------------------------------------------
 select tests.authenticate_as('alice@example.com');
@@ -345,7 +383,7 @@ select is(
 select tests.clear_authentication();
 
 -- ------------------------------------------------------------
--- 23) RF-4.1: alice atualiza e lê os novos campos do contacto (positivo).
+-- 26) RF-4.1: alice atualiza e lê os novos campos do contacto (positivo).
 -- ------------------------------------------------------------
 select tests.authenticate_as('alice@example.com');
 update public.contacts
@@ -372,7 +410,7 @@ select is(
 select tests.clear_authentication();
 
 -- ------------------------------------------------------------
--- 24) RF-4.1: bob NÃO vê o contacto de alice (RLS continua a filtrar).
+-- 27) RF-4.1: bob NÃO vê o contacto de alice (RLS continua a filtrar).
 -- ------------------------------------------------------------
 select tests.authenticate_as('bob@example.com');
 select is(

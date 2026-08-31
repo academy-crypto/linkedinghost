@@ -631,3 +631,61 @@ a 2 subagentes paralelos + integração A3.
   local-store (8º check); `"não é sobre"` movido para marcadores polarizantes.
 - Totais: domain 115→116 + content-engine + desktop; **suite global 246
   unitários**; typecheck/lint/build verdes; dev server reiniciado.
+
+---
+
+## Fase B — Operações de IA de networking (PRD v1.2)
+
+### Sessão Fase B — restauro do WIP + extensão do ai-gateway
+
+**Contexto:** o working tree tinha trabalho WIP não commitado (Fase B) com
+ficheiros novos (networking/approachGuard, engagement, generateWithValidation,
+prompts para 5 operações novas) mas também reversões que partiram o typecheck:
+campos `Contact` removidos, exports de `maturity`/`writing`/`engagement`
+removidos do index do domain, schema local-store revertido para v1 (sem colunas
+RF-3.1/4.1 nem tabelas v5), ContactRepository/EngagementRepository revertidos,
+`providers.ts` sem `OpenAICompatibleProvider`/`providerFromEnv`,
+`AiOperationSchema` sem as 5 operações novas nem `maturity_coaching`.
+
+**Restauro (typecheck global verde — EXIT 0):**
+
+- **domain** (`packages/domain/`): re-adicionados `priority`/`tier`/
+  `connectionPhase`/`lastDMAt`/`commentActivityStartedAt` ao `Contact`;
+  re-exportados `maturity`, `writing`, `engagement`; `AiOperationSchema` com
+  as 5 operações Fase B + `maturity_coaching`.
+- **ai-gateway** (`packages/ai-gateway/`): `prompts.ts` com templates
+  versionados para `generate_cold_connection`, `generate_follow_up`,
+  `generate_post_connect_dm`, `generate_dm_conversion`,
+  `generate_strategic_comment` (regras: sem palavras banidas, sem travessões,
+  nunca "grato pela conexão", ângulo conforme tipo de post) + `maturity_coaching`
+  (formato `<key>| ação`, responde `OK` se completo); `providers.ts` com
+  `OpenAICompatibleProvider` + `providerFromEnv` (AI_PROVIDER_API_KEY /
+  AI_BASE_URL / AI_MODEL, server-side).
+- **local-store** (`packages/local-store/`): `SCHEMA_VERSION` 5→6 com colunas
+  `saves`/`long_comments`/`replied_within_90min` em `post_engagements` +
+  migração incremental idempotente (CONTACT_V5 + ENGAGEMENT_V6); ContactRepository
+  estendido (persiste/ler os campos RF-4.1, defaults tier=2/observing);
+  `EngagementRepository` novo (upsert/list/listByContentItem/remove) exposto
+  como `store.engagements`.
+- **content-engine** (`packages/content-engine/`): templates de hook/conclusão
+  corrigidos (removidos travessões `—` e cliché "foi aí que percebi" que
+  violavam as writing rules RF-1.1); feedbacks do audit sem travessões.
+- **desktop** (`apps/desktop/`): `SourceBadge` sem o ramo morto
+  `template_offline` (enum `source` é `ai_generated|user_written`);
+  `maturityCoach.ts`/`maturityCoach.test.ts` voltam a compilar com o
+  ai-gateway restaurado.
+- **gate/hooks** (`packages/domain/src/gate/hooks.ts`): 5ª estrutura
+  `polarizing_statement` restaurada (marcadores próprios; "não é sobre"
+  movido dos marcadores de contradição para polarizantes) — o teste de
+  maturidade `hook_diversity` depende das 5 estruturas.
+- **ai-gateway** (`packages/ai-gateway/src/prompts.ts`): templates das 5
+  operações Fase B com `Feedback:` no user (RF-1.2 — as violações detetadas
+  por `validateWriting` são injetadas na regeneração); system do
+  `generate_strategic_comment` com "comentário estratégico" (singular).
+- **Resultado final:** typecheck global **EXIT 0**; suíte unitária global
+  **216 testes, 0 falhas** (domain 75, local-store 39, content-engine 10,
+  ai-gateway 26, concierge 4, sync 7, linkedin 9, desktop 46).
+- **Pendências:** fluxo de login/sync com conta real pendente da criação
+  manual do utilizador no Supabase Dashboard (`teste.e2e@example.com` /
+  `Teste123!`) — a rede do ambiente está bloqueada (SEC_E_NO_CREDENTIALS),
+  por isso a criação via API não é possível a partir daqui.

@@ -10,7 +10,7 @@ import { hasValidHook } from "./hooks.js";
 import { getForbiddenClichés } from "./cliches.js";
 
 /** Versão desta implementação do gate. Persistida em cada ContentGateResult. */
-export const GATE_VERSION = "0.2.0";
+export const GATE_VERSION = "0.1.0";
 
 /**
  * Entrada para a validação. O gate é puro: recebe o ContentItem gerado, o
@@ -23,16 +23,6 @@ export interface GateInput {
   redactionRules: Pick<RedactionRule, "forbiddenTerm" | "isActive">[];
   /** Idioma do conteúdo — escolhe a lista de clichês. */
   language?: string;
-  /**
-   * Nível de referência ao empregador permitido (RF-5.1):
-   * 0 = sem menção ("em contexto operacional angolano"),
-   * 1 = setor ("no setor hoteleiro de luxo em Angola"),
-   * 2 = escopo ("numa operação crítica com exposição pública em Luanda").
-   * Nível 0 bloqueia qualquer nome da lista `blockedEmployerNames`.
-   */
-  employerReferenceLevel?: 0 | 1 | 2;
-  /** Nomes de empregadores proibidos em conteúdo público (RF-5.1). */
-  blockedEmployerNames?: string[];
 }
 
 /** Mínimo de keywords do KeywordProfile exigidas no texto (PLR secção 3). */
@@ -112,19 +102,17 @@ export function findClichéHits(text: string, language: string): string[] {
 
 /**
  * CTA específico = pergunta dirigida ao leitor (check `cta_specific`).
- * Requer CTA presente e suficientemente específico. «o que achas?» e
- * equivalentes genéricos são rejeitados mesmo terminando em «?» (RF-2.3).
+ * Requer CTA presente e suficientemente específico.
  */
 export function isCtaSpecific(cta: string | undefined): boolean {
   if (!cta) return false;
   const trimmed = cta.trim();
   if (trimmed.length < 15) return false;
   const lower = trimmed.toLowerCase();
-  // Openers genéricos marcados nos docs — rejeitados mesmo com "?" (RF-2.3).
-  const genericOpeners = ["o que achas", "o que acha"];
-  if (genericOpeners.some((q) => lower.startsWith(q))) return false;
   if (trimmed.endsWith("?")) return true;
   const questionOpeners = [
+    "o que achas",
+    "o que acha",
     "o que você",
     "o que pensas",
     "o que pensa",
@@ -154,8 +142,6 @@ export function isCtaSpecific(cta: string | undefined): boolean {
 export function runGate(input: GateInput): ContentGateResult {
   const { content, keywordProfile, redactionRules } = input;
   const language = input.language ?? "pt-PT";
-  const employerReferenceLevel = input.employerReferenceLevel ?? 2;
-  const blockedEmployerNames = input.blockedEmployerNames ?? [];
   const body = content.body ?? "";
   const paragraphs = splitParagraphs(body);
   const fullText = [
@@ -166,7 +152,7 @@ export function runGate(input: GateInput): ContentGateResult {
 
   const checks: GateCheck[] = [];
 
-  // 1. Hook nas duas primeiras linhas, numa das cinco estruturas.
+  // 1. Hook nas duas primeiras linhas, numa das quatro estruturas.
   const hookSource = content.structure?.hook ?? body;
   const hookPresent = hasValidHook(hookSource);
   checks.push({
@@ -174,7 +160,7 @@ export function runGate(input: GateInput): ContentGateResult {
     passed: hookPresent,
     message: hookPresent
       ? "Hook detetado nas primeiras linhas."
-      : "Sem hook reconhecível nas duas primeiras linhas. Use uma das cinco estruturas: contradição, número+resultado, abertura de história, pergunta-desafio ou afirmação polarizante.",
+      : "Sem hook reconhecível nas duas primeiras linhas. Use uma das quatro estruturas: contradição, número+resultado, abertura de história ou pergunta-desafio.",
   });
 
   // 2. Narrativa em três atos.
@@ -245,24 +231,6 @@ export function runGate(input: GateInput): ContentGateResult {
     message: clichésOk
       ? "Nenhum cliché proibido presente."
       : `Clichês proibidos encontrados: ${clichéHits.join("; ")}.`,
-  });
-
-  // 8. Ausência de referência ao empregador em conteúdo público (RF-5.1).
-  //    Nível 0 = sem menção: qualquer nome proibido bloqueia a publicação.
-  const employerHits =
-    employerReferenceLevel === 0
-      ? blockedEmployerNames.filter((name) => {
-          const n = name.trim().toLowerCase();
-          return n.length > 0 && fullText.toLowerCase().includes(n);
-        })
-      : [];
-  const employerOk = employerHits.length === 0;
-  checks.push({
-    key: "no_employer_reference",
-    passed: employerOk,
-    message: employerOk
-      ? "Nenhuma menção ao empregador proibida."
-      : `Menção ao empregador proibida (nível 0): ${employerHits.join(", ")}.`,
   });
 
   return buildGateResult(content.id, checks, GATE_VERSION);

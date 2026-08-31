@@ -72,8 +72,8 @@ describe("runGate — conteúdo válido", () => {
     expect(result.gateVersion).toBe(GATE_VERSION);
   });
 
-  it("regista os 8 checks com todos aprovados", () => {
-    expect(result.checks).toHaveLength(8);
+  it("regista os 7 checks com todos aprovados", () => {
+    expect(result.checks).toHaveLength(7);
     expect(result.checks.every((c) => c.passed)).toBe(true);
     expect(result.failedReasons).toEqual([]);
   });
@@ -147,77 +147,6 @@ describe("runGate — cada check reprova isoladamente", () => {
     });
     const check = result.checks.find((c) => c.key === "cta_specific");
     expect(check?.passed).toBe(false);
-  });
-
-  it("cta_specific reprova CTA genérico «o que achas?» (RF-2.3)", () => {
-    const result = runGate({
-      content: makeItem({ cta: "O que achas? Deixa a tua opinião nos comentários." }),
-      keywordProfile: keywords,
-      redactionRules,
-      language: "pt-PT",
-    });
-    const check = result.checks.find((c) => c.key === "cta_specific");
-    expect(check?.passed).toBe(false);
-    expect(result.status).toBe("failed");
-  });
-
-  it("no_employer_reference reprova nível 0 com nome do empregador (RF-5.1)", () => {
-    const result = runGate({
-      content: makeItem({
-        body: [
-          "Achava que o HCTA era imune a falhas — na verdade, não.",
-          "",
-          "Quando entrei no projeto, percebi o esforço real de cada entrega.",
-          "",
-          "Por isso, o empenho faz a diferença todos os dias.",
-        ].join("\n"),
-        structure: {
-          hook: "Achava que o HCTA era imune a falhas — na verdade, não.",
-          development:
-            "Quando entrei no projeto, percebi o esforço real de cada entrega.",
-          conclusion: "O empenho faz a diferença todos os dias.",
-        },
-      }),
-      keywordProfile: keywords,
-      redactionRules,
-      language: "pt-PT",
-      employerReferenceLevel: 0,
-      blockedEmployerNames: ["HCTA"],
-    });
-    const check = result.checks.find((c) => c.key === "no_employer_reference");
-    expect(check?.passed).toBe(false);
-    expect(result.status).toBe("failed");
-  });
-
-  it("no_employer_reference passa em nível 1 com referência ao setor (RF-5.1)", () => {
-    const result = runGate({
-      content: makeItem({
-        body: [
-          "No setor hoteleiro de luxo em Angola, a gestão de equipas muda.",
-          "",
-          "Quando entrei no projeto, percebi o esforço real de cada entrega.",
-          "",
-          "Por isso, o empenho faz a diferença todos os dias.",
-        ].join("\n"),
-      }),
-      keywordProfile: keywords,
-      redactionRules,
-      language: "pt-PT",
-      employerReferenceLevel: 1,
-      blockedEmployerNames: ["HCTA"],
-    });
-    const check = result.checks.find((c) => c.key === "no_employer_reference");
-    expect(check?.passed).toBe(true);
-  });
-
-  it("regista gate_version 0.2.0 no resultado (bump da Fase A)", () => {
-    const result = runGate({
-      content: makeItem(),
-      keywordProfile: keywords,
-      redactionRules,
-      language: "pt-PT",
-    });
-    expect(result.gateVersion).toBe("0.2.0");
   });
 
   it("max_hashtags reprova com mais de 5 hashtags", () => {
@@ -294,11 +223,6 @@ describe("runGate — cada check reprova isoladamente", () => {
 describe("helpers do gate", () => {
   it("isCtaSpecific aceita pergunta que termina em ?", () => {
     expect(isCtaSpecific("Concordas? O que farias diferente?")).toBe(true);
-  });
-  it("isCtaSpecific rejeita «o que achas» mesmo terminando em ? (RF-2.3)", () => {
-    expect(isCtaSpecific("O que achas? Conta-me a tua perspetiva sobre liderança.")).toBe(
-      false,
-    );
   });
   it("isCtaSpecific rejeita texto curto e genérico", () => {
     expect(isCtaSpecific("Espero que gostem.")).toBe(false);

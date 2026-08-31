@@ -42,7 +42,6 @@ function pickHookStructure(voice: VoiceConfig, categories: StoryCategory[]): Hoo
   if (categories.includes("win")) return "number_result";
   if (categories.includes("learning") || categories.includes("failure")) return "story_open";
   if (categories.includes("team") || categories.includes("decision")) return "question_challenge";
-  if (categories.includes("vision") || categories.includes("brand")) return "polarizing_statement";
   return "contradiction";
 }
 
@@ -55,26 +54,21 @@ function buildHook(
   const number = story.number?.trim();
   switch (structure) {
     case "contradiction":
-      return `Achava que ${topic} era simples — na verdade, é onde aprendi mais sobre mim.`;
+      return `Achava que ${topic} era simples. Na verdade, aprendi que é onde crescemos mais.`;
     case "number_result":
       return number
         ? `Este número mudou a minha perspetiva sobre ${topic}: ${number}.`
         : `O resultado que me fez repensar ${topic} veio de onde menos esperava.`;
     case "story_open":
-      return `Há algum tempo estava ${story.context.trim().replace(/\.$/, "")} — e foi aí que percebi ${topic}.`;
+      return `Há algum tempo estava ${story.context.trim().replace(/\.$/, "")}. Foi esse contexto que me fez ligar a ${topic} de forma mais profunda.`;
     case "question_challenge":
       return `Porque é que tanta gente ainda ignora ${topic}?`;
-    case "polarizing_statement":
-      return `A maioria ainda pensa que ${topic} é só intuição — mas o dado mostra o contrário.`;
   }
 }
 
 /** Constrói o CTA (pergunta específica — check do gate). */
 function buildCta(categories: StoryCategory[]): string {
-  if (categories.includes("vision") || categories.includes("brand")) {
-    return "Concordas? Ou discordas? O que mudarias na tua estratégia?";
-  }
-  if (categories.includes("win")) {
+  if (categories.includes("win") || categories.includes("vision")) {
     return "Concordas? O que mudarias na tua abordagem depois de ler isto?";
   }
   if (categories.includes("learning") || categories.includes("failure")) {
@@ -114,19 +108,6 @@ function buildHashtags(keywords: string[]): string[] {
 }
 
 /**
- * Monta o corpo final apresentado: hook + desenvolvimento + conclusão, com
- * CTA e hashtags no fim (T6.1.3). As telas (Onboarding/Dashboard/Concierge/
- * Calendar) renderizam só `item.body`, por isso o CTA e as hashtags têm de
- * estar lá para chegar ao utilizador — o gate valida-os nos campos próprios.
- */
-function buildBody(structure: ThreeActStructure, cta: string, hashtags: string[]): string {
-  const parts = [structure.hook, structure.development, structure.conclusion];
-  if (cta.trim()) parts.push(cta.trim());
-  if (hashtags.length > 0) parts.push(hashtags.join(" "));
-  return parts.join("\n\n");
-}
-
-/**
  * Gera o primeiro rascunho (Jornada 1) e valida pelo gate.
  * Se o gate falhar, aplica correções iterativas limitadas (injetar keywords,
  * reduzir hashtags) e revalida. Devolve sempre o resultado final, aprovado
@@ -139,7 +120,7 @@ export function generateFirstDraft(input: FirstDraftInput): GeneratedDraft {
 
   const hook = buildHook(structure, input.story, topic);
   let development = `Quando me lembro de ${topic}, vem-me à cabeça ${input.story.fact.trim()}.`;
-  const conclusion = `A lição que levo é simples: ${topic} não se resume a teoria — prática e contexto fazem a diferença.`;
+  const conclusion = `A lição que levo é simples: ${topic} não se resume a teoria. Prática e contexto fazem a diferença.`;
   const cta = buildCta(input.story.categories);
   let hashtags = buildHashtags(input.keywords);
   const keywordsUsed = input.keywords;
@@ -152,12 +133,12 @@ export function generateFirstDraft(input: FirstDraftInput): GeneratedDraft {
     status: "draft",
     topic,
     structure: { hook, development, conclusion } satisfies ThreeActStructure,
-    body: buildBody({ hook, development, conclusion }, cta, hashtags),
+    body: `${hook}\n\n${development}\n\n${conclusion}`,
     hashtags,
     cta,
     keywordsUsed,
     storyBankItemId: null,
-    source: "template_offline",
+    source: "ai_generated",
     aiRunId: null,
     lastGateResultId: null,
     scheduledFor: null,
@@ -200,10 +181,6 @@ export function generateFirstDraft(input: FirstDraftInput): GeneratedDraft {
         .slice(0, 1);
       if (missing[0]) {
         development = `${development} Uma das ideias centrais aqui é ${missing[0]}.`;
-        // Recalcula hashtags a partir das keywords agora presentes (T6.1.3):
-        // se keywords vieram vazias e o gate exigir ≥2, o body fica sem
-        // hashtags — regenerar mantém o corpo coerente com as keywords usadas.
-        hashtags = buildHashtags(input.keywords);
         changed = true;
       }
     }
@@ -222,14 +199,7 @@ export function generateFirstDraft(input: FirstDraftInput): GeneratedDraft {
     const newDevelopment = applyRedaction(development, rules);
     item = {
       ...item,
-      body: applyRedaction(
-        buildBody(
-          { hook: item.structure!.hook, development: newDevelopment, conclusion: item.structure!.conclusion },
-          item.cta ?? "",
-          hashtags,
-        ),
-        rules,
-      ),
+      body: applyRedaction(`${item.structure!.hook}\n\n${newDevelopment}\n\n${item.structure!.conclusion}`, rules),
       structure: {
         hook: item.structure!.hook,
         development: newDevelopment,

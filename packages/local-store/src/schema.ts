@@ -8,7 +8,7 @@
  * schema via rusqlite (mesmo DDL) quando houver Rust na build.
  */
 
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 6;
 
 export const SCHEMA_DDL = `
 CREATE TABLE IF NOT EXISTS meta (
@@ -193,6 +193,10 @@ CREATE TABLE IF NOT EXISTS post_engagements (
   comments INTEGER NOT NULL DEFAULT 0,
   shares INTEGER NOT NULL DEFAULT 0,
   impressions INTEGER NOT NULL DEFAULT 0,
+  -- RF-3.1 — qualidade do engagement (score ponderado + matriz de diagnóstico).
+  saves INTEGER NOT NULL DEFAULT 0,
+  long_comments INTEGER NOT NULL DEFAULT 0,
+  replied_within_90min INTEGER NOT NULL DEFAULT 0,
   recorded_at TEXT NOT NULL,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
@@ -211,16 +215,24 @@ CREATE INDEX IF NOT EXISTS idx_engagement_item ON post_engagements(content_item_
  * vêm no CREATE TABLE, pelo que o ALTER TABLE é inócuo.
  */
 const CONTACT_V5_MIGRATIONS: string[] = [
+  `ALTER TABLE contacts ADD COLUMN priority TEXT NOT NULL DEFAULT 'standard' CHECK (priority IN ('standard', 'high', 'critical'))`,
   `ALTER TABLE contacts ADD COLUMN tier INTEGER NOT NULL DEFAULT 2`,
   `ALTER TABLE contacts ADD COLUMN connection_phase TEXT NOT NULL DEFAULT 'observing'`,
   `ALTER TABLE contacts ADD COLUMN last_dm_at TEXT`,
   `ALTER TABLE contacts ADD COLUMN comment_activity_started_at TEXT`,
 ];
 
+/** RF-3.1 — colunas de qualidade de engagement (v5 → v6). */
+const ENGAGEMENT_V6_MIGRATIONS: string[] = [
+  `ALTER TABLE post_engagements ADD COLUMN saves INTEGER NOT NULL DEFAULT 0`,
+  `ALTER TABLE post_engagements ADD COLUMN long_comments INTEGER NOT NULL DEFAULT 0`,
+  `ALTER TABLE post_engagements ADD COLUMN replied_within_90min INTEGER NOT NULL DEFAULT 0`,
+];
+
 /** Aplica o schema e regista a versão. Chamado na abertura da base de dados. */
 export function applySchema(exec: (sql: string) => void): void {
   exec(SCHEMA_DDL);
-  for (const migration of CONTACT_V5_MIGRATIONS) {
+  for (const migration of [...CONTACT_V5_MIGRATIONS, ...ENGAGEMENT_V6_MIGRATIONS]) {
     try {
       exec(migration);
     } catch (err) {

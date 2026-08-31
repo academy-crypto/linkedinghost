@@ -106,7 +106,10 @@ export interface AppStore {
 
   // Engagement (v0.3 — input manual de interações em posts publicados)
   /** Regista uma leitura de interações de um post publicado (manual). */
-  recordEngagement(input: Omit<PostEngagement, "createdAt" | "updatedAt">): Promise<PostEngagement>;
+  recordEngagement(
+    input: Omit<PostEngagement, "createdAt" | "updatedAt" | "saves" | "longComments" | "repliedWithin90min"> &
+      Partial<Pick<PostEngagement, "saves" | "longComments" | "repliedWithin90min">>,
+  ): Promise<PostEngagement>;
   /** Lista as leituras de interações da workspace (mais recentes primeiro). */
   listEngagements(workspaceId: string): Promise<PostEngagement[]>;
 
@@ -450,9 +453,20 @@ export class MemoryStore implements AppStore {
     this.contacts.delete(id);
   }
 
-  async recordEngagement(input: Omit<PostEngagement, "createdAt" | "updatedAt">): Promise<PostEngagement> {
+  async recordEngagement(
+    input: Omit<PostEngagement, "createdAt" | "updatedAt" | "saves" | "longComments" | "repliedWithin90min"> &
+      Partial<Pick<PostEngagement, "saves" | "longComments" | "repliedWithin90min">>,
+  ): Promise<PostEngagement> {
     const now = new Date().toISOString();
-    const full: PostEngagement = { ...input, createdAt: now, updatedAt: now };
+    // RF-3.1 — defaults do score ponderado quando omissos (espelha o schema).
+    const full: PostEngagement = {
+      ...input,
+      saves: input.saves ?? 0,
+      longComments: input.longComments ?? 0,
+      repliedWithin90min: input.repliedWithin90min ?? false,
+      createdAt: now,
+      updatedAt: now,
+    };
     this.engagements.set(full.id, full);
     return full;
   }

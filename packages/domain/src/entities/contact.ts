@@ -2,7 +2,6 @@ import { z } from "zod";
 
 /**
  * Nível de prioridade do contacto (PRD CRM, lacuna 6 do mercado).
- * Adicionado na ronda de maturidade (Escala Ghost) — ver docs/roadmap-maturidade-spec-v0.2.md
  */
 export const ContactPrioritySchema = z.enum(["standard", "high", "critical"]);
 export type ContactPriority = z.infer<typeof ContactPrioritySchema>;
@@ -41,7 +40,6 @@ export const ContactSchema = z.object({
   email: z.string().email().optional(),
   tags: z.array(z.string().max(60)).default([]),
   priority: ContactPrioritySchema.default("standard"),
-  // RF-4.1 — extensão do Contact (motor ghost de gestão de contactos).
   tier: ContactTierSchema.default(2),
   connectionPhase: ContactConnectionPhaseSchema.default("observing"),
   lastDMAt: z.string().datetime().nullable().default(null),
