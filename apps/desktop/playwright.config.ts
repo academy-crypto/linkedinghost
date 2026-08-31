@@ -29,9 +29,11 @@ export default defineConfig({
     cwd: process.cwd(),
     // Força modo demo no E2E: env do processo tem prioridade sobre o .env da
     // raiz no Vite, logo a app não vê cloud configurada (login demo determinístico).
+    // AA-02: o modo demo exige flag explícito — definido aqui para o E2E.
     env: {
       VITE_SUPABASE_URL: "",
       VITE_SUPABASE_ANON_KEY: "",
+      VITE_DEMO_MODE: "true",
     },
   },
 });

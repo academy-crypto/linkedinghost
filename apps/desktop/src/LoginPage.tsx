@@ -97,7 +97,7 @@ export default function LoginPage() {
       <p className="mt-4 text-[11px] text-slate-400">
         {cloud
           ? "Autenticação via Supabase Auth (RF-01). A tua sessão é usada no sync e nas Edge Functions."
-          : "Modo demo: sem Supabase configurado, qualquer email/password abre uma sessão local."}
+          : "Modo demo: sem Supabase configurado e com VITE_DEMO_MODE=true, qualquer email/password abre uma sessão local."}
       </p>
     </div>
   );

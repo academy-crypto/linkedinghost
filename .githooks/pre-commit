@@ -5,7 +5,21 @@
 # exigiriam novas dependências; o espírito da skill setup-pre-commit é o mesmo).
 set -e
 
-echo "[guardrails] pre-commit: typecheck + lint + testes..."
+echo "[guardrails] pre-commit: typecheck + lint + testes + scan de segredos..."
+
+# Scan rápido de segredos (S-10): padrões conhecidos do projeto (Groq/LinkedIn/
+# Supabase service_role). Se gitleaks estiver disponível, usa-o; senão usa grep.
+if command -v gitleaks >/dev/null 2>&1; then
+  gitleaks detect --source . --staged --no-banner
+else
+  # Fallback: procurar padrões de segredos em ficheiros staged (texto).
+  # Nota: os ficheiros de credenciais (apikey*.txt, *credentials*.txt, .env)
+  # já estão no .gitignore; este fallback é uma rede adicional.
+  if git diff --cached --name-only -z | xargs -0 -r grep -nIE 'gsk_[A-Za-z0-9]{20,}|WPL_AP1\.[A-Za-z0-9._=]+|SUPABASE_SERVICE_ROLE_KEY=[A-Za-z0-9._-]{20,}' 2>/dev/null; then
+    echo "[guardrails] BLOQUEADO: possível segredo detetado nos ficheiros staged."
+    exit 1
+  fi
+fi
 
 # Deteta o pnpm (via shell do Git Bash / PATH normal).
 if command -v pnpm >/dev/null 2>&1; then

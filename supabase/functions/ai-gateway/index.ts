@@ -1,10 +1,20 @@
-﻿// Edge Function: ai-gateway (Fase 3 - IA segura).
+// Edge Function: ai-gateway (Fase 3 - IA segura).
 //
 // Invariantes do PLR secção 4:
 //  1. Exige autenticação (Bearer JWT válido) antes de qualquer token.
 //  2. Verifica a quota da conta ANTES do primeiro token (bloqueia se esgotada).
 //  3. A chave da IA vive SÓ em secret (AI_PROVIDER_API_KEY / Vault) - nunca no cliente.
 //  4. Regista o AiRun (idempotente por idempotency_key) e aplica a quota.
+//
+// Segurança (auditoria 2026-09-01, achados IA-08/BA-01a/API-02):
+//  - As operações RLS (is_workspace_member, workspaces, ai_runs) usam um client
+//    autenticado com o JWT do utilizador (Authorization: Bearer <user token>),
+//    NUNCA a anon key — caso contrário auth.uid() é NULL e toda a operação é
+//    bloqueada por RLS (funcionalidade partida) ou, pior, executada sem
+//    isolamento se RLS falhar.
+//  - O service_role deixa de ter fallback para anon: sem service_role, a função
+//    falha com 500 (não degrada privilégios).
+//  - Erros do provedor são genéricos ao cliente (sem detalhes internos).
 //
 // Deploy: supabase functions deploy ai-gateway --no-verify-jwt
 // (a verificação de JWT é feita aqui explicitamente para 401 claro).
@@ -13,18 +23,23 @@ import { createClient } from "jsr:@supabase/supabase-js@2";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SUPABASE_ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY")!;
-const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? SUPABASE_ANON_KEY;
+const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
 const ENV_AI_KEY = Deno.env.get("AI_PROVIDER_API_KEY");
 const ENV_AI_BASE_URL = Deno.env.get("AI_BASE_URL");
 const ENV_AI_MODEL = Deno.env.get("AI_MODEL");
 
 const PROMPT_VERSION = "1.0.0";
 
+// Client apenas para validação do token (auth.getUser não precisa de RLS).
 const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
   global: { headers: { Authorization: `Bearer ${SUPABASE_ANON_KEY}` } },
 });
 
-const adminClient = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
+// Client administrativo (Vault). Só criado se o service_role existir —
+// sem fallback para anon (S-11).
+const adminClient = SUPABASE_SERVICE_ROLE_KEY
+  ? createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY)
+  : null;
 
 const SYSTEM_PROMPT = `És o Ghost Profile, um ghostwriter especialista em LinkedIn.
 Escreve em português europeu, primeira pessoa, com a estrutura: hook, desenvolvimento, conclusão e CTA-pergunta.
@@ -60,15 +75,21 @@ Deno.serve(async (req: Request) => {
     return json({ error: "faltam workspaceId/operation/variables" }, 400, cors);
   }
 
+  // Client autenticado como o utilizador (IA-08): todas as operações RLS
+  // usam o JWT do utilizador, para auth.uid() refletir a identidade real.
+  const userClient = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+    global: { headers: { Authorization: `Bearer ${token}` } },
+  });
+
   // 2) Membro do workspace?
-  const { data: member } = await supabase
+  const { data: member } = await userClient
     .rpc("is_workspace_member", { ws: body.workspaceId });
   if (!member) {
     return json({ error: "não és membro deste workspace" }, 403, cors);
   }
 
   // 3) Quota ANTES do primeiro token.
-  const { data: ws } = await supabase
+  const { data: ws } = await userClient
     .from("workspaces")
     .select("ai_quota_monthly_tokens, ai_quota_used_tokens")
     .eq("id", body.workspaceId)
@@ -82,7 +103,7 @@ Deno.serve(async (req: Request) => {
   // 4) Idempotência por chave (persistida em ai_runs).
   let runId: string | null = null;
   if (body.idempotencyKey) {
-    const { data: existing } = await supabase
+    const { data: existing } = await userClient
       .from("ai_runs")
       .select("id")
       .eq("workspace_id", body.workspaceId)
@@ -96,6 +117,9 @@ Deno.serve(async (req: Request) => {
   // 5) Chamar o provedor (chave só server-side).
   let apiKey = ENV_AI_KEY;
   if (!apiKey) {
+    if (!adminClient) {
+      return json({ error: "AI_PROVIDER_API_KEY não configurada no servidor" }, 500, cors);
+    }
     const { data: vaultKey } = await adminClient.rpc("get_vault_secret", { secret_name: "AI_PROVIDER_API_KEY" });
     apiKey = vaultKey ?? undefined;
   }
@@ -105,8 +129,13 @@ Deno.serve(async (req: Request) => {
 
   let model = ENV_AI_MODEL;
   if (!model) {
-    const { data: vaultModel } = await adminClient.rpc("get_vault_secret", { secret_name: "AI_MODEL" });
-    model = vaultModel ?? (apiKey.startsWith("gsk_") ? "llama-3.3-70b-versatile" : "gpt-4o-mini");
+    if (adminClient) {
+      const { data: vaultModel } = await adminClient.rpc("get_vault_secret", { secret_name: "AI_MODEL" });
+      model = vaultModel ?? undefined;
+    }
+    if (!model) {
+      model = apiKey.startsWith("gsk_") ? "llama-3.3-70b-versatile" : "gpt-4o-mini";
+    }
   }
 
   const baseUrl = ENV_AI_BASE_URL ?? (apiKey.startsWith("gsk_") ? "https://api.groq.com/openai/v1/chat/completions" : "https://api.openai.com/v1/chat/completions");
@@ -119,13 +148,21 @@ Deno.serve(async (req: Request) => {
   try {
     completion = await callProvider(baseUrl, apiKey, model, userPrompt);
   } catch (err) {
-    return json({ error: `provedor falhou: ${(err as Error).message}` }, 502, cors);
+    // API-02: nunca devolver detalhes internos do provedor ao cliente.
+    console.error("ai-gateway: erro do provedor", err);
+    return json({ error: "provedor de IA indisponível" }, 502, cors);
   }
 
   // 6) Registar AiRun e aplicar quota (transação simples via RPC/update).
+  // O registo do AiRun usa userClient (RLS como o utilizador — o membro vê o
+  // seu próprio run). A actualização da quota usa adminClient (service_role)
+  // porque a política workspace_owner_update só permite que o owner edite a
+  // workspace; a contabilização de tokens é uma operação de servidor sobre a
+  // qual o utilizador já foi autorizado (passos 1-2). Sem adminClient, a quota
+  // não pode ser aplicada (falha fechada).
   runId = crypto.randomUUID();
   const now = new Date().toISOString();
-  await supabase.from("ai_runs").insert({
+  const { error: insertError } = await userClient.from("ai_runs").insert({
     id: runId,
     workspace_id: body.workspaceId,
     operation: body.operation,
@@ -138,10 +175,21 @@ Deno.serve(async (req: Request) => {
     started_at: now,
     completed_at: now,
   });
-  await supabase
+  if (insertError) {
+    return json({ error: "falha ao registar a execução" }, 500, cors);
+  }
+
+  if (!adminClient) {
+    return json({ error: "erro interno: service_role não configurado para quota" }, 500, cors);
+  }
+  const newUsed = used + completion.inputTokens + completion.outputTokens;
+  const { error: updateError } = await adminClient
     .from("workspaces")
-    .update({ ai_quota_used_tokens: used + completion.inputTokens + completion.outputTokens })
+    .update({ ai_quota_used_tokens: newUsed })
     .eq("id", body.workspaceId);
+  if (updateError) {
+    return json({ error: "falha ao aplicar a quota" }, 500, cors);
+  }
 
   return json({ text: completion.text, runId, promptVersion: PROMPT_VERSION }, 200, cors);
 });

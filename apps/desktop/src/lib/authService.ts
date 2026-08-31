@@ -5,8 +5,12 @@ import type { SessionUser } from "./appState";
  * Autenticação (RF-01): nada é mostrado sem sessão.
  *
  * Quando `VITE_SUPABASE_URL`/`VITE_SUPABASE_ANON_KEY` estiverem definidos,
- * usa Supabase Auth real (signInWithPassword / signUp). Sem cloud configurada
- * (dev/E2E offline), usa o modo demo: login local com email+password não vazios.
+ * usa Supabase Auth real (signInWithPassword / signUp).
+ *
+ * Sem cloud configurada, o modo demo só é ativado se `VITE_DEMO_MODE === "true"`
+ * (dev/E2E offline — Playwright força esta variável). Sem cloud E sem o flag
+ * demo explícito, o login é recusado com erro (AA-02 da auditoria): o modo
+ * demo nunca deve ser o fallback silencioso de um build de produção.
  */
 
 const DEMO_USER_ID = "00000000-0000-4000-8000-000000000001";
@@ -26,6 +30,11 @@ function hasSupabaseConfig(): boolean {
   return Boolean(supabaseConfig());
 }
 
+/** Modo demo exige flag explícito (AA-02): VITE_DEMO_MODE === "true". */
+function demoModeEnabled(): boolean {
+  return import.meta.env?.VITE_DEMO_MODE === "true";
+}
+
 function sessionUserFrom(id: string, email: string, accessToken?: string): SessionUser {
   return { id, email, demo: false, accessToken };
 }
@@ -39,6 +48,12 @@ export async function signIn(email: string, password: string): Promise<AuthResul
 
   const config = supabaseConfig();
   if (!config) {
+    if (!demoModeEnabled()) {
+      return {
+        user: null,
+        error: "Sem Supabase configurado e modo demo desativado (VITE_DEMO_MODE=true).",
+      };
+    }
     return {
       user: { id: DEMO_USER_ID, email: normalized, demo: true },
       error: null,
