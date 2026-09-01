@@ -96,6 +96,8 @@ export function suggestionsToCalendarEntries(
       topic: s.topic,
       status: "draft" as const,
       contentItemId: null,
+      publishedAt: null,
+      publishError: null,
     };
   });
 }

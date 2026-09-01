@@ -395,14 +395,16 @@ export class CalendarRepository {
     const full: CalendarEntry = { ...entry, createdAt: now, updatedAt: now };
     this.db
       .prepare(
-        `INSERT INTO calendar_entries (id, workspace_id, scheduled_for, week_key, topic, status, content_item_id, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO calendar_entries (id, workspace_id, scheduled_for, week_key, topic, status, content_item_id, published_at, publish_error, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET
            scheduled_for = excluded.scheduled_for,
            week_key = excluded.week_key,
            topic = excluded.topic,
            status = excluded.status,
            content_item_id = excluded.content_item_id,
+           published_at = excluded.published_at,
+           publish_error = excluded.publish_error,
            updated_at = excluded.updated_at`,
       )
       .run(
@@ -413,6 +415,8 @@ export class CalendarRepository {
         full.topic ? await enc(this.key, full.topic) : null,
         full.status,
         full.contentItemId,
+        full.publishedAt,
+        full.publishError,
         full.createdAt,
         full.updatedAt,
       );
@@ -435,11 +439,73 @@ export class CalendarRepository {
         topic: r["topic"] ? await dec(this.key, rowGet(r, "topic")) : null,
         status: rowGet(r, "status") as CalendarEntry["status"],
         contentItemId: r["content_item_id"] ? String(r["content_item_id"]) : null,
+        publishedAt: r["published_at"] ? rowGet(r, "published_at") : null,
+        publishError: r["publish_error"] ? rowGet(r, "publish_error") : null,
         createdAt: rowGet(r, "created_at"),
         updatedAt: rowGet(r, "updated_at"),
       });
     }
     return out;
+  }
+
+  /**
+   * Entradas agendadas cuja data alvo já passou (status = scheduled).
+   * Usado pelo ciclo automático de publicação (scheduled publishing).
+   */
+  async entriesDue(workspaceId: string, now: string): Promise<CalendarEntry[]> {
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM calendar_entries WHERE workspace_id = ? AND status = 'scheduled' AND scheduled_for <= ? ORDER BY scheduled_for ASC`,
+      )
+      .all(workspaceId, now) as DbRow[];
+    const out: CalendarEntry[] = [];
+    for (const r of rows) {
+      out.push({
+        id: rowGet(r, "id"),
+        workspaceId: rowGet(r, "workspace_id"),
+        scheduledFor: rowGet(r, "scheduled_for"),
+        weekKey: rowGet(r, "week_key"),
+        topic: r["topic"] ? await dec(this.key, rowGet(r, "topic")) : null,
+        status: rowGet(r, "status") as CalendarEntry["status"],
+        contentItemId: r["content_item_id"] ? String(r["content_item_id"]) : null,
+        publishedAt: r["published_at"] ? rowGet(r, "published_at") : null,
+        publishError: r["publish_error"] ? rowGet(r, "publish_error") : null,
+        createdAt: rowGet(r, "created_at"),
+        updatedAt: rowGet(r, "updated_at"),
+      });
+    }
+    return out;
+  }
+
+  /**
+   * Regista o resultado de uma tentativa de publicação:
+   * - sucesso → status published + publishedAt
+   * - falha → mantém scheduled e guarda publishError (retry no próximo ciclo)
+   */
+  async markPublished(id: string, publishedAt: string | null, publishError?: string | null): Promise<CalendarEntry | null> {
+    const existing = this.db.prepare(`SELECT * FROM calendar_entries WHERE id = ?`).get(id) as DbRow | undefined;
+    if (!existing) return null;
+    const now = new Date().toISOString();
+    const status: CalendarEntry["status"] = publishError ? "scheduled" : "published";
+    this.db
+      .prepare(
+        `UPDATE calendar_entries SET status = ?, published_at = ?, publish_error = ?, updated_at = ? WHERE id = ?`,
+      )
+      .run(status, publishedAt, publishError ?? null, now, id);
+    const row = this.db.prepare(`SELECT * FROM calendar_entries WHERE id = ?`).get(id) as DbRow;
+    return {
+      id: rowGet(row, "id"),
+      workspaceId: rowGet(row, "workspace_id"),
+      scheduledFor: rowGet(row, "scheduled_for"),
+      weekKey: rowGet(row, "week_key"),
+      topic: row["topic"] ? await dec(this.key, rowGet(row, "topic")) : null,
+      status: rowGet(row, "status") as CalendarEntry["status"],
+      contentItemId: row["content_item_id"] ? String(row["content_item_id"]) : null,
+      publishedAt: row["published_at"] ? rowGet(row, "published_at") : null,
+      publishError: row["publish_error"] ? rowGet(row, "publish_error") : null,
+      createdAt: rowGet(row, "created_at"),
+      updatedAt: rowGet(row, "updated_at"),
+    };
   }
 }
 

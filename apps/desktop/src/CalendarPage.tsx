@@ -79,6 +79,8 @@ export default function CalendarPage() {
           topic,
           status: "draft",
           contentItemId: saved.item.id,
+          publishedAt: null,
+          publishError: null,
         });
         setEntries((prev) => [...prev, entry]);
       }
@@ -87,6 +89,49 @@ export default function CalendarPage() {
       setError((e as Error).message);
     } finally {
       setLoading(false);
+    }
+  };
+
+  // Scheduled publishing: marca a entrada como "scheduled" com a data alvo escolhida.
+  const handleSchedule = async (id: string, scheduledFor: string) => {
+    const entry = entries.find((e) => e.id === id);
+    if (!entry) return;
+    const updated = await appState.store.upsertCalendarEntry({
+      ...entry,
+      scheduledFor,
+      status: "scheduled",
+      publishError: null,
+    });
+    setEntries((prev) => prev.map((e) => (e.id === updated.id ? updated : e)));
+  };
+
+  // Publicação imediata (T6.4.2 / RF-05) — reutiliza o publishService com confirmação.
+  const handlePublishNow = async (id: string) => {
+    if (!ws) return;
+    const entry = entries.find((e) => e.id === id);
+    if (!entry || !entry.contentItemId) return;
+    setError(null);
+    try {
+      const items = await appState.store.listContent(ws.id, "approved");
+      const item = items.find((c) => c.id === entry.contentItemId);
+      if (!item) {
+        setError("Conteúdo não encontrado — gera um rascunho primeiro.");
+        return;
+      }
+      const { publishToLinkedIn } = await import("./lib/publishService");
+      const result = await publishToLinkedIn(item, true);
+      const publishedAt = result.success ? new Date().toISOString() : null;
+      const updated = await appState.store.markCalendarPublished(
+        entry.id,
+        publishedAt,
+        result.success ? null : (result.error ?? "Falha na publicação"),
+      );
+      if (result.success) {
+        await appState.store.updateContentStatus(item.id, "published");
+      }
+      setEntries((prev) => prev.map((e) => (e.id === updated?.id ? updated : e)));
+    } catch (e) {
+      setError((e as Error).message);
     }
   };
 
@@ -153,14 +198,91 @@ export default function CalendarPage() {
         ) : (
           <ul className="divide-y">
             {entries.map((e) => (
-              <li key={e.id} className="flex items-center justify-between py-2 text-sm">
-                <span className="text-slate-700">{e.topic ?? "Sem tema"}</span>
-                <span className="text-xs text-slate-400">{e.status}</span>
-              </li>
+              <EntryRow key={e.id} entry={e} onSchedule={handleSchedule} onPublish={handlePublishNow} />
             ))}
           </ul>
         )}
       </Card>
     </div>
+  );
+}
+
+const STATUS_LABELS: Record<CalendarEntry["status"], string> = {
+  draft: "Rascunho",
+  scheduled: "Agendado",
+  published: "Publicado",
+  skipped: "Ignorado",
+};
+
+function EntryRow({
+  entry,
+  onSchedule,
+  onPublish,
+}: {
+  entry: CalendarEntry;
+  onSchedule: (id: string, scheduledFor: string) => Promise<void>;
+  onPublish: (id: string) => Promise<void>;
+}) {
+  const [dateTime, setDateTime] = useState(entry.scheduledFor.slice(0, 16));
+  const [busy, setBusy] = useState(false);
+
+  const submit = async () => {
+    setBusy(true);
+    try {
+      await onSchedule(entry.id, new Date(dateTime).toISOString());
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const badgeClass =
+    entry.status === "published"
+      ? "bg-emerald-100 text-emerald-800"
+      : entry.status === "scheduled"
+        ? entry.publishError
+          ? "bg-red-100 text-red-800"
+          : "bg-amber-100 text-amber-800"
+        : "bg-slate-100 text-slate-600";
+
+  return (
+    <li className="py-3 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-slate-700">{entry.topic ?? "Sem tema"}</span>
+            <span className={`rounded px-2 py-0.5 text-xs ${badgeClass}`}>{STATUS_LABELS[entry.status]}</span>
+          </div>
+          <div className="mt-1 text-xs text-slate-400">
+            Alvo: {new Date(entry.scheduledFor).toLocaleString("pt-PT")}
+            {entry.publishedAt && <> · publicado: {new Date(entry.publishedAt).toLocaleString("pt-PT")}</>}
+          </div>
+          {entry.publishError && (
+            <div className="mt-1 text-xs text-red-600" role="alert">{entry.publishError}</div>
+          )}
+        </div>
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          {entry.status === "draft" && (
+            <>
+              <input
+                type="datetime-local"
+                value={dateTime}
+                onChange={(e) => setDateTime(e.target.value)}
+                aria-label="Data e hora de agendamento"
+                data-testid={`schedule-datetime-${entry.id}`}
+                className="rounded border px-2 py-1 text-xs"
+              />
+              <Button variant="primary" size="sm" onClick={() => void submit()} disabled={busy || !dateTime}>
+                {busy ? "A agendar..." : "Agendar"}
+              </Button>
+            </>
+          )}
+          {entry.status === "scheduled" && (
+            <Button variant="cta" size="sm" onClick={() => void onPublish(entry.id)}>
+              Publicar agora
+            </Button>
+          )}
+        </div>
+      </div>
+    </li>
   );
 }

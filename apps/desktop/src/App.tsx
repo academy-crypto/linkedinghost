@@ -1,5 +1,8 @@
+import { useEffect } from "react";
 import { useAppStore } from "./lib/appState";
 import { signOut } from "./lib/authService";
+import { runPublishCycle } from "./lib/scheduler";
+import { publishToLinkedIn } from "./lib/publishService";
 import LoginPage from "./LoginPage";
 import OnboardingPage from "./OnboardingPage";
 import DashboardPage from "./DashboardPage";
@@ -26,6 +29,28 @@ export default function App() {
   const workspace = useAppStore((s) => s.workspace);
   const user = useAppStore((s) => s.user);
   const setUser = useAppStore((s) => s.setUser);
+  const store = useAppStore((s) => s.store);
+
+  // Scheduled publishing: ciclo automático a cada 60 s quando há sessão e workspace.
+  useEffect(() => {
+    if (!user || !workspace) return;
+    let cancelled = false;
+    const run = async () => {
+      if (cancelled) return;
+      try {
+        // Sem token real (demo) o ciclo regista erro e mantém a entrada pendente.
+        await runPublishCycle(store, workspace.id, publishToLinkedIn, new Date().toISOString());
+      } catch {
+        // Nunca derruba a app por causa do ciclo.
+      }
+    };
+    void run();
+    const timer = setInterval(() => void run(), 60_000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [user?.id, workspace?.id]);
 
   // RF-01: exigir autenticação antes de mostrar qualquer dado.
   if (!user) {

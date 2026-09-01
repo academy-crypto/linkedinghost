@@ -8,7 +8,7 @@
  * schema via rusqlite (mesmo DDL) quando houver Rust na build.
  */
 
-export const SCHEMA_VERSION = 8;
+export const SCHEMA_VERSION = 9;
 
 export const SCHEMA_DDL = `
 CREATE TABLE IF NOT EXISTS meta (
@@ -115,10 +115,13 @@ CREATE TABLE IF NOT EXISTS calendar_entries (
   topic TEXT,                       -- [cifrada]
   status TEXT NOT NULL,
   content_item_id TEXT,
+  published_at TEXT,
+  publish_error TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_calendar_ws ON calendar_entries(workspace_id);
+CREATE INDEX IF NOT EXISTS idx_calendar_status ON calendar_entries(status, scheduled_for);
 
 CREATE TABLE IF NOT EXISTS contacts (
   id TEXT PRIMARY KEY,
@@ -268,7 +271,17 @@ const POST_ENGAGEMENT_V6_MIGRATIONS: string[] = [
   `ALTER TABLE post_engagements ADD COLUMN replied_within_90min INTEGER NOT NULL DEFAULT 0`,
 ];
 
-const INCREMENTAL_MIGRATIONS: string[] = [...CONTACT_V5_MIGRATIONS, ...POST_ENGAGEMENT_V6_MIGRATIONS];
+/** V9 — scheduled publishing: regista a publicação e erros de tentativa. */
+const CALENDAR_V9_MIGRATIONS: string[] = [
+  `ALTER TABLE calendar_entries ADD COLUMN published_at TEXT`,
+  `ALTER TABLE calendar_entries ADD COLUMN publish_error TEXT`,
+];
+
+const INCREMENTAL_MIGRATIONS: string[] = [
+  ...CONTACT_V5_MIGRATIONS,
+  ...POST_ENGAGEMENT_V6_MIGRATIONS,
+  ...CALENDAR_V9_MIGRATIONS,
+];
 
 /** Aplica o schema e regista a versão. Chamado na abertura da base de dados. */
 export function applySchema(exec: (sql: string) => void): void {

@@ -88,6 +88,10 @@ export interface AppStore {
   // Calendar
   upsertCalendarEntry(entry: Omit<CalendarEntry, "createdAt" | "updatedAt">): Promise<CalendarEntry>;
   listCalendarWeek(workspaceId: string, weekKey: string): Promise<CalendarEntry[]>;
+  /** Entradas agendadas cuja data alvo já passou (ciclo automático de publicação). */
+  entriesDue(workspaceId: string, now: string): Promise<CalendarEntry[]>;
+  /** Regista o resultado de uma tentativa de publicação (published ou erro/retry). */
+  markCalendarPublished(id: string, publishedAt: string | null, publishError?: string | null): Promise<CalendarEntry | null>;
 
   // Contacts (CRM)
   upsertContact(
@@ -450,6 +454,28 @@ export class MemoryStore implements AppStore {
     return [...this.calendar.values()]
       .filter((c) => c.workspaceId === workspaceId && c.weekKey === weekKey)
       .sort((a, b) => a.scheduledFor.localeCompare(b.scheduledFor));
+  }
+
+  async entriesDue(workspaceId: string, now: string): Promise<CalendarEntry[]> {
+    return [...this.calendar.values()]
+      .filter((c) => c.workspaceId === workspaceId && c.status === "scheduled" && c.scheduledFor <= now)
+      .sort((a, b) => a.scheduledFor.localeCompare(b.scheduledFor));
+  }
+
+  async markCalendarPublished(id: string, publishedAt: string | null, publishError?: string | null): Promise<CalendarEntry | null> {
+    const existing = this.calendar.get(id);
+    if (!existing) return null;
+    const now = new Date().toISOString();
+    const status: CalendarEntry["status"] = publishError ? "scheduled" : "published";
+    const updated: CalendarEntry = {
+      ...existing,
+      status,
+      publishedAt,
+      publishError: publishError ?? null,
+      updatedAt: now,
+    };
+    this.calendar.set(id, updated);
+    return updated;
   }
 
   async upsertContact(

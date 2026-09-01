@@ -22,6 +22,10 @@ export const CalendarEntrySchema = z.object({
   topic: z.string().min(1).max(300).nullable().default(null),
   status: CalendarEntryStatusSchema.default("draft"),
   contentItemId: z.string().uuid().nullable().default(null),
+  /** Preenchido pelo ciclo de agendamento quando a publicação é bem-sucedida. */
+  publishedAt: z.string().datetime().nullable().default(null),
+  /** Mensagem de erro da última tentativa (entrada mantém scheduled para retry). */
+  publishError: z.string().max(1000).nullable().default(null),
   createdAt: z.string().datetime(),
   updatedAt: z.string().datetime(),
 });
