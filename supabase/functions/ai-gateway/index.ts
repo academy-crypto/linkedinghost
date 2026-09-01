@@ -30,6 +30,34 @@ const ENV_AI_MODEL = Deno.env.get("AI_MODEL");
 
 const PROMPT_VERSION = "1.0.0";
 
+// ── Rate limiter server-side (in-memory por instância Deno) ─────────────
+// Janela deslizante: 10 req/min, 100 req/dia por userId.
+// NOTA: não partilhado entre instâncias — suficiente para abuso acidental.
+const WINDOW_MIN_MS = 60_000;
+const WINDOW_MIN_LIMIT = 10;
+const WINDOW_DAY_MS = 86_400_000;
+const WINDOW_DAY_LIMIT = 100;
+const windowsMin = new Map<string, number[]>();
+const windowsDay = new Map<string, number[]>();
+
+function checkRateLimit(userId: string): { ok: true } | { ok: false; retryAfter: number } {
+  const now = Date.now();
+  const trim = (entries: number[], windowMs: number) => entries.filter((t) => t > now - windowMs);
+  const min = trim(windowsMin.get(userId) ?? [], WINDOW_MIN_MS);
+  const day = trim(windowsDay.get(userId) ?? [], WINDOW_DAY_MS);
+  if (min.length >= WINDOW_MIN_LIMIT) {
+    return { ok: false, retryAfter: Math.ceil((WINDOW_MIN_MS - (now - min[0]!)) / 1000) };
+  }
+  if (day.length >= WINDOW_DAY_LIMIT) {
+    return { ok: false, retryAfter: Math.ceil((WINDOW_DAY_MS - (now - day[0]!)) / 1000) };
+  }
+  min.push(now);
+  day.push(now);
+  windowsMin.set(userId, min);
+  windowsDay.set(userId, day);
+  return { ok: true };
+} // ─────────────────────────────────────────────────────────────────
+
 // Client apenas para validação do token (auth.getUser não precisa de RLS).
 const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
   global: { headers: { Authorization: `Bearer ${SUPABASE_ANON_KEY}` } },
@@ -63,6 +91,16 @@ Deno.serve(async (req: Request) => {
   const { data: { user }, error: authError } = await supabase.auth.getUser(token);
   if (authError || !user) {
     return json({ error: "token inválido" }, 401, cors);
+  }
+
+  // 1b) Rate limit server-side por JWT (antes do body e da quota).
+  const rate = checkRateLimit(user.id);
+  if (!rate.ok) {
+    return json(
+      { error: `demasiados pedidos — tenta novamente em ${rate.retryAfter}s` },
+      429,
+      { ...cors, "Retry-After": String(rate.retryAfter) },
+    );
   }
 
   let body: { workspaceId: string; operation: string; variables: Record<string, string>; idempotencyKey?: string };

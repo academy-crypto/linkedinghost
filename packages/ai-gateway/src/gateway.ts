@@ -3,6 +3,7 @@ import { buildMessages, type PromptTemplate } from "./prompts.js";
 import { checkQuotaAvailable, estimateTokens, applyQuota, type WorkspaceQuota } from "./quota.js";
 import { createRunIdempotent, type AiRunStore, type NewAiRun } from "./aiRun.js";
 import type { AiProvider, ProviderFactory } from "./providers.js";
+import { SlidingWindowRateLimiter } from "./rateLimiter.js";
 
 /**
  * Interface de carregamento de quota (persistida). Quem implementa pode ler
@@ -37,6 +38,7 @@ export class AiGateway {
     private providerFactory: ProviderFactory,
     private runStore: AiRunStore,
     private quotaLoader: QuotaLoader,
+    private rateLimiter?: SlidingWindowRateLimiter,
   ) {}
 
   /**
@@ -54,7 +56,17 @@ export class AiGateway {
       idempotencyKey?: string;
     },
   ): Promise<AiGatewayResult> {
-    // 1. Quota — verificar ANTES do primeiro token.
+    // 1. Rate limit — janela deslizante (requisições/min e /dia) antes de qualquer trabalho.
+    if (this.rateLimiter) {
+      const rate = this.rateLimiter.check(workspace.id);
+      if (!rate.allowed) {
+        throw new Error(
+          `ai-gateway: rate limit excedido para a workspace (${rate.used}/${rate.limit} na janela) — tenta novamente em ${Math.ceil(rate.retryAfterMs / 1000)}s`,
+        );
+      }
+    }
+
+    // 2. Quota — verificar ANTES do primeiro token.
     const quota = await this.quotaLoader.load(workspace.id);
     const inputText = Object.values(input.variables).join(" ");
     const estimated = estimateTokens(inputText.length);
