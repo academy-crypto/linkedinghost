@@ -25,6 +25,8 @@ import type {
   IntegrationConnection,
   PostEngagement,
   BillingCycle,
+  MediaItem,
+  MediaKind,
 } from "@ghost/domain";
 import { getPersonaPreset, computeMaturity, MATURITY_VERSION, type MaturityInput } from "@ghost/domain";
 import { auditProfile, type GeneratedDraft } from "@ghost/content-engine";
@@ -148,6 +150,18 @@ export interface AppStore {
   listBillingRequests(workspaceId?: string, status?: PaymentStatus): Promise<BillingRequest[]>;
   updateBillingRequestStatus(id: string, status: PaymentStatus, decidedBy: string | null): Promise<BillingRequest | null>;
 
+  // Media upload (avatar, imagens, comprovativos)
+  createMediaItem(input: {
+    workspaceId: string;
+    kind: MediaKind;
+    mime: string;
+    originalName: string;
+    size: number;
+    localPath: string;
+  }): Promise<MediaItem>;
+  listMediaItems(workspaceId: string): Promise<MediaItem[]>;
+  removeMediaItem(id: string): void;
+
   // Engagement (v0.3 — input manual de interações em posts publicados)
   /** Regista uma leitura de interações de um post publicado (manual). */
   recordEngagement(
@@ -199,6 +213,7 @@ export class MemoryStore implements AppStore {
   private maturityPrefs = new Map<string, { selfReportedSSI: number | null; selfNominationSubmitted: boolean }>();
   private integrations = new Map<string, IntegrationConnection>();
   private billingRequests = new Map<string, BillingRequest>();
+  private mediaItems = new Map<string, MediaItem>();
   private outbox: PendingOperation[] = [];
   private outboxSent = new Map<string, string>(); // id -> error | "" (sent)
   private outboxAttempts = new Map<string, number>();
@@ -651,6 +666,42 @@ export class MemoryStore implements AppStore {
     };
     this.billingRequests.set(id, updated);
     return updated;
+  }
+
+  // ── Media upload (avatar, imagens, comprovativos) ──────────────────────
+  async createMediaItem(input: {
+    workspaceId: string;
+    kind: MediaKind;
+    mime: string;
+    originalName: string;
+    size: number;
+    localPath: string;
+  }): Promise<MediaItem> {
+    const now = new Date().toISOString();
+    const item: MediaItem = {
+      id: crypto.randomUUID(),
+      workspaceId: input.workspaceId,
+      kind: input.kind,
+      mime: input.mime,
+      originalName: input.originalName,
+      size: input.size,
+      localPath: input.localPath,
+      remoteUrl: null,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.mediaItems.set(item.id, item);
+    return item;
+  }
+
+  async listMediaItems(workspaceId: string): Promise<MediaItem[]> {
+    return [...this.mediaItems.values()]
+      .filter((m) => m.workspaceId === workspaceId)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
+
+  removeMediaItem(id: string): void {
+    this.mediaItems.delete(id);
   }
 
   async recordEngagement(

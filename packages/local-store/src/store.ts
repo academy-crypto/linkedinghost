@@ -12,6 +12,7 @@ import {
   EngagementRepository,
   KeywordRepository,
   LeadRepository,
+  MediaItemRepository,
   RedactionRepository,
   StoryRepository,
   WorkspaceRepository,
@@ -33,6 +34,7 @@ export class LocalStore {
   readonly content: ContentRepository;
   readonly engagements: EngagementRepository;
   readonly billingRequests: BillingRequestRepository;
+  readonly mediaItems: MediaItemRepository;
 
   constructor(
     private db: DatabaseSync,
@@ -49,6 +51,7 @@ export class LocalStore {
     this.content = new ContentRepository(db, cipherKey, this.outbox);
     this.engagements = new EngagementRepository(db);
     this.billingRequests = new BillingRequestRepository(db, this.outbox);
+    this.mediaItems = new MediaItemRepository(db, this.outbox);
   }
 
   close(): void {

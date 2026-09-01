@@ -8,6 +8,7 @@ import type {
   ContentStatus,
   KeywordProfile,
   Lead,
+  MediaItem,
   PersonaType,
   PostEngagement,
   RedactionRule,
@@ -23,6 +24,7 @@ import {
   ContentGateResultSchema,
   KeywordProfileSchema,
   LeadSchema,
+  MediaItemSchema,
   PERSONA_PRESETS,
   PostEngagementSchema,
   RedactionRuleSchema,
@@ -1155,5 +1157,89 @@ export class BillingRequestRepository {
       createdAt: rowGet(r, "created_at"),
       updatedAt: rowGet(r, "updated_at"),
     };
+  }
+}
+
+/**
+ * Media upload — ficheiros locais (avatar, imagens, comprovativos).
+ * O ficheiro é copiado para dataDir/media/; o local_path é relativo.
+ * Sem campos PII — tudo em plaintext.
+ */
+export class MediaItemRepository {
+  constructor(
+    private db: DatabaseSync,
+    private outbox: Outbox,
+  ) {}
+
+  async create(input: {
+    workspaceId: string;
+    kind: MediaItem["kind"];
+    mime: string;
+    originalName: string;
+    size: number;
+    localPath: string;
+  }): Promise<MediaItem> {
+    const now = new Date().toISOString();
+    const item: MediaItem = {
+      id: randomUUID(),
+      workspaceId: input.workspaceId,
+      kind: input.kind,
+      mime: input.mime,
+      originalName: input.originalName,
+      size: input.size,
+      localPath: input.localPath,
+      remoteUrl: null,
+      createdAt: now,
+      updatedAt: now,
+    };
+    MediaItemSchema.parse(item);
+    this.db
+      .prepare(
+        `INSERT INTO media_items (id, workspace_id, kind, mime, original_name, size, local_path, remote_url, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(item.id, item.workspaceId, item.kind, item.mime, item.originalName, item.size, item.localPath, null, item.createdAt, item.updatedAt);
+    await this.outbox.enqueue("insert", "media_item", item.id, { id: item.id });
+    return item;
+  }
+
+  async list(workspaceId: string): Promise<MediaItem[]> {
+    const rows = this.db
+      .prepare(`SELECT * FROM media_items WHERE workspace_id = ? ORDER BY created_at DESC`)
+      .all(workspaceId) as DbRow[];
+    return rows.map((r) => ({
+      id: rowGet(r, "id"),
+      workspaceId: rowGet(r, "workspace_id"),
+      kind: rowGet(r, "kind") as MediaItem["kind"],
+      mime: rowGet(r, "mime"),
+      originalName: rowGet(r, "original_name"),
+      size: Number(rowGet(r, "size")),
+      localPath: rowGet(r, "local_path"),
+      remoteUrl: r["remote_url"] ? rowGet(r, "remote_url") : null,
+      createdAt: rowGet(r, "created_at"),
+      updatedAt: rowGet(r, "updated_at"),
+    }));
+  }
+
+  async get(id: string): Promise<MediaItem | null> {
+    const row = this.db.prepare(`SELECT * FROM media_items WHERE id = ?`).get(id) as DbRow | undefined;
+    if (!row) return null;
+    return {
+      id: rowGet(row, "id"),
+      workspaceId: rowGet(row, "workspace_id"),
+      kind: rowGet(row, "kind") as MediaItem["kind"],
+      mime: rowGet(row, "mime"),
+      originalName: rowGet(row, "original_name"),
+      size: Number(rowGet(row, "size")),
+      localPath: rowGet(row, "local_path"),
+      remoteUrl: row["remote_url"] ? rowGet(row, "remote_url") : null,
+      createdAt: rowGet(row, "created_at"),
+      updatedAt: rowGet(row, "updated_at"),
+    };
+  }
+
+  async remove(id: string): Promise<void> {
+    this.db.prepare(`DELETE FROM media_items WHERE id = ?`).run(id);
+    await this.outbox.enqueue("delete", "media_item", id, { id });
   }
 }

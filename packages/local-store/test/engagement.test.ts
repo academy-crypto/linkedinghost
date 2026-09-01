@@ -90,9 +90,9 @@ describe("EngagementRepository — extensão RF-3.1", () => {
   });
 });
 
-describe("migração incremental de schema (v5 → v9)", () => {
-  it("regista SCHEMA_VERSION = 9", () => {
-    expect(SCHEMA_VERSION).toBe(9);
+describe("migração incremental de schema (v5 → v10)", () => {
+  it("regista SCHEMA_VERSION = 10", () => {
+    expect(SCHEMA_VERSION).toBe(10);
   });
 
   it("adiciona as colunas RF-3.1 a uma base criada antes da extensão", () => {
@@ -134,7 +134,7 @@ describe("migração incremental de schema (v5 → v9)", () => {
       const version = db
         .prepare(`SELECT value FROM meta WHERE key = 'schema_version'`)
         .get() as { value: string };
-      expect(version.value).toBe("9");
+      expect(version.value).toBe("10");
     } finally {
       db.close();
     }

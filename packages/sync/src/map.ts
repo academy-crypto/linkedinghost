@@ -18,6 +18,7 @@ export const ENTITY_TABLES: Record<string, string> = {
   integration_connection: "integration_connections",
   subscription: "subscriptions",
   billing_request: "billing_requests",
+  media_item: "media_items",
   audit_event: "audit_events",
 };
 

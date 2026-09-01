@@ -8,7 +8,7 @@
  * schema via rusqlite (mesmo DDL) quando houver Rust na build.
  */
 
-export const SCHEMA_VERSION = 9;
+export const SCHEMA_VERSION = 10;
 
 export const SCHEMA_DDL = `
 CREATE TABLE IF NOT EXISTS meta (
@@ -246,6 +246,21 @@ CREATE TABLE IF NOT EXISTS billing_requests (
 );
 CREATE INDEX IF NOT EXISTS idx_billing_ws ON billing_requests(workspace_id);
 CREATE INDEX IF NOT EXISTS idx_billing_status ON billing_requests(status);
+
+-- Media upload (avatar/comprovativos/imagens de post).
+CREATE TABLE IF NOT EXISTS media_items (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL DEFAULT 'other',
+  mime TEXT NOT NULL,
+  original_name TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  local_path TEXT NOT NULL,
+  remote_url TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_media_ws ON media_items(workspace_id);
 `;
 
 /**
@@ -277,10 +292,14 @@ const CALENDAR_V9_MIGRATIONS: string[] = [
   `ALTER TABLE calendar_entries ADD COLUMN publish_error TEXT`,
 ];
 
+/** V10 — media_items (nova tabela); as bases novas já a têm no DDL. */
+const MEDIA_V10_MIGRATIONS: string[] = [];
+
 const INCREMENTAL_MIGRATIONS: string[] = [
   ...CONTACT_V5_MIGRATIONS,
   ...POST_ENGAGEMENT_V6_MIGRATIONS,
   ...CALENDAR_V9_MIGRATIONS,
+  ...MEDIA_V10_MIGRATIONS,
 ];
 
 /** Aplica o schema e regista a versão. Chamado na abertura da base de dados. */

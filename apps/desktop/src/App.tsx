@@ -15,6 +15,7 @@ import AnalyticsPage from "./AnalyticsPage";
 import ArchitectPage from "./ArchitectPage";
 import BillingPage from "./BillingPage";
 import AdminPage from "./AdminPage";
+import MediaPage from "./MediaPage";
 import ConciergePage from "./ConciergePage";
 import SettingsPage from "./SettingsPage";
 import ProgressPage from "./ProgressPage";
@@ -77,6 +78,7 @@ export default function App() {
     { key: "architect" as const, label: "Architect" },
     { key: "billing" as const, label: "Billing" },
     { key: "admin" as const, label: "Admin" },
+    { key: "media" as const, label: "Media" },
     { key: "concierge" as const, label: "Concierge" },
     { key: "progress" as const, label: "Progresso" },
     { key: "settings" as const, label: "Definições" },
@@ -133,6 +135,7 @@ export default function App() {
         {page === "architect" && <ArchitectPage />}
         {page === "billing" && <BillingPage />}
         {page === "admin" && <AdminPage />}
+        {page === "media" && <MediaPage />}
         {page === "concierge" && <ConciergePage />}
         {page === "progress" && <ProgressPage />}
         {page === "settings" && <SettingsPage />}
