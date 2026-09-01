@@ -472,6 +472,44 @@ describe("MemoryStore", () => {
     expect(list[0]!.contentItemId).toBe(item.item.id);
   });
 
+  it("recordEngagement aplica defaults saves=0, longComments=0, repliedWithin90min=false (RF-3.1)", async () => {
+    const store = new MemoryStore();
+    const ws = await store.createWorkspace({ name: "Eng RF-3.1", persona: "P2" });
+
+    const eng = await store.recordEngagement({
+      id: crypto.randomUUID(),
+      workspaceId: ws.id,
+      contentItemId: crypto.randomUUID(),
+      likes: 5,
+      comments: 0,
+      shares: 0,
+      impressions: 0,
+      recordedAt: new Date().toISOString(),
+    });
+
+    expect(eng.saves).toBe(0);
+    expect(eng.longComments).toBe(0);
+    expect(eng.repliedWithin90min).toBe(false);
+
+    // Confirma que valores explícitos passam.
+    const eng2 = await store.recordEngagement({
+      id: crypto.randomUUID(),
+      workspaceId: ws.id,
+      contentItemId: crypto.randomUUID(),
+      likes: 10,
+      comments: 3,
+      shares: 1,
+      impressions: 500,
+      saves: 3,
+      longComments: 1,
+      repliedWithin90min: true,
+      recordedAt: new Date().toISOString(),
+    });
+    expect(eng2.saves).toBe(3);
+    expect(eng2.longComments).toBe(1);
+    expect(eng2.repliedWithin90min).toBe(true);
+  });
+
   it("lista interações por workspace, sem misturar contas", async () => {
     const store = new MemoryStore();
     const ws1 = await store.createWorkspace({ name: "Conta A", persona: "P2" });

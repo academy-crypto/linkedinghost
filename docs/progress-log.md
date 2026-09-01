@@ -631,3 +631,51 @@ a 2 subagentes paralelos + integração A3.
   local-store (8º check); `"não é sobre"` movido para marcadores polarizantes.
 - Totais: domain 115→116 + content-engine + desktop; **suite global 246
   unitários**; typecheck/lint/build verdes; dev server reiniciado.
+
+### Sessão PRD v1.2 — Fase B (networking + engagement + gate expandido) — EM CURSO
+
+**Agente-3 (B1+B3) concluído** (relatório final recebido, 25 testes novos):
+- **B1 — ApproachGuardService (RF-4.2)**: `packages/domain/src/networking/
+  approachGuard.ts` — `canRequestConnection` puro com
+  `APPROACH_MIN_COMMENT_DAYS = 14`; Tier 1/2 bloqueados sem ≥14d de atividade
+  de comentário; Tier 3 sempre permitido; `connectionPhase` já conectada
+  bloqueia duplicados. +5 testes.
+- **B3 — Score ponderado + matriz (RF-3.1/3.2)**: `PostEngagementSchema` +
+  `saves`, `longComments`, `repliedWithin90min` (defaults); `score.ts`
+  (`weightedScore`, `WEIGHTS = {save:5, longComment:15, regularComment:1,
+  reply90minMultiplier:2.3}`, multiplicador aplicado ao total,
+  `SCORE_FORMULA` exportada); `diagnose.ts` (`diagnosePost` 4 padrões,
+  limiares exportados: IMPRESSIONS_HIGH=500, COMMENTS_LOW=3, SAVES_HIGH=5,
+  etc.). +13 testes.
+- Persistência full stack: `SCHEMA_VERSION 5→6` (migração idempotente padrão
+  Contact), `EngagementRepository` com novas colunas, `MemoryStore.
+  recordEngagement` com defaults, migration Supabase
+  `20260830150000_post_engagement_quality.sql` + pgTAP (plan 27→30).
+- Suites agente-3: domain 134 ✓ · local-store 40 ✓ · desktop 46 ✓ ·
+  typecheck/lint/build ✓.
+
+**Agente-4 (B2+B4) falhou 2× mas deixou trabalho parcial; concluído pela integração**:
+- ✅ `ai.ts`: 5 operações novas (generate_cold_connection, generate_follow_up,
+  generate_post_connect_dm, generate_dm_conversion, generate_strategic_comment).
+- ✅ `prompts.ts`: 11 templates versionados (PROMPT_VERSION 1.0.0), com
+  WRITING_RULES/DM_RULES/COMMENT_RULES. + `prompts.test.ts`.
+- ✅ `gate.ts`: `GATE_VERSION 0.3.0`, +3 checks (no_forbidden_transitions,
+  no_dashes, no_title_case aviso) — corrigido bug de regex global (lastIndex);
+  `entities/gate.ts` com 11 keys.
+- ✅ `generateWithValidation.ts` (RF-1.2): loop de regeneração (maxAttempts,
+  feedback injetado, idempotencyKey por iteração) + teste.
+- ✅ `writing/employerRedaction.ts` (RF-2.6): `replaceEmployerReference` +
+  `EMPLOYER_REFERENCE_TEXTS` (0/1/2) + teste.
+- ✅ `content-engine/generate.ts`: hooks sem travessões nem transições banidas
+  (story_open deixou de usar "foi aí que percebi").
+- ✅ Contagens atualizadas: gate.test.ts (11 checks + version 0.3.0),
+  local-store content.test.ts (8→11).
+- ✅ **Suite global verificada**: typecheck EXIT 0, lint EXIT 0, **305 testes
+  a passar** (domain 143, local-store 46, content-engine 14, ai-gateway 32,
+  concierge 4, sync 7, linkedin 9, desktop 50), build EXIT 0.
+- ✅ **LeadsPage** (RF-4.3): ecrã de gestão de leads com `entities/lead.ts`,
+  `LeadRepository`, migration Supabase `20260902000000_leads.sql` + RLS + pgTAP.
+- ✅ **Commit + push**: Fase B concluída e publicada (ver commit seguinte).
+
+**Fase B concluída** — networking, engagement scoring, gate expandido, leads,
+11 prompts de DM/comment, employer redaction, generateWithValidation.

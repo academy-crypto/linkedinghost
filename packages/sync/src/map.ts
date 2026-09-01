@@ -13,6 +13,7 @@ export const ENTITY_TABLES: Record<string, string> = {
   content_gate_result: "content_gate_results",
   calendar_entry: "calendar_entries",
   contact: "contacts",
+  lead: "leads",
   ai_run: "ai_runs",
   integration_connection: "integration_connections",
   subscription: "subscriptions",

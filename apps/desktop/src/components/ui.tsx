@@ -36,11 +36,12 @@ interface ButtonProps {
   size?: "sm" | "md" | "lg";
   className?: string;
   "aria-label"?: string;
+  "data-testid"?: string;
   type?: "button" | "submit";
 }
 
 export function Button({
-  children, onClick, disabled, variant = "primary", size = "sm", className = "", "aria-label": ariaLabel, type = "button",
+  children, onClick, disabled, variant = "primary", size = "sm", className = "", "aria-label": ariaLabel, "data-testid": testId, type = "button",
 }: ButtonProps) {
   const sizeClass = size === "lg" ? "px-4 py-3 text-sm" : size === "sm" ? "px-3 py-1.5 text-xs" : "px-3 py-1.5 text-sm";
   return (
@@ -49,6 +50,7 @@ export function Button({
       onClick={onClick}
       disabled={disabled}
       aria-label={ariaLabel}
+      data-testid={testId}
       aria-disabled={disabled}
       className={`rounded ${sizeClass} font-medium ${BRAND[variant]} disabled:opacity-50 ${className}`}
     >

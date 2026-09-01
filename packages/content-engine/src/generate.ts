@@ -55,17 +55,18 @@ function buildHook(
   const number = story.number?.trim();
   switch (structure) {
     case "contradiction":
-      return `Achava que ${topic} era simples — na verdade, é onde aprendi mais sobre mim.`;
+      // Sem travessões (BANNED_PUNCTUATION) nem transições proibidas.
+      return `Achava que ${topic} era simples. Na verdade, é onde aprendi mais sobre mim.`;
     case "number_result":
       return number
         ? `Este número mudou a minha perspetiva sobre ${topic}: ${number}.`
         : `O resultado que me fez repensar ${topic} veio de onde menos esperava.`;
     case "story_open":
-      return `Há algum tempo estava ${story.context.trim().replace(/\.$/, "")} — e foi aí que percebi ${topic}.`;
+      return `Há algum tempo estava ${story.context.trim().replace(/\.$/, "")}. Nesse contexto percebi ${topic}.`;
     case "question_challenge":
       return `Porque é que tanta gente ainda ignora ${topic}?`;
     case "polarizing_statement":
-      return `A maioria ainda pensa que ${topic} é só intuição — mas o dado mostra o contrário.`;
+      return `A maioria ainda pensa que ${topic} é só intuição. O dado mostra o contrário.`;
   }
 }
 
@@ -139,7 +140,7 @@ export function generateFirstDraft(input: FirstDraftInput): GeneratedDraft {
 
   const hook = buildHook(structure, input.story, topic);
   let development = `Quando me lembro de ${topic}, vem-me à cabeça ${input.story.fact.trim()}.`;
-  const conclusion = `A lição que levo é simples: ${topic} não se resume a teoria — prática e contexto fazem a diferença.`;
+  const conclusion = `A lição que levo é simples: ${topic} não se resume a teoria. Prática e contexto fazem a diferença.`;
   const cta = buildCta(input.story.categories);
   let hashtags = buildHashtags(input.keywords);
   const keywordsUsed = input.keywords;

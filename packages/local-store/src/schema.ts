@@ -8,7 +8,7 @@
  * schema via rusqlite (mesmo DDL) quando houver Rust na build.
  */
 
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 7;
 
 export const SCHEMA_DDL = `
 CREATE TABLE IF NOT EXISTS meta (
@@ -143,6 +143,27 @@ CREATE TABLE IF NOT EXISTS contacts (
 );
 CREATE INDEX IF NOT EXISTS idx_contacts_ws ON contacts(workspace_id);
 
+CREATE TABLE IF NOT EXISTS leads (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,               -- [cifrada]
+  email TEXT,                       -- [cifrada]
+  linkedin_url TEXT,                -- [cifrada]
+  company TEXT,                     -- [cifrada]
+  position TEXT,                    -- [cifrada]
+  status TEXT NOT NULL DEFAULT 'new'
+    CHECK (status IN ('new', 'contacted', 'qualified', 'nurturing', 'converted', 'lost')),
+  tier INTEGER NOT NULL DEFAULT 2
+    CHECK (tier BETWEEN 1 AND 3),
+  source TEXT NOT NULL DEFAULT 'manual',
+  notes TEXT,                       -- [cifrada]
+  last_contact_at TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_leads_ws ON leads(workspace_id);
+CREATE INDEX IF NOT EXISTS idx_leads_status ON leads(status);
+
 CREATE TABLE IF NOT EXISTS outbox (
   id TEXT PRIMARY KEY,
   operation TEXT NOT NULL,
@@ -193,6 +214,10 @@ CREATE TABLE IF NOT EXISTS post_engagements (
   comments INTEGER NOT NULL DEFAULT 0,
   shares INTEGER NOT NULL DEFAULT 0,
   impressions INTEGER NOT NULL DEFAULT 0,
+  -- RF-3.1 — qualidade do engagement (score ponderado + matriz de diagnóstico).
+  saves INTEGER NOT NULL DEFAULT 0,
+  long_comments INTEGER NOT NULL DEFAULT 0,
+  replied_within_90min INTEGER NOT NULL DEFAULT 0,
   recorded_at TEXT NOT NULL,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
@@ -217,10 +242,19 @@ const CONTACT_V5_MIGRATIONS: string[] = [
   `ALTER TABLE contacts ADD COLUMN comment_activity_started_at TEXT`,
 ];
 
+/** RF-3.1 — extensão do post_engagements (score ponderado e diagnóstico). */
+const POST_ENGAGEMENT_V6_MIGRATIONS: string[] = [
+  `ALTER TABLE post_engagements ADD COLUMN saves INTEGER NOT NULL DEFAULT 0`,
+  `ALTER TABLE post_engagements ADD COLUMN long_comments INTEGER NOT NULL DEFAULT 0`,
+  `ALTER TABLE post_engagements ADD COLUMN replied_within_90min INTEGER NOT NULL DEFAULT 0`,
+];
+
+const INCREMENTAL_MIGRATIONS: string[] = [...CONTACT_V5_MIGRATIONS, ...POST_ENGAGEMENT_V6_MIGRATIONS];
+
 /** Aplica o schema e regista a versão. Chamado na abertura da base de dados. */
 export function applySchema(exec: (sql: string) => void): void {
   exec(SCHEMA_DDL);
-  for (const migration of CONTACT_V5_MIGRATIONS) {
+  for (const migration of INCREMENTAL_MIGRATIONS) {
     try {
       exec(migration);
     } catch (err) {

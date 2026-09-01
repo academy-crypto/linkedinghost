@@ -32,14 +32,14 @@ function makeDraft(overrides: Partial<ContentItem> = {}): ContentItem {
     status: "draft",
     topic: "Liderança em equipas",
     body: [
-      "Achava que liderar equipas era intuitivo — na verdade, é a decisão mais estratégica que tomo.",
+      "Achava que liderar equipas era intuitivo; na verdade, é a decisão mais estratégica que tomo.",
       "",
       "Quando entrei na equipa, percebi que a gestão de equipa não se improvisa: cada decisão molda a cultura.",
       "",
       "O resultado aparece quando a liderança é prática e consistente.",
     ].join("\n"),
     structure: {
-      hook: "Achava que liderar equipas era intuitivo — na verdade, é a decisão mais estratégica que tomo.",
+      hook: "Achava que liderar equipas era intuitivo; na verdade, é a decisão mais estratégica que tomo.",
       development:
         "Quando entrei na equipa, percebi que a gestão de equipa não se improvisa: cada decisão molda a cultura.",
       conclusion: "O resultado aparece quando a liderança é prática e consistente.",
@@ -134,7 +134,7 @@ describe("ContentRepository — persistência", () => {
     expect(found?.hashtags).toEqual(item.hashtags);
     const gate = await store.content.getLatestGateResult(item.id);
     expect(gate?.status).toBe("approved");
-    expect(gate?.checks).toHaveLength(8);
+    expect(gate?.checks).toHaveLength(11);
   });
 
   it("lista por workspace e estado", async () => {

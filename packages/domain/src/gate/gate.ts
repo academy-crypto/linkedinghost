@@ -8,9 +8,10 @@ import type { KeywordProfile } from "../entities/redaction.js";
 import type { RedactionRule } from "../entities/redaction.js";
 import { hasValidHook } from "./hooks.js";
 import { getForbiddenClichés } from "./cliches.js";
+import { BANNED_TRANSITIONS, BANNED_PUNCTUATION, isTitleCase } from "../writing/rules.js";
 
 /** Versão desta implementação do gate. Persistida em cada ContentGateResult. */
-export const GATE_VERSION = "0.2.0";
+export const GATE_VERSION = "0.3.0";
 
 /**
  * Entrada para a validação. O gate é puro: recebe o ContentItem gerado, o
@@ -263,6 +264,46 @@ export function runGate(input: GateInput): ContentGateResult {
     message: employerOk
       ? "Nenhuma menção ao empregador proibida."
       : `Menção ao empregador proibida (nível 0): ${employerHits.join(", ")}.`,
+  });
+
+  // 9. Ausência de transições proibidas (RF-1.1) — reutiliza BANNED_TRANSITIONS.
+  const transitionHits = BANNED_TRANSITIONS.filter((t) =>
+    fullText.toLowerCase().includes(t),
+  );
+  const transitionsOk = transitionHits.length === 0;
+  checks.push({
+    key: "no_forbidden_transitions",
+    passed: transitionsOk,
+    message: transitionsOk
+      ? "Nenhuma transição de «assinatura de IA» presente."
+      : `Transições proibidas encontradas: ${transitionHits.join("; ")}.`,
+  });
+
+  // 10. Ausência de travessões (RF-1.1) — reutiliza BANNED_PUNCTUATION.
+  //     Cria um RegExp novo por regra (sem a flag global) para não sofrer do
+  //     avanço de lastIndex entre chamadas (mesmo padrão do validate.ts).
+  const dashHits = BANNED_PUNCTUATION.filter((rule) => {
+    const re = new RegExp(rule.pattern.source, rule.pattern.flags.replace("g", ""));
+    return re.test(fullText);
+  });
+  const dashesOk = dashHits.length === 0;
+  checks.push({
+    key: "no_dashes",
+    passed: dashesOk,
+    message: dashesOk
+      ? "Nenhum travessão proibido presente."
+      : `Travessões proibidos encontrados: ${dashHits.map((r) => r.message).join("; ")}.`,
+  });
+
+  // 11. Título em frase normal (RF-1.1) — aviso NÃO bloqueante.
+  const titleCase = isTitleCase(hookSource);
+  checks.push({
+    key: "no_title_case",
+    passed: !titleCase,
+    blocking: false,
+    message: titleCase
+      ? "Título em title case (maiúscula em cada palavra) — usa frase normal."
+      : "Título em frase normal.",
   });
 
   return buildGateResult(content.id, checks, GATE_VERSION);

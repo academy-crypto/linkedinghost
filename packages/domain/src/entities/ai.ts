@@ -7,6 +7,12 @@ export const AiOperationSchema = z.enum([
   "generate_calendar",
   "concierge_package",
   "maturity_coaching",
+  // Fase B — networking (RF-4.3/4.4): geradores de mensagem + comentário estratégico.
+  "generate_cold_connection",
+  "generate_follow_up",
+  "generate_post_connect_dm",
+  "generate_dm_conversion",
+  "generate_strategic_comment",
 ]);
 export type AiOperation = z.infer<typeof AiOperationSchema>;
 

@@ -6,6 +6,7 @@ import type {
   ContentItem,
   ContentStatus,
   KeywordProfile,
+  Lead,
   PersonaType,
   PostEngagement,
   RedactionRule,
@@ -19,6 +20,7 @@ import {
   ContentItemSchema,
   ContentGateResultSchema,
   KeywordProfileSchema,
+  LeadSchema,
   PERSONA_PRESETS,
   PostEngagementSchema,
   RedactionRuleSchema,
@@ -556,6 +558,171 @@ export class ContactRepository {
 }
 
 // ------------------------------------------------------------
+// Leads — funil de captação (Lead Magnet)
+// ------------------------------------------------------------
+export class LeadRepository {
+  constructor(
+    private db: DatabaseSync,
+    private key: CryptoKey,
+    private outbox: Outbox,
+  ) {}
+
+  async create(
+    input: Omit<
+      Lead,
+      "id" | "status" | "tier" | "source" | "lastContactAt" | "createdAt" | "updatedAt"
+    > & {
+      status?: Lead["status"];
+      tier?: Lead["tier"];
+      source?: Lead["source"];
+      lastContactAt?: Lead["lastContactAt"];
+    },
+  ): Promise<Lead> {
+    const now = new Date().toISOString();
+    const lead: Lead = {
+      id: randomUUID(),
+      status: "new",
+      tier: 2,
+      source: "manual",
+      lastContactAt: null,
+      ...input,
+      createdAt: now,
+      updatedAt: now,
+    };
+    LeadSchema.parse(lead);
+    this.db
+      .prepare(
+        `INSERT INTO leads (id, workspace_id, name, email, linkedin_url, company, position, status, tier, source, notes, last_contact_at, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        lead.id,
+        lead.workspaceId,
+        await enc(this.key, lead.name),
+        lead.email ? await enc(this.key, lead.email) : null,
+        lead.linkedinUrl ? await enc(this.key, lead.linkedinUrl) : null,
+        lead.company ? await enc(this.key, lead.company) : null,
+        lead.position ? await enc(this.key, lead.position) : null,
+        lead.status,
+        lead.tier,
+        lead.source,
+        lead.notes ? await enc(this.key, lead.notes) : null,
+        lead.lastContactAt,
+        lead.createdAt,
+        lead.updatedAt,
+      );
+    await this.outbox.enqueue("insert", "lead", lead.id, { id: lead.id });
+    return lead;
+  }
+
+  async list(workspaceId: string, status?: Lead["status"]): Promise<Lead[]> {
+    const rows = status
+      ? (this.db
+          .prepare(`SELECT * FROM leads WHERE workspace_id = ? AND status = ? ORDER BY created_at DESC`)
+          .all(workspaceId, status) as DbRow[])
+      : (this.db
+          .prepare(`SELECT * FROM leads WHERE workspace_id = ? ORDER BY created_at DESC`)
+          .all(workspaceId) as DbRow[]);
+    const out: Lead[] = [];
+    for (const r of rows) {
+      out.push({
+        id: rowGet(r, "id"),
+        workspaceId: rowGet(r, "workspace_id"),
+        name: r["name"] ? await dec(this.key, rowGet(r, "name")) : "",
+        email: r["email"] ? await dec(this.key, rowGet(r, "email")) : undefined,
+        linkedinUrl: r["linkedin_url"] ? await dec(this.key, rowGet(r, "linkedin_url")) : undefined,
+        company: r["company"] ? await dec(this.key, rowGet(r, "company")) : undefined,
+        position: r["position"] ? await dec(this.key, rowGet(r, "position")) : undefined,
+        status: rowGet(r, "status") as Lead["status"],
+        tier: Number(r["tier"] ?? 2) as Lead["tier"],
+        source: rowGet(r, "source") as Lead["source"],
+        notes: r["notes"] ? await dec(this.key, rowGet(r, "notes")) : undefined,
+        lastContactAt: r["last_contact_at"] ? rowGet(r, "last_contact_at") : null,
+        createdAt: rowGet(r, "created_at"),
+        updatedAt: rowGet(r, "updated_at"),
+      });
+    }
+    return out;
+  }
+
+  async update(id: string, patch: Partial<Pick<Lead, "status" | "tier" | "notes" | "lastContactAt">>): Promise<Lead | null> {
+    const existing = this.db.prepare(`SELECT * FROM leads WHERE id = ?`).get(id) as DbRow | undefined;
+    if (!existing) return null;
+    const now = new Date().toISOString();
+    const status = patch.status ?? (rowGet(existing, "status") as Lead["status"]);
+    const tier = patch.tier ?? Number(existing["tier"] ?? 2);
+    const lastContactAt = patch.lastContactAt !== undefined ? patch.lastContactAt : (existing["last_contact_at"] ? rowGet(existing, "last_contact_at") : null);
+    const notes = patch.notes !== undefined ? patch.notes : (existing["notes"] ? await dec(this.key, rowGet(existing, "notes")) : undefined);
+    this.db
+      .prepare(
+        `UPDATE leads SET status = ?, tier = ?, notes = ?, last_contact_at = ?, updated_at = ? WHERE id = ?`,
+      )
+      .run(
+        status,
+        tier,
+        notes ? await enc(this.key, notes) : null,
+        lastContactAt,
+        now,
+        id,
+      );
+    await this.outbox.enqueue("update", "lead", id, { id, action: "update" });
+    return this.get(id);
+  }
+
+  async get(id: string): Promise<Lead | null> {
+    const row = this.db.prepare(`SELECT * FROM leads WHERE id = ?`).get(id) as DbRow | undefined;
+    if (!row) return null;
+    return {
+      id: rowGet(row, "id"),
+      workspaceId: rowGet(row, "workspace_id"),
+      name: row["name"] ? await dec(this.key, rowGet(row, "name")) : "",
+      email: row["email"] ? await dec(this.key, rowGet(row, "email")) : undefined,
+      linkedinUrl: row["linkedin_url"] ? await dec(this.key, rowGet(row, "linkedin_url")) : undefined,
+      company: row["company"] ? await dec(this.key, rowGet(row, "company")) : undefined,
+      position: row["position"] ? await dec(this.key, rowGet(row, "position")) : undefined,
+      status: rowGet(row, "status") as Lead["status"],
+      tier: Number(row["tier"] ?? 2) as Lead["tier"],
+      source: rowGet(row, "source") as Lead["source"],
+      notes: row["notes"] ? await dec(this.key, rowGet(row, "notes")) : undefined,
+      lastContactAt: row["last_contact_at"] ? rowGet(row, "last_contact_at") : null,
+      createdAt: rowGet(row, "created_at"),
+      updatedAt: rowGet(row, "updated_at"),
+    };
+  }
+
+  async remove(id: string): Promise<void> {
+    this.db.prepare(`DELETE FROM leads WHERE id = ?`).run(id);
+    await this.outbox.enqueue("delete", "lead", id, { id });
+  }
+
+  /** Estatísticas do funil (Lead Magnet): contagens por status + taxa de conversão. */
+  stats(workspaceId: string): {
+    total: number;
+    byStatus: Record<Lead["status"], number>;
+    conversionRate: number;
+  } {
+    const rows = this.db
+      .prepare(`SELECT status, COUNT(*) AS count FROM leads WHERE workspace_id = ? GROUP BY status`)
+      .all(workspaceId) as DbRow[];
+    const byStatus: Record<Lead["status"], number> = {
+      new: 0,
+      contacted: 0,
+      qualified: 0,
+      nurturing: 0,
+      converted: 0,
+      lost: 0,
+    };
+    for (const r of rows) {
+      const s = rowGet(r, "status") as Lead["status"];
+      if (s in byStatus) byStatus[s] = Number(r["count"] ?? 0);
+    }
+    const total = Object.values(byStatus).reduce((a, b) => a + b, 0);
+    const conversionRate = total > 0 ? Math.round(((byStatus.converted ?? 0) / total) * 100) : 0;
+    return { total, byStatus, conversionRate };
+  }
+}
+
+// ------------------------------------------------------------
 // Content + gate (RF-03 garantido localmente)
 // ------------------------------------------------------------
 export class ContentRepository {
@@ -720,19 +887,33 @@ export class EngagementRepository {
     private db: DatabaseSync,
   ) {}
 
-  async upsert(engagement: Omit<PostEngagement, "createdAt" | "updatedAt">): Promise<PostEngagement> {
+  async upsert(
+    engagement: Omit<PostEngagement, "createdAt" | "updatedAt" | "saves" | "longComments" | "repliedWithin90min"> &
+      Partial<Pick<PostEngagement, "saves" | "longComments" | "repliedWithin90min">>,
+  ): Promise<PostEngagement> {
     const now = new Date().toISOString();
-    const full: PostEngagement = { ...engagement, createdAt: now, updatedAt: now };
+    // RF-3.1 — defaults do score ponderado quando omissos (espelha o schema).
+    const full: PostEngagement = {
+      ...engagement,
+      saves: engagement.saves ?? 0,
+      longComments: engagement.longComments ?? 0,
+      repliedWithin90min: engagement.repliedWithin90min ?? false,
+      createdAt: now,
+      updatedAt: now,
+    };
     PostEngagementSchema.parse(full);
     this.db
       .prepare(
-        `INSERT INTO post_engagements (id, workspace_id, content_item_id, likes, comments, shares, impressions, recorded_at, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO post_engagements (id, workspace_id, content_item_id, likes, comments, shares, impressions, saves, long_comments, replied_within_90min, recorded_at, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET
            likes = excluded.likes,
            comments = excluded.comments,
            shares = excluded.shares,
            impressions = excluded.impressions,
+           saves = excluded.saves,
+           long_comments = excluded.long_comments,
+           replied_within_90min = excluded.replied_within_90min,
            recorded_at = excluded.recorded_at,
            updated_at = excluded.updated_at`,
       )
@@ -744,6 +925,9 @@ export class EngagementRepository {
         full.comments,
         full.shares,
         full.impressions,
+        full.saves,
+        full.longComments,
+        full.repliedWithin90min ? 1 : 0,
         full.recordedAt,
         full.createdAt,
         full.updatedAt,
@@ -763,6 +947,9 @@ export class EngagementRepository {
       comments: Number(rowGet(r, "comments")),
       shares: Number(rowGet(r, "shares")),
       impressions: Number(rowGet(r, "impressions")),
+      saves: Number(rowGet(r, "saves")),
+      longComments: Number(rowGet(r, "long_comments")),
+      repliedWithin90min: rowBool(r, "replied_within_90min"),
       recordedAt: rowGet(r, "recorded_at"),
       createdAt: rowGet(r, "created_at"),
       updatedAt: rowGet(r, "updated_at"),
@@ -781,6 +968,9 @@ export class EngagementRepository {
       comments: Number(rowGet(r, "comments")),
       shares: Number(rowGet(r, "shares")),
       impressions: Number(rowGet(r, "impressions")),
+      saves: Number(rowGet(r, "saves")),
+      longComments: Number(rowGet(r, "long_comments")),
+      repliedWithin90min: rowBool(r, "replied_within_90min"),
       recordedAt: rowGet(r, "recorded_at"),
       createdAt: rowGet(r, "created_at"),
       updatedAt: rowGet(r, "updated_at"),

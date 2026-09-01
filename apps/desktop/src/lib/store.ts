@@ -6,6 +6,7 @@ import type {
   ContentGateResult,
   ContentStatus,
   KeywordProfile,
+  Lead,
   Profile,
   ProfileAudit,
   RedactionRule,
@@ -104,9 +105,29 @@ export interface AppStore {
   listContacts(workspaceId: string): Promise<Contact[]>;
   removeContact(id: string): Promise<void>;
 
+  // Leads (Lead Magnet — funil de captação)
+  createLead(input: {
+    workspaceId: string;
+    name: string;
+    email?: string;
+    linkedinUrl?: string;
+    company?: string;
+    position?: string;
+    source?: Lead["source"];
+    tier?: Lead["tier"];
+    notes?: string;
+  }): Promise<Lead>;
+  listLeads(workspaceId: string, status?: Lead["status"]): Promise<Lead[]>;
+  updateLead(id: string, patch: { status?: Lead["status"]; tier?: Lead["tier"]; notes?: string }): Promise<Lead | null>;
+  removeLead(id: string): Promise<void>;
+  leadStats(workspaceId: string): { total: number; byStatus: Record<Lead["status"], number>; conversionRate: number };
+
   // Engagement (v0.3 — input manual de interações em posts publicados)
   /** Regista uma leitura de interações de um post publicado (manual). */
-  recordEngagement(input: Omit<PostEngagement, "createdAt" | "updatedAt">): Promise<PostEngagement>;
+  recordEngagement(
+    input: Omit<PostEngagement, "createdAt" | "updatedAt" | "saves" | "longComments" | "repliedWithin90min"> &
+      Partial<Pick<PostEngagement, "saves" | "longComments" | "repliedWithin90min">>,
+  ): Promise<PostEngagement>;
   /** Lista as leituras de interações da workspace (mais recentes primeiro). */
   listEngagements(workspaceId: string): Promise<PostEngagement[]>;
 
@@ -143,6 +164,7 @@ export class MemoryStore implements AppStore {
   private gates = new Map<string, ContentGateResult>();
   private calendar = new Map<string, CalendarEntry>();
   private contacts = new Map<string, Contact>();
+  private leads = new Map<string, Lead>();
   private engagements = new Map<string, PostEngagement>();
   private referenceDocuments = new Map<string, ReferenceDocument>();
   private aiRuns = new Map<string, AiRun>();
@@ -450,9 +472,89 @@ export class MemoryStore implements AppStore {
     this.contacts.delete(id);
   }
 
-  async recordEngagement(input: Omit<PostEngagement, "createdAt" | "updatedAt">): Promise<PostEngagement> {
+  // ── Leads (Lead Magnet — funil de captação) ────────────────────────────
+  async createLead(input: {
+    workspaceId: string;
+    name: string;
+    email?: string;
+    linkedinUrl?: string;
+    company?: string;
+    position?: string;
+    source?: Lead["source"];
+    tier?: Lead["tier"];
+    notes?: string;
+  }): Promise<Lead> {
     const now = new Date().toISOString();
-    const full: PostEngagement = { ...input, createdAt: now, updatedAt: now };
+    const full: Lead = {
+      id: crypto.randomUUID(),
+      workspaceId: input.workspaceId,
+      name: input.name,
+      email: input.email,
+      linkedinUrl: input.linkedinUrl,
+      company: input.company,
+      position: input.position,
+      status: "new",
+      tier: input.tier ?? 2,
+      source: input.source ?? "manual",
+      notes: input.notes,
+      lastContactAt: null,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.leads.set(full.id, full);
+    return full;
+  }
+
+  async listLeads(workspaceId: string, status?: Lead["status"]): Promise<Lead[]> {
+    return [...this.leads.values()]
+      .filter((l) => l.workspaceId === workspaceId && (!status || l.status === status))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
+
+  async updateLead(id: string, patch: { status?: Lead["status"]; tier?: Lead["tier"]; notes?: string }): Promise<Lead | null> {
+    const existing = this.leads.get(id);
+    if (!existing) return null;
+    const updated: Lead = {
+      ...existing,
+      status: patch.status ?? existing.status,
+      tier: patch.tier ?? existing.tier,
+      notes: patch.notes !== undefined ? patch.notes : existing.notes,
+      updatedAt: new Date().toISOString(),
+    };
+    this.leads.set(id, updated);
+    return updated;
+  }
+
+  async removeLead(id: string): Promise<void> {
+    this.leads.delete(id);
+  }
+
+  leadStats(workspaceId: string): { total: number; byStatus: Record<Lead["status"], number>; conversionRate: number } {
+    const all = [...this.leads.values()].filter((l) => l.workspaceId === workspaceId);
+    const byStatus: Record<Lead["status"], number> = { new: 0, contacted: 0, qualified: 0, nurturing: 0, converted: 0, lost: 0 };
+    for (const l of all) byStatus[l.status] = (byStatus[l.status] ?? 0) + 1;
+    const total = all.length;
+    return {
+      total,
+      byStatus,
+      conversionRate: total > 0 ? Math.round(((byStatus.converted ?? 0) / total) * 100) : 0,
+    };
+  }
+
+  async recordEngagement(
+    input: Omit<PostEngagement, "createdAt" | "updatedAt" | "saves" | "longComments" | "repliedWithin90min"> &
+      Partial<Pick<PostEngagement, "saves" | "longComments" | "repliedWithin90min">>,
+  ): Promise<PostEngagement> {
+    const now = new Date().toISOString();
+    // RF-3.1 — defaults do score ponderado quando omissos (espelha o schema).
+    const full: PostEngagement = {
+      ...input,
+      saves: input.saves ?? 0,
+      longComments: input.longComments ?? 0,
+      repliedWithin90min: input.repliedWithin90min ?? false,
+      createdAt: now,
+      updatedAt: now,
+    };
     this.engagements.set(full.id, full);
     return full;
   }

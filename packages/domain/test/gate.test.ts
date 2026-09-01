@@ -24,14 +24,14 @@ function makeItem(overrides: Partial<ContentItem> = {}): ContentItem {
     status: "draft",
     topic: "Liderança em equipas em crescimento",
     body: [
-      "Achava que liderar equipas era intuitivo — na verdade, é a decisão mais estratégica que tomo.",
+      "Achava que liderar equipas era intuitivo; na verdade, é a decisão mais estratégica que tomo.",
       "",
       "Quando entrei na equipa, percebi que a gestão de equipa não se improvisa: cada decisão de liderança molda a cultura do grupo.",
       "",
       "Por isso, o resultado aparece quando a liderança é prática e consistente.",
     ].join("\n"),
     structure: {
-      hook: "Achava que liderar equipas era intuitivo — na verdade, é a decisão mais estratégica que tomo.",
+      hook: "Achava que liderar equipas era intuitivo; na verdade, é a decisão mais estratégica que tomo.",
       development:
         "Quando entrei na equipa, percebi que a gestão de equipa não se improvisa: cada decisão de liderança molda a cultura do grupo.",
       conclusion: "O resultado aparece quando a liderança é prática e consistente.",
@@ -72,8 +72,8 @@ describe("runGate — conteúdo válido", () => {
     expect(result.gateVersion).toBe(GATE_VERSION);
   });
 
-  it("regista os 8 checks com todos aprovados", () => {
-    expect(result.checks).toHaveLength(8);
+  it("regista os 11 checks com todos aprovados", () => {
+    expect(result.checks).toHaveLength(11);
     expect(result.checks.every((c) => c.passed)).toBe(true);
     expect(result.failedReasons).toEqual([]);
   });
@@ -210,14 +210,14 @@ describe("runGate — cada check reprova isoladamente", () => {
     expect(check?.passed).toBe(true);
   });
 
-  it("regista gate_version 0.2.0 no resultado (bump da Fase A)", () => {
+  it("regista gate_version 0.3.0 no resultado (bump da Fase B)", () => {
     const result = runGate({
       content: makeItem(),
       keywordProfile: keywords,
       redactionRules,
       language: "pt-PT",
     });
-    expect(result.gateVersion).toBe("0.2.0");
+    expect(result.gateVersion).toBe("0.3.0");
   });
 
   it("max_hashtags reprova com mais de 5 hashtags", () => {
@@ -271,6 +271,72 @@ describe("runGate — cada check reprova isoladamente", () => {
     });
     const check = result.checks.find((c) => c.key === "no_forbidden_cliches");
     expect(check?.passed).toBe(false);
+  });
+
+  it("no_forbidden_transitions reprova com transição de assinatura de IA (RF-2.3)", () => {
+    const result = runGate({
+      content: makeItem({
+        body: [
+          "Achava que liderar era intuitivo — na verdade, é o mais difícil.",
+          "",
+          "A verdade é que a gestão de equipa exige prática diária.",
+          "",
+          "Por isso, o resultado aparece quando a liderança é consistente.",
+        ].join("\n"),
+        structure: undefined,
+      }),
+      keywordProfile: keywords,
+      redactionRules,
+      language: "pt-PT",
+    });
+    const check = result.checks.find((c) => c.key === "no_forbidden_transitions");
+    expect(check?.passed).toBe(false);
+    expect(check?.message).toContain("a verdade é que");
+    expect(result.status).toBe("failed");
+  });
+
+  it("no_dashes reprova com travessão — (RF-2.3)", () => {
+    const result = runGate({
+      content: makeItem({
+        body: [
+          "Achava que liderar era intuitivo — na verdade, não é.",
+          "",
+          "Quando entrei na equipa, percebi que cada decisão molda a cultura.",
+          "",
+          "Por isso, o empenho faz a diferença todos os dias.",
+        ].join("\n"),
+        structure: undefined,
+      }),
+      keywordProfile: keywords,
+      redactionRules,
+      language: "pt-PT",
+    });
+    const check = result.checks.find((c) => c.key === "no_dashes");
+    expect(check?.passed).toBe(false);
+    expect(result.status).toBe("failed");
+  });
+
+  it("no_title_case é aviso não bloqueante quando o título está em maiúsculas (RF-2.3)", () => {
+    // Hook em title case que é também uma pergunta (question_challenge) válida.
+    const result = runGate({
+      content: makeItem({
+        structure: {
+          hook: "Porque É Que A Maioria Das Equipas Falha Na Passagem À Escala?",
+          development:
+            "Quando entrei na equipa, percebi que cada decisão molda a cultura do grupo.",
+          conclusion: "O resultado aparece quando a liderança é prática e consistente.",
+        },
+      }),
+      keywordProfile: keywords,
+      redactionRules,
+      language: "pt-PT",
+    });
+    const check = result.checks.find((c) => c.key === "no_title_case");
+    expect(check).toBeDefined();
+    expect(check?.passed).toBe(false);
+    expect(check?.blocking).toBe(false);
+    // Aviso não bloqueia aprovação quando todos os checks bloqueantes passam.
+    expect(result.status).toBe("approved");
   });
 
   it("reprova com múltiplos checks falhados e regista os motivos", () => {

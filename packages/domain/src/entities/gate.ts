@@ -12,6 +12,10 @@ export const GateCheckKeySchema = z.enum([
   "no_redaction_terms", // ausência de qualquer termo de RedactionRule
   "no_forbidden_cliches", // ausência dos clichês da lista de voz
   "no_employer_reference", // ausência de referência ao empregador (RF-5.1)
+  // Fase B — RF-2.3: checklist expandida de validação final.
+  "no_forbidden_transitions", // transições proibidas (BANNED_TRANSITIONS)
+  "no_dashes", // travessões proibidos (BANNED_PUNCTUATION)
+  "no_title_case", // title case — aviso não bloqueante (RF-1.1)
 ]);
 export type GateCheckKey = z.infer<typeof GateCheckKeySchema>;
 
@@ -20,6 +24,12 @@ export const GateCheckSchema = z.object({
   passed: z.boolean(),
   /** Motivo quando falha — mostrado ao utilizador para corrigir. */
   message: z.string().max(500),
+  /**
+   * Se true (ou omisso), o check bloqueia a publicação.
+   * Se false, é apenas aviso — não impede aprovação.
+   * Usado para checks como `no_title_case` (aviso não bloqueante).
+   */
+  blocking: z.boolean().optional(),
 });
 export type GateCheck = z.infer<typeof GateCheckSchema>;
 
@@ -46,14 +56,18 @@ export type ContentGateResult = z.infer<typeof ContentGateResultSchema>;
 
 /**
  * Invariante de negócio: um gate só pode ser aprovado se todos os checks
- * passaram. Função pura usada por quem constrói ContentGateResult.
+ * BLOQUEANTES passaram. Checks não bloqueantes (blocking: false) são avisos
+ * e não impedem aprovação. Função pura usada por quem constrói ContentGateResult.
  */
 export function isGateApproved(checks: GateCheck[]): boolean {
-  return checks.length > 0 && checks.every((c) => c.passed);
+  const blocking = checks.filter((c) => c.blocking !== false);
+  return blocking.length > 0 && blocking.every((c) => c.passed);
 }
 
 /**
  * Deriva o estado do gate a partir dos checks e falhas legíveis.
+ * Apenas checks bloqueantes contribuem para o estado aprovado/falhado;
+ * avisos (blocking: false) aparecem nos checks mas não nos failedReasons.
  */
 export function buildGateResult(
   contentItemId: string,
@@ -61,12 +75,13 @@ export function buildGateResult(
   gateVersion = "1.0.0",
 ): ContentGateResult {
   const approved = isGateApproved(checks);
+  const blocking = checks.filter((c) => c.blocking !== false);
   return {
     id: crypto.randomUUID(),
     contentItemId,
     status: approved ? "approved" : "failed",
     checks,
-    failedReasons: checks.filter((c) => !c.passed).map((c) => c.message),
+    failedReasons: blocking.filter((c) => !c.passed).map((c) => c.message),
     gateVersion,
     createdAt: new Date().toISOString(),
   };

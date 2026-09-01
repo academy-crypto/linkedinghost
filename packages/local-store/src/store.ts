@@ -10,6 +10,7 @@ import {
   ContentRepository,
   EngagementRepository,
   KeywordRepository,
+  LeadRepository,
   RedactionRepository,
   StoryRepository,
   WorkspaceRepository,
@@ -27,6 +28,7 @@ export class LocalStore {
   readonly keywords: KeywordRepository;
   readonly calendar: CalendarRepository;
   readonly contacts: ContactRepository;
+  readonly leads: LeadRepository;
   readonly content: ContentRepository;
   readonly engagements: EngagementRepository;
 
@@ -41,6 +43,7 @@ export class LocalStore {
     this.keywords = new KeywordRepository(db);
     this.calendar = new CalendarRepository(db, cipherKey);
     this.contacts = new ContactRepository(db, cipherKey);
+    this.leads = new LeadRepository(db, cipherKey, this.outbox);
     this.content = new ContentRepository(db, cipherKey, this.outbox);
     this.engagements = new EngagementRepository(db);
   }
