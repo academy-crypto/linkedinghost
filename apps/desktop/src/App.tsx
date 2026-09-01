@@ -3,6 +3,7 @@ import { useAppStore } from "./lib/appState";
 import { signOut } from "./lib/authService";
 import { runPublishCycle } from "./lib/scheduler";
 import { publishToLinkedIn } from "./lib/publishService";
+import { sendNotification } from "./lib/notifications";
 import LoginPage from "./LoginPage";
 import OnboardingPage from "./OnboardingPage";
 import DashboardPage from "./DashboardPage";
@@ -39,7 +40,11 @@ export default function App() {
       if (cancelled) return;
       try {
         // Sem token real (demo) o ciclo regista erro e mantém a entrada pendente.
-        await runPublishCycle(store, workspace.id, publishToLinkedIn, new Date().toISOString());
+        const cycle = await runPublishCycle(store, workspace.id, publishToLinkedIn, new Date().toISOString());
+        // Notificações (email/console) por cada publicação ou falha do ciclo.
+        for (const event of cycle.events) {
+          void sendNotification(event);
+        }
       } catch {
         // Nunca derruba a app por causa do ciclo.
       }

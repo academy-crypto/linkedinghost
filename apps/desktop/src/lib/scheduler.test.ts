@@ -105,6 +105,8 @@ describe("runPublishCycle", () => {
 
     expect(result.published).toBe(1);
     expect(result.errors).toBe(0);
+    expect(result.events).toHaveLength(1);
+    expect(result.events[0]!.type).toBe("publish_success");
     const due = await store.entriesDue(ws.id, "2025-01-01T00:00:00.000Z");
     expect(due).toHaveLength(0);
     const published = await store.listContent(ws.id, "published");
@@ -118,6 +120,8 @@ describe("runPublishCycle", () => {
     const result = await runPublishCycle(store, ws.id, mockPublish, "2025-01-01T00:00:00.000Z");
     expect(result.published).toBe(0);
     expect(result.errors).toBe(1);
+    expect(result.events).toHaveLength(1);
+    expect(result.events[0]!.type).toBe("publish_failure");
   });
 
   it("regista erro e mantém entrada para retry se falhar", async () => {
@@ -127,6 +131,8 @@ describe("runPublishCycle", () => {
     const result = await runPublishCycle(store, ws.id, mockPublish, "2025-01-01T00:00:00.000Z");
     expect(result.published).toBe(0);
     expect(result.errors).toBe(1);
+    expect(result.events).toHaveLength(1);
+    expect(result.events[0]!.type).toBe("publish_failure");
 
     const stillDue = await store.entriesDue(ws.id, "2025-01-01T00:00:00.000Z");
     expect(stillDue).toHaveLength(1);
@@ -149,6 +155,6 @@ describe("runPublishCycle", () => {
     const store = new MemoryStore();
     const ws = await store.createWorkspace({ name: "test", persona: "P4" });
     const result = await runPublishCycle(store, ws.id, vi.fn(), "2025-01-01T00:00:00.000Z");
-    expect(result).toEqual({ published: 0, errors: 0 });
+    expect(result).toEqual({ published: 0, errors: 0, events: [] });
   });
 });

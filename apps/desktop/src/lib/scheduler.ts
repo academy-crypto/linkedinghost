@@ -1,5 +1,6 @@
 import type { CalendarEntry, ContentItem } from "@ghost/domain";
 import type { AppStore } from "./store";
+import type { NotificationEvent } from "./notifications";
 
 /**
  * Scheduler de publicação — modulo puro e testável.
@@ -48,12 +49,13 @@ export async function runPublishCycle(
   now: string,
   token?: string,
   authorUrn?: string,
-): Promise<{ published: number; errors: number }> {
+): Promise<{ published: number; errors: number; events: NotificationEvent[] }> {
   const due = await store.entriesDue(workspaceId, now);
-  if (due.length === 0) return { published: 0, errors: 0 };
+  if (due.length === 0) return { published: 0, errors: 0, events: [] };
 
   let published = 0;
   let errors = 0;
+  const events: NotificationEvent[] = [];
 
   for (const entry of due) {
     if (!entry.contentItemId) continue;
@@ -69,6 +71,7 @@ export async function runPublishCycle(
       if (!item) {
         await store.markCalendarPublished(entry.id, null, "Conteúdo não encontrado para publicar.");
         errors++;
+        events.push({ type: "publish_failure", entryId: entry.id, topic: entry.topic ?? "Sem tema", error: "Conteúdo não encontrado" });
         continue;
       }
 
@@ -80,6 +83,7 @@ export async function runPublishCycle(
           `Conteúdo em estado "${item.status}" — esperava approved/scheduled para publicar.`,
         );
         errors++;
+        events.push({ type: "publish_failure", entryId: entry.id, topic: entry.topic ?? "Sem tema", error: `Estado inválido: ${item.status}` });
         continue;
       }
 
@@ -91,6 +95,7 @@ export async function runPublishCycle(
         await store.updateContentStatus(item.id, "published");
         await store.markCalendarPublished(entry.id, now, null);
         published++;
+        events.push({ type: "publish_success", entryId: entry.id, topic: entry.topic ?? "Sem tema", contentId: item.id });
       } else if (result.success && result.demo) {
         // Modo demo — não publica de verdade, marca como erro
         await store.markCalendarPublished(
@@ -99,16 +104,19 @@ export async function runPublishCycle(
           "Modo demonstração: sem token LinkedIn. O conteúdo não foi publicado na cloud.",
         );
         errors++;
+        events.push({ type: "publish_failure", entryId: entry.id, topic: entry.topic ?? "Sem tema", error: "Modo demo — sem token LinkedIn" });
       } else {
         // Erro da API
         await store.markCalendarPublished(entry.id, null, result.error ?? "Erro desconhecido na publicação.");
         errors++;
+        events.push({ type: "publish_failure", entryId: entry.id, topic: entry.topic ?? "Sem tema", error: result.error ?? "Erro desconhecido" });
       }
     } catch (e) {
       await store.markCalendarPublished(entry.id, null, (e as Error).message);
       errors++;
+      events.push({ type: "publish_failure", entryId: entry.id, topic: entry.topic ?? "Sem tema", error: (e as Error).message });
     }
   }
 
-  return { published, errors };
+  return { published, errors, events };
 }
