@@ -32,6 +32,8 @@ export default function App() {
   const user = useAppStore((s) => s.user);
   const setUser = useAppStore((s) => s.setUser);
   const store = useAppStore((s) => s.store);
+  const theme = useAppStore((s) => s.theme);
+  const setTheme = useAppStore((s) => s.setTheme);
 
   // Scheduled publishing: ciclo automático a cada 60 s quando há sessão e workspace.
   useEffect(() => {
@@ -61,7 +63,7 @@ export default function App() {
   // RF-01: exigir autenticação antes de mostrar qualquer dado.
   if (!user) {
     return (
-      <div className="min-h-screen bg-slate-50">
+      <div className={`min-h-screen bg-slate-50 dark:bg-slate-950 ${theme === "dark" ? "dark" : ""}`}>
         <LoginPage />
       </div>
     );
@@ -85,10 +87,10 @@ export default function App() {
   ];
 
   return (
-    <div className="min-h-screen bg-slate-50">
-      <header className="border-b bg-white">
+    <div className={`min-h-screen bg-slate-50 dark:bg-slate-950 ${theme === "dark" ? "dark" : ""}`}>
+      <header className="border-b bg-white dark:border-slate-700 dark:bg-slate-900">
         <div className="mx-auto flex max-w-page flex-wrap items-center justify-between gap-2 px-4 py-3">
-          <span className="font-bold text-slate-800">Ghost Profile LinkedIn</span>
+          <span className="font-bold text-slate-800 dark:text-slate-100">Ghost Profile LinkedIn</span>
           <div className="flex flex-wrap items-center gap-3">
             <nav aria-label="Navegação principal" className="flex flex-wrap gap-1">
               {nav.map((item) => (
@@ -97,7 +99,9 @@ export default function App() {
                   onClick={() => setPage(item.key)}
                   aria-current={page === item.key ? "page" : undefined}
                   className={`rounded px-3 py-1.5 text-sm ${
-                    page === item.key ? "bg-slate-800 text-white" : "text-slate-600 hover:bg-slate-100"
+                    page === item.key
+                      ? "bg-slate-800 text-white dark:bg-slate-700"
+                      : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
                   }`}
                 >
                   {item.label}
@@ -105,20 +109,27 @@ export default function App() {
               ))}
             </nav>
             <button
+              onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
+              aria-label="Alternar tema"
+              className="rounded border px-2 py-1 text-xs text-slate-500 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-400 dark:hover:bg-slate-800"
+            >
+              {theme === "dark" ? "☀️" : "🌙"}
+            </button>
+            <button
               onClick={() => {
                 void signOut();
                 setUser(null);
                 setPage("onboarding");
               }}
               aria-label="Terminar sessão"
-              className="rounded border px-2 py-1 text-xs text-slate-500 hover:bg-slate-50"
+              className="rounded border px-2 py-1 text-xs text-slate-500 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-400 dark:hover:bg-slate-800"
             >
               Sair
             </button>
           </div>
         </div>
         {workspace && (
-          <div className="mx-auto max-w-page px-4 pb-2 text-xs text-slate-400">
+          <div className="mx-auto max-w-page px-4 pb-2 text-xs text-slate-400 dark:text-slate-500">
             Conta: {workspace.name} · persona {workspace.persona} · sessão {user.email}
           </div>
         )}

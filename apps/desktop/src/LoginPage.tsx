@@ -46,39 +46,39 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="mx-auto mt-16 max-w-sm rounded-lg border bg-white p-6 shadow-sm">
-      <h1 className="mb-1 text-xl font-bold text-slate-800">Ghost Profile LinkedIn</h1>
-      <p className="mb-4 text-sm text-slate-500">
+    <div className="mx-auto mt-16 max-w-sm rounded-lg border bg-white p-6 shadow-sm dark:border-slate-700 dark:bg-slate-900">
+      <h1 className="mb-1 text-xl font-bold text-slate-800 dark:text-slate-100">Ghost Profile LinkedIn</h1>
+      <p className="mb-4 text-sm text-slate-500 dark:text-slate-400">
         Inicia sessão para ver os teus dados (RF-01).
       </p>
       <form onSubmit={handleSubmit} className="space-y-3">
         <div>
-          <label className="block text-sm font-medium text-slate-700">Email</label>
+          <label className="block text-sm font-medium text-slate-700 dark:text-slate-300">Email</label>
           <input
             type="email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder="exemplo@email.com"
-            className="mt-1 w-full rounded border p-2 text-sm"
+            className="mt-1 w-full rounded border p-2 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
             data-testid="login-email"
           />
         </div>
         <div>
-          <label className="block text-sm font-medium text-slate-700">Password</label>
+          <label className="block text-sm font-medium text-slate-700 dark:text-slate-300">Password</label>
           <input
             type="password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             placeholder="••••••••"
-            className="mt-1 w-full rounded border p-2 text-sm"
+            className="mt-1 w-full rounded border p-2 text-sm dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
             data-testid="login-password"
           />
         </div>
-        {error && <p className="text-xs text-red-600">{error}</p>}
+        {error && <p className="text-xs text-red-600 dark:text-red-400">{error}</p>}
         <button
           type="submit"
           disabled={loading || !email.trim() || !password}
-          className="w-full rounded bg-slate-800 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-700 disabled:opacity-50"
+          className="w-full rounded bg-slate-800 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-700 disabled:opacity-50 dark:bg-slate-700 dark:hover:bg-slate-600"
         >
           {loading ? "A entrar..." : "Entrar"}
         </button>
@@ -87,14 +87,14 @@ export default function LoginPage() {
             type="button"
             onClick={handleSignUp}
             disabled={loading || !email.trim() || !password}
-            className="w-full rounded border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+            className="w-full rounded border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-800"
             data-testid="login-signup"
           >
             Criar conta
           </button>
         )}
       </form>
-      <p className="mt-4 text-[11px] text-slate-400">
+      <p className="mt-4 text-[11px] text-slate-400 dark:text-slate-500">
         {cloud
           ? "Autenticação via Supabase Auth (RF-01). A tua sessão é usada no sync e nas Edge Functions."
           : "Modo demo: sem Supabase configurado e com VITE_DEMO_MODE=true, qualquer email/password abre uma sessão local."}
