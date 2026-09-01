@@ -8,7 +8,7 @@
  * schema via rusqlite (mesmo DDL) quando houver Rust na build.
  */
 
-export const SCHEMA_VERSION = 7;
+export const SCHEMA_VERSION = 8;
 
 export const SCHEMA_DDL = `
 CREATE TABLE IF NOT EXISTS meta (
@@ -224,6 +224,25 @@ CREATE TABLE IF NOT EXISTS post_engagements (
 );
 CREATE INDEX IF NOT EXISTS idx_engagement_ws ON post_engagements(workspace_id);
 CREATE INDEX IF NOT EXISTS idx_engagement_item ON post_engagements(content_item_id);
+
+-- Pedidos de upgrade/billing (Fase upgrade — planos KZ + admin).
+CREATE TABLE IF NOT EXISTS billing_requests (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  plan TEXT NOT NULL CHECK (plan IN ('free','bronze','silver','gold','platinum')),
+  billing_cycle TEXT NOT NULL DEFAULT 'monthly',
+  payment_method TEXT NOT NULL,
+  payment_ref TEXT NOT NULL,
+  amount_kz INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected')),
+  notes TEXT,
+  decided_by TEXT,
+  decided_at TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_billing_ws ON billing_requests(workspace_id);
+CREATE INDEX IF NOT EXISTS idx_billing_status ON billing_requests(status);
 `;
 
 /**

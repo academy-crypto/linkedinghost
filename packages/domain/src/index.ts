@@ -14,6 +14,7 @@ export * from "./entities/integration.js";
 export * from "./entities/subscription.js";
 export * from "./entities/maturity.js";
 export * from "./entities/engagement.js";
+export * from "./entities/billing.js";
 
 // Regras puras e configuração
 export * from "./personas.js";
@@ -22,3 +23,4 @@ export * from "./maturity/index.js";
 export * from "./writing/index.js";
 export * from "./networking/index.js";
 export * from "./engagement/index.js";
+export * from "./billing/plans.js";

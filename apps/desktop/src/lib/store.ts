@@ -1,5 +1,6 @@
 import type { OutboxSource, PendingOperation } from "@ghost/sync";
 import type {
+  BillingRequest,
   CalendarEntry,
   Contact,
   ContentItem,
@@ -7,6 +8,9 @@ import type {
   ContentStatus,
   KeywordProfile,
   Lead,
+  PaymentMethod,
+  PaymentStatus,
+  PlanTier,
   Profile,
   ProfileAudit,
   RedactionRule,
@@ -20,6 +24,7 @@ import type {
   MaturitySnapshot,
   IntegrationConnection,
   PostEngagement,
+  BillingCycle,
 } from "@ghost/domain";
 import { getPersonaPreset, computeMaturity, MATURITY_VERSION, type MaturityInput } from "@ghost/domain";
 import { auditProfile, type GeneratedDraft } from "@ghost/content-engine";
@@ -126,6 +131,19 @@ export interface AppStore {
   // Analytics (offline, local-first) — agregações determinísticas dos dados locais
   getAnalytics(workspaceId: string, days?: number): Promise<WorkspaceAnalytics>;
 
+  // Billing/upgrade — pedidos de subscrição (planos KZ + painel admin)
+  createBillingRequest(input: {
+    workspaceId: string;
+    plan: PlanTier;
+    billingCycle?: BillingCycle;
+    paymentMethod: PaymentMethod;
+    paymentRef: string;
+    amountKz: number;
+    notes?: string;
+  }): Promise<BillingRequest>;
+  listBillingRequests(workspaceId?: string, status?: PaymentStatus): Promise<BillingRequest[]>;
+  updateBillingRequestStatus(id: string, status: PaymentStatus, decidedBy: string | null): Promise<BillingRequest | null>;
+
   // Engagement (v0.3 — input manual de interações em posts publicados)
   /** Regista uma leitura de interações de um post publicado (manual). */
   recordEngagement(
@@ -176,6 +194,7 @@ export class MemoryStore implements AppStore {
   private maturitySnapshots = new Map<string, MaturitySnapshot>();
   private maturityPrefs = new Map<string, { selfReportedSSI: number | null; selfNominationSubmitted: boolean }>();
   private integrations = new Map<string, IntegrationConnection>();
+  private billingRequests = new Map<string, BillingRequest>();
   private outbox: PendingOperation[] = [];
   private outboxSent = new Map<string, string>(); // id -> error | "" (sent)
   private outboxAttempts = new Map<string, number>();
@@ -555,6 +574,57 @@ export class MemoryStore implements AppStore {
       { contents: wsContents, engagements: wsEngagements, contacts: wsContacts, leads: wsLeads, aiRuns: wsAiRuns },
       days,
     );
+  }
+
+  // ── Billing/upgrade — pedidos de subscrição (planos KZ + admin) ────────
+  async createBillingRequest(input: {
+    workspaceId: string;
+    plan: PlanTier;
+    billingCycle?: BillingCycle;
+    paymentMethod: PaymentMethod;
+    paymentRef: string;
+    amountKz: number;
+    notes?: string;
+  }): Promise<BillingRequest> {
+    const now = new Date().toISOString();
+    const req: BillingRequest = {
+      id: crypto.randomUUID(),
+      workspaceId: input.workspaceId,
+      plan: input.plan,
+      billingCycle: input.billingCycle ?? "monthly",
+      paymentMethod: input.paymentMethod,
+      paymentRef: input.paymentRef,
+      amountKz: input.amountKz,
+      status: "pending",
+      notes: input.notes,
+      decidedBy: null,
+      decidedAt: null,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.billingRequests.set(req.id, req);
+    return req;
+  }
+
+  async listBillingRequests(workspaceId?: string, status?: PaymentStatus): Promise<BillingRequest[]> {
+    return [...this.billingRequests.values()]
+      .filter((r) => (!workspaceId || r.workspaceId === workspaceId) && (!status || r.status === status))
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  }
+
+  async updateBillingRequestStatus(id: string, status: PaymentStatus, decidedBy: string | null): Promise<BillingRequest | null> {
+    const existing = this.billingRequests.get(id);
+    if (!existing) return null;
+    const now = new Date().toISOString();
+    const updated: BillingRequest = {
+      ...existing,
+      status,
+      decidedBy,
+      decidedAt: status === "pending" ? null : now,
+      updatedAt: now,
+    };
+    this.billingRequests.set(id, updated);
+    return updated;
   }
 
   async recordEngagement(

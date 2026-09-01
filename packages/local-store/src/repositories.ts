@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type {
+  BillingRequest,
   CalendarEntry,
   Contact,
   ContentItem,
@@ -17,6 +18,7 @@ import type {
   ContentGateResult,
 } from "@ghost/domain";
 import {
+  BillingRequestSchema,
   ContentItemSchema,
   ContentGateResultSchema,
   KeywordProfileSchema,
@@ -979,5 +981,113 @@ export class EngagementRepository {
 
   remove(id: string): void {
     this.db.prepare(`DELETE FROM post_engagements WHERE id = ?`).run(id);
+  }
+}
+
+/**
+ * Pedidos de upgrade/billing (planos KZ + painel admin).
+ * Não têm campos PII relevantes para cifragem além do plano/método/valor,
+ * que não é segredo — persistidos em plaintext (só referências de entidades).
+ */
+export class BillingRequestRepository {
+  constructor(
+    private db: DatabaseSync,
+    private outbox: Outbox,
+  ) {}
+
+  async create(input: {
+    workspaceId: string;
+    plan: BillingRequest["plan"];
+    billingCycle?: BillingRequest["billingCycle"];
+    paymentMethod: BillingRequest["paymentMethod"];
+    paymentRef: string;
+    amountKz: number;
+    notes?: string;
+  }): Promise<BillingRequest> {
+    const now = new Date().toISOString();
+    const req: BillingRequest = {
+      id: randomUUID(),
+      workspaceId: input.workspaceId,
+      plan: input.plan,
+      billingCycle: input.billingCycle ?? "monthly",
+      paymentMethod: input.paymentMethod,
+      paymentRef: input.paymentRef,
+      amountKz: input.amountKz,
+      status: "pending",
+      notes: input.notes,
+      decidedBy: null,
+      decidedAt: null,
+      createdAt: now,
+      updatedAt: now,
+    };
+    BillingRequestSchema.parse(req);
+    this.db
+      .prepare(
+        `INSERT INTO billing_requests (id, workspace_id, plan, billing_cycle, payment_method, payment_ref, amount_kz, status, notes, decided_by, decided_at, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        req.id,
+        req.workspaceId,
+        req.plan,
+        req.billingCycle,
+        req.paymentMethod,
+        req.paymentRef,
+        req.amountKz,
+        req.status,
+        req.notes ?? null,
+        null,
+        null,
+        req.createdAt,
+        req.updatedAt,
+      );
+    await this.outbox.enqueue("insert", "billing_request", req.id, { id: req.id });
+    return req;
+  }
+
+  async list(workspaceId?: string, status?: BillingRequest["status"]): Promise<BillingRequest[]> {
+    let sql = `SELECT * FROM billing_requests`;
+    const conds: string[] = [];
+    const params: (string | number)[] = [];
+    if (workspaceId) { conds.push(`workspace_id = ?`); params.push(workspaceId); }
+    if (status) { conds.push(`status = ?`); params.push(status); }
+    if (conds.length > 0) sql += ` WHERE ${conds.join(" AND ")}`;
+    sql += ` ORDER BY created_at ASC`;
+    const rows = this.db.prepare(sql).all(...params) as DbRow[];
+    return rows.map((r) => this.toDomain(r));
+  }
+
+  async get(id: string): Promise<BillingRequest | null> {
+    const row = this.db.prepare(`SELECT * FROM billing_requests WHERE id = ?`).get(id) as DbRow | undefined;
+    return row ? this.toDomain(row) : null;
+  }
+
+  async updateStatus(id: string, status: BillingRequest["status"], decidedBy: string | null): Promise<BillingRequest | null> {
+    const existing = await this.get(id);
+    if (!existing) return null;
+    const now = new Date().toISOString();
+    this.db
+      .prepare(`UPDATE billing_requests SET status = ?, decided_by = ?, decided_at = ?, updated_at = ? WHERE id = ?`)
+      .run(status, decidedBy, status === "pending" ? null : now, now, id);
+    await this.outbox.enqueue("update", "billing_request", id, { id, status });
+    return this.get(id);
+  }
+
+  private toDomain(r: DbRow): BillingRequest {
+    return {
+      id: rowGet(r, "id"),
+      workspaceId: rowGet(r, "workspace_id"),
+      plan: rowGet(r, "plan") as BillingRequest["plan"],
+      billingCycle: rowGet(r, "billing_cycle") as BillingRequest["billingCycle"],
+      paymentMethod: rowGet(r, "payment_method") as BillingRequest["paymentMethod"],
+      paymentRef: rowGet(r, "payment_ref"),
+      amountKz: Number(rowGet(r, "amount_kz")),
+      status: rowGet(r, "status") as BillingRequest["status"],
+      notes: r["notes"] ? rowGet(r, "notes") : undefined,
+      decidedBy: r["decided_by"] ? rowGet(r, "decided_by") : null,
+      decidedAt: r["decided_at"] ? rowGet(r, "decided_at") : null,
+      createdAt: rowGet(r, "created_at"),
+      updatedAt: rowGet(r, "updated_at"),
+    };
   }
 }

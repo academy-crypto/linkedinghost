@@ -1,0 +1,43 @@
+import { z } from "zod";
+
+/**
+ * Tipos de plano no mercado angolano (KZ).
+ * FREE → BRONZE → SILVER → GOLD → PLATINUM.
+ */
+export const PlanTierSchema = z.enum(["free", "bronze", "silver", "gold", "platinum"]);
+export type PlanTier = z.infer<typeof PlanTierSchema>;
+
+export const BillingCycleSchema = z.enum(["monthly", "annual"]);
+export type BillingCycle = z.infer<typeof BillingCycleSchema>;
+
+export const PaymentMethodSchema = z.enum(["transferencia", "multicaixa_express", "unitel_money", "referencia"]);
+export type PaymentMethod = z.infer<typeof PaymentMethodSchema>;
+
+export const PaymentStatusSchema = z.enum(["pending", "approved", "rejected"]);
+export type PaymentStatus = z.infer<typeof PaymentStatusSchema>;
+
+/**
+ * Pedido de upgrade/subscrição (Billing).
+ * Criado quando o utilizador solicita um plano pago e escolhe um método de
+ * pagamento. O admin (painel) aprova ou rejeita.
+ */
+export const BillingRequestSchema = z.object({
+  id: z.string().uuid(),
+  workspaceId: z.string().uuid(),
+  plan: PlanTierSchema,
+  billingCycle: BillingCycleSchema.default("monthly"),
+  paymentMethod: PaymentMethodSchema,
+  /** Referência única de pagamento gerada (ex: GP-XXXXXXXX-XXXX). */
+  paymentRef: z.string().min(1).max(60),
+  /** Preço proposto no momento do pedido. */
+  amountKz: z.number().int().nonnegative(),
+  status: PaymentStatusSchema.default("pending"),
+  /** Notas opcionais do utilizador. */
+  notes: z.string().max(2000).optional(),
+  /** Quem decidiu (atualizado no approve/reject). */
+  decidedBy: z.string().uuid().nullable().default(null),
+  decidedAt: z.string().datetime().nullable().default(null),
+  createdAt: z.string().datetime(),
+  updatedAt: z.string().datetime(),
+});
+export type BillingRequest = z.infer<typeof BillingRequestSchema>;

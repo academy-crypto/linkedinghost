@@ -5,6 +5,7 @@ import { deriveDataKey } from "./crypto.js";
 import { applySchema } from "./schema.js";
 import { Outbox } from "./outbox.js";
 import {
+  BillingRequestRepository,
   CalendarRepository,
   ContactRepository,
   ContentRepository,
@@ -31,6 +32,7 @@ export class LocalStore {
   readonly leads: LeadRepository;
   readonly content: ContentRepository;
   readonly engagements: EngagementRepository;
+  readonly billingRequests: BillingRequestRepository;
 
   constructor(
     private db: DatabaseSync,
@@ -46,6 +48,7 @@ export class LocalStore {
     this.leads = new LeadRepository(db, cipherKey, this.outbox);
     this.content = new ContentRepository(db, cipherKey, this.outbox);
     this.engagements = new EngagementRepository(db);
+    this.billingRequests = new BillingRequestRepository(db, this.outbox);
   }
 
   close(): void {
