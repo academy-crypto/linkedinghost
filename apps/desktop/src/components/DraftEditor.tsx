@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { validateWriting, type WritingOutputType, type WritingViolation } from "@ghost/domain";
+import Icon from "./Icon";
+import { AlertTriangle, CheckCircle2 } from "lucide-react";
 
 /**
  * Editor de rascunho com validação de escrita em tempo real (RF-1.3).
@@ -54,20 +56,23 @@ export function DraftEditor({
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between">
-        <label className="block text-sm font-medium">{label}</label>
+        <label className="block text-sm font-medium text-on-surface">{label}</label>
         <span
           role="status"
           aria-live="polite"
-          className={`text-xs ${blockingCount > 0 ? "font-semibold text-red-600" : "text-emerald-600"}`}
+          className={`flex items-center gap-1.5 text-xs ${
+            blockingCount > 0 ? "text-[#e4c56a]" : "text-secondary"
+          }`}
         >
+          <Icon icon={blockingCount > 0 ? AlertTriangle : CheckCircle2} />
           {violations.length === 0
-            ? "✓ Sem violações de escrita"
+            ? "Sem violações de escrita"
             : `${blockingCount} bloqueante(s) · ${violations.length - blockingCount} aviso(s)`}
         </span>
       </div>
 
       <textarea
-        className="w-full rounded border p-2 text-sm whitespace-pre-wrap"
+        className="w-full border border-outline-variant bg-surface p-2 text-sm text-on-surface whitespace-pre-wrap"
         rows={10}
         value={text}
         readOnly={readOnly}
@@ -83,12 +88,20 @@ export function DraftEditor({
           {violations.map((v, i) => (
             <li
               key={`${v.position}-${i}`}
-              className={`rounded px-2 py-1 text-xs ${
-                v.blocking ? "bg-red-50 text-red-800" : "bg-amber-50 text-amber-800"
+              className={`flex items-start gap-2 border-l-[3px] px-2 py-1 text-xs ${
+                v.blocking
+                  ? "border-error bg-surface-container-high text-on-surface-variant"
+                  : "border-secondary bg-surface-container-low text-on-surface-variant"
               }`}
             >
-              <span className="font-medium">{v.blocking ? "⛔" : "⚠️"} {v.message}</span>
-              <span className="ml-2 text-slate-500">“{snippetAround(text, v.position)}”</span>
+              <Icon
+                icon={AlertTriangle}
+                className={`mt-0.5 shrink-0 ${v.blocking ? "text-error" : "text-secondary"}`}
+              />
+              <span className="min-w-0">
+                <span className="font-medium">{v.message}</span>
+                <span className="ml-2 text-on-surface-variant">“{snippetAround(text, v.position)}”</span>
+              </span>
             </li>
           ))}
         </ul>

@@ -1,10 +1,17 @@
 import { useState } from "react";
+import { AlertTriangle, ArrowRight, CheckCircle2, Loader2, Sparkles } from "lucide-react";
 import { useOnboardingStore } from "./stores/onboarding";
 import { useAppStore } from "./lib/appState";
 import { generateFirstDraft } from "@ghost/content-engine";
 import { GateResult } from "./components/GateResult";
 import { SourceBadge } from "./components/SourceBadge";
+import Icon from "./components/Icon";
 import type { ContentItem, ContentGateResult, PersonaType, Profile, StoryCategory } from "@ghost/domain";
+
+const FIELD_CLASS =
+  "w-full border-0 border-b border-outline-variant bg-transparent pb-2 text-on-surface placeholder:text-on-surface-variant/50 focus:border-primary focus:outline-none";
+const LABEL_CLASS =
+  "mb-2 block font-mono text-xs uppercase tracking-widest text-on-surface-variant";
 
 export default function OnboardingPage() {
   const onboarding = useOnboardingStore();
@@ -101,19 +108,32 @@ export default function OnboardingPage() {
 
   if (draft) {
     return (
-      <div className="space-y-4">
-        <h2 className="text-xl font-bold">Primeiro rascunho gerado ✓</h2>
-        <p className="text-sm text-slate-500" role="status" aria-live="polite">Gate: {draft.gate.status.toUpperCase()} — {draft.gate.failedReasons.length === 0 ? "passou em todos os checks" : `${draft.gate.failedReasons.length} falha(s)`}</p>
+      <div className="mx-auto max-w-lg space-y-4">
+        <div className="flex items-center gap-3">
+          <Icon icon={CheckCircle2} size={22} className="text-primary" />
+          <h2 className="font-serif text-xl font-bold text-on-surface">
+            Primeiro rascunho gerado
+          </h2>
+        </div>
+        <p className="text-sm text-on-surface-variant" role="status" aria-live="polite">
+          Gate: {draft.gate.status.toUpperCase()} —{" "}
+          {draft.gate.failedReasons.length === 0
+            ? "passou em todos os checks"
+            : `${draft.gate.failedReasons.length} falha(s)`}
+        </p>
         <div className="flex items-center gap-2">
           <SourceBadge source={draft.item.source} />
         </div>
-        <div className="rounded border bg-white p-4 text-sm whitespace-pre-wrap">{draft.item.body}</div>
+        <div className="border border-outline-variant bg-surface-container p-4 text-sm whitespace-pre-wrap">
+          {draft.item.body}
+        </div>
         <GateResult gate={draft.gate} />
         <button
           onClick={() => useAppStore.getState().setPage("dashboard")}
-          className="rounded bg-slate-800 px-4 py-2 text-sm text-white hover:bg-slate-700"
+          className="flex items-center gap-2 bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
         >
           Ir para o dashboard
+          <Icon icon={ArrowRight} size={16} />
         </button>
       </div>
     );
@@ -121,10 +141,24 @@ export default function OnboardingPage() {
 
   return (
     <div className="mx-auto max-w-lg space-y-6">
-      <h1 className="text-2xl font-bold">Bem-vindo ao Ghost Profile</h1>
-      <p className="text-sm text-slate-500">Em três passos vais ter o teu primeiro rascunho pronto.</p>
+      <header>
+        <h1 className="font-serif text-3xl font-bold tracking-tight text-on-surface">
+          Bem-vindo ao Ghost Profile
+        </h1>
+        <p className="mt-2 text-sm text-on-surface-variant">
+          Em três passos vais ter o teu primeiro rascunho pronto.
+        </p>
+      </header>
 
-      {error && <div className="rounded border border-red-300 bg-red-50 p-3 text-sm text-red-900" role="alert">{error}</div>}
+      {error && (
+        <div
+          role="alert"
+          className="flex items-start gap-2 border-l-[3px] border-error bg-surface-container-high px-3 py-3 text-sm text-on-surface-variant"
+        >
+          <Icon icon={AlertTriangle} size={16} className="mt-0.5 shrink-0 text-error" />
+          <span>{error}</span>
+        </div>
+      )}
 
       {/* Passo 1: Conta */}
       {onboarding.step === "conta" && (
@@ -142,11 +176,11 @@ export default function OnboardingPage() {
               : undefined
           }
         >
-          <label className="block text-sm font-medium">Nome da conta</label>
-          <input className="w-full rounded border p-2 text-sm" value={onboarding.name} onChange={(e) => useOnboardingStore.setState({ name: e.target.value })} placeholder="Ex: A minha marca" />
+          <label className={LABEL_CLASS}>Nome da conta</label>
+          <input className={FIELD_CLASS} value={onboarding.name} onChange={(e) => useOnboardingStore.setState({ name: e.target.value })} placeholder="Ex: A minha marca" />
 
-          <label className="mt-3 block text-sm font-medium">Persona</label>
-          <select className="w-full rounded border p-2 text-sm" value={onboarding.persona} onChange={(e) => useOnboardingStore.setState({ persona: e.target.value as PersonaType })}>
+          <label className={LABEL_CLASS}>Persona</label>
+          <select className={FIELD_CLASS} value={onboarding.persona} onChange={(e) => useOnboardingStore.setState({ persona: e.target.value as PersonaType })}>
             <option value="P1">P1 — Início de carreira</option>
             <option value="P2">P2 — Gestor de nível médio</option>
             <option value="P3">P3 — Diretor / especialista</option>
@@ -154,23 +188,23 @@ export default function OnboardingPage() {
             <option value="P5">P5 — Porta-voz institucional</option>
           </select>
 
-          <label className="mt-3 block text-sm font-medium">Objetivos (público-alvo)</label>
-          <textarea className="w-full rounded border p-2 text-sm" value={onboarding.goals} onChange={(e) => useOnboardingStore.setState({ goals: e.target.value })} rows={2} placeholder="Ex: Gestores de equipa em scale-ups" />
+          <label className={LABEL_CLASS}>Objetivos (público-alvo)</label>
+          <textarea className={FIELD_CLASS} value={onboarding.goals} onChange={(e) => useOnboardingStore.setState({ goals: e.target.value })} rows={2} placeholder="Ex: Gestores de equipa em scale-ups" />
 
-          <label className="mt-3 block text-sm font-medium">SSI autorreportado (0–100, opcional)</label>
+          <label className={LABEL_CLASS}>SSI autorreportado (0–100, opcional)</label>
           <input
             type="number"
             min={0}
             max={100}
-            className="w-full rounded border p-2 text-sm"
+            className={FIELD_CLASS}
             value={onboarding.ssi}
             onChange={(e) => useOnboardingStore.setState({ ssi: e.target.value })}
             placeholder="Ex: 45 — cola o valor do teu próprio LinkedIn"
             aria-label="SSI autorreportado (0 a 100)"
           />
 
-          <label className="mt-3 block text-sm font-medium">Tom de voz</label>
-          <input className="w-full rounded border p-2 text-sm" value={onboarding.tone} onChange={(e) => useOnboardingStore.setState({ tone: e.target.value })} placeholder="Ex: prático e direto" />
+          <label className={LABEL_CLASS}>Tom de voz</label>
+          <input className={FIELD_CLASS} value={onboarding.tone} onChange={(e) => useOnboardingStore.setState({ tone: e.target.value })} placeholder="Ex: prático e direto" />
         </StepForm>
       )}
 
@@ -186,11 +220,11 @@ export default function OnboardingPage() {
           disabled={!onboarding.redactionForbidden.trim()}
           disabledHint={!onboarding.redactionForbidden.trim() ? "Indica o termo proibido para continuares (o substituto é opcional)." : undefined}
         >
-          <label className="block text-sm font-medium">Termo proibido</label>
-          <input className="w-full rounded border p-2 text-sm" value={onboarding.redactionForbidden} onChange={(e) => useOnboardingStore.setState({ redactionForbidden: e.target.value })} placeholder="Ex: nome do cliente X" />
+          <label className={LABEL_CLASS}>Termo proibido</label>
+          <input className={FIELD_CLASS} value={onboarding.redactionForbidden} onChange={(e) => useOnboardingStore.setState({ redactionForbidden: e.target.value })} placeholder="Ex: nome do cliente X" />
 
-          <label className="mt-3 block text-sm font-medium">Substituto</label>
-          <input className="w-full rounded border p-2 text-sm" value={onboarding.redactionSubstitute} onChange={(e) => useOnboardingStore.setState({ redactionSubstitute: e.target.value })} placeholder="Ex: um cliente do setor" />
+          <label className={LABEL_CLASS}>Substituto</label>
+          <input className={FIELD_CLASS} value={onboarding.redactionSubstitute} onChange={(e) => useOnboardingStore.setState({ redactionSubstitute: e.target.value })} placeholder="Ex: um cliente do setor" />
         </StepForm>
       )}
 
@@ -206,20 +240,20 @@ export default function OnboardingPage() {
           disabled={false}
           showGenerate
         >
-          <label className="block text-sm font-medium">Título (o tema)</label>
-          <input className="w-full rounded border p-2 text-sm" value={onboarding.storyTitle} onChange={(e) => onboarding.setStory({ storyTitle: e.target.value })} placeholder="Ex: Como reduzimos o onboarding" />
+          <label className={LABEL_CLASS}>Título (o tema)</label>
+          <input className={FIELD_CLASS} value={onboarding.storyTitle} onChange={(e) => onboarding.setStory({ storyTitle: e.target.value })} placeholder="Ex: Como reduzimos o onboarding" />
 
-          <label className="mt-3 block text-sm font-medium">Contexto (situação)</label>
-          <textarea className="w-full rounded border p-2 text-sm" value={onboarding.storyContext} onChange={(e) => onboarding.setStory({ storyContext: e.target.value })} rows={2} placeholder="O que estava a acontecer antes?" />
+          <label className={LABEL_CLASS}>Contexto (situação)</label>
+          <textarea className={FIELD_CLASS} value={onboarding.storyContext} onChange={(e) => onboarding.setStory({ storyContext: e.target.value })} rows={2} placeholder="O que estava a acontecer antes?" />
 
-          <label className="mt-3 block text-sm font-medium">Facto (o que aconteceu)</label>
-          <textarea className="w-full rounded border p-2 text-sm" value={onboarding.storyFact} onChange={(e) => onboarding.setStory({ storyFact: e.target.value })} rows={2} placeholder="Qual foi o resultado ou ação?" />
+          <label className={LABEL_CLASS}>Facto (o que aconteceu)</label>
+          <textarea className={FIELD_CLASS} value={onboarding.storyFact} onChange={(e) => onboarding.setStory({ storyFact: e.target.value })} rows={2} placeholder="Qual foi o resultado ou ação?" />
 
-          <label className="mt-3 block text-sm font-medium">Número (opcional, ex: +32%)</label>
-          <input className="w-full rounded border p-2 text-sm" value={onboarding.storyNumber} onChange={(e) => onboarding.setStory({ storyNumber: e.target.value })} placeholder="Ex: +40% de retenção" />
+          <label className={LABEL_CLASS}>Número (opcional, ex: +32%)</label>
+          <input className={FIELD_CLASS} value={onboarding.storyNumber} onChange={(e) => onboarding.setStory({ storyNumber: e.target.value })} placeholder="Ex: +40% de retenção" />
 
-          <label className="mt-3 block text-sm font-medium">Categoria</label>
-          <select className="w-full rounded border p-2 text-sm" value={onboarding.storyCategory} onChange={(e) => onboarding.setStory({ storyCategory: e.target.value as StoryCategory })}>
+          <label className={LABEL_CLASS}>Categoria</label>
+          <select className={FIELD_CLASS} value={onboarding.storyCategory} onChange={(e) => onboarding.setStory({ storyCategory: e.target.value as StoryCategory })}>
             <option value="learning">Aprendizagem</option>
             <option value="win">Resultado / Win</option>
             <option value="decision">Decisão</option>
@@ -235,7 +269,7 @@ export default function OnboardingPage() {
       {onboarding.step === "historia" && (
         <>
           {!onboarding.canGenerate && (
-            <p className="text-xs text-amber-700" role="status">
+            <p className="flex items-center gap-2 text-xs text-[#e4c56a]" role="status">
               Preenche o título, o contexto e o facto da história para gerares o rascunho.
             </p>
           )}
@@ -243,9 +277,19 @@ export default function OnboardingPage() {
             <button
               onClick={handleGenerate}
               disabled={generating}
-              className="w-full rounded bg-emerald-600 px-4 py-3 text-sm font-bold text-white hover:bg-emerald-500 disabled:opacity-50"
+              className="flex w-full items-center justify-center gap-2 bg-primary px-4 py-3 font-mono text-xs uppercase tracking-widest text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50"
             >
-              {generating ? "A gerar..." : "Gerar primeiro rascunho"}
+              {generating ? (
+                <>
+                  <Icon icon={Loader2} size={16} className="animate-spin" />
+                  <span>A gerar...</span>
+                </>
+              ) : (
+                <>
+                  <span>Gerar primeiro rascunho</span>
+                  <Icon icon={Sparkles} size={16} />
+                </>
+              )}
             </button>
           )}
         </>
@@ -270,20 +314,21 @@ function StepForm({
   disabledHint?: string;
 }) {
   return (
-    <div className="rounded-lg border bg-white p-4 shadow-sm">
-      <h2 className="mb-4 text-lg font-semibold">{title}</h2>
-      <div className="space-y-2">{children}</div>
+    <div className="border border-outline-variant bg-surface-container p-6">
+      <h2 className="mb-4 font-serif text-lg font-semibold text-on-surface">{title}</h2>
+      <div className="space-y-5">{children}</div>
       {!showGenerate && (
         <>
           <button
             onClick={onSubmit}
             disabled={disabled}
-            className="mt-4 rounded bg-slate-700 px-4 py-2 text-sm text-white hover:bg-slate-600 disabled:opacity-50"
+            className="mt-6 flex items-center gap-2 bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50"
           >
             Continuar
+            <Icon icon={ArrowRight} size={16} />
           </button>
           {disabled && disabledHint && (
-            <p className="mt-2 text-xs text-amber-700" role="status">
+            <p className="mt-3 text-xs text-[#e4c56a]" role="status">
               {disabledHint}
             </p>
           )}

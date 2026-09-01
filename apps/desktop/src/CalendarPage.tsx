@@ -4,6 +4,8 @@ import { suggestCalendarTopics, generateFirstDraft } from "@ghost/content-engine
 import { generateDraftWithAI } from "./lib/generateAi";
 import { GateResult } from "./components/GateResult";
 import { Card, CardHeader, Button, EmptyState, LoadingState, PageHeader } from "./components/ui";
+import Icon from "./components/Icon";
+import { CalendarDays, Sparkles } from "lucide-react";
 import type { StoryBankItem, CalendarEntry, ContentItem, ContentGateResult } from "@ghost/domain";
 
 export default function CalendarPage() {
@@ -12,6 +14,7 @@ export default function CalendarPage() {
   const [entries, setEntries] = useState<CalendarEntry[]>([]);
   const [suggestions, setSuggestions] = useState<{ topic: string; storyId: string | null }[]>([]);
   const [generated, setGenerated] = useState<{ item: ContentItem; gate: ContentGateResult } | null>(null);
+  const [contentIndex, setContentIndex] = useState<Record<string, ContentItem>>({});
   const [loading, setLoading] = useState(false);
   const [loadingSuggestions, setLoadingSuggestions] = useState(true);
   const [useAI, setUseAI] = useState(false);
@@ -29,6 +32,9 @@ export default function CalendarPage() {
     if (!ws) return;
     setLoadingSuggestions(true);
     appState.store.listCalendarWeek(ws.id, weekKey).then(setEntries);
+    appState.store.listContent(ws.id).then((items) => {
+      setContentIndex(Object.fromEntries(items.map((i) => [i.id, i])));
+    }).catch(() => undefined);
     appState.store.listStories(ws.id).then((stories) => {
       appState.store.getKeywordProfile(ws.id).then((kw) => {
         if (!kw) {
@@ -83,6 +89,7 @@ export default function CalendarPage() {
           publishError: null,
         });
         setEntries((prev) => [...prev, entry]);
+        setContentIndex((prev) => ({ ...prev, [saved.item.id]: saved.item }));
       }
     } catch (e) {
       setGenerated(null);
@@ -140,19 +147,25 @@ export default function CalendarPage() {
       <PageHeader title="Calendário editorial" subtitle={`Semana de ${weekKey}`} />
 
       {/* Toggle IA / offline */}
-      <label className="flex items-center gap-2 text-sm">
+      <label className="flex items-center gap-2 text-sm text-on-surface">
         <input
           type="checkbox"
           checked={useAI}
           onChange={(e) => setUseAI(e.target.checked)}
           aria-label="Usar IA na geração de rascunhos"
-          className="rounded"
         />
-        <span className="text-slate-600">Gerar com IA (AiGateway, requere quota)</span>
-        <span className="text-xs text-slate-400">(sem IA usa o motor offline determinístico)</span>
+        <span>Gerar com IA (AiGateway, requere quota)</span>
+        <span className="text-xs text-on-surface-variant">(sem IA usa o motor offline determinístico)</span>
       </label>
 
-      {error && <p className="rounded border border-red-300 bg-red-50 p-2 text-xs text-red-800" role="alert">{error}</p>}
+      {error && (
+        <p
+          className="border-l-[3px] border-error bg-surface-container-high p-2 text-xs text-on-surface-variant"
+          role="alert"
+        >
+          {error}
+        </p>
+      )}
 
       {/* Sugestões */}
       <Card>
@@ -160,12 +173,12 @@ export default function CalendarPage() {
         {loadingSuggestions ? (
           <LoadingState message="A gerar sugestões..." />
         ) : suggestions.length === 0 ? (
-          <EmptyState message="Sem sugestões — adiciona keywords e histórias primeiro." icon="📅" />
+          <EmptyState message="Sem sugestões — adiciona keywords e histórias primeiro." icon={<Icon icon={Sparkles} />} />
         ) : (
           <div className="space-y-2">
             {suggestions.map((s, i) => (
-              <div key={i} className="flex items-center justify-between rounded border p-3 text-sm">
-                <span className="text-slate-700">{s.topic}</span>
+              <div key={i} className="flex items-center justify-between border border-outline-variant bg-surface p-3 text-sm">
+                <span className="text-on-surface">{s.topic}</span>
                 <Button
                   variant="primary"
                   onClick={() => void handleGenerate(s.topic, s.storyId)}
@@ -185,7 +198,7 @@ export default function CalendarPage() {
       {generated && (
         <Card>
           <CardHeader>Conteúdo gerado</CardHeader>
-          <div className="mb-2 whitespace-pre-wrap rounded bg-slate-50 p-3 text-sm">{generated.item.body}</div>
+          <div className="mb-2 whitespace-pre-wrap border border-outline-variant bg-surface p-3 text-sm text-on-surface">{generated.item.body}</div>
           <GateResult gate={generated.gate} />
         </Card>
       )}
@@ -194,11 +207,17 @@ export default function CalendarPage() {
       <Card>
         <CardHeader>Entradas da semana ({entries.length})</CardHeader>
         {entries.length === 0 ? (
-          <EmptyState message="Nenhuma entrada ainda. Gera conteúdo acima." icon="📭" />
+          <EmptyState message="Nenhuma entrada ainda. Gera conteúdo acima." icon={<Icon icon={CalendarDays} />} />
         ) : (
           <ul className="divide-y">
             {entries.map((e) => (
-              <EntryRow key={e.id} entry={e} onSchedule={handleSchedule} onPublish={handlePublishNow} />
+              <EntryRow
+                key={e.id}
+                entry={e}
+                contentItem={e.contentItemId ? contentIndex[e.contentItemId] : undefined}
+                onSchedule={handleSchedule}
+                onPublish={handlePublishNow}
+              />
             ))}
           </ul>
         )}
@@ -207,19 +226,28 @@ export default function CalendarPage() {
   );
 }
 
-const STATUS_LABELS: Record<CalendarEntry["status"], string> = {
-  draft: "Rascunho",
-  scheduled: "Agendado",
-  published: "Publicado",
-  skipped: "Ignorado",
-};
+/** Deriva o estado do gate de uma entrada a partir do ContentItem ligado (RF-03). */
+function gateStatusFor(entry: CalendarEntry, item?: ContentItem): { label: string; className: string } {
+  if (item && ["ready", "approved", "scheduled", "published"].includes(item.status)) {
+    return { label: "Gate aprovado", className: "bg-secondary px-2 py-0.5 text-secondary-foreground" };
+  }
+  if (item && item.status === "rejected") {
+    return { label: "Gate reprovado", className: "bg-[#3a2f0a] px-2 py-0.5 text-[#e4c56a]" };
+  }
+  if (entry.status === "published" || entry.status === "scheduled") {
+    return { label: "Gate aprovado", className: "bg-secondary px-2 py-0.5 text-secondary-foreground" };
+  }
+  return { label: "Sem gate", className: "bg-surface-variant px-2 py-0.5 text-on-surface-variant" };
+}
 
 function EntryRow({
   entry,
+  contentItem,
   onSchedule,
   onPublish,
 }: {
   entry: CalendarEntry;
+  contentItem?: ContentItem;
   onSchedule: (id: string, scheduledFor: string) => Promise<void>;
   onPublish: (id: string) => Promise<void>;
 }) {
@@ -235,29 +263,37 @@ function EntryRow({
     }
   };
 
-  const badgeClass =
-    entry.status === "published"
-      ? "bg-emerald-100 text-emerald-800"
-      : entry.status === "scheduled"
-        ? entry.publishError
-          ? "bg-red-100 text-red-800"
-          : "bg-amber-100 text-amber-800"
-        : "bg-slate-100 text-slate-600";
+  const hook = contentItem?.body.split("\n").find((l) => l.trim()) ?? "";
+  const gate = gateStatusFor(entry, contentItem);
 
   return (
     <li className="py-3 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-slate-700">{entry.topic ?? "Sem tema"}</span>
-            <span className={`rounded px-2 py-0.5 text-xs ${badgeClass}`}>{STATUS_LABELS[entry.status]}</span>
+            <span className="font-mono text-xs uppercase tracking-widest text-on-surface-variant">
+              {new Date(entry.scheduledFor).toLocaleDateString("pt-PT", { weekday: "short", day: "2-digit", month: "short" })}
+            </span>
+            <span className="text-on-surface">{entry.topic ?? "Sem tema"}</span>
+            <span className={`font-mono text-xs uppercase tracking-widest ${gate.className}`}>{gate.label}</span>
           </div>
-          <div className="mt-1 text-xs text-slate-400">
+          {hook && (
+            <p className="mt-1 text-xs text-on-surface-variant">
+              Hook: {hook.slice(0, 90)}
+              {hook.length > 90 ? "…" : ""}
+            </p>
+          )}
+          <div className="mt-1 font-mono text-xs text-on-surface-variant">
             Alvo: {new Date(entry.scheduledFor).toLocaleString("pt-PT")}
             {entry.publishedAt && <> · publicado: {new Date(entry.publishedAt).toLocaleString("pt-PT")}</>}
           </div>
           {entry.publishError && (
-            <div className="mt-1 text-xs text-red-600" role="alert">{entry.publishError}</div>
+            <div
+              className="mt-1 border-l-[3px] border-error bg-surface-container-high px-2 py-1 text-xs text-on-surface-variant"
+              role="alert"
+            >
+              {entry.publishError}
+            </div>
           )}
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">
@@ -269,7 +305,7 @@ function EntryRow({
                 onChange={(e) => setDateTime(e.target.value)}
                 aria-label="Data e hora de agendamento"
                 data-testid={`schedule-datetime-${entry.id}`}
-                className="rounded border px-2 py-1 text-xs"
+                className="border border-outline-variant bg-surface px-2 py-1 text-xs text-on-surface"
               />
               <Button variant="primary" size="sm" onClick={() => void submit()} disabled={busy || !dateTime}>
                 {busy ? "A agendar..." : "Agendar"}

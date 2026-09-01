@@ -11,7 +11,7 @@ import {
 } from "./lib/generateArchitect";
 
 /**
- * The Architect — otimização de perfil LinkedIn (adaptado de sindicate_Linkedin).
+ * The Architect — otimização de perfil LinkedIn.
  * Geradores dedicados: headline (3 variantes), secção About e hashtags,
  * todos via AiGateway (quota + AiRun + prompts versionados).
  */
@@ -19,6 +19,7 @@ import {
 export default function ArchitectPage() {
   const appState = useAppStore();
   const ws = appState.workspace;
+  const audit = appState.audit;
 
   // Headline
   const [niche, setNiche] = useState("");
@@ -108,15 +109,62 @@ export default function ArchitectPage() {
           <StatusBadge
             status="ai"
             label="IA-powered"
-            colorMap={{ ai: "bg-brand text-white" }}
+            colorMap={{ ai: "bg-primary text-primary-foreground" }}
           />
         }
       />
 
       {error && (
-        <p className="rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">
+        <p
+          className="border-l-[3px] border-error bg-surface-container-high px-3 py-2 text-sm text-on-surface-variant"
+          role="alert"
+        >
           {error}
         </p>
+      )}
+
+      {audit && (
+        <Card>
+          <CardHeader>Auditoria da estratégia</CardHeader>
+          <div className="mb-2 flex items-center gap-3">
+            <div className="font-mono text-3xl font-bold text-primary">{audit.completenessScore}</div>
+            <div className="text-sm text-on-surface-variant">/ 100</div>
+          </div>
+          {audit.weaknesses.length > 0 && (
+            <div className="mb-2">
+              <span className="font-mono text-xs uppercase tracking-widest text-[#e4c56a]">Lacunas</span>
+              <ul className="mt-1 list-inside list-disc text-xs text-on-surface-variant">
+                {audit.weaknesses.map((w) => (
+                  <li key={w}>{w}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {audit.recommendations.length > 0 && (
+            <div className="mb-2">
+              <span className="font-mono text-xs uppercase tracking-widest text-on-surface-variant">
+                Recomendações
+              </span>
+              <ul className="mt-1 list-inside list-disc text-xs text-on-surface-variant">
+                {audit.recommendations.map((r) => (
+                  <li key={r}>{r}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {audit.opportunities.length > 0 && (
+            <div>
+              <span className="font-mono text-xs uppercase tracking-widest text-on-surface-variant">
+                Oportunidades
+              </span>
+              <ul className="mt-1 list-inside list-disc text-xs text-on-surface-variant">
+                {audit.opportunities.map((o) => (
+                  <li key={o}>{o}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </Card>
       )}
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
@@ -130,7 +178,7 @@ export default function ArchitectPage() {
               placeholder="Nicho / área de atuação (ex: Growth Marketing para SaaS)"
               aria-label="Nicho do headline"
               data-testid="architect-niche"
-              className="w-full rounded border px-3 py-1.5 text-sm"
+              className="w-full border border-outline-variant bg-surface px-3 py-1.5 text-sm text-on-surface placeholder:text-on-surface-variant/50"
             />
             <input
               value={result}
@@ -138,7 +186,7 @@ export default function ArchitectPage() {
               placeholder="Resultado que entregas (ex: Dobrar MRR em 6 meses)"
               aria-label="Resultado do headline"
               data-testid="architect-result"
-              className="w-full rounded border px-3 py-1.5 text-sm"
+              className="w-full border border-outline-variant bg-surface px-3 py-1.5 text-sm text-on-surface placeholder:text-on-surface-variant/50"
             />
             <Button onClick={() => void generateHeadline()} disabled={generatingHeadline || !niche.trim() || !result.trim()} data-testid="architect-gen-headline">
               {generatingHeadline ? "A gerar..." : "Gerar 3 headlines"}
@@ -146,8 +194,8 @@ export default function ArchitectPage() {
             {headlines.length > 0 && (
               <ul className="space-y-2 pt-2" data-testid="architect-headlines">
                 {headlines.map((h, i) => (
-                  <li key={i} className="flex items-center justify-between gap-2 rounded border bg-slate-50 p-2 text-sm">
-                    <span className="flex-1">{h}</span>
+                  <li key={i} className="flex items-center justify-between gap-2 border border-outline-variant bg-surface p-2 text-sm">
+                    <span className="flex-1 text-on-surface">{h}</span>
                     <Button variant="ghost" onClick={() => copy(h)} aria-label={`Copiar headline ${i + 1}`}>
                       Copiar
                     </Button>
@@ -169,7 +217,7 @@ export default function ArchitectPage() {
               aria-label="Problema do about"
               data-testid="architect-problem"
               rows={3}
-              className="w-full rounded border px-3 py-1.5 text-sm"
+              className="w-full border border-outline-variant bg-surface px-3 py-1.5 text-sm text-on-surface placeholder:text-on-surface-variant/50"
             />
             <textarea
               value={solution}
@@ -178,14 +226,14 @@ export default function ArchitectPage() {
               aria-label="Solução do about"
               data-testid="architect-solution"
               rows={3}
-              className="w-full rounded border px-3 py-1.5 text-sm"
+              className="w-full border border-outline-variant bg-surface px-3 py-1.5 text-sm text-on-surface placeholder:text-on-surface-variant/50"
             />
             <Button onClick={() => void generateAbout()} disabled={generatingAbout || !problem.trim() || !solution.trim()} data-testid="architect-gen-about">
               {generatingAbout ? "A gerar..." : "Gerar secção About"}
             </Button>
             {about && (
-              <div className="rounded border bg-slate-50 p-3" data-testid="architect-about">
-                <p className="mb-2 whitespace-pre-wrap text-sm">{about}</p>
+              <div className="border border-outline-variant bg-surface p-3" data-testid="architect-about">
+                <p className="mb-2 whitespace-pre-wrap text-sm text-on-surface">{about}</p>
                 <Button variant="ghost" onClick={() => copy(about)}>
                   Copiar
                 </Button>
@@ -204,7 +252,7 @@ export default function ArchitectPage() {
               placeholder="Tema do post (ex: Automação de marketing B2B)"
               aria-label="Tema das hashtags"
               data-testid="architect-topic"
-              className="w-full rounded border px-3 py-1.5 text-sm"
+              className="w-full border border-outline-variant bg-surface px-3 py-1.5 text-sm text-on-surface placeholder:text-on-surface-variant/50"
             />
             <input
               value={niche}
@@ -212,7 +260,7 @@ export default function ArchitectPage() {
               placeholder="Nicho (opcional, ex: Marketing B2B)"
               aria-label="Nicho das hashtags"
               data-testid="architect-hashtag-niche"
-              className="w-full rounded border px-3 py-1.5 text-sm"
+              className="w-full border border-outline-variant bg-surface px-3 py-1.5 text-sm text-on-surface placeholder:text-on-surface-variant/50"
             />
           </div>
           <Button onClick={() => void generateHashtags()} disabled={generatingHashtags || !topic.trim()} className="mt-3" data-testid="architect-gen-hashtags">
@@ -221,7 +269,7 @@ export default function ArchitectPage() {
           {hashtags.length > 0 && (
             <div className="mt-3 flex flex-wrap gap-2" data-testid="architect-hashtags">
               {hashtags.map((h, i) => (
-                <span key={i} className="rounded bg-sky-100 px-2 py-1 text-sm text-sky-800">
+                <span key={i} className="bg-surface-variant px-2 py-1 text-sm text-on-surface-variant">
                   {h}
                 </span>
               ))}

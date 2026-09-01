@@ -2,6 +2,8 @@ import { useState } from "react";
 import { Button, Card } from "./ui";
 import { publishToLinkedIn } from "../lib/publishService";
 import type { ContentItem } from "@ghost/domain";
+import Icon from "./Icon";
+import { AlertTriangle, CheckCircle2, Send } from "lucide-react";
 
 /**
  * Diálogo de confirmação de publicação (RF-05 / T6.4.2).
@@ -27,7 +29,7 @@ export function PublishDialog({
 }) {
   const [confirmed, setConfirmed] = useState(false);
   const [publishing, setPublishing] = useState(false);
-  const [result, setResult] = useState<string | null>(null);
+  const [result, setResult] = useState<{ kind: "success" | "demo"; message: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const demo = !token;
@@ -40,12 +42,19 @@ export function PublishDialog({
       if (res.success && res.demo) {
         // Demo: simula localmente para permitir testar o fluxo (v0.3).
         onPublished(item.id);
-        setResult("🧪 Publicado em modo de demonstração (simulado localmente — nada enviado à API). O post ficou marcado como publicado para testares o fluxo.");
+        setResult({
+          kind: "demo",
+          message:
+            "Publicado em modo de demonstração (simulado localmente — nada enviado à API). O post ficou marcado como publicado para testares o fluxo.",
+        });
       } else if (res.success) {
-        setResult("✅ Publicado no LinkedIn com sucesso!");
+        setResult({ kind: "success", message: "Publicado no LinkedIn com sucesso!" });
         onPublished(res.id!);
       } else if (res.demo) {
-        setResult("🧪 Modo de demonstração: nada foi publicado. Liga o LinkedIn (OAuth) para publicar de verdade.");
+        setResult({
+          kind: "demo",
+          message: "Modo de demonstração: nada foi publicado. Liga o LinkedIn (OAuth) para publicar de verdade.",
+        });
       } else {
         setError(res.error ?? "Erro ao publicar");
       }
@@ -67,23 +76,29 @@ export function PublishDialog({
       }}
     >
       <Card className="mx-4 w-full max-w-lg">
-        <h2 className="mb-2 text-lg font-semibold">Publicar no LinkedIn</h2>
+        <h2 className="mb-2 font-serif text-lg font-semibold text-on-surface">Publicar no LinkedIn</h2>
 
         {/* Pré-visualização do conteúdo */}
-        <div className="mb-3 rounded border bg-slate-50 p-3 text-sm whitespace-pre-wrap">
+        <div className="mb-3 border border-outline-variant bg-surface p-3 text-sm text-on-surface whitespace-pre-wrap">
           {item.body}
         </div>
 
         {demo && (
-          <p className="mb-3 rounded border border-amber-200 bg-amber-50 p-2 text-xs text-amber-800" role="status">
-            ⚠️ LinkedIn não ligado. A publicação será simulada em modo de demonstração — nada é enviado.
-            <br />
-            Liga a conta LinkedIn (OAuth) para publicar de verdade.
+          <p
+            className="mb-3 flex items-start gap-2 border-l-4 border-tertiary bg-surface-container p-2 text-xs text-on-surface"
+            role="status"
+          >
+            <Icon icon={AlertTriangle} className="mt-0.5 shrink-0 text-tertiary" />
+            <span>
+              LinkedIn não ligado. A publicação será simulada em modo de demonstração — nada é enviado.
+              <br />
+              Liga a conta LinkedIn (OAuth) para publicar de verdade.
+            </span>
           </p>
         )}
 
         {/* Confirmação explícita (RF-05) */}
-        <label className="mb-3 flex items-start gap-2 text-sm">
+        <label className="mb-3 flex items-start gap-2 text-sm text-on-surface">
           <input
             type="checkbox"
             checked={confirmed}
@@ -98,14 +113,27 @@ export function PublishDialog({
         </label>
 
         {error && (
-          <p className="mb-3 rounded border border-red-300 bg-red-50 p-2 text-xs text-red-800" role="alert">
+          <p
+            className="mb-3 border-l-[3px] border-error bg-surface-container-high p-2 text-xs text-on-surface-variant"
+            role="alert"
+          >
             {error}
           </p>
         )}
 
         {result && (
-          <p className="mb-3 text-sm text-emerald-700" role="status" aria-live="polite">
-            {result}
+          <p
+            className={`mb-3 flex items-start gap-2 text-sm ${
+              result.kind === "success" ? "text-secondary" : "text-[#e4c56a]"
+            }`}
+            role="status"
+            aria-live="polite"
+          >
+            <Icon
+              icon={result.kind === "success" ? CheckCircle2 : AlertTriangle}
+              className="mt-0.5 shrink-0"
+            />
+            <span>{result.message}</span>
           </p>
         )}
 
@@ -120,6 +148,7 @@ export function PublishDialog({
               disabled={!confirmed || publishing}
               aria-label={demo ? "Publicar em modo de demonstração" : "Publicar no LinkedIn"}
             >
+              <Icon icon={Send} className="mr-1.5" />
               {publishing ? "A publicar..." : demo ? "Publicar (demo)" : "Publicar"}
             </Button>
           )}
