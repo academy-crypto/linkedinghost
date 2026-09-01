@@ -32,6 +32,9 @@ importers:
       '@ghost/ai-gateway':
         specifier: workspace:*
         version: link:../../packages/ai-gateway
+      '@ghost/analytics':
+        specifier: workspace:*
+        version: link:../../packages/analytics
       '@ghost/concierge':
         specifier: workspace:*
         version: link:../../packages/concierge
@@ -107,6 +110,28 @@ importers:
         version: 3.2.7(@types/node@22.20.1)(jiti@1.21.7)(supports-color@7.2.0)
 
   packages/ai-gateway:
+    dependencies:
+      '@ghost/domain':
+        specifier: workspace:*
+        version: link:../domain
+    devDependencies:
+      '@types/node':
+        specifier: ^22.10.0
+        version: 22.20.1
+      rimraf:
+        specifier: ^6.0.1
+        version: 6.1.3
+      tsup:
+        specifier: ^8.3.5
+        version: 8.5.1(jiti@1.21.7)(postcss@8.5.26)(supports-color@7.2.0)(typescript@5.9.3)
+      typescript:
+        specifier: ^5.7.2
+        version: 5.9.3
+      vitest:
+        specifier: ^3.0.0
+        version: 3.2.7(@types/node@22.20.1)(jiti@1.21.7)(supports-color@7.2.0)
+
+  packages/analytics:
     dependencies:
       '@ghost/domain':
         specifier: workspace:*

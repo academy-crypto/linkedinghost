@@ -23,6 +23,7 @@ import type {
 } from "@ghost/domain";
 import { getPersonaPreset, computeMaturity, MATURITY_VERSION, type MaturityInput } from "@ghost/domain";
 import { auditProfile, type GeneratedDraft } from "@ghost/content-engine";
+import { computeWorkspaceAnalytics, type WorkspaceAnalytics } from "@ghost/analytics";
 
 /**
  * Interface do armazenamento usada pela UI.
@@ -121,6 +122,9 @@ export interface AppStore {
   updateLead(id: string, patch: { status?: Lead["status"]; tier?: Lead["tier"]; notes?: string }): Promise<Lead | null>;
   removeLead(id: string): Promise<void>;
   leadStats(workspaceId: string): { total: number; byStatus: Record<Lead["status"], number>; conversionRate: number };
+
+  // Analytics (offline, local-first) — agregações determinísticas dos dados locais
+  getAnalytics(workspaceId: string, days?: number): Promise<WorkspaceAnalytics>;
 
   // Engagement (v0.3 — input manual de interações em posts publicados)
   /** Regista uma leitura de interações de um post publicado (manual). */
@@ -539,6 +543,18 @@ export class MemoryStore implements AppStore {
       byStatus,
       conversionRate: total > 0 ? Math.round(((byStatus.converted ?? 0) / total) * 100) : 0,
     };
+  }
+
+  async getAnalytics(workspaceId: string, days = 30): Promise<WorkspaceAnalytics> {
+    const wsContents = [...this.contents.values()].filter((c) => c.workspaceId === workspaceId);
+    const wsEngagements = [...this.engagements.values()].filter((e) => e.workspaceId === workspaceId);
+    const wsContacts = [...this.contacts.values()].filter((c) => c.workspaceId === workspaceId);
+    const wsLeads = [...this.leads.values()].filter((l) => l.workspaceId === workspaceId);
+    const wsAiRuns = [...this.aiRuns.values()].filter((r) => r.workspaceId === workspaceId);
+    return computeWorkspaceAnalytics(
+      { contents: wsContents, engagements: wsEngagements, contacts: wsContacts, leads: wsLeads, aiRuns: wsAiRuns },
+      days,
+    );
   }
 
   async recordEngagement(

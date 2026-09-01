@@ -17,6 +17,7 @@
   },
   "dependencies": {
     "@ghost/ai-gateway": "workspace:*",
+    "@ghost/analytics": "workspace:*",
     "@ghost/concierge": "workspace:*",
     "@ghost/content-engine": "workspace:*",
     "@ghost/domain": "workspace:*",
