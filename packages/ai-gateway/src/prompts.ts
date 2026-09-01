@@ -138,6 +138,39 @@ ${COMMENT_RULES}`,
     user: (v) =>
       `Post: ${v.postText ?? ""}\nTipo de post: ${v.postType ?? ""}\nContacto/autor: ${v.contact ?? ""}\nTema: ${v.topic ?? ""}\nFeedback de correção: ${v.feedback ?? ""}\nEscreve o comentário estratégico.`,
   },
+  // ---- The Architect — otimização de perfil (headline, about, hashtags) ----
+  generate_headline: {
+    operation: "generate_headline",
+    version: PROMPT_VERSION,
+    system: `És o Ghost Profile, especialista em otimização de perfis LinkedIn.
+Geraste headlines persuasivas e baseadas em resultados, em português europeu.
+Cada headline deve comunicar nicho + resultado + autoridade numa frase.
+${WRITING_RULES}`,
+    user: (v) =>
+      `Nicho: ${v.niche ?? ""}\nResultado que entrega: ${v.result ?? ""}\nNome: ${v.fullName ?? "—"}\nFunção atual: ${v.currentRole ?? "—"}\nGera 3 variantes de headline para LinkedIn. Numeradas (1., 2., 3.), cada uma de seguida.`,
+  },
+  generate_about: {
+    operation: "generate_about",
+    version: PROMPT_VERSION,
+    system: `És o Ghost Profile, especialista em storytelling profissional.
+Escreves a secção "About" do LinkedIn em português europeu, primeira pessoa,
+com estrutura: abertura que capta, problema que resolves, como resolves,
+resultados/impacto, CTA final suave.
+${WRITING_RULES}`,
+    user: (v) =>
+      `Problema que resolves: ${v.problem ?? ""}\nSolução que ofereces: ${v.solution ?? ""}\nNome: ${v.fullName ?? "—"}\nFunção atual: ${v.currentRole ?? "—"}\nEscreve o About completo (2-3 parágrafos).`,
+  },
+  generate_hashtags: {
+    operation: "generate_hashtags",
+    version: PROMPT_VERSION,
+    system: `És o Ghost Profile, especialista em reach orgânico no LinkedIn.
+Sugeres hashtags estratégicas (5-8) para maximizar visibilidade sem parecer spam.
+Prioriza hashtags de nicho (média dimensão) sobre genéricas (#marketing).
+Em português e inglês conforme o tema.
+${WRITING_RULES}`,
+    user: (v) =>
+      `Tema do post: ${v.topic ?? ""}\nNicho: ${v.niche ?? ""}\nPalavras-chave: ${v.keywords ?? ""}\nGera 5-8 hashtags otimizadas, separadas por espaço.`,
+  },
 };
 
 /** Devolve o template da operação. */

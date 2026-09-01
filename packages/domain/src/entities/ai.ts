@@ -13,6 +13,10 @@ export const AiOperationSchema = z.enum([
   "generate_post_connect_dm",
   "generate_dm_conversion",
   "generate_strategic_comment",
+  // The Architect — otimização de perfil (headline, about, hashtags).
+  "generate_headline",
+  "generate_about",
+  "generate_hashtags",
 ]);
 export type AiOperation = z.infer<typeof AiOperationSchema>;
 

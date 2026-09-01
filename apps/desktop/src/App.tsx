@@ -8,6 +8,7 @@ import StoriesPage from "./StoriesPage";
 import ContactsPage from "./ContactsPage";
 import LeadsPage from "./LeadsPage";
 import AnalyticsPage from "./AnalyticsPage";
+import ArchitectPage from "./ArchitectPage";
 import ConciergePage from "./ConciergePage";
 import SettingsPage from "./SettingsPage";
 import ProgressPage from "./ProgressPage";
@@ -41,6 +42,7 @@ export default function App() {
     { key: "contacts" as const, label: "Contactos" },
     { key: "leads" as const, label: "Leads" },
     { key: "analytics" as const, label: "Analytics" },
+    { key: "architect" as const, label: "Architect" },
     { key: "concierge" as const, label: "Concierge" },
     { key: "progress" as const, label: "Progresso" },
     { key: "settings" as const, label: "Definições" },
@@ -94,6 +96,7 @@ export default function App() {
         {page === "contacts" && <ContactsPage />}
         {page === "leads" && <LeadsPage />}
         {page === "analytics" && <AnalyticsPage />}
+        {page === "architect" && <ArchitectPage />}
         {page === "concierge" && <ConciergePage />}
         {page === "progress" && <ProgressPage />}
         {page === "settings" && <SettingsPage />}

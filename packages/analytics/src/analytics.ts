@@ -117,6 +117,9 @@ const OPERATION_LABELS: Record<string, string> = {
   generate_post_connect_dm: "DM pós-conexão",
   generate_dm_conversion: "DM de conversão",
   generate_strategic_comment: "Comentário estratégico",
+  generate_headline: "Gerar headline",
+  generate_about: "Gerar about",
+  generate_hashtags: "Gerar hashtags",
 };
 
 /** Converte um mapa key→count em Distributions ordenadas (só valores > 0). */
