@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ArrowRight } from "lucide-react";
-import { useAppStore } from "./lib/appState";
-import { signIn, signUp, hasSupabaseConfig } from "./lib/authService";
+import { useAppStore, type SessionUser } from "./lib/appState";
+import { signIn, signUp, hasSupabaseConfig, fetchWorkspaceFromCloud } from "./lib/authService";
 import Icon from "./components/Icon";
 
 /**
@@ -12,7 +12,6 @@ import Icon from "./components/Icon";
  * Design GHOST dark-only: grafite/ouro/oliva, cantos retos, sem sombra.
  */
 export default function LoginPage() {
-  const setUser = useAppStore((s) => s.setUser);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -27,7 +26,7 @@ export default function LoginPage() {
     if (result.error) {
       setError(result.error);
     } else if (result.user) {
-      setUser(result.user);
+      void afterAuth(result.user);
     }
     setLoading(false);
   };
@@ -39,14 +38,34 @@ export default function LoginPage() {
     if (result.error === "already_registered") {
       // Conta já existe — tenta entrar diretamente.
       const login = await signIn(email, password);
-      if (login.user) setUser(login.user);
+      if (login.user) void afterAuth(login.user);
       else setError(login.error ?? "Não foi possível entrar.");
     } else if (result.error) {
       setError(result.error);
     } else if (result.user) {
-      setUser(result.user);
+      void afterAuth(result.user);
     }
     setLoading(false);
+  };
+
+  /**
+   * Após autenticação bem-sucedida, carrega o workspace da cloud (se existir)
+   * e salta o onboarding para contas existentes.
+   */
+  const afterAuth = async (user: SessionUser) => {
+    const { setUser, setWorkspace, setPage } = useAppStore.getState();
+    setUser(user);
+    if (!user.demo) {
+      try {
+        const ws = await fetchWorkspaceFromCloud(user);
+        if (ws) {
+          setWorkspace(ws);
+          setPage("dashboard");
+        }
+      } catch {
+        // Falha ao carregar workspace — fica no onboarding (conta nova).
+      }
+    }
   };
 
   return (

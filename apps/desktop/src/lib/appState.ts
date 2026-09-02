@@ -25,7 +25,7 @@ export interface AppState {
   user: SessionUser | null;
   /** Estado do último sync outbox → cloud. */
   lastSync: { sent: number; failed: number; at: string; error?: string } | null;
-  setWorkspace: (ws: Workspace) => void;
+  setWorkspace: (ws: Workspace | null) => void;
   setAudit: (audit: ProfileAudit) => void;
   setDraft: (draft: { item: ContentItem; gate: ContentGateResult }) => void;
   setPage: (page: Page) => void;
@@ -35,6 +35,8 @@ export interface AppState {
 }
 
 const THEME_KEY = "ghost.theme";
+const SESSION_KEY = "ghost.session";
+const WORKSPACE_KEY = "ghost.workspace";
 
 function loadTheme(): "light" | "dark" {
   try {
@@ -47,16 +49,55 @@ function loadTheme(): "light" | "dark" {
   return "light";
 }
 
+/**
+ * Persistência da sessão + workspace em localStorage. Resolve o onboarding
+ * re-pedido em cada arranque: uma vez criada a conta, o utilizador volta
+ * direto ao dashboard em vez de repetir a Jornada 1.
+ *
+ * Nota: o accessToken da sessão já é guardado pelo supabase-js (chave
+ * `sb-...-auth-token`); aqui guardamos só o user (id/email/demo) e o
+ * workspace para o roteamento da UI. O token real vem do `restoreSession()`.
+ */
+function loadSessionUser(): SessionUser | null {
+  try {
+    const raw = localStorage.getItem(SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as SessionUser;
+    return parsed && typeof parsed.id === "string" && typeof parsed.email === "string" ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function loadWorkspace(): Workspace | null {
+  try {
+    const raw = localStorage.getItem(WORKSPACE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Workspace;
+    return parsed && typeof parsed.id === "string" ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
 export const useAppStore = create<AppState>((set) => ({
   store: createAppStore(),
-  workspace: null,
+  workspace: loadWorkspace(),
   audit: null,
   draft: null,
   page: "onboarding",
   theme: loadTheme(),
-  user: null,
+  user: loadSessionUser(),
   lastSync: null,
-  setWorkspace: (workspace) => set({ workspace }),
+  setWorkspace: (workspace) => {
+    try {
+      if (workspace) localStorage.setItem(WORKSPACE_KEY, JSON.stringify(workspace));
+      else localStorage.removeItem(WORKSPACE_KEY);
+    } catch {
+      // ignore
+    }
+    set({ workspace });
+  },
   setAudit: (audit) => set({ audit }),
   setDraft: (draft) => set({ draft }),
   setPage: (page) => set({ page }),
@@ -68,7 +109,20 @@ export const useAppStore = create<AppState>((set) => ({
     }
     set({ theme });
   },
-  setUser: (user) => set({ user }),
+  setUser: (user) => {
+    try {
+      if (user) {
+        // Não persistimos o accessToken — só identidade para roteamento.
+        const { accessToken: _t, ...identity } = user;
+        localStorage.setItem(SESSION_KEY, JSON.stringify(identity));
+      } else {
+        localStorage.removeItem(SESSION_KEY);
+      }
+    } catch {
+      // ignore
+    }
+    set({ user });
+  },
   setLastSync: ({ sent, failed, error }) =>
     set({ lastSync: { sent, failed, at: new Date().toISOString(), error } }),
 }));

@@ -1,9 +1,10 @@
 import { useEffect } from "react";
 import { useAppStore } from "./lib/appState";
-import { signOut } from "./lib/authService";
+import { signOut, restoreSession, subscribeAuth } from "./lib/authService";
 import { runPublishCycle } from "./lib/scheduler";
 import { publishToLinkedIn } from "./lib/publishService";
 import { sendNotification } from "./lib/notifications";
+import Sidebar from "./components/Sidebar";
 import LoginPage from "./LoginPage";
 import OnboardingPage from "./OnboardingPage";
 import DashboardPage from "./DashboardPage";
@@ -21,9 +22,11 @@ import SettingsPage from "./SettingsPage";
 import ProgressPage from "./ProgressPage";
 
 /**
- * Shell da aplicação.
- * RF-01: nenhum dado é mostrado sem sessão autenticada — se não houver
- * utilizador, renderiza apenas o LoginPage.
+ * Shell da aplicação (dark-only GHOST).
+ * RF-01: nenhum dado é mostrado sem sessão autenticada.
+ * - Sem utilizador → LoginPage (sem sidebar).
+ * - Utilizador sem workspace → OnboardingPage (sem sidebar).
+ * - Utilizador + workspace → shell com Sidebar colapsável + conteúdo.
  */
 export default function App() {
   const page = useAppStore((s) => s.page);
@@ -31,9 +34,43 @@ export default function App() {
   const workspace = useAppStore((s) => s.workspace);
   const user = useAppStore((s) => s.user);
   const setUser = useAppStore((s) => s.setUser);
+  const setWorkspace = useAppStore((s) => s.setWorkspace);
   const store = useAppStore((s) => s.store);
-  const theme = useAppStore((s) => s.theme);
-  const setTheme = useAppStore((s) => s.setTheme);
+
+  // Dark-only: garante que o documento HTML tem sempre a classe `dark`.
+  useEffect(() => {
+    document.documentElement.classList.add("dark");
+  }, []);
+
+  // Restauro de sessão no arranque + reação a login/logout externo.
+  useEffect(() => {
+    let cancelled = false;
+
+    // Se já há user+workspace persistidos (localStorage), salta onboarding.
+    if (user && workspace && page === "onboarding") {
+      setPage("dashboard");
+    }
+
+    // Valida/atualiza sessão Supabase (token pode ter expirado).
+    void (async () => {
+      const restored = await restoreSession();
+      if (cancelled) return;
+      if (restored && (!user || user.id !== restored.id || !user.accessToken)) {
+        setUser(restored);
+      }
+    })();
+
+    // Reage a logout externo / refresh token.
+    const unsub = subscribeAuth((u) => {
+      if (cancelled) return;
+      if (!u) {
+        setUser(null);
+        setPage("onboarding");
+      }
+    });
+
+    return () => { cancelled = true; unsub(); };
+  }, []);
 
   // Scheduled publishing: ciclo automático a cada 60 s quando há sessão e workspace.
   useEffect(() => {
@@ -63,93 +100,54 @@ export default function App() {
   // RF-01: exigir autenticação antes de mostrar qualquer dado.
   if (!user) {
     return (
-      <div className={`min-h-screen bg-slate-50 dark:bg-slate-950 ${theme === "dark" ? "dark" : ""}`}>
+      <div className="min-h-screen bg-surface text-on-surface">
         <LoginPage />
       </div>
     );
   }
 
-  const nav = [
-    { key: "onboarding" as const, label: "Onboarding" },
-    { key: "dashboard" as const, label: "Dashboard" },
-    { key: "calendar" as const, label: "Calendário" },
-    { key: "stories" as const, label: "Histórias" },
-    { key: "contacts" as const, label: "Contactos" },
-    { key: "leads" as const, label: "Leads" },
-    { key: "analytics" as const, label: "Analytics" },
-    { key: "architect" as const, label: "Architect" },
-    { key: "billing" as const, label: "Billing" },
-    { key: "admin" as const, label: "Admin" },
-    { key: "media" as const, label: "Media" },
-    { key: "concierge" as const, label: "Concierge" },
-    { key: "progress" as const, label: "Progresso" },
-    { key: "settings" as const, label: "Definições" },
-  ];
+  // Utilizador autenticado que ainda está no onboarding (Jornada 1).
+  // Só sai do onboarding quando o utilizador clica "Ir para o dashboard".
+  if (page === "onboarding") {
+    return (
+      <div className="min-h-screen bg-surface text-on-surface">
+        <OnboardingPage />
+      </div>
+    );
+  }
+
+  const handleSignOut = () => {
+    void signOut();
+    setUser(null);
+    setWorkspace(null);
+    setPage("onboarding");
+  };
 
   return (
-    <div className={`min-h-screen bg-slate-50 dark:bg-slate-950 ${theme === "dark" ? "dark" : ""}`}>
-      <header className="border-b bg-white dark:border-slate-700 dark:bg-slate-900">
-        <div className="mx-auto flex max-w-page flex-wrap items-center justify-between gap-2 px-4 py-3">
-          <span className="font-bold text-slate-800 dark:text-slate-100">Ghost Profile LinkedIn</span>
-          <div className="flex flex-wrap items-center gap-3">
-            <nav aria-label="Navegação principal" className="flex flex-wrap gap-1">
-              {nav.map((item) => (
-                <button
-                  key={item.key}
-                  onClick={() => setPage(item.key)}
-                  aria-current={page === item.key ? "page" : undefined}
-                  className={`rounded px-3 py-1.5 text-sm ${
-                    page === item.key
-                      ? "bg-slate-800 text-white dark:bg-slate-700"
-                      : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
-                  }`}
-                >
-                  {item.label}
-                </button>
-              ))}
-            </nav>
-            <button
-              onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
-              aria-label="Alternar tema"
-              className="rounded border px-2 py-1 text-xs text-slate-500 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-400 dark:hover:bg-slate-800"
-            >
-              {theme === "dark" ? "☀️" : "🌙"}
-            </button>
-            <button
-              onClick={() => {
-                void signOut();
-                setUser(null);
-                setPage("onboarding");
-              }}
-              aria-label="Terminar sessão"
-              className="rounded border px-2 py-1 text-xs text-slate-500 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-400 dark:hover:bg-slate-800"
-            >
-              Sair
-            </button>
-          </div>
+    <div className="flex h-screen overflow-hidden bg-surface text-on-surface">
+      <Sidebar
+        page={page}
+        onNavigate={setPage}
+        workspace={workspace}
+        userEmail={user.email}
+        onSignOut={handleSignOut}
+      />
+      <main className="flex-1 overflow-y-auto">
+        <div className="px-6 py-6">
+          {page === "dashboard" && <DashboardPage />}
+          {page === "calendar" && <CalendarPage />}
+          {page === "stories" && <StoriesPage />}
+          {page === "contacts" && <ContactsPage />}
+          {page === "leads" && <LeadsPage />}
+          {page === "analytics" && <AnalyticsPage />}
+          {page === "architect" && <ArchitectPage />}
+          {page === "billing" && <BillingPage />}
+          {page === "admin" && <AdminPage />}
+          {page === "media" && <MediaPage />}
+          {page === "concierge" && <ConciergePage />}
+          {page === "progress" && <ProgressPage />}
+          {page === "settings" && <SettingsPage />}
         </div>
-        {workspace && (
-          <div className="mx-auto max-w-page px-4 pb-2 text-xs text-slate-400 dark:text-slate-500">
-            Conta: {workspace.name} · persona {workspace.persona} · sessão {user.email}
-          </div>
-        )}
-      </header>
-
-      <main className="mx-auto max-w-page px-4 py-6">
-        {page === "onboarding" && <OnboardingPage />}
-        {page === "dashboard" && <DashboardPage />}
-        {page === "calendar" && <CalendarPage />}
-        {page === "stories" && <StoriesPage />}
-        {page === "contacts" && <ContactsPage />}
-        {page === "leads" && <LeadsPage />}
-        {page === "analytics" && <AnalyticsPage />}
-        {page === "architect" && <ArchitectPage />}
-        {page === "billing" && <BillingPage />}
-        {page === "admin" && <AdminPage />}
-        {page === "media" && <MediaPage />}
-        {page === "concierge" && <ConciergePage />}
-        {page === "progress" && <ProgressPage />}
-        {page === "settings" && <SettingsPage />}
       </main>
     </div>
   );
