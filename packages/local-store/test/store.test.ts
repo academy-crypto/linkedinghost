@@ -199,7 +199,7 @@ describe("contacts (CRM)", () => {
     const board = list.find((c) => c.name === "Membro do Board");
     const normal = list.find((c) => c.name === "Contacto Normal");
     expect(board?.priority).toBe("high");
-    // sem prioridade explícita → "standard" (default da entidade)
-    expect(normal?.priority).toBe("standard");
+    // sem prioridade explícita → "medium" (default da entidade)
+    expect(normal?.priority).toBe("medium");
   });
 });

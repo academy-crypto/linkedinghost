@@ -132,8 +132,8 @@ CREATE TABLE IF NOT EXISTS contacts (
   linkedin_url TEXT,                -- [cifrada]
   email TEXT,                       -- [cifrada]
   tags_json TEXT NOT NULL DEFAULT '[]',
-  priority TEXT NOT NULL DEFAULT 'standard'
-    CHECK (priority IN ('standard', 'high', 'critical')),
+  priority TEXT NOT NULL DEFAULT 'medium'
+    CHECK (priority IN ('high', 'medium', 'low')),
   -- RF-4.1 — extensão do Contact (motor ghost).
   tier INTEGER NOT NULL DEFAULT 2,
   connection_phase TEXT NOT NULL DEFAULT 'observing',

@@ -30,6 +30,30 @@ const ENV_AI_MODEL = Deno.env.get("AI_MODEL");
 
 const PROMPT_VERSION = "1.0.0";
 
+// Versões de prompt por operação — invariante partilhado com o cliente
+// (packages/ai-gateway/src/prompts.ts). Verificado por
+// edge-function-contract.test.ts (contrato R24/A2).
+//
+// Divergência intencional: a Edge Function usa um SYSTEM_PROMPT genérico +
+// userPrompt genérico em vez dos templates por operação do cliente. As versões
+// abaixo só garantem que as operações e as suas versões batem nos dois lados.
+const OPERATION_PROMPT_VERSIONS: Record<string, string> = {
+  audit_profile: "1.0.0",
+  generate_content: "1.0.0",
+  suggest_story: "1.0.0",
+  generate_calendar: "1.0.0",
+  concierge_package: "1.0.0",
+  maturity_coaching: "1.1.0",
+  generate_cold_connection: "1.0.0",
+  generate_follow_up: "1.0.0",
+  generate_post_connect_dm: "1.0.0",
+  generate_dm_conversion: "1.0.0",
+  generate_strategic_comment: "1.0.0",
+  generate_headline: "1.0.0",
+  generate_about: "1.0.0",
+  generate_hashtags: "1.0.0",
+};
+
 // ── Rate limiter server-side (in-memory por instância Deno) ─────────────
 // Janela deslizante: 10 req/min, 100 req/dia por userId.
 // NOTA: não partilhado entre instâncias — suficiente para abuso acidental.
