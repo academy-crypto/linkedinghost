@@ -43,6 +43,9 @@ jobs:
       - name: Instalar dependências
         run: pnpm install --frozen-lockfile
 
+      - name: Build dependências internas
+        run: pnpm run build:domain && pnpm run build:analytics
+
       - name: Typecheck
         run: pnpm run typecheck
 
@@ -79,6 +82,8 @@ jobs:
         run: pnpm --filter @ghost/sync run build
       - name: Build linkedin
         run: pnpm --filter @ghost/linkedin run build
+      - name: Build analytics
+        run: pnpm run build:analytics
       - name: Build desktop (vite)
         run: pnpm run build:desktop
 
@@ -117,6 +122,10 @@ jobs:
 
       - name: Aplicar migrations e arrancar serviços locais
         run: supabase start
+
+      - name: Instalar supabase-test-helpers
+        run: |
+          curl -sL https://raw.githubusercontent.com/usebasejump/supabase-test-helpers/main/supabase_test_helpers--0.0.6.sql | sed '/\\quit/d' | psql "postgresql://postgres:postgres@localhost:54322/postgres"
 
       - name: Correr testes de base de dados (pgTAP)
         run: supabase test db
