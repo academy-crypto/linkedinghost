@@ -129,8 +129,8 @@ select is(
   'RF-03: transição draft->ready bloqueada sem gate aprovado'
 );
 select tests.clear_authentication();
-
-drop function public.try_draft_ready(uuid);
+reset role;
+drop function if exists public.try_draft_ready(uuid);
 
 -- ------------------------------------------------------------
 -- 7) e 8) calendar_entries isolado por workspace (Jornada 2).
