@@ -268,8 +268,7 @@ select tests.clear_authentication();
 select is(
   (select count(*)::int
    from pg_policies p
-   join pg_class c on c.oid = p.tablename
-   where c.relname = 'maturity_snapshots'
+   where p.tablename = 'maturity_snapshots'
      and p.schemaname = 'public'),
   4,
   'maturity_snapshots tem 4 políticas RLS (select/insert/update/delete)'
@@ -306,8 +305,7 @@ select tests.clear_authentication();
 select is(
   (select count(*)::int
    from pg_policies p
-   join pg_class c on c.oid = p.tablename
-   where c.relname = 'post_engagements'
+   where p.tablename = 'post_engagements'
      and p.schemaname = 'public'),
   4,
   'post_engagements tem 4 políticas RLS (select/insert/update/delete)'
