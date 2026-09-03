@@ -1,4 +1,4 @@
-﻿-- =================================================================
+-- =================================================================
 -- 00_test_helpers.sql
 -- Helpers de teste pgTAP (usebasejump/supabase-test-helpers v0.0.6)
 -- Executado automaticamente antes de rls.test.sql por supabase test db
@@ -17,6 +17,11 @@ CREATE SCHEMA IF NOT EXISTS test_overrides;
 
 -- anon, authenticated, and service_role should have access to tests schema
 GRANT USAGE ON SCHEMA tests TO anon, authenticated, service_role;
+-- O authenticator precisa de CREATE em tests e public para criar funções auxiliares durante os testes
+GRANT USAGE, CREATE ON SCHEMA tests TO authenticator;
+GRANT USAGE, CREATE ON SCHEMA public TO authenticator;
+-- anon e authenticated precisam de USAGE em public para as políticas RLS funcionarem
+GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
 -- Don't allow public to execute any functions in the tests schema
 ALTER DEFAULT PRIVILEGES IN SCHEMA tests REVOKE EXECUTE ON FUNCTIONS FROM public;
 -- Grant execute to anon, authenticated, and service_role for testing purposes
