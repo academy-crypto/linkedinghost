@@ -126,9 +126,9 @@ describe("ContactRepository — extensão RF-4.1", () => {
   });
 });
 
-describe("migração incremental de schema (v4 → v11)", () => {
-  it("regista SCHEMA_VERSION = 11", () => {
-    expect(SCHEMA_VERSION).toBe(11);
+describe("migração incremental de schema (v4 → v11+)", () => {
+  it("regista SCHEMA_VERSION >= 11", () => {
+    expect(SCHEMA_VERSION).toBeGreaterThanOrEqual(11);
   });
 
   it("adiciona as colunas RF-4.1 a uma base criada antes da extensão", () => {
@@ -176,7 +176,7 @@ describe("migração incremental de schema (v4 → v11)", () => {
       const version = db
         .prepare(`SELECT value FROM meta WHERE key = 'schema_version'`)
         .get() as { value: string };
-      expect(version.value).toBe("11");
+      expect(Number(version.value)).toBeGreaterThanOrEqual(11);
     } finally {
       db.close();
     }

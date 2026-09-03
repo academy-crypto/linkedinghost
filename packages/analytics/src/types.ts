@@ -18,11 +18,12 @@ export interface TimePoint {
   aiRuns: number;
 }
 
-/** Métricas de resumo do dashboard. */
+/** Métricas de resumo do dashboard com variação temporal real (vs período anterior). */
 export interface DashboardMetrics {
   totalPosts: number;
   publishedPosts: number;
   pendingPosts: number;
+  totalImpressions: number;
   totalEngagements: number;
   avgEngagementRate: number;
   totalContacts: number;
@@ -32,6 +33,13 @@ export interface DashboardMetrics {
   conversionRate: number;
   totalAiTokens: number;
   aiSuccessRate: number;
+  changes: {
+    postsChange: number;
+    engagementsChange: number;
+    impressionsChange: number;
+    leadsChange: number;
+    contactsChange: number;
+  };
 }
 
 /** Distribuição por status/tier/fase — para barras. */

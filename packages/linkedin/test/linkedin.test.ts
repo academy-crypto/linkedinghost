@@ -1,6 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { generatePkcePair, buildAuthorizeUrl, validateCallbackState, exchangeCodeForToken } from "../src/oauth.js";
-import { createPost, getMe } from "../src/client.js";
+import { createPost, getMe, isTokenExpired, TokenExpiredError } from "../src/client.js";
 
 const CLIENT_ID = "test-client-id";
 const REDIRECT_URI = "http://localhost:3080/callback";
@@ -87,9 +87,30 @@ describe("LinkedIn client", () => {
     vi.restoreAllMocks();
   });
 
+  describe("isTokenExpired", () => {
+    it("retorna false sem expiresAt", () => {
+      expect(isTokenExpired({})).toBe(false);
+    });
+
+    it("retorna true se o token já expirou", () => {
+      expect(isTokenExpired({ expiresAt: "2020-01-01T00:00:00.000Z" })).toBe(true);
+    });
+
+    it("retorna true se faltam menos de 60s", () => {
+      const soon = new Date(Date.now() + 30_000).toISOString();
+      expect(isTokenExpired({ expiresAt: soon })).toBe(true);
+    });
+
+    it("retorna false se o token é válido", () => {
+      const future = new Date(Date.now() + 3_600_000).toISOString();
+      expect(isTokenExpired({ expiresAt: future })).toBe(false);
+    });
+  });
+
   it("getMe devolve perfil", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
       ok: true,
+      status: 200,
       json: () => Promise.resolve({ sub: "u1", name: "Teste", email: "teste@exemplo.com", picture: null }),
     }));
     const user = await getMe(config);
@@ -97,9 +118,15 @@ describe("LinkedIn client", () => {
     expect(user.email).toBe("teste@exemplo.com");
   });
 
+  it("getMe lança TokenExpiredError em 401", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, status: 401 }));
+    await expect(getMe(config)).rejects.toThrow(TokenExpiredError);
+  });
+
   it("createPost publica com confirmação (RF-05)", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
       ok: true,
+      status: 200,
       headers: { get: () => "post-456" },
     }));
     const result = await createPost(config, {
@@ -116,14 +143,35 @@ describe("LinkedIn client", () => {
     ).rejects.toThrow(/RF-05/);
   });
 
-  it("createPost lança erro se API falhar", async () => {
+  it("createPost lança TokenExpiredError em 401", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, status: 401 }));
+    await expect(
+      createPost(config, { text: "Post", authorUrn: "urn:li:person:abc", confirmed: true }),
+    ).rejects.toThrow(TokenExpiredError);
+  });
+
+  it("createPost lança TokenExpiredError em 403", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, status: 403 }));
+    await expect(
+      createPost(config, { text: "Post", authorUrn: "urn:li:person:abc", confirmed: true }),
+    ).rejects.toThrow(TokenExpiredError);
+  });
+
+  it("createPost lança erro genérico em 500", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
       ok: false,
-      status: 403,
-      text: () => Promise.resolve("forbidden"),
+      status: 500,
+      text: () => Promise.resolve("Internal Server Error"),
     }));
     await expect(
       createPost(config, { text: "Post", authorUrn: "urn:li:person:abc", confirmed: true }),
-    ).rejects.toThrow(/linkedin createPost/);
+    ).rejects.toThrow(/linkedin createPost falhou \(500\)/);
+  });
+
+  it("createPost lança TokenExpiredError se token está expirado (sem rede)", async () => {
+    const expiredConfig = { accessToken: "at-expired", expiresAt: "2020-01-01T00:00:00.000Z" };
+    await expect(
+      createPost(expiredConfig, { text: "Post", authorUrn: "urn:li:person:abc", confirmed: true }),
+    ).rejects.toThrow(TokenExpiredError);
   });
 });

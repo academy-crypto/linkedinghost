@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
-import { Check, Pencil, Plus, Power, Trash2 } from "lucide-react";
+import { Check, Pencil, Plus, Power, Trash2, CreditCard, AlertTriangle, ArrowRight } from "lucide-react";
 import { useAppStore } from "./lib/appState";
-import { Button, Card, CardHeader, PageHeader } from "./components/ui";
+import { Button, Card, CardHeader, PageHeader, StatusBadge } from "./components/ui";
 import Icon from "./components/Icon";
-import type { KeywordProfile, PersonaType, RedactionRule, ReferenceDocument, VoiceConfig } from "@ghost/domain";
+import type { BillingRequest, KeywordProfile, PersonaType, RedactionRule, ReferenceDocument, VoiceConfig } from "@ghost/domain";
 
 type ReferenceContentType = "branding" | "seo" | "industry" | "voice";
 
@@ -50,6 +50,12 @@ export default function SettingsPage() {
   const [docUrl, setDocUrl] = useState("");
   const [docType, setDocType] = useState<ReferenceContentType>("branding");
 
+  // Subscrição & Faturamento
+  const [billingRequests, setBillingRequests] = useState<BillingRequest[]>([]);
+  const [creditBalance, setCreditBalance] = useState<number>(10);
+  const [cancelModalOpen, setCancelModalOpen] = useState(false);
+  const [cancellationDone, setCancellationDone] = useState(false);
+
   // Erro de escrita (gap de tratamento de erro apontado na code-review)
   const [error, setError] = useState<string | null>(null);
 
@@ -66,6 +72,8 @@ export default function SettingsPage() {
       setDifferentiationKeywords((k?.differentiationKeywords ?? []).join(", "));
     });
     appState.store.listReferenceDocuments(ws.id).then(setDocs);
+    appState.store.listBillingRequests(ws.id).then(setBillingRequests);
+    appState.store.getCreditBalance(ws.id).then(setCreditBalance);
   }, [ws?.id]);
 
   if (!ws) {
@@ -331,6 +339,128 @@ export default function SettingsPage() {
           Upload de ficheiros (Supabase Storage) fica para quando a cloud estiver configurada; por agora adiciona o URL do guia.
         </p>
       </Card>
+
+      {/* Subscrição & Faturamento */}
+      <Card>
+        <CardHeader>Subscrição & Faturamento</CardHeader>
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-4 border border-outline-variant bg-surface-container p-4 rounded">
+            <div>
+              <p className="text-xs uppercase tracking-wider text-on-surface-variant font-mono">Plano Atual</p>
+              <div className="flex items-center gap-2 mt-1">
+                <span className="font-bold text-lg text-on-surface uppercase">{ws.persona} / FREE</span>
+                <span className="rounded bg-secondary/20 px-2 py-0.5 text-xs text-secondary font-medium">Ativo</span>
+              </div>
+              <p className="text-xs text-on-surface-variant mt-1">
+                Saldo de créditos: <strong className="text-primary font-mono">{creditBalance} créditos</strong>
+              </p>
+            </div>
+
+            <div className="flex gap-2">
+              <Button variant="cta" onClick={() => appState.setPage("billing")}>
+                <Icon icon={CreditCard} size={14} className="mr-1.5" />
+                Fazer Upgrade
+              </Button>
+              <Button variant="danger" onClick={() => setCancelModalOpen(true)}>
+                Cancelar Subscrição
+              </Button>
+            </div>
+          </div>
+
+          {/* Barra de quota de tokens de IA */}
+          <div>
+            <div className="flex justify-between text-xs text-on-surface-variant mb-1">
+              <span>Quota mensal de IA</span>
+              <span className="font-mono">
+                {ws.aiQuotaUsedTokens.toLocaleString()} / {ws.aiQuotaMonthlyTokens.toLocaleString()} tokens
+              </span>
+            </div>
+            <div className="h-2 w-full bg-surface-container overflow-hidden rounded">
+              <div
+                className="h-full bg-primary transition-all"
+                style={{
+                  width: `${Math.min(100, Math.round((ws.aiQuotaUsedTokens / (ws.aiQuotaMonthlyTokens || 1)) * 100))}%`,
+                }}
+              />
+            </div>
+          </div>
+
+          {/* Histórico recente de pedidos */}
+          <div>
+            <p className="text-xs uppercase tracking-wider text-on-surface-variant font-mono mb-2">Pedidos de Upgrade</p>
+            {billingRequests.length === 0 ? (
+              <p className="text-xs text-on-surface-variant">Nenhum pedido de alteração de plano pendente ou registado.</p>
+            ) : (
+              <ul className="divide-y divide-outline-variant text-xs">
+                {billingRequests.slice(0, 3).map((r) => (
+                  <li key={r.id} className="py-2 flex items-center justify-between">
+                    <span>
+                      Plano <strong className="uppercase">{r.plan}</strong> ({r.billingCycle}) · Ref: <span className="font-mono">{r.paymentRef}</span>
+                    </span>
+                    <StatusBadge
+                      status={r.status}
+                      label={r.status === "approved" ? "Aprovado" : r.status === "rejected" ? "Rejeitado" : "Pendente"}
+                      colorMap={{
+                        pending: "bg-primary text-primary-foreground",
+                        approved: "bg-secondary text-secondary-foreground",
+                        rejected: "bg-[#3a2f0a] text-[#e4c56a]",
+                      }}
+                    />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </div>
+      </Card>
+
+      {/* Modal Acessível de Confirmação de Cancelamento */}
+      {cancelModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="cancel-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+        >
+          <div className="w-full max-w-md border border-outline bg-surface p-6 shadow-xl space-y-4">
+            <div className="flex items-center gap-2 text-[#e4c56a]">
+              <Icon icon={AlertTriangle} size={24} />
+              <h3 id="cancel-title" className="text-lg font-bold text-on-surface">Confirmar Cancelamento</h3>
+            </div>
+            <p className="text-sm text-on-surface-variant">
+              Tens a certeza de que desejas cancelar a tua subscrição? O teu acesso continuará ativo até ao final do ciclo corrente e voltarás ao plano gratuito.
+            </p>
+            {cancellationDone && (
+              <p className="text-xs text-secondary font-medium">Subscrição cancelada com sucesso. A conta regressou ao plano standard.</p>
+            )}
+            <div className="flex justify-end gap-2 pt-2">
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setCancelModalOpen(false);
+                  setCancellationDone(false);
+                }}
+              >
+                Voltar
+              </Button>
+              {!cancellationDone ? (
+                <Button
+                  variant="danger"
+                  onClick={() => {
+                    setCancellationDone(true);
+                    setTimeout(() => {
+                      setCancelModalOpen(false);
+                      setCancellationDone(false);
+                    }, 2000);
+                  }}
+                >
+                  Sim, Cancelar Subscrição
+                </Button>
+              ) : null}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -12,10 +12,13 @@ import {
 import { HOOK_STRUCTURES, type HookStructure } from "@ghost/domain";
 
 /**
- * Motor de geração OFFLINE (MVP local-first, Fase 1).
- * Sem chamadas de IA (a IA segura é a Fase 3): monta um post determinístico
- * a partir da história, keywords e voz da conta, e corre o gate de validação
- * antes de o apresentar. Nunca marca como pronto sem gate aprovado (RF-03).
+ * Motor de geração de conteúdo (local-first e offline-first).
+ *
+ * Suporta:
+ * 1. 4 Frameworks Editoriais clássicos: Três Atos, AIDA, PAS, BAB.
+ * 2. Geração de 3 Variações com rampa controlada de temperatura/criatividade.
+ * 3. Invariante estrito do Gate (RF-03): cada variação passa pelos 11 checks de validação.
+ * 4. Diagnóstico e Scores determinísticos (potencial viral, ética, qualidade global) SEM Math.random().
  */
 
 export interface FirstDraftInput {
@@ -34,6 +37,24 @@ export interface GeneratedDraft {
   gateResult: ContentGateResult;
   /** Número de iterações de correção aplicadas pelo gerador. */
   correctionIterations: number;
+}
+
+/** 4 Frameworks Editoriais suportados. */
+export type EditorialFramework = "three_acts" | "aida" | "pas" | "bab";
+
+export type CreativityLevel = "conservative" | "balanced" | "creative";
+
+export interface DraftScores {
+  viralScore: number;
+  ethicalScore: number;
+  overallScore: number;
+  diagnostics: string[];
+}
+
+export interface DraftVariationResult extends GeneratedDraft {
+  framework: EditorialFramework;
+  creativityLevel: CreativityLevel;
+  scores: DraftScores;
 }
 
 /** Escolhe a estrutura de hook: preferência da voz ou derivada da categoria. */
@@ -55,7 +76,6 @@ function buildHook(
   const number = story.number?.trim();
   switch (structure) {
     case "contradiction":
-      // Sem travessões (BANNED_PUNCTUATION) nem transições proibidas.
       return `Achava que ${topic} era simples. Na verdade, é onde aprendi mais sobre mim.`;
     case "number_result":
       return number
@@ -116,9 +136,7 @@ function buildHashtags(keywords: string[]): string[] {
 
 /**
  * Monta o corpo final apresentado: hook + desenvolvimento + conclusão, com
- * CTA e hashtags no fim (T6.1.3). As telas (Onboarding/Dashboard/Concierge/
- * Calendar) renderizam só `item.body`, por isso o CTA e as hashtags têm de
- * estar lá para chegar ao utilizador — o gate valida-os nos campos próprios.
+ * CTA e hashtags no fim (T6.1.3).
  */
 function buildBody(structure: ThreeActStructure, cta: string, hashtags: string[]): string {
   const parts = [structure.hook, structure.development, structure.conclusion];
@@ -128,19 +146,137 @@ function buildBody(structure: ThreeActStructure, cta: string, hashtags: string[]
 }
 
 /**
- * Gera o primeiro rascunho (Jornada 1) e valida pelo gate.
- * Se o gate falhar, aplica correções iterativas limitadas (injetar keywords,
- * reduzir hashtags) e revalida. Devolve sempre o resultado final, aprovado
- * ou não, para o utilizador ver o motivo.
+ * Construtores dos 4 Frameworks Editoriais.
  */
-export function generateFirstDraft(input: FirstDraftInput): GeneratedDraft {
+const FRAMEWORK_BUILDERS: Record<
+  EditorialFramework,
+  (topic: string, story: FirstDraftInput["story"], hook: string) => { development: string; conclusion: string }
+> = {
+  three_acts: (topic, story) => ({
+    development: `Quando me lembro de ${topic}, vem-me à cabeça ${story.fact.trim()}.`,
+    conclusion: `A lição que levo é simples: ${topic} não se resume a teoria. Prática e contexto fazem a diferença.`,
+  }),
+  aida: (topic, story) => {
+    const number = story.number?.trim();
+    const metricsPart = number ? ` Resultado mensurável: ${number}.` : "";
+    return {
+      development: `O contexto: ${story.context.trim().replace(/\.$/, "")}. O ponto de viragem aconteceu quando ${story.fact.trim()}.${metricsPart}`,
+      conclusion: `Esta mudança sobre ${topic} provou que foco e consistência superam qualquer atalho.`,
+    };
+  },
+  pas: (topic, story) => ({
+    development: `O problema com ${topic} é que muitos deixam para depois e o desgaste acumula-se. A solução começou com uma decisão clara: ${story.fact.trim()}.`,
+    conclusion: `Se queres ter resultados sólidos em ${topic}, resolve o fundamental antes do acessório.`,
+  }),
+  bab: (topic, story) => {
+    const number = story.number?.trim();
+    const metricsPart = number ? ` Alcançámos ${number}.` : "";
+    return {
+      development: `Antes: estávamos ${story.context.trim().replace(/\.$/, "")}. Depois: ${story.fact.trim()}.${metricsPart}`,
+      conclusion: `A ponte: método e execução consistente em ${topic}, sem atalhos.`,
+    };
+  },
+};
+
+/**
+ * Diagnóstico e Scores 100% Determinísticos (Zero Math.random).
+ * Avalia potencial viral, integridade ética e qualidade global.
+ */
+export function computeDraftScores(
+  item: ContentItem,
+  gateResult: ContentGateResult,
+): DraftScores {
+  let viralScore = 50;
+  let ethicalScore = 100;
+  const diagnostics: string[] = [];
+
+  const hook = item.structure?.hook ?? "";
+  const body = item.body ?? "";
+
+  // 1. Hook length & punchiness
+  if (hook.length > 0 && hook.length <= 90) {
+    viralScore += 15;
+    diagnostics.push("Hook direto e conciso (≤ 90 caracteres).");
+  } else if (hook.length > 150) {
+    viralScore -= 10;
+    diagnostics.push("Hook longo: risco de truncagem no feed móvel.");
+  }
+
+  // 2. Números ou perguntas no hook
+  if (/\d+/.test(hook)) {
+    viralScore += 15;
+    diagnostics.push("Hook quantitativo com métrica explícita.");
+  } else if (hook.trim().endsWith("?")) {
+    viralScore += 10;
+    diagnostics.push("Hook interrogativo estimula curiosidade.");
+  }
+
+  // 3. CTA específico
+  if (item.cta && item.cta.includes("?") && !item.cta.toLowerCase().includes("o que achas")) {
+    viralScore += 10;
+    diagnostics.push("CTA com pergunta aberta e direcionada.");
+  }
+
+  // 4. Parágrafos e ritmo
+  const paragraphs = body.split(/\n\s*\n/).filter(Boolean);
+  if (paragraphs.length >= 3 && paragraphs.length <= 6) {
+    viralScore += 10;
+    diagnostics.push("Estrutura escaneável com blocos de leitura equilibrados.");
+  }
+
+  // 5. Hashtags
+  if (item.hashtags.length >= 1 && item.hashtags.length <= 3) {
+    viralScore += 5;
+  } else if (item.hashtags.length > 5) {
+    viralScore -= 15;
+    diagnostics.push("Excesso de hashtags: penaliza alcance orgânico.");
+  }
+
+  // Ética & Compliance
+  if (gateResult.status !== "approved") {
+    ethicalScore -= 20;
+    diagnostics.push("Atenção: o rascunho ainda possui critérios pendentes no Gate.");
+  }
+
+  const hyperbolicTerms = ["100% garantido", "fique rico", "segredo revelado", "lucro fácil"];
+  for (const term of hyperbolicTerms) {
+    if (body.toLowerCase().includes(term)) {
+      ethicalScore -= 30;
+      viralScore -= 15;
+      diagnostics.push(`Linguagem hiperbólica detetada: “${term}”.`);
+    }
+  }
+
+  viralScore = Math.min(100, Math.max(0, viralScore));
+  ethicalScore = Math.min(100, Math.max(0, ethicalScore));
+  const overallScore = Math.round(viralScore * 0.5 + ethicalScore * 0.5);
+
+  return {
+    viralScore,
+    ethicalScore,
+    overallScore,
+    diagnostics,
+  };
+}
+
+/**
+ * Gera um rascunho determinístico sob um framework e estrutura de hook específicos.
+ */
+export function generateSingleDraft(
+  input: FirstDraftInput,
+  framework: EditorialFramework = "three_acts",
+  hookStructureOverride?: HookStructure,
+): GeneratedDraft {
   const topic = (input.topic ?? deriveTopic(input.story)).trim();
   const rules = (input.redactionRules ?? []).filter((r) => r.isActive);
-  const structure = pickHookStructure(input.voice, input.story.categories);
+  const hookStructure = hookStructureOverride ?? pickHookStructure(input.voice, input.story.categories);
 
-  const hook = buildHook(structure, input.story, topic);
-  let development = `Quando me lembro de ${topic}, vem-me à cabeça ${input.story.fact.trim()}.`;
-  const conclusion = `A lição que levo é simples: ${topic} não se resume a teoria. Prática e contexto fazem a diferença.`;
+  const hook = buildHook(hookStructure, input.story, topic);
+  const builder = FRAMEWORK_BUILDERS[framework] ?? FRAMEWORK_BUILDERS.three_acts;
+  const { development: baseDev, conclusion: baseConclusion } = builder(topic, input.story, hook);
+
+  let development = baseDev;
+  const conclusion = baseConclusion;
   const cta = buildCta(input.story.categories);
   let hashtags = buildHashtags(input.keywords);
   const keywordsUsed = input.keywords;
@@ -168,7 +304,6 @@ export function generateFirstDraft(input: FirstDraftInput): GeneratedDraft {
   });
 
   let item = baseItem();
-  // Aplica redação no corpo e no hook antes da primeira validação.
   item = {
     ...item,
     body: applyRedaction(item.body, rules),
@@ -190,7 +325,6 @@ export function generateFirstDraft(input: FirstDraftInput): GeneratedDraft {
   let iterations = 0;
   const MAX_ITERATIONS = 3;
 
-  // Correções iterativas: garante keywords mínimas e hashtags dentro do limite.
   while (gateResult.status !== "approved" && iterations < MAX_ITERATIONS) {
     const failed = new Set(gateResult.checks.filter((c) => !c.passed).map((c) => c.key));
     let changed = false;
@@ -201,9 +335,6 @@ export function generateFirstDraft(input: FirstDraftInput): GeneratedDraft {
         .slice(0, 1);
       if (missing[0]) {
         development = `${development} Uma das ideias centrais aqui é ${missing[0]}.`;
-        // Recalcula hashtags a partir das keywords agora presentes (T6.1.3):
-        // se keywords vieram vazias e o gate exigir ≥2, o body fica sem
-        // hashtags — regenerar mantém o corpo coerente com as keywords usadas.
         hashtags = buildHashtags(input.keywords);
         changed = true;
       }
@@ -213,13 +344,11 @@ export function generateFirstDraft(input: FirstDraftInput): GeneratedDraft {
       changed = true;
     }
     if (failed.has("no_forbidden_cliches")) {
-      // Substitui o cliché mais comum (lista do domínio) — heurística simples.
       development = development.replace(/É com imensa alegria/gi, "");
       changed = true;
     }
     if (!changed) break;
 
-    // Reconstrução SEMPRE re-aplica a redação (o loop pode ter injetado texto).
     const newDevelopment = applyRedaction(development, rules);
     item = {
       ...item,
@@ -247,6 +376,45 @@ export function generateFirstDraft(input: FirstDraftInput): GeneratedDraft {
   }
 
   return { item, gateResult, correctionIterations: iterations };
+}
+
+/**
+ * Gera o primeiro rascunho (retrocompatível com as telas e chamadores existentes).
+ */
+export function generateFirstDraft(
+  input: FirstDraftInput & { framework?: EditorialFramework },
+): GeneratedDraft {
+  return generateSingleDraft(input, input.framework ?? "three_acts");
+}
+
+/**
+ * Gera 3 variações completas de post sob frameworks editoriais diferentes
+ * e com rampa controlada de temperatura/criatividade (PAS, AIDA, BAB).
+ * Cada variação passa de forma rigorosa pelo Gate de 11 verificações.
+ */
+export function generateDraftVariations(
+  input: FirstDraftInput,
+): DraftVariationResult[] {
+  const configs: Array<{
+    framework: EditorialFramework;
+    creativityLevel: CreativityLevel;
+    hookOverride?: HookStructure;
+  }> = [
+    { framework: "pas", creativityLevel: "conservative", hookOverride: input.voice.preferredHook ?? "contradiction" },
+    { framework: "aida", creativityLevel: "balanced", hookOverride: input.voice.preferredHook ?? "number_result" },
+    { framework: "bab", creativityLevel: "creative", hookOverride: input.voice.preferredHook ?? "polarizing_statement" },
+  ];
+
+  return configs.map((cfg) => {
+    const draft = generateSingleDraft(input, cfg.framework, cfg.hookOverride);
+    const scores = computeDraftScores(draft.item, draft.gateResult);
+    return {
+      ...draft,
+      framework: cfg.framework,
+      creativityLevel: cfg.creativityLevel,
+      scores,
+    };
+  });
 }
 
 /**

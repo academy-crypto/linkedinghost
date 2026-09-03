@@ -11,6 +11,14 @@ export interface SessionUser {
   demo: boolean;
   /** Token de sessão (Supabase Auth) — usado pelo sync para RLS por utilizador. */
   accessToken?: string;
+  /** Nome completo do utilizador (ex: vindo do LinkedIn). */
+  name?: string;
+  /** URL da foto de perfil / avatar. */
+  avatarUrl?: string;
+  /** Identificador único do LinkedIn (sub/member ID). */
+  linkedinId?: string;
+  /** Provedor de autenticação (email ou linkedin). */
+  provider?: "email" | "linkedin";
 }
 
 export interface AppState {

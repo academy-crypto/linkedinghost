@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ArrowRight } from "lucide-react";
 import { useAppStore, type SessionUser } from "./lib/appState";
-import { signIn, signUp, hasSupabaseConfig, fetchWorkspaceFromCloud } from "./lib/authService";
+import { signIn, signUp, signInWithLinkedIn, hasSupabaseConfig, fetchWorkspaceFromCloud } from "./lib/authService";
 import Icon from "./components/Icon";
 
 /**
@@ -16,6 +16,7 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [linkedinRedirecting, setLinkedinRedirecting] = useState(false);
   const cloud = hasSupabaseConfig();
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -46,6 +47,31 @@ export default function LoginPage() {
       void afterAuth(result.user);
     }
     setLoading(false);
+  };
+
+  const handleLinkedInLogin = async () => {
+    setLoading(true);
+    setError(null);
+    setLinkedinRedirecting(false);
+    try {
+      const result = await signInWithLinkedIn();
+      if (result.error) {
+        setError(result.error);
+        setLoading(false);
+      } else if (result.user) {
+        // Modo demo — user já resolvido (sem redirect)
+        void afterAuth(result.user);
+        setLoading(false);
+      } else {
+        // Fluxo OAuth real: browser está a ser redirecionado para o LinkedIn.
+        // Não reseta loading — mostra estado de redirecionamento.
+        setLinkedinRedirecting(true);
+        // O setLoading permanece true até o redirect acontecer.
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Falha ao autenticar com o LinkedIn.");
+      setLoading(false);
+    }
   };
 
   /**
@@ -93,6 +119,38 @@ export default function LoginPage() {
             className="absolute left-0 top-0 h-px w-full bg-primary/50"
             aria-hidden="true"
           />
+
+          {/* Botão de Autenticação LinkedIn */}
+          <button
+            type="button"
+            onClick={() => void handleLinkedInLogin()}
+            disabled={loading}
+            aria-label="Continuar com LinkedIn"
+            data-testid="login-linkedin-btn"
+            className="flex w-full items-center justify-center gap-3 border border-[#0077b5]/50 bg-[#0077b5]/15 px-4 py-3 text-sm font-semibold text-[#70b5f9] transition-colors hover:bg-[#0077b5]/25 focus:outline-none focus:ring-1 focus:ring-[#0077b5] disabled:opacity-50"
+          >
+            {linkedinRedirecting ? (
+              <>
+                <span className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-[#70b5f9] border-t-transparent" aria-hidden="true" />
+                <span>A redirecionar para o LinkedIn…</span>
+              </>
+            ) : (
+              <>
+                <svg className="h-5 w-5 fill-current shrink-0 text-[#70b5f9]" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M19 3a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14m-.5 15.5v-5.3a3.26 3.26 0 0 0-3.26-3.26c-.85 0-1.84.52-2.28 1.3v-1.11h-2.79v8.37h2.79v-4.93c0-.77.62-1.4 1.39-1.4a1.4 1.4 0 0 1 1.4 1.4v4.93h2.75M6.46 10.9v8.37H9.2V10.9H6.46M7.83 6.45a1.62 1.62 0 1 0 0 3.24 1.62 1.62 0 0 0 0-3.24Z" />
+                </svg>
+                <span>{loading ? "A autenticar..." : "Continuar com LinkedIn"}</span>
+              </>
+            )}
+          </button>
+
+          {/* Divisor */}
+          <div className="relative my-6 flex items-center justify-center">
+            <div className="w-full border-t border-outline-variant" />
+            <span className="absolute bg-surface-container px-3 font-mono text-[10px] uppercase tracking-widest text-on-surface-variant">
+              ou entrar com email
+            </span>
+          </div>
 
           <form onSubmit={handleSubmit} className="space-y-6">
             <div>

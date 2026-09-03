@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
+import { AlertCircle, AlertTriangle, CheckCircle2, ChevronRight, HelpCircle, RefreshCw, Sparkles, TrendingUp } from "lucide-react";
 import { useAppStore } from "./lib/appState";
+import { useToast } from "./components/ToastProvider";
 import { Card, CardHeader, Button, StatusBadge, LoadingState, PageHeader } from "./components/ui";
 import Icon from "./components/Icon";
 import { Check, Circle } from "lucide-react";
@@ -56,12 +58,18 @@ export default function ProgressPage() {
   const [coachingLoading, setCoachingLoading] = useState(false);
   const [snapshots, setSnapshots] = useState<MaturitySnapshot[]>([]);
 
+  const toast = useToast();
+  const [recalcError, setRecalcError] = useState<string | null>(null);
+
   const handleCoaching = async () => {
     if (!ws || !result) return;
     setCoachingLoading(true);
     try {
       const out = await coachMaturityWithAI(appState.store, ws, result);
       setCoaching(out);
+      toast.success("Recomendações estratégicas geradas!");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Erro ao gerar recomendações.");
     } finally {
       setCoachingLoading(false);
     }
@@ -70,6 +78,7 @@ export default function ProgressPage() {
   const recalc = async (ssiValue: number | null, nominationValue: boolean) => {
     if (!ws) return;
     setLoading(true);
+    setRecalcError(null);
     try {
       const r = await appState.store.computeMaturity(ws.id, {
         selfReportedSSI: ssiValue,
@@ -78,6 +87,10 @@ export default function ProgressPage() {
       setResult(r);
       const snaps = await appState.store.listMaturitySnapshots(ws.id);
       setSnapshots(snaps);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "Erro ao calcular maturidade.";
+      setRecalcError(msg);
+      toast.error(msg);
     } finally {
       setLoading(false);
     }
@@ -118,6 +131,21 @@ export default function ProgressPage() {
         title="Progresso"
         subtitle="O teu roadmap até à autoridade temática — critérios exatos, sem promessas de badge."
       />
+
+      {recalcError && (
+        <div
+          role="alert"
+          className="flex items-center justify-between border border-[#b45309] bg-[#3a2f0a] px-4 py-3 text-sm text-[#e4c56a]"
+        >
+          <div className="flex items-center gap-2">
+            <Icon icon={AlertCircle} size={16} />
+            <span>{recalcError}</span>
+          </div>
+          <Button variant="outline" size="sm" onClick={() => void recalc(null, false)}>
+            <Icon icon={RefreshCw} size={12} className="mr-1" /> Tentar novamente
+          </Button>
+        </div>
+      )}
 
       {loading && !result && <LoadingState message="A calcular maturidade..." />}
 

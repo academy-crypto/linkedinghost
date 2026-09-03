@@ -80,7 +80,7 @@ export class WorkspaceRepository {
       name: input.name,
       persona: input.persona,
       voice: { ...preset.voice, ...input.voice },
-      aiQuotaMonthlyTokens: 0,
+      aiQuotaMonthlyTokens: 50_000,
       aiQuotaUsedTokens: 0,
       createdAt: now,
       updatedAt: now,

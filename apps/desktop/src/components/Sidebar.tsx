@@ -85,6 +85,9 @@ interface SidebarProps {
   onNavigate: (page: Page) => void;
   workspace: Workspace | null;
   userEmail: string;
+  userName?: string;
+  userAvatar?: string;
+  userProvider?: "email" | "linkedin";
   onSignOut: () => void;
 }
 
@@ -93,7 +96,16 @@ interface SidebarProps {
  * Dark-only: usa apenas tokens do design system GHOST (surface/on-surface/primary)
  * e cantos retos/flat, sem variantes de cor claras nem sombras.
  */
-export default function Sidebar({ page, onNavigate, workspace, userEmail, onSignOut }: SidebarProps) {
+export default function Sidebar({
+  page,
+  onNavigate,
+  workspace,
+  userEmail,
+  userName,
+  userAvatar,
+  userProvider,
+  onSignOut,
+}: SidebarProps) {
   const [collapsed, setCollapsed] = useState(false);
   const [open, setOpen] = useState<Record<string, boolean>>(() =>
     Object.fromEntries(NAV.map((cat) => [cat.id, true])),
@@ -182,19 +194,53 @@ export default function Sidebar({ page, onNavigate, workspace, userEmail, onSign
         )}
       </nav>
 
-      {/* Rodapé: conta + terminar sessão */}
+      {/* Rodapé: perfil + conta + terminar sessão */}
       <div className="border-t border-outline-variant p-3">
+        {!collapsed && (
+          <div className="mb-3 flex items-center gap-2.5">
+            {userAvatar ? (
+              <img
+                src={userAvatar}
+                alt={userName ?? userEmail}
+                className="h-8 w-8 shrink-0 rounded-full object-cover border border-outline-variant"
+              />
+            ) : (
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-surface-container-highest font-mono text-xs font-bold text-on-surface">
+                {(userName || userEmail).slice(0, 2).toUpperCase()}
+              </div>
+            )}
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1">
+                <p className="truncate text-xs font-semibold text-on-surface">
+                  {userName || userEmail.split("@")[0]}
+                </p>
+                {userProvider === "linkedin" && (
+                  <span
+                    className="shrink-0 rounded bg-[#0077b5]/20 px-1 py-0.5 text-[9px] font-mono text-[#70b5f9]"
+                    title="Autenticado via LinkedIn"
+                  >
+                    in
+                  </span>
+                )}
+              </div>
+              <p className="truncate text-[10px] text-on-surface-variant font-mono">
+                {userEmail}
+              </p>
+            </div>
+          </div>
+        )}
+
         {workspace && (
-          <p className={`mb-2 text-xs leading-snug text-on-surface-variant ${collapsed ? "hidden" : ""}`}>
-            Conta: {workspace.name} · persona {workspace.persona} · sessão {userEmail}
+          <p className={`mb-2 text-[11px] leading-snug text-on-surface-variant ${collapsed ? "hidden" : ""}`}>
+            {workspace.name} · {workspace.persona}
           </p>
         )}
         <button
           type="button"
           onClick={onSignOut}
           aria-label="Terminar sessão"
-          className={`flex w-full items-center gap-2 py-2 text-xs font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface ${
-            collapsed ? "justify-center" : "px-2"
+          className={`flex w-full items-center gap-2 py-1.5 text-xs font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface ${
+            collapsed ? "justify-center" : "px-1"
           }`}
         >
           <Icon icon={LogOut} size={16} />

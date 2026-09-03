@@ -13,6 +13,8 @@ export interface LinkedInConfig {
   accessToken: string;
   /** URI da imagem da pessoa/empresa (para o author do post). */
   ownerUrn?: string;
+  /** Timestamp ISO de expiração do token (quando disponível). */
+  expiresAt?: string;
 }
 
 export interface CreatePostInput {
@@ -32,14 +34,37 @@ export interface LinkedInUser {
   picture: string | null;
 }
 
+/**
+ * Erro específico para token expirado/inválido.
+ * O chamador deve solicitar reautenticação em vez de fazer retry.
+ */
+export class TokenExpiredError extends Error {
+  constructor(message = "Token LinkedIn expirado ou inválido — reautenticação necessária.") {
+    super(message);
+    this.name = "TokenExpiredError";
+  }
+}
+
+/**
+ * Verifica se o token está expirado com base no campo `expiresAt` da config.
+ * Retorna `true` se já passou ou se faltam menos de 60 segundos.
+ */
+export function isTokenExpired(config: Pick<LinkedInConfig, "expiresAt">): boolean {
+  if (!config.expiresAt) return false; // sem data → assume válido, a API confirmará
+  const expiryMs = new Date(config.expiresAt).getTime();
+  return Date.now() >= expiryMs - 60_000; // margem de 60s
+}
+
 /** Lê o perfil do utilizador autorizado (para guardar no CRM/integrações). */
 export async function getMe(config: LinkedInConfig): Promise<LinkedInUser> {
+  if (isTokenExpired(config)) throw new TokenExpiredError();
   const resp = await fetch(ME_URL, {
     headers: {
       Authorization: `Bearer ${config.accessToken}`,
       "LinkedIn-Version": "202401",
     },
   });
+  if (resp.status === 401 || resp.status === 403) throw new TokenExpiredError();
   if (!resp.ok) {
     throw new Error(`linkedin getMe falhou (${resp.status})`);
   }
@@ -59,12 +84,16 @@ export async function getMe(config: LinkedInConfig): Promise<LinkedInUser> {
 
 /**
  * Cria/publica um post no LinkedIn.
+ * @throws {TokenExpiredError} se o token estiver expirado ou a API devolver 401/403.
  * @throws se `confirmed` não for true (RF-05).
  */
 export async function createPost(config: LinkedInConfig, input: CreatePostInput): Promise<{ id: string }> {
   if (!input.confirmed) {
     throw new Error("linkedin: publicação exige confirmação explícita (RF-05)");
   }
+
+  // Verificação de expiração antes da chamada de rede (evita gastar rate limit)
+  if (isTokenExpired(config)) throw new TokenExpiredError();
 
   const payload = {
     author: `urn:li:person:${input.authorUrn}`,
@@ -87,10 +116,20 @@ export async function createPost(config: LinkedInConfig, input: CreatePostInput)
     },
     body: JSON.stringify(payload),
   });
+
+  // 401/403 = token inválido ou expirado → erro específico, não retry
+  if (resp.status === 401 || resp.status === 403) {
+    throw new TokenExpiredError();
+  }
+
   if (!resp.ok) {
     const text = await resp.text().catch(() => "");
     throw new Error(`linkedin createPost falhou (${resp.status}) ${text}`);
   }
-  const id = resp.headers.get("x-restli-id") ?? crypto.randomUUID();
+
+  // ID real do post — nunca fallback para UUID (garante que só marcamos como published com ID real)
+  const id = resp.headers.get("x-restli-id");
+  if (!id) throw new Error("linkedin createPost: API não retornou x-restli-id — post pode não ter sido criado.");
   return { id };
 }
+

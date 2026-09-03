@@ -1,8 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { signIn, signUp } from "./authService";
+import { signIn, signUp, signInWithLinkedIn, sessionUserFrom } from "./authService";
 
 /**
- * Testes da correção AA-02 (auditoria 2026-09-01):
+ * Testes da correção AA-02 (auditoria 2026-09-01) e LinkedIn Auth:
  * o modo demo nunca deve ser o fallback silencioso — exige VITE_DEMO_MODE=true.
  */
 
@@ -56,5 +56,57 @@ describe("authService — modo demo explícito (AA-02)", () => {
     expect(result.user).toBeNull();
     expect(result.error).toBeTruthy();
     expect(result.error).not.toContain("modo demo desativado");
+  });
+});
+
+describe("authService — LinkedIn Auth e extração de perfil", () => {
+  beforeEach(() => {
+    setEnv({ VITE_SUPABASE_URL: undefined, VITE_SUPABASE_ANON_KEY: undefined, VITE_DEMO_MODE: undefined });
+  });
+
+  afterEach(() => {
+    setEnv({ VITE_SUPABASE_URL: undefined, VITE_SUPABASE_ANON_KEY: undefined, VITE_DEMO_MODE: undefined });
+  });
+
+  it("recusa signInWithLinkedIn sem cloud e sem VITE_DEMO_MODE", async () => {
+    const result = await signInWithLinkedIn();
+    expect(result.user).toBeNull();
+    expect(result.error).toContain("modo demo desativado");
+  });
+
+  it("permite signInWithLinkedIn em modo demo com dados realistas de perfil", async () => {
+    setEnv({ VITE_DEMO_MODE: "true" });
+    const result = await signInWithLinkedIn();
+    expect(result.error).toBeNull();
+    expect(result.user).not.toBeNull();
+    expect(result.user?.provider).toBe("linkedin");
+    expect(result.user?.name).toBe("Dr. Manuel Bento");
+    expect(result.user?.avatarUrl).toBeTruthy();
+    expect(result.user?.linkedinId).toContain("urn:li:person:");
+    expect(result.user?.email).toContain("@linkedin-demo.local");
+  });
+
+  it("sessionUserFrom extrai metadados do LinkedIn OIDC da cloud", () => {
+    const mockSupabaseUser = {
+      id: "u-123",
+      email: "user@empresa.ao",
+      user_metadata: {
+        full_name: "Teresa Quaresma",
+        picture: "https://cdn.example.com/teresa.jpg",
+        sub: "li_teresa_8829",
+      },
+      app_metadata: {
+        provider: "linkedin_oidc",
+      },
+    };
+
+    const sessionUser = sessionUserFrom(mockSupabaseUser, undefined, "jwt-token-xyz");
+    expect(sessionUser.id).toBe("u-123");
+    expect(sessionUser.name).toBe("Teresa Quaresma");
+    expect(sessionUser.email).toBe("user@empresa.ao");
+    expect(sessionUser.avatarUrl).toBe("https://cdn.example.com/teresa.jpg");
+    expect(sessionUser.linkedinId).toBe("li_teresa_8829");
+    expect(sessionUser.provider).toBe("linkedin");
+    expect(sessionUser.accessToken).toBe("jwt-token-xyz");
   });
 });

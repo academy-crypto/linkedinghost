@@ -1,8 +1,8 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi, beforeEach } from "vitest";
 import { buildGateResult, type CalendarEntry, type ContentItem, type ContentGateResult } from "@ghost/domain";
 import type { GeneratedDraft } from "@ghost/content-engine";
 import { MemoryStore } from "./store";
-import { findDueEntries, runPublishCycle, type PublishFn } from "./scheduler";
+import { findDueEntries, runPublishCycle, resetSchedulerState, type PublishFn } from "./scheduler";
 
 function makeEntry(overrides: Partial<CalendarEntry> = {}): CalendarEntry {
   const now = new Date().toISOString();
@@ -97,6 +97,11 @@ describe("findDueEntries", () => {
 });
 
 describe("runPublishCycle", () => {
+  beforeEach(() => {
+    // Isola o estado do scheduler entre testes
+    resetSchedulerState();
+  });
+
   it("publica conteúdo scheduled e atualiza estados", async () => {
     const { store, ws } = await seedScheduled();
     const mockPublish: PublishFn = vi.fn(async () => ({ success: true, id: "li-post-1" }));
@@ -156,5 +161,28 @@ describe("runPublishCycle", () => {
     const ws = await store.createWorkspace({ name: "test", persona: "P4" });
     const result = await runPublishCycle(store, ws.id, vi.fn(), "2025-01-01T00:00:00.000Z");
     expect(result).toEqual({ published: 0, errors: 0, events: [] });
+  });
+
+  it("lock global: segundo ciclo concorrente retorna zero sem processar", async () => {
+    const { store, ws } = await seedScheduled();
+    let resolveCycle!: () => void;
+    const publishBlock = new Promise<void>((res) => { resolveCycle = res; });
+
+    // Primeiro ciclo fica bloqueado na publicação
+    const mockPublishBlocking: PublishFn = async () => {
+      await publishBlock;
+      return { success: true, id: "li-post-1" };
+    };
+
+    const cycle1 = runPublishCycle(store, ws.id, mockPublishBlocking, "2025-01-01T00:00:00.000Z");
+
+    // Segundo ciclo deve retornar imediatamente com zeros (lock ativo)
+    const cycle2Result = await runPublishCycle(store, ws.id, vi.fn(), "2025-01-01T00:00:00.000Z");
+    expect(cycle2Result).toEqual({ published: 0, errors: 0, events: [] });
+
+    // Desbloquear e verificar que o primeiro ciclo publicou
+    resolveCycle();
+    const cycle1Result = await cycle1;
+    expect(cycle1Result.published).toBe(1);
   });
 });

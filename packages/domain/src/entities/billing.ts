@@ -32,6 +32,8 @@ export const BillingRequestSchema = z.object({
   /** Preço proposto no momento do pedido. */
   amountKz: z.number().int().nonnegative(),
   status: PaymentStatusSchema.default("pending"),
+  receiptUrl: z.string().optional(),
+  receiptStoragePath: z.string().max(500).optional(),
   /** Notas opcionais do utilizador. */
   notes: z.string().max(2000).optional(),
   /** Quem decidiu (atualizado no approve/reject). */
@@ -41,3 +43,17 @@ export const BillingRequestSchema = z.object({
   updatedAt: z.string().datetime(),
 });
 export type BillingRequest = z.infer<typeof BillingRequestSchema>;
+
+/**
+ * Transação de crédito (Ledger) para auditoria e controlo transacional.
+ */
+export const CreditTransactionSchema = z.object({
+  id: z.string().uuid(),
+  workspaceId: z.string().uuid(),
+  userId: z.string().uuid().nullable().default(null),
+  amount: z.number().int(),
+  balanceAfter: z.number().int().nonnegative(),
+  reason: z.string().min(1).max(255),
+  createdAt: z.string().datetime(),
+});
+export type CreditTransaction = z.infer<typeof CreditTransactionSchema>;

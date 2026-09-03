@@ -8,7 +8,7 @@
  * schema via rusqlite (mesmo DDL) quando houver Rust na build.
  */
 
-export const SCHEMA_VERSION = 11;
+export const SCHEMA_VERSION = 12;
 
 export const SCHEMA_DDL = `
 CREATE TABLE IF NOT EXISTS meta (
@@ -241,6 +241,8 @@ CREATE TABLE IF NOT EXISTS billing_requests (
   payment_ref TEXT NOT NULL,
   amount_kz INTEGER NOT NULL,
   status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected')),
+  receipt_url TEXT,
+  receipt_storage_path TEXT,
   notes TEXT,
   decided_by TEXT,
   decided_at TEXT,
@@ -249,6 +251,19 @@ CREATE TABLE IF NOT EXISTS billing_requests (
 );
 CREATE INDEX IF NOT EXISTS idx_billing_ws ON billing_requests(workspace_id);
 CREATE INDEX IF NOT EXISTS idx_billing_status ON billing_requests(status);
+
+-- Ledger de transações de crédito (auditoria + deductCredits transacional).
+CREATE TABLE IF NOT EXISTS credit_transactions (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  user_id TEXT,
+  amount INTEGER NOT NULL,
+  balance_after INTEGER NOT NULL,
+  reason TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_credit_tx_ws ON credit_transactions(workspace_id);
+
 
 -- Media upload (avatar/comprovativos/imagens de post).
 CREATE TABLE IF NOT EXISTS media_items (
@@ -303,12 +318,29 @@ const CONTACT_V11_MIGRATIONS: string[] = [
   `ALTER TABLE contacts ADD COLUMN linkedin_ssi_relevance INTEGER CHECK (linkedin_ssi_relevance IS NULL OR (linkedin_ssi_relevance BETWEEN 0 AND 100))`,
 ];
 
+/** V12 — Billing: colunas de comprovativo + ledger de créditos. */
+const BILLING_V12_MIGRATIONS: string[] = [
+  `ALTER TABLE billing_requests ADD COLUMN receipt_url TEXT`,
+  `ALTER TABLE billing_requests ADD COLUMN receipt_storage_path TEXT`,
+  `CREATE TABLE IF NOT EXISTS credit_transactions (
+    id TEXT PRIMARY KEY,
+    workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+    user_id TEXT,
+    amount INTEGER NOT NULL,
+    balance_after INTEGER NOT NULL,
+    reason TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_credit_tx_ws ON credit_transactions(workspace_id)`,
+];
+
 const INCREMENTAL_MIGRATIONS: string[] = [
   ...CONTACT_V5_MIGRATIONS,
   ...POST_ENGAGEMENT_V6_MIGRATIONS,
   ...CALENDAR_V9_MIGRATIONS,
   ...MEDIA_V10_MIGRATIONS,
   ...CONTACT_V11_MIGRATIONS,
+  ...BILLING_V12_MIGRATIONS,
 ];
 
 /** Aplica o schema e regista a versão. Chamado na abertura da base de dados. */

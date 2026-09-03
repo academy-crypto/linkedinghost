@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useAppStore } from "./lib/appState";
+import { useToast } from "./components/ToastProvider";
 import { Button, Card, CardHeader, LoadingState, PageHeader, StatusBadge } from "./components/ui";
 import {
   aboutVariables,
@@ -38,6 +39,7 @@ export default function ArchitectPage() {
   const [hashtags, setHashtags] = useState<string[]>([]);
   const [generatingHashtags, setGeneratingHashtags] = useState(false);
 
+  const toast = useToast();
   const [error, setError] = useState<string | null>(null);
 
   const generateHeadline = async () => {
@@ -51,8 +53,11 @@ export default function ArchitectPage() {
         variables: headlineVariables({ niche, result, fullName: ws.name }),
       });
       setHeadlines(splitLines(out.text));
+      toast.success("3 variantes de headline geradas com sucesso!");
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Falha ao gerar headlines");
+      const msg = e instanceof Error ? e.message : "Falha ao gerar headlines";
+      setError(msg);
+      toast.error(msg);
     } finally {
       setGeneratingHeadline(false);
     }
@@ -69,8 +74,11 @@ export default function ArchitectPage() {
         variables: aboutVariables({ problem, solution, fullName: ws.name }),
       });
       setAbout(out.text);
+      toast.success("Secção About gerada com sucesso!");
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Falha ao gerar about");
+      const msg = e instanceof Error ? e.message : "Falha ao gerar about";
+      setError(msg);
+      toast.error(msg);
     } finally {
       setGeneratingAbout(false);
     }
@@ -87,15 +95,22 @@ export default function ArchitectPage() {
         variables: hashtagsVariables({ topic, niche }),
       });
       setHashtags(extractHashtags(out.text).length > 0 ? extractHashtags(out.text) : splitLines(out.text));
+      toast.success("Hashtags estratégicas geradas!");
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Falha ao gerar hashtags");
+      const msg = e instanceof Error ? e.message : "Falha ao gerar hashtags";
+      setError(msg);
+      toast.error(msg);
     } finally {
       setGeneratingHashtags(false);
     }
   };
 
   const copy = (text: string) => {
-    void navigator.clipboard?.writeText(text).catch(() => undefined);
+    void navigator.clipboard?.writeText(text).then(() => {
+      toast.success("Texto copiado para a área de transferência!");
+    }).catch(() => {
+      toast.error("Não foi possível copiar.");
+    });
   };
 
   if (!ws) return <LoadingState message="Sem workspace ativa..." />;

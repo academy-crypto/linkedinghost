@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { generateFirstDraft } from "../src/generate.js";
+import { generateFirstDraft, generateDraftVariations, computeDraftScores } from "../src/generate.js";
 import type { VoiceConfig, RedactionRule } from "@ghost/domain";
 
 const voice: VoiceConfig = {
@@ -149,5 +149,135 @@ describe("generateFirstDraft", () => {
     for (const tag of result.item.hashtags) {
       expect(result.item.body).toContain(tag);
     }
+  });
+});
+
+describe("4 Frameworks Editoriais", () => {
+  const baseInput = {
+    workspaceId: "22222222-2222-4222-8222-222222222222",
+    story: {
+      title: "Liderança de Dados",
+      context: "Numa consultoria em Luanda",
+      fact: "adotámos dashboards em tempo real",
+      number: "+40% de rapidez na tomada de decisão",
+      categories: ["win" as const],
+    },
+    keywords: ["dados", "liderança", "decisão"],
+    voice,
+  };
+
+  it("gera rascunho com framework AIDA", () => {
+    const draft = generateFirstDraft({ ...baseInput, framework: "aida" });
+    expect(draft.gateResult.status).toBe("approved");
+    expect(draft.item.body).toContain("O contexto");
+    expect(draft.item.body).toContain("O ponto de viragem");
+  });
+
+  it("gera rascunho com framework PAS", () => {
+    const draft = generateFirstDraft({ ...baseInput, framework: "pas" });
+    expect(draft.gateResult.status).toBe("approved");
+    expect(draft.item.body).toContain("O problema com");
+    expect(draft.item.body).toContain("A solução começou");
+  });
+
+  it("gera rascunho com framework BAB", () => {
+    const draft = generateFirstDraft({ ...baseInput, framework: "bab" });
+    expect(draft.gateResult.status).toBe("approved");
+    expect(draft.item.body).toContain("Antes:");
+    expect(draft.item.body).toContain("Depois:");
+    expect(draft.item.body).toContain("A ponte:");
+  });
+
+  it("gera rascunho com framework Three Acts (default)", () => {
+    const draft = generateFirstDraft({ ...baseInput, framework: "three_acts" });
+    expect(draft.gateResult.status).toBe("approved");
+    expect(draft.item.body).toContain("Quando me lembro de");
+  });
+});
+
+describe("generateDraftVariations (3 variações com rampa de criatividade)", () => {
+  it("devolve exatamente 3 variações distintas, todas aprovadas pelo gate", () => {
+    const variations = generateDraftVariations({
+      workspaceId: "22222222-2222-4222-8222-222222222222",
+      story: {
+        title: "Transição de Carreira",
+        context: "Depois de 8 anos na banca",
+        fact: "migrei para liderança de produto",
+        number: "3x mais impacto",
+        categories: ["learning" as const, "win" as const],
+      },
+      keywords: ["carreira", "produto", "liderança"],
+      voice,
+    });
+
+    expect(variations).toHaveLength(3);
+
+    // Variação 1: PAS / Conservative
+    expect(variations[0]!.framework).toBe("pas");
+    expect(variations[0]!.creativityLevel).toBe("conservative");
+    expect(variations[0]!.gateResult.status).toBe("approved");
+    expect(variations[0]!.scores.viralScore).toBeGreaterThan(0);
+
+    // Variação 2: AIDA / Balanced
+    expect(variations[1]!.framework).toBe("aida");
+    expect(variations[1]!.creativityLevel).toBe("balanced");
+    expect(variations[1]!.gateResult.status).toBe("approved");
+
+    // Variação 3: BAB / Creative
+    expect(variations[2]!.framework).toBe("bab");
+    expect(variations[2]!.creativityLevel).toBe("creative");
+    expect(variations[2]!.gateResult.status).toBe("approved");
+
+    // Conteúdos são distintos
+    expect(variations[0]!.item.body).not.toBe(variations[1]!.item.body);
+    expect(variations[1]!.item.body).not.toBe(variations[2]!.item.body);
+  });
+});
+
+describe("computeDraftScores (determinismo puro)", () => {
+  it("calcula scores de forma determinística e reproduzível (sem Math.random)", () => {
+    const draft = generateFirstDraft({
+      workspaceId: "22222222-2222-4222-8222-222222222222",
+      story: {
+        title: "Consistência de Publicação",
+        context: "Nos últimos 6 meses",
+        fact: "publicámos 3 vezes por semana",
+        number: "+150% seguidores qualificados",
+        categories: ["win" as const],
+      },
+      keywords: ["conteúdo", "consistência", "linkedin"],
+      voice,
+    });
+
+    const score1 = computeDraftScores(draft.item, draft.gateResult);
+    const score2 = computeDraftScores(draft.item, draft.gateResult);
+
+    expect(score1.viralScore).toBe(score2.viralScore);
+    expect(score1.ethicalScore).toBe(score2.ethicalScore);
+    expect(score1.overallScore).toBe(score2.overallScore);
+    expect(score1.diagnostics).toEqual(score2.diagnostics);
+
+    expect(score1.overallScore).toBeGreaterThan(50);
+    expect(score1.ethicalScore).toBe(100);
+  });
+
+  it("penaliza linguagem hiperbólica/sensacionalista", () => {
+    const draft = generateFirstDraft({
+      workspaceId: "22222222-2222-4222-8222-222222222222",
+      story: {
+        title: "Teste Ético",
+        context: "Contexto",
+        fact: "facto normal",
+        categories: ["learning" as const],
+      },
+      keywords: ["teste", "liderança"],
+      voice,
+    });
+
+    draft.item.body = `${draft.item.body}\n\nIsto é 100% garantido para enriquecer.`;
+    const score = computeDraftScores(draft.item, draft.gateResult);
+
+    expect(score.ethicalScore).toBeLessThan(100);
+    expect(score.diagnostics.some((d) => d.includes("hiperbólica"))).toBe(true);
   });
 });

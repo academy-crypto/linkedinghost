@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { useAppStore } from "./lib/appState";
-import { signOut, restoreSession, subscribeAuth } from "./lib/authService";
+import { signOut, restoreSession, subscribeAuth, handleOAuthCallback, fetchWorkspaceFromCloud } from "./lib/authService";
 import { runPublishCycle } from "./lib/scheduler";
 import { publishToLinkedIn } from "./lib/publishService";
 import { sendNotification } from "./lib/notifications";
@@ -21,6 +21,8 @@ import ConciergePage from "./ConciergePage";
 import SettingsPage from "./SettingsPage";
 import ProgressPage from "./ProgressPage";
 
+import { ToastProvider } from "./components/ToastProvider";
+
 /**
  * Shell da aplicação (dark-only GHOST).
  * RF-01: nenhum dado é mostrado sem sessão autenticada.
@@ -29,6 +31,14 @@ import ProgressPage from "./ProgressPage";
  * - Utilizador + workspace → shell com Sidebar colapsável + conteúdo.
  */
 export default function App() {
+  return (
+    <ToastProvider>
+      <AppShell />
+    </ToastProvider>
+  );
+}
+
+function AppShell() {
   const page = useAppStore((s) => s.page);
   const setPage = useAppStore((s) => s.setPage);
   const workspace = useAppStore((s) => s.workspace);
@@ -51,8 +61,26 @@ export default function App() {
       setPage("dashboard");
     }
 
-    // Valida/atualiza sessão Supabase (token pode ter expirado).
+    // 1. Verifica se estamos a voltar de um redirect OAuth do LinkedIn.
     void (async () => {
+      const oauthUser = await handleOAuthCallback();
+      if (cancelled) return;
+      if (oauthUser) {
+        setUser(oauthUser);
+        try {
+          const ws = await fetchWorkspaceFromCloud(oauthUser);
+          if (!cancelled && ws) {
+            setWorkspace(ws);
+            setPage("dashboard");
+          }
+          // Se não tem workspace na cloud, fica no onboarding (conta nova).
+        } catch {
+          // Falha ao carregar workspace — fica no onboarding.
+        }
+        return; // não precisa de restoreSession se já temos o user do OAuth
+      }
+
+      // 2. Valida/atualiza sessão Supabase existente (token pode ter expirado).
       const restored = await restoreSession();
       if (cancelled) return;
       if (restored && (!user || user.id !== restored.id || !user.accessToken)) {
@@ -60,10 +88,26 @@ export default function App() {
       }
     })();
 
-    // Reage a logout externo / refresh token.
+    // 3. Reage a eventos de auth (SIGNED_IN do OAuth, logout, refresh token).
     const unsub = subscribeAuth((u) => {
       if (cancelled) return;
-      if (!u) {
+      if (u) {
+        // SIGNED_IN — pode ser o retorno do OAuth do LinkedIn
+        setUser(u);
+        void (async () => {
+          try {
+            const ws = await fetchWorkspaceFromCloud(u);
+            if (!cancelled && ws) {
+              setWorkspace(ws);
+              setPage("dashboard");
+            }
+            // Sem workspace na cloud: permanece no onboarding.
+          } catch {
+            // ignora
+          }
+        })();
+      } else {
+        // SIGNED_OUT
         setUser(null);
         setPage("onboarding");
       }
@@ -130,6 +174,9 @@ export default function App() {
         onNavigate={setPage}
         workspace={workspace}
         userEmail={user.email}
+        userName={user.name}
+        userAvatar={user.avatarUrl}
+        userProvider={user.provider}
         onSignOut={handleSignOut}
       />
       <main className="flex-1 overflow-y-auto">

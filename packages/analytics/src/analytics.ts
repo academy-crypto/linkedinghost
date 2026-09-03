@@ -150,8 +150,13 @@ function countBy<T, K extends keyof T>(items: T[], key: K): Record<string, numbe
   return acc;
 }
 
-/** Métricas de resumo (cards do dashboard). */
-export function computeMetrics(input: AnalyticsInput): DashboardMetrics {
+function calcPercentageChange(current: number, previous: number): number {
+  if (previous === 0) return current > 0 ? 100 : 0;
+  return Math.round(((current - previous) / previous) * 100);
+}
+
+/** Métricas de resumo (cards do dashboard com variação temporal real). */
+export function computeMetrics(input: AnalyticsInput, days = 30): DashboardMetrics {
   const { contents, engagements, contacts, leads, aiRuns } = input;
 
   const publishedPosts = contents.filter((c) => c.status === "published").length;
@@ -166,10 +171,13 @@ export function computeMetrics(input: AnalyticsInput): DashboardMetrics {
     if (!current || e.recordedAt > current.recordedAt) latestByPost.set(e.contentItemId, e);
   }
   const latest = [...latestByPost.values()];
-  const totalEngagements = latest.reduce((acc, e) => acc + e.likes + e.comments + e.shares, 0);
+  const totalImpressions = latest.reduce((acc, e) => acc + (e.impressions ?? 0), 0);
+  const totalInteractions = latest.reduce((acc, e) => acc + e.likes + e.comments + e.shares, 0);
   const avgEngagementRate =
-    latest.length > 0
-      ? Math.round((latest.reduce((acc, e) => acc + e.likes + e.comments + e.shares, 0) / latest.length) * 100) / 100
+    totalImpressions > 0
+      ? Math.round((totalInteractions / totalImpressions) * 10000) / 100
+      : latest.length > 0
+      ? Math.round((totalInteractions / latest.length) * 100) / 100
       : 0;
 
   const totalLeads = leads.length;
@@ -180,11 +188,46 @@ export function computeMetrics(input: AnalyticsInput): DashboardMetrics {
   const succeeded = aiRuns.filter((r) => r.status === "succeeded").length;
   const aiSuccessRate = aiRuns.length > 0 ? Math.round((succeeded / aiRuns.length) * 100) : 0;
 
+  // Cálculo da variação temporal real: período atual vs período imediatamente anterior
+  const nowMs = Date.now();
+  const periodMs = days * 24 * 60 * 60 * 1000;
+  const currentStart = nowMs - periodMs;
+  const prevStart = currentStart - periodMs;
+
+  const inPeriod = (dateStr: string, start: number, end: number) => {
+    const t = new Date(dateStr).getTime();
+    return t >= start && t < end;
+  };
+
+  const currPosts = contents.filter((c) => inPeriod(c.createdAt, currentStart, nowMs)).length;
+  const prevPosts = contents.filter((c) => inPeriod(c.createdAt, prevStart, currentStart)).length;
+
+  const currLeads = leads.filter((l) => inPeriod(l.createdAt, currentStart, nowMs)).length;
+  const prevLeads = leads.filter((l) => inPeriod(l.createdAt, prevStart, currentStart)).length;
+
+  const currContacts = contacts.filter((c) => inPeriod(c.createdAt, currentStart, nowMs)).length;
+  const prevContacts = contacts.filter((c) => inPeriod(c.createdAt, prevStart, currentStart)).length;
+
+  const currEngagements = engagements
+    .filter((e) => inPeriod(e.recordedAt, currentStart, nowMs))
+    .reduce((acc, e) => acc + e.likes + e.comments + e.shares, 0);
+  const prevEngagements = engagements
+    .filter((e) => inPeriod(e.recordedAt, prevStart, currentStart))
+    .reduce((acc, e) => acc + e.likes + e.comments + e.shares, 0);
+
+  const currImpressions = engagements
+    .filter((e) => inPeriod(e.recordedAt, currentStart, nowMs))
+    .reduce((acc, e) => acc + (e.impressions ?? 0), 0);
+  const prevImpressions = engagements
+    .filter((e) => inPeriod(e.recordedAt, prevStart, currentStart))
+    .reduce((acc, e) => acc + (e.impressions ?? 0), 0);
+
   return {
     totalPosts: contents.length,
     publishedPosts,
     pendingPosts,
-    totalEngagements,
+    totalImpressions,
+    totalEngagements: totalInteractions,
     avgEngagementRate,
     totalContacts: contacts.length,
     connectedContacts: contacts.filter(
@@ -195,6 +238,13 @@ export function computeMetrics(input: AnalyticsInput): DashboardMetrics {
     conversionRate,
     totalAiTokens,
     aiSuccessRate,
+    changes: {
+      postsChange: calcPercentageChange(currPosts, prevPosts),
+      engagementsChange: calcPercentageChange(currEngagements, prevEngagements),
+      impressionsChange: calcPercentageChange(currImpressions, prevImpressions),
+      leadsChange: calcPercentageChange(currLeads, prevLeads),
+      contactsChange: calcPercentageChange(currContacts, prevContacts),
+    },
   };
 }
 
@@ -287,7 +337,7 @@ function toDayKey(d: Date): string {
 /** Agregação completa — ponto único de entrada para a AnalyticsPage. */
 export function computeWorkspaceAnalytics(input: AnalyticsInput, days = 30): WorkspaceAnalytics {
   return {
-    metrics: computeMetrics(input),
+    metrics: computeMetrics(input, days),
     posts: computePostsAnalytics(input),
     contacts: computeContactsAnalytics(input),
     leads: computeLeadsAnalytics(input),

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AlertTriangle, ArrowRight, CheckCircle2, Loader2, Sparkles } from "lucide-react";
 import { useOnboardingStore } from "./stores/onboarding";
 import { useAppStore } from "./lib/appState";
@@ -19,6 +19,13 @@ export default function OnboardingPage() {
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState<{ item: ContentItem; gate: ContentGateResult } | null>(null);
+
+  // Auto-preenche o nome caso o utilizador tenha entrado via LinkedIn
+  useEffect(() => {
+    if (appState.user?.name && !onboarding.name) {
+      useOnboardingStore.setState({ name: appState.user.name });
+    }
+  }, [appState.user?.name, onboarding.name]);
 
   const handleGenerate = async () => {
     setGenerating(true);
@@ -81,22 +88,32 @@ export default function OnboardingPage() {
       setDraft(saved);
       appState.setDraft(saved);
 
-      // Auditoria básica (perfil não existe na primeira sessão; criar stub).
+      // Auditoria básica (perfil com dados extraídos do LinkedIn quando disponíveis)
+      const now = new Date().toISOString();
       const stubProfile: Profile = {
         id: crypto.randomUUID(),
         workspaceId: ws.id,
-        fullName: ws.name,
+        fullName: appState.user?.name || ws.name,
+        photoUrl: appState.user?.avatarUrl,
         headline: "",
         summary: "",
         experience: [],
         skills: [],
         languages: [],
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
+        createdAt: now,
+        updatedAt: now,
       };
       await store.saveProfile(stubProfile);
       const audit = await store.auditProfile(stubProfile);
       appState.setAudit(audit);
+
+      // Conexão LinkedIn automática se o login foi feito via LinkedIn
+      if (appState.user?.provider === "linkedin") {
+        await store.upsertLinkedInConnection(ws.id, {
+          scopes: ["w_member_social", "openid", "profile", "email"],
+          tokenRef: appState.user.linkedinId,
+        });
+      }
 
       onboarding.markDone();
     } catch (e) {
@@ -176,6 +193,29 @@ export default function OnboardingPage() {
               : undefined
           }
         >
+          {appState.user?.provider === "linkedin" && (
+            <div className="mb-4 flex items-center gap-3 border border-[#0077b5]/30 bg-[#0077b5]/10 p-3 text-xs text-on-surface">
+              {appState.user.avatarUrl ? (
+                <img
+                  src={appState.user.avatarUrl}
+                  alt={appState.user.name || "LinkedIn"}
+                  className="h-9 w-9 rounded-full object-cover border border-[#0077b5]/50"
+                />
+              ) : (
+                <div className="flex h-9 w-9 items-center justify-center rounded-full bg-[#0077b5] text-white font-bold text-xs">
+                  in
+                </div>
+              )}
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1.5 font-medium text-[#70b5f9]">
+                  <span>Perfil LinkedIn Conectado</span>
+                </div>
+                <p className="truncate text-on-surface font-semibold">{appState.user.name ?? "Utilizador LinkedIn"}</p>
+                <p className="truncate text-[11px] text-on-surface-variant">{appState.user.email}</p>
+              </div>
+            </div>
+          )}
+
           <label className={LABEL_CLASS}>Nome da conta</label>
           <input className={FIELD_CLASS} value={onboarding.name} onChange={(e) => useOnboardingStore.setState({ name: e.target.value })} placeholder="Ex: A minha marca" />
 

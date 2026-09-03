@@ -57,8 +57,8 @@ export const WorkspaceSchema = z.object({
   name: z.string().min(1).max(120),
   persona: PersonaTypeSchema,
   voice: VoiceConfigSchema,
-  /** Quota mensal de tokens de IA (usada pelo ai-gateway — PLR secção 4). */
-  aiQuotaMonthlyTokens: z.number().int().nonnegative().default(0),
+  /** Quota mensal de tokens de IA (usada pelo ai-gateway — PLR secção 4; default Plano Free = 50.000 tokens). */
+  aiQuotaMonthlyTokens: z.number().int().nonnegative().default(50_000),
   aiQuotaUsedTokens: z.number().int().nonnegative().default(0),
   createdAt: z.string().datetime(),
   updatedAt: z.string().datetime(),
@@ -66,3 +66,24 @@ export const WorkspaceSchema = z.object({
 
 export type VoiceConfig = z.infer<typeof VoiceConfigSchema>;
 export type Workspace = z.infer<typeof WorkspaceSchema>;
+
+/**
+ * Papéis de utilizadores dentro de um workspace (RBAC).
+ * owner: controlo total, faturação e gestão de membros.
+ * approver: autorização de pedidos de upgrade e moderação.
+ * member: criação e agendamento de conteúdos.
+ */
+export const WorkspaceRoleSchema = z.enum(["owner", "approver", "member"]);
+export type WorkspaceRole = z.infer<typeof WorkspaceRoleSchema>;
+
+export const WorkspaceMemberSchema = z.object({
+  id: z.string().uuid(),
+  workspaceId: z.string().uuid(),
+  userId: z.string().uuid(),
+  email: z.string().email().optional(),
+  name: z.string().optional(),
+  role: WorkspaceRoleSchema,
+  createdAt: z.string().datetime(),
+  updatedAt: z.string().datetime(),
+});
+export type WorkspaceMember = z.infer<typeof WorkspaceMemberSchema>;

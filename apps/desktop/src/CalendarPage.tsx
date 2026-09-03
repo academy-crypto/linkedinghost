@@ -3,6 +3,7 @@ import { useAppStore } from "./lib/appState";
 import { suggestCalendarTopics, generateFirstDraft } from "@ghost/content-engine";
 import { generateDraftWithAI } from "./lib/generateAi";
 import { GateResult } from "./components/GateResult";
+import { PublishDialog } from "./components/PublishDialog";
 import { Card, CardHeader, Button, EmptyState, LoadingState, PageHeader } from "./components/ui";
 import Icon from "./components/Icon";
 import { CalendarDays, Sparkles } from "lucide-react";
@@ -19,6 +20,7 @@ export default function CalendarPage() {
   const [loadingSuggestions, setLoadingSuggestions] = useState(true);
   const [useAI, setUseAI] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [publishingEntry, setPublishingEntry] = useState<{ entry: CalendarEntry; item: ContentItem } | null>(null);
 
   const weekKey = (() => {
     const d = new Date();
@@ -112,31 +114,21 @@ export default function CalendarPage() {
     setEntries((prev) => prev.map((e) => (e.id === updated.id ? updated : e)));
   };
 
-  // Publicação imediata (T6.4.2 / RF-05) — reutiliza o publishService com confirmação.
+  // Publicação imediata com confirmação explícita (RF-05 / T6.4.2) via PublishDialog.
   const handlePublishNow = async (id: string) => {
     if (!ws) return;
     const entry = entries.find((e) => e.id === id);
     if (!entry || !entry.contentItemId) return;
     setError(null);
     try {
-      const items = await appState.store.listContent(ws.id, "approved");
-      const item = items.find((c) => c.id === entry.contentItemId);
+      const approvedItems = await appState.store.listContent(ws.id, "approved");
+      const scheduledItems = await appState.store.listContent(ws.id, "scheduled");
+      const item = [...approvedItems, ...scheduledItems].find((c) => c.id === entry.contentItemId);
       if (!item) {
-        setError("Conteúdo não encontrado — gera um rascunho primeiro.");
+        setError("Conteúdo não encontrado — gera ou aprova um rascunho primeiro.");
         return;
       }
-      const { publishToLinkedIn } = await import("./lib/publishService");
-      const result = await publishToLinkedIn(item, true);
-      const publishedAt = result.success ? new Date().toISOString() : null;
-      const updated = await appState.store.markCalendarPublished(
-        entry.id,
-        publishedAt,
-        result.success ? null : (result.error ?? "Falha na publicação"),
-      );
-      if (result.success) {
-        await appState.store.updateContentStatus(item.id, "published");
-      }
-      setEntries((prev) => prev.map((e) => (e.id === updated?.id ? updated : e)));
+      setPublishingEntry({ entry, item });
     } catch (e) {
       setError((e as Error).message);
     }
@@ -222,6 +214,25 @@ export default function CalendarPage() {
           </ul>
         )}
       </Card>
+
+      {/* Diálogo de confirmação explícita de publicação (RF-05) */}
+      {publishingEntry && (
+        <PublishDialog
+          item={publishingEntry.item}
+          onClose={() => setPublishingEntry(null)}
+          onPublished={async () => {
+            const now = new Date().toISOString();
+            const updated = await appState.store.markCalendarPublished(
+              publishingEntry.entry.id,
+              now,
+              null,
+            );
+            await appState.store.updateContentStatus(publishingEntry.item.id, "published");
+            setEntries((prev) => prev.map((e) => (e.id === updated?.id ? updated : e)));
+            setPublishingEntry(null);
+          }}
+        />
+      )}
     </div>
   );
 }

@@ -4,6 +4,7 @@ import type {
   CalendarEntry,
   Contact,
   ContentItem,
+  CreditTransaction,
   ContentGateResult,
   ContentStatus,
   KeywordProfile,
@@ -27,6 +28,8 @@ import type {
   BillingCycle,
   MediaItem,
   MediaKind,
+  WorkspaceMember,
+  WorkspaceRole,
 } from "@ghost/domain";
 import { getPersonaPreset, computeMaturity, MATURITY_VERSION, type MaturityInput } from "@ghost/domain";
 import { auditProfile, type GeneratedDraft } from "@ghost/content-engine";
@@ -48,6 +51,8 @@ export interface AppStore {
   // Stories
   createStory(input: { workspaceId: string; title: string; context: string; fact: string; number?: string; categories: StoryBankItem["categories"]; sensitive?: boolean }): Promise<StoryBankItem>;
   listStories(workspaceId: string): Promise<StoryBankItem[]>;
+  updateStory(id: string, patch: Partial<Pick<StoryBankItem, "title" | "context" | "fact" | "number" | "categories" | "sensitive">>): Promise<StoryBankItem>;
+  removeStory(id: string): Promise<void>;
   registerStoryUse(storyId: string): Promise<void>;
   suggestLeastUsedStory(workspaceId: string, idempotencyKey: string): Promise<StoryBankItem | null>;
 
@@ -145,10 +150,26 @@ export interface AppStore {
     paymentMethod: PaymentMethod;
     paymentRef: string;
     amountKz: number;
+    receiptUrl?: string;
+    receiptStoragePath?: string;
     notes?: string;
   }): Promise<BillingRequest>;
   listBillingRequests(workspaceId?: string, status?: PaymentStatus): Promise<BillingRequest[]>;
   updateBillingRequestStatus(id: string, status: PaymentStatus, decidedBy: string | null): Promise<BillingRequest | null>;
+
+  // Ledger de créditos (auditoria transacional de consumo)
+  deductCredits(workspaceId: string, amount: number, reason: string, userId?: string): Promise<CreditTransaction>;
+  listCreditTransactions(workspaceId: string): Promise<CreditTransaction[]>;
+  getCreditBalance(workspaceId: string): Promise<number>;
+
+  // Membros e RBAC de workspace (Painel Admin)
+  listWorkspaceMembers(workspaceId: string): Promise<WorkspaceMember[]>;
+  updateWorkspaceMemberRole(
+    workspaceId: string,
+    memberId: string,
+    role: WorkspaceRole,
+    updatedByUserId?: string,
+  ): Promise<WorkspaceMember>;
 
   // Media upload (avatar, imagens, comprovativos)
   createMediaItem(input: {
@@ -181,6 +202,8 @@ export interface AppStore {
   listMaturitySnapshots(workspaceId: string): Promise<MaturitySnapshot[]>;
   /** Estado da ligação a uma API autorizada (LinkedIn — informação à parte no Progresso, não bloqueia níveis). */
   getLinkedInConnection(workspaceId: string): Promise<IntegrationConnection | null>;
+  /** Regista ou atualiza a ligação ao LinkedIn (ex: pós LinkedIn Auth). */
+  upsertLinkedInConnection(workspaceId: string, details?: { scopes?: string[]; tokenRef?: string }): Promise<IntegrationConnection>;
 
   /** Adaptador para o motor de sync (@ghost/sync). */
   asOutboxSource(): OutboxSource;
@@ -213,6 +236,8 @@ export class MemoryStore implements AppStore {
   private maturityPrefs = new Map<string, { selfReportedSSI: number | null; selfNominationSubmitted: boolean }>();
   private integrations = new Map<string, IntegrationConnection>();
   private billingRequests = new Map<string, BillingRequest>();
+  private creditTransactions: CreditTransaction[] = [];
+  private members = new Map<string, WorkspaceMember>();
   private mediaItems = new Map<string, MediaItem>();
   private outbox: PendingOperation[] = [];
   private outboxSent = new Map<string, string>(); // id -> error | "" (sent)
@@ -327,6 +352,39 @@ export class MemoryStore implements AppStore {
 
   async listStories(workspaceId: string): Promise<StoryBankItem[]> {
     return [...this.stories.values()].filter((s) => s.workspaceId === workspaceId);
+  }
+
+  async updateStory(
+    id: string,
+    patch: Partial<Pick<StoryBankItem, "title" | "context" | "fact" | "number" | "categories" | "sensitive">>,
+  ): Promise<StoryBankItem> {
+    const existing = this.stories.get(id);
+    if (!existing) throw new Error("história não encontrada");
+    const updated: StoryBankItem = {
+      ...existing,
+      ...patch,
+      updatedAt: new Date().toISOString(),
+    };
+    this.stories.set(id, updated);
+    this.outbox.push({
+      id: crypto.randomUUID(),
+      operation: "update",
+      entity: "story_bank_item",
+      entityId: id,
+      payload: updated as unknown as Record<string, unknown>,
+    });
+    return updated;
+  }
+
+  async removeStory(id: string): Promise<void> {
+    this.stories.delete(id);
+    this.outbox.push({
+      id: crypto.randomUUID(),
+      operation: "delete",
+      entity: "story_bank_item",
+      entityId: id,
+      payload: { id },
+    });
   }
 
   async registerStoryUse(storyId: string): Promise<void> {
@@ -625,6 +683,8 @@ export class MemoryStore implements AppStore {
     paymentMethod: PaymentMethod;
     paymentRef: string;
     amountKz: number;
+    receiptUrl?: string;
+    receiptStoragePath?: string;
     notes?: string;
   }): Promise<BillingRequest> {
     const now = new Date().toISOString();
@@ -637,6 +697,8 @@ export class MemoryStore implements AppStore {
       paymentRef: input.paymentRef,
       amountKz: input.amountKz,
       status: "pending",
+      receiptUrl: input.receiptUrl,
+      receiptStoragePath: input.receiptStoragePath,
       notes: input.notes,
       decidedBy: null,
       decidedAt: null,
@@ -665,6 +727,111 @@ export class MemoryStore implements AppStore {
       updatedAt: now,
     };
     this.billingRequests.set(id, updated);
+    return updated;
+  }
+
+  // ── Ledger de créditos (auditoria transacional de consumo) ────────────────
+  async deductCredits(workspaceId: string, amount: number, reason: string, userId?: string): Promise<CreditTransaction> {
+    const balance = await this.getCreditBalance(workspaceId);
+    const balanceAfter = balance - amount;
+    if (balanceAfter < 0) throw new Error("Créditos insuficientes");
+    const tx: CreditTransaction = {
+      id: crypto.randomUUID(),
+      workspaceId,
+      userId: userId ?? null,
+      amount: -amount,
+      balanceAfter,
+      reason,
+      createdAt: new Date().toISOString(),
+    };
+    this.creditTransactions.push(tx);
+    return tx;
+  }
+
+  async listCreditTransactions(workspaceId: string): Promise<CreditTransaction[]> {
+    return this.creditTransactions
+      .filter((t) => t.workspaceId === workspaceId)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
+
+  async getCreditBalance(workspaceId: string): Promise<number> {
+    const ws = this.workspaces.get(workspaceId);
+    if (!ws) return 0;
+    const plan = ws.persona; // simplificado; os limites reais virão do plano ativo
+    const totalDeducted = this.creditTransactions
+      .filter((t) => t.workspaceId === workspaceId)
+      .reduce((sum, t) => sum + t.amount, 0);
+    // Para o MemoryStore, base de 10 créditos (free) + totalDeducted (negativo)
+    return 10 + totalDeducted;
+  }
+
+  // ── Membros e RBAC de workspace (Painel Admin) ───────────────────────────
+  async listWorkspaceMembers(workspaceId: string): Promise<WorkspaceMember[]> {
+    const existing = [...this.members.values()].filter((m) => m.workspaceId === workspaceId);
+    if (existing.length > 0) return existing;
+
+    // Seed inicial para o workspace se ainda não tiver membros registados
+    const now = new Date().toISOString();
+    const owner: WorkspaceMember = {
+      id: crypto.randomUUID(),
+      workspaceId,
+      userId: "user-owner-default",
+      name: "Administrador do Workspace",
+      email: "owner@ghostprofile.ao",
+      role: "owner",
+      createdAt: now,
+      updatedAt: now,
+    };
+    const approver: WorkspaceMember = {
+      id: crypto.randomUUID(),
+      workspaceId,
+      userId: "user-approver-default",
+      name: "Gestor Editorial",
+      email: "editorial@ghostprofile.ao",
+      role: "approver",
+      createdAt: now,
+      updatedAt: now,
+    };
+    const member: WorkspaceMember = {
+      id: crypto.randomUUID(),
+      workspaceId,
+      userId: "user-member-default",
+      name: "Redator Convidado",
+      email: "redator@ghostprofile.ao",
+      role: "member",
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    this.members.set(owner.id, owner);
+    this.members.set(approver.id, approver);
+    this.members.set(member.id, member);
+
+    return [owner, approver, member];
+  }
+
+  async updateWorkspaceMemberRole(
+    workspaceId: string,
+    memberId: string,
+    role: WorkspaceRole,
+    updatedByUserId?: string,
+  ): Promise<WorkspaceMember> {
+    const member = this.members.get(memberId);
+    if (!member || member.workspaceId !== workspaceId) {
+      throw new Error("Membro não encontrado neste workspace.");
+    }
+
+    // TASK: Bloqueio de auto-rebaixamento de papel (self-role lock)
+    if (updatedByUserId && member.userId === updatedByUserId && role !== "owner") {
+      throw new Error("Não podes alterar ou rebaixar o teu próprio papel de owner (self-role lock).");
+    }
+
+    const updated: WorkspaceMember = {
+      ...member,
+      role,
+      updatedAt: new Date().toISOString(),
+    };
+    this.members.set(memberId, updated);
     return updated;
   }
 
@@ -910,6 +1077,40 @@ export class MemoryStore implements AppStore {
       if (c.workspaceId === workspaceId && c.provider === "linkedin") return c;
     }
     return null;
+  }
+
+  async upsertLinkedInConnection(
+    workspaceId: string,
+    details?: { scopes?: string[]; tokenRef?: string },
+  ): Promise<IntegrationConnection> {
+    const existing = await this.getLinkedInConnection(workspaceId);
+    const now = new Date().toISOString();
+    if (existing) {
+      const updated: IntegrationConnection = {
+        ...existing,
+        status: "connected",
+        scopes: details?.scopes ?? existing.scopes,
+        tokenRef: details?.tokenRef ?? existing.tokenRef,
+        connectedAt: now,
+        updatedAt: now,
+      };
+      this.integrations.set(existing.id, updated);
+      return updated;
+    }
+    const connection: IntegrationConnection = {
+      id: crypto.randomUUID(),
+      workspaceId,
+      provider: "linkedin",
+      status: "connected",
+      scopes: details?.scopes ?? ["w_member_social", "openid", "profile", "email"],
+      tokenRef: details?.tokenRef ?? "oauth_token_ref",
+      connectedAt: now,
+      expiresAt: new Date(Date.now() + 60 * 24 * 3600 * 1000).toISOString(),
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.integrations.set(connection.id, connection);
+    return connection;
   }
 
   async listMaturitySnapshots(workspaceId: string): Promise<MaturitySnapshot[]> {

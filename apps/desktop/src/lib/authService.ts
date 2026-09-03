@@ -50,8 +50,51 @@ function demoModeEnabled(): boolean {
   return import.meta.env?.VITE_DEMO_MODE === "true";
 }
 
-function sessionUserFrom(id: string, email: string, accessToken?: string): SessionUser {
-  return { id, email, demo: false, accessToken };
+interface SupabaseUserLike {
+  id: string;
+  email?: string | null;
+  user_metadata?: Record<string, unknown>;
+  app_metadata?: Record<string, unknown>;
+  identities?: Array<{ provider: string; identity_data?: Record<string, unknown> }>;
+}
+
+export function sessionUserFrom(
+  user: SupabaseUserLike | string,
+  rawEmail?: string,
+  accessToken?: string,
+): SessionUser {
+  if (typeof user === "string") {
+    return { id: user, email: rawEmail ?? "", demo: false, accessToken, provider: "email" };
+  }
+
+  const email = user.email ?? rawEmail ?? "";
+  const meta = user.user_metadata ?? {};
+  const name =
+    (meta.full_name as string) ||
+    (meta.name as string) ||
+    (meta.given_name && meta.family_name ? `${meta.given_name} ${meta.family_name}` : undefined);
+  const avatarUrl = (meta.avatar_url as string) || (meta.picture as string) || undefined;
+
+  const isLinkedIn =
+    user.app_metadata?.provider === "linkedin_oidc" ||
+    user.app_metadata?.provider === "linkedin" ||
+    user.identities?.some((i) => i.provider === "linkedin_oidc" || i.provider === "linkedin");
+
+  const linkedinId =
+    (meta.sub as string) ||
+    (user.identities?.find((i) => i.provider === "linkedin_oidc" || i.provider === "linkedin")?.identity_data?.sub as string) ||
+    undefined;
+
+  return {
+    id: user.id,
+    email,
+    demo: false,
+    accessToken,
+    name,
+    avatarUrl,
+    linkedinId,
+    provider: isLinkedIn ? "linkedin" : "email",
+  };
 }
 
 /** Inicia sessão (Supabase Auth quando configurado; demo local caso contrário). */
@@ -70,7 +113,7 @@ export async function signIn(email: string, password: string): Promise<AuthResul
       };
     }
     return {
-      user: { id: DEMO_USER_ID, email: normalized, demo: true },
+      user: { id: DEMO_USER_ID, email: normalized, demo: true, provider: "email" },
       error: null,
     };
   }
@@ -84,9 +127,94 @@ export async function signIn(email: string, password: string): Promise<AuthResul
     return { user: null, error: error?.message ?? "Falha na autenticação." };
   }
   return {
-    user: sessionUserFrom(data.user.id, data.user.email ?? normalized, data.session?.access_token),
+    user: sessionUserFrom(data.user, data.user.email ?? normalized, data.session?.access_token),
     error: null,
   };
+}
+
+/** Inicia sessão com LinkedIn OAuth (OIDC com escopos openid, profile, email, w_member_social). */
+export async function signInWithLinkedIn(): Promise<AuthResult> {
+  const config = supabaseConfig();
+  if (!config) {
+    if (!demoModeEnabled()) {
+      return {
+        user: null,
+        error: "Sem Supabase configurado e modo demo desativado (VITE_DEMO_MODE=true).",
+      };
+    }
+    // Perfil realista de demonstração do LinkedIn
+    return {
+      user: {
+        id: DEMO_USER_ID,
+        email: "manuel.bento@linkedin-demo.local",
+        demo: true,
+        name: "Dr. Manuel Bento",
+        avatarUrl: "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop&q=80",
+        linkedinId: "urn:li:person:demo_mbento_9981",
+        provider: "linkedin",
+      },
+      error: null,
+    };
+  }
+
+  const c = getClient() ?? createClient(config.url, config.anonKey);
+
+  // O redirectTo deve apontar para a raiz da app — o supabase-js apanha
+  // automaticamente o fragmento (#access_token=...) ou o ?code= ao voltar.
+  const redirectTo = typeof window !== "undefined"
+    ? `${window.location.origin}${window.location.pathname}`
+    : undefined;
+
+  const { error } = await c.auth.signInWithOAuth({
+    provider: "linkedin_oidc",
+    options: {
+      redirectTo,
+      scopes: "openid profile email w_member_social",
+    },
+  });
+
+  if (error) {
+    // Fallback gracioso: provider 'linkedin' legacy se linkedin_oidc não estiver ativo no Supabase.
+    // O type do supabase-js não inclui 'linkedin' (só 'linkedin_oidc'), pelo que fazemos cast
+    // controlado através de unknown em vez de `as any` para satisfazer @typescript-eslint/no-explicit-any.
+    const legacyProvider = "linkedin" as unknown as Parameters<typeof c.auth.signInWithOAuth>[0]["provider"];
+    const fallback = await c.auth.signInWithOAuth({
+      provider: legacyProvider,
+      options: {
+        redirectTo,
+        scopes: "r_liteprofile r_emailaddress w_member_social",
+      },
+    });
+    if (fallback.error) {
+      return { user: null, error: `LinkedIn OAuth não configurado no Supabase: ${fallback.error.message}. Ativa o provider LinkedIn OIDC em Authentication → Providers.` };
+    }
+  }
+
+  // O browser está a ser redirecionado para o LinkedIn — retornamos null.
+  // O App.tsx apanha o SIGNED_IN via subscribeAuth quando o Supabase
+  // processa o redirect de retorno (ver handleOAuthCallback).
+  return { user: null, error: null };
+}
+
+/**
+ * Deve ser chamado uma vez no arranque da app (antes do restoreSession).
+ * O supabase-js processa automaticamente o fragmento de URL (#access_token=…)
+ * que o LinkedIn/Supabase anexa no redirect de retorno.
+ * Devolve o utilizador se acabou de completar um fluxo OAuth, null caso contrário.
+ */
+export async function handleOAuthCallback(): Promise<SessionUser | null> {
+  const c = getClient();
+  if (!c) return null;
+  // O supabase-js v2 processa o hash/query automaticamente quando se cria o
+  // cliente. Basta ler a sessão — se há tokens no URL, já foram consumidos.
+  const { data } = await c.auth.getSession();
+  const session = data.session;
+  if (!session?.user) return null;
+  // Limpa o hash da URL sem recarregar a página
+  if (typeof window !== "undefined" && window.location.hash) {
+    window.history.replaceState(null, "", window.location.pathname + window.location.search);
+  }
+  return sessionUserFrom(session.user, session.user.email ?? "", session.access_token);
 }
 
 /**
@@ -117,7 +245,7 @@ export async function signUp(email: string, password: string): Promise<AuthResul
     return { user: null, error: "Confirmação de email pendente — verifica a caixa de correio." };
   }
   return {
-    user: sessionUserFrom(data.user.id, data.user.email ?? normalized, data.session?.access_token),
+    user: sessionUserFrom(data.user, data.user.email ?? normalized, data.session?.access_token),
     error: null,
   };
 }
@@ -144,7 +272,7 @@ export async function restoreSession(): Promise<SessionUser | null> {
   const { data } = await c.auth.getSession();
   const session = data.session;
   if (!session?.user) return null;
-  return sessionUserFrom(session.user.id, session.user.email ?? "", session.access_token);
+  return sessionUserFrom(session.user, session.user.email ?? "", session.access_token);
 }
 
 /**
@@ -155,7 +283,7 @@ export function subscribeAuth(onChange: (user: SessionUser | null) => void): () 
   const c = getClient();
   if (!c) return () => {};
   const { data } = c.auth.onAuthStateChange((_event, session) => {
-    onChange(session?.user ? sessionUserFrom(session.user.id, session.user.email ?? "", session.access_token) : null);
+    onChange(session?.user ? sessionUserFrom(session.user, session.user.email ?? "", session.access_token) : null);
   });
   return () => data.subscription.unsubscribe();
 }
