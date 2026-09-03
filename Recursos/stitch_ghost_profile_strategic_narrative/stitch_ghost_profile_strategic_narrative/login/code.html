@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Ghost Profile - Login</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;700&amp;family=JetBrains+Mono:wght@500&amp;family=Libre+Caslon+Text:wght@400;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    colors: {
+                        "on-tertiary-fixed": "#211b00",
+                        "on-secondary-container": "#b3bca5",
+                        "primary": "#c6c6ca",
+                        "on-tertiary-container": "#4a3f00",
+                        "on-surface": "#e1e2e8",
+                        "primary-fixed-dim": "#c6c6ca",
+                        "inverse-primary": "#5d5e62",
+                        "surface-container": "#1d2024",
+                        "surface-variant": "#323539",
+                        "on-background": "#e1e2e8",
+                        "on-secondary-fixed": "#171e0f",
+                        "secondary-container": "#444c3a",
+                        "primary-container": "#121417",
+                        "primary-fixed": "#e2e2e6",
+                        "surface-container-highest": "#323539",
+                        "inverse-on-surface": "#2e3135",
+                        "on-primary-fixed-variant": "#45474a",
+                        "on-primary-container": "#7d7e82",
+                        "surface-container-high": "#272a2e",
+                        "on-secondary-fixed-variant": "#414938",
+                        "surface-bright": "#36393e",
+                        "secondary-fixed-dim": "#c1cab3",
+                        "inverse-surface": "#e1e2e8",
+                        "secondary-fixed": "#dde6ce",
+                        "on-surface-variant": "#c6c6ca",
+                        "surface-container-low": "#191c20",
+                        "on-error": "#690005",
+                        "outline": "#8f9094",
+                        "error-container": "#93000a",
+                        "on-primary-fixed": "#1a1c1f",
+                        "on-primary": "#2f3034",
+                        "tertiary-fixed": "#f7e382",
+                        "on-error-container": "#ffdad6",
+                        "surface": "#111417",
+                        "on-tertiary": "#393000",
+                        "error": "#ffb4ab",
+                        "on-tertiary-fixed-variant": "#524700",
+                        "tertiary-fixed-dim": "#dac769",
+                        "surface-tint": "#c6c6ca",
+                        "on-secondary": "#2b3323",
+                        "tertiary": "#dac76a",
+                        "tertiary-container": "#bdac52",
+                        "secondary": "#c1cab3",
+                        "surface-container-lowest": "#0b0e12",
+                        "background": "#111417",
+                        "outline-variant": "#45474a",
+                        "surface-dim": "#111417"
+                    },
+                    borderRadius: {
+                        "DEFAULT": "0.25rem",
+                        "lg": "0.5rem",
+                        "xl": "0.75rem",
+                        "full": "9999px"
+                    },
+                    spacing: {
+                        "margin-desktop": "64px",
+                        "gutter": "24px",
+                        "sidebar-width": "280px",
+                        "unit": "4px",
+                        "margin-mobile": "16px"
+                    },
+                    fontFamily: {
+                        "headline-lg": ["Libre Caslon Text"],
+                        "mono-metrics": ["JetBrains Mono"],
+                        "headline-lg-mobile": ["Libre Caslon Text"],
+                        "label-caps": ["Hanken Grotesk"],
+                        "headline-xl": ["Libre Caslon Text"],
+                        "body-md": ["Hanken Grotesk"]
+                    },
+                    fontSize: {
+                        "headline-lg": ["32px", { lineHeight: "1.2", fontWeight: "600" }],
+                        "mono-metrics": ["14px", { lineHeight: "1", letterSpacing: "0.05em", fontWeight: "500" }],
+                        "headline-lg-mobile": ["24px", { lineHeight: "1.2", fontWeight: "600" }],
+                        "label-caps": ["12px", { lineHeight: "1", letterSpacing: "0.1em", fontWeight: "700" }],
+                        "headline-xl": ["48px", { lineHeight: "1.1", letterSpacing: "-0.02em", fontWeight: "700" }],
+                        "body-md": ["16px", { lineHeight: "1.6", fontWeight: "400" }]
+                    }
+                }
+            }
+        }
+    </script>
+<style>
+        body {
+            background-color: #111417; /* surface */
+            color: #e1e2e8; /* on-surface */
+        }
+        .material-symbols-outlined {
+            font-variation-settings: 'FILL' 0, 'wght' 200, 'GRAD' 0, 'opsz' 24;
+        }
+        input:-webkit-autofill,
+        input:-webkit-autofill:hover, 
+        input:-webkit-autofill:focus, 
+        input:-webkit-autofill:active{
+            -webkit-box-shadow: 0 0 0 30px #1d2024 inset !important; /* surface-container */
+            -webkit-text-fill-color: #e1e2e8 !important; /* on-surface */
+            transition: background-color 5000s ease-in-out 0s;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex items-center justify-center font-body-md text-body-md antialiased overflow-hidden relative selection:bg-tertiary selection:text-on-tertiary">
+<!-- Subtle Background Elements -->
+<div class="absolute inset-0 pointer-events-none opacity-20" style="background-image: radial-gradient(circle at 50% -20%, #323539 0%, transparent 60%);"></div>
+<div class="absolute inset-0 pointer-events-none opacity-[0.03] mix-blend-overlay" style="background-image: url('data:image/svg+xml,%3Csvg viewBox=%220 0 200 200%22 xmlns=%22http://www.w3.org/2000/svg%22%3E%3Cfilter id=%22noiseFilter%22%3E%3CfeTurbulence type=%22fractalNoise%22 baseFrequency=%220.65%22 numOctaves=%223%22 stitchTiles=%22stitch%22/%3E%3C/filter%3E%3Crect width=%22100%25%22 height=%22100%25%22 filter=%22url(%23noiseFilter)%22/%3E%3C/svg%3E');"></div>
+<main class="w-full max-w-md px-margin-mobile md:px-0 z-10 relative">
+<!-- Logo Section -->
+<div class="flex flex-col items-center justify-center mb-10 text-center">
+<div class="w-20 h-20 mb-6 flex items-center justify-center">
+<img alt="Ghost Profile Brand Logo" class="w-full h-full object-contain filter grayscale opacity-90 hover:opacity-100 transition-opacity duration-300" src="https://lh3.googleusercontent.com/aida/AEtjO1Xpl_BA53qV5Zs29DWRsoqNW32EFlc4J0RKTqDy7KTT1xJCrRfZjhBI4fcNKyXcpcG3v_IiLlGibRRGT3ctD-zbbI5usyhvDjwFi8y_OHRFYlbwy4hJKzXgSrqhXjt_Yk7zDeClQYwJ8e3gyh1FM2SY62UnaFMXlv7CbyTGWviScDC34Hk5wfm0dWTa22r6g7NhBaMJ3MnDKNYco4tgQRIxnlttmGDtZ_I54q0WgtWMb5bKA3f59dgTBiw"/>
+</div>
+<h1 class="font-headline-xl text-headline-xl text-on-surface mb-2 tracking-tight">Ghost Profile</h1>
+<p class="font-mono-metrics text-mono-metrics text-on-surface-variant uppercase tracking-widest">Infraestrutura Editorial</p>
+</div>
+<!-- Login Card -->
+<div class="bg-surface-container border border-outline-variant rounded-none p-8 md:p-10 shadow-2xl relative">
+<!-- Subtle Gold Accent Line Top -->
+<div class="absolute top-0 left-0 w-full h-[1px] bg-gradient-to-r from-transparent via-tertiary to-transparent opacity-50"></div>
+<form action="#" class="space-y-6" method="POST">
+<div class="space-y-5">
+<!-- Email Input -->
+<div class="relative group">
+<label class="block font-label-caps text-label-caps text-on-surface-variant mb-2 uppercase tracking-widest" for="email">E-mail Corporativo</label>
+<div class="relative flex items-center">
+<span aria-hidden="true" class="material-symbols-outlined absolute left-0 text-on-surface-variant pb-1" data-icon="mail">mail</span>
+<input autocomplete="email" class="w-full bg-transparent border-0 border-b border-outline-variant focus:border-tertiary focus:ring-0 pl-8 pb-2 text-on-surface font-body-md transition-colors duration-300 placeholder:text-on-surface-variant/50" id="email" name="email" placeholder="nome@empresa.com" required="" type="email"/>
+</div>
+</div>
+<!-- Password Input -->
+<div class="relative group">
+<div class="flex items-center justify-between mb-2">
+<label class="block font-label-caps text-label-caps text-on-surface-variant uppercase tracking-widest" for="password">Credencial de Acesso</label>
+<a class="font-label-caps text-label-caps text-on-surface-variant hover:text-tertiary transition-colors duration-200" href="#">Recuperar</a>
+</div>
+<div class="relative flex items-center">
+<span aria-hidden="true" class="material-symbols-outlined absolute left-0 text-on-surface-variant pb-1" data-icon="lock">lock</span>
+<input autocomplete="current-password" class="w-full bg-transparent border-0 border-b border-outline-variant focus:border-tertiary focus:ring-0 pl-8 pb-2 text-on-surface font-body-md transition-colors duration-300 placeholder:text-on-surface-variant/50" id="password" name="password" placeholder="••••••••" required="" type="password"/>
+<!-- Toggle Password Visibility (Optional JS interaction could go here) -->
+<button aria-label="Mostrar senha" class="absolute right-0 pb-1 text-on-surface-variant hover:text-on-surface focus:outline-none transition-colors" type="button">
+<span class="material-symbols-outlined" data-icon="visibility_off">visibility_off</span>
+</button>
+</div>
+</div>
+</div>
+<!-- Submit Button -->
+<div class="pt-4">
+<button class="w-full bg-tertiary text-on-tertiary hover:bg-tertiary-fixed transition-colors duration-300 font-label-caps text-label-caps uppercase tracking-widest py-4 flex items-center justify-center group relative overflow-hidden" type="submit">
+<span class="relative z-10 flex items-center gap-2">
+                            Entrar
+                            <span class="material-symbols-outlined text-[16px] transform group-hover:translate-x-1 transition-transform duration-300" data-icon="arrow_forward">arrow_forward</span>
+</span>
+<!-- Hover effect overlay -->
+<div class="absolute inset-0 bg-white/10 opacity-0 group-hover:opacity-100 transition-opacity duration-300"></div>
+</button>
+</div>
+</form>
+</div>
+<!-- Create Account Link -->
+<div class="mt-8 text-center">
+<p class="font-body-md text-body-md text-on-surface-variant">
+                Sem autorização de acesso? 
+                <a class="text-tertiary hover:text-tertiary-fixed transition-colors duration-200 ml-1 border-b border-tertiary/30 hover:border-tertiary" href="#">Solicitar convite</a>
+</p>
+</div>
+<!-- Footer Info -->
+<div class="mt-12 text-center text-on-surface-variant/60 font-mono-metrics text-[10px] tracking-widest uppercase flex flex-col items-center gap-2">
+<span class="material-symbols-outlined text-[14px]" data-icon="encrypted">encrypted</span>
+<span>Infraestrutura de Segurança Crítica</span>
+</div>
+</main>
+</body></html>

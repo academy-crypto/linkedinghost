@@ -345,13 +345,14 @@ describe("ContactSchema — prioridade (Escala Ghost)", () => {
     updatedAt: DATE,
   };
 
-  it("aceita contacto válido com prioridade por omissão 'standard'", () => {
-    expect(ContactSchema.parse(valid).priority).toBe("standard");
+  it("aceita contacto válido com prioridade por omissão 'medium'", () => {
+    expect(ContactSchema.parse(valid).priority).toBe("medium");
   });
 
-  it("aceita prioridade high e critical", () => {
+  it("aceita prioridade high, medium e low", () => {
     expect(ContactSchema.parse({ ...valid, priority: "high" }).priority).toBe("high");
-    expect(ContactSchema.parse({ ...valid, priority: "critical" }).priority).toBe("critical");
+    expect(ContactSchema.parse({ ...valid, priority: "medium" }).priority).toBe("medium");
+    expect(ContactSchema.parse({ ...valid, priority: "low" }).priority).toBe("low");
   });
 
   it("rejeita prioridade inválida", () => {

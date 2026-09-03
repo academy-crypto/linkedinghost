@@ -1,7 +1,19 @@
 import { useEffect, useState } from "react";
 import { useAppStore } from "./lib/appState";
-import { Card, CardHeader, Button, EmptyState, LoadingState } from "./components/ui";
+import { Card, CardHeader, Button, EmptyState, LoadingState, PageHeader } from "./components/ui";
+import Icon from "./components/Icon";
+import { Library, Plus, Sparkles } from "lucide-react";
 import type { StoryBankItem } from "@ghost/domain";
+
+const CATEGORY_LABELS: Record<StoryBankItem["categories"][number], string> = {
+  learning: "Aprendizagem",
+  decision: "Decisão",
+  team: "Equipa",
+  failure: "Erro",
+  win: "Resultado",
+  vision: "Visão",
+  brand: "Marca",
+};
 
 export default function StoriesPage() {
   const appState = useAppStore();
@@ -27,18 +39,36 @@ export default function StoriesPage() {
     setStories(updated);
   };
 
+  // Sugerir as menos usadas primeiro (RF-06).
+  const sorted = [...stories].sort((a, b) => a.reuseCount - b.reuseCount);
+
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-bold text-slate-900">Banco de histórias</h1>
+      <PageHeader
+        title="Banco de histórias"
+        subtitle="Histórias reais com contexto, facto e número — as menos usadas aparecem primeiro."
+      />
 
       {/* Sugestão do dia */}
       {suggested && (
-        <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-4" role="region" aria-label="Sugestão de história do dia">
-          <h2 className="text-sm font-medium text-emerald-800">Sugestão de hoje</h2>
-          <p className="mt-1 text-lg font-bold text-emerald-900">{suggested.title}</p>
-          <p className="mt-1 text-xs text-emerald-700">{suggested.context}</p>
-          <Button variant="cta" onClick={() => void handleRegisterUse(suggested.id)} className="mt-2" aria-label={`Usar a história ${suggested.title}`}>
-            Usar agora
+        <div
+          className="border-l-[3px] border-l-primary bg-surface-container p-4"
+          role="region"
+          aria-label="Sugestão de história do dia"
+        >
+          <div className="flex items-center gap-2 font-mono text-xs uppercase tracking-widest text-primary">
+            <Icon icon={Sparkles} /> Sugestão de hoje
+          </div>
+          <p className="mt-1 font-serif text-lg font-semibold text-on-surface">{suggested.title}</p>
+          <p className="mt-1 text-xs text-on-surface-variant">{suggested.context}</p>
+          {suggested.number && <p className="mt-1 font-mono text-xs text-primary">{suggested.number}</p>}
+          <Button
+            variant="cta"
+            onClick={() => void handleRegisterUse(suggested.id)}
+            className="mt-2"
+            aria-label={`Usar a história ${suggested.title}`}
+          >
+            <Icon icon={Plus} className="mr-1.5" /> Usar agora
           </Button>
         </div>
       )}
@@ -49,20 +79,37 @@ export default function StoriesPage() {
         {loading ? (
           <LoadingState message="A carregar histórias..." />
         ) : stories.length === 0 ? (
-          <EmptyState message="Nenhuma história ainda. Conta a primeira no Onboarding." icon="📖" />
+          <EmptyState message="Nenhuma história ainda. Conta a primeira no Onboarding." icon={<Icon icon={Library} />} />
         ) : (
           <ul className="divide-y">
-            {stories.map((s) => (
-              <li key={s.id} className="flex items-center justify-between py-3 text-sm">
+            {sorted.map((s) => (
+              <li key={s.id} className="flex items-start justify-between gap-3 py-3 text-sm">
                 <div className="min-w-0 flex-1">
-                  <div className="font-medium text-slate-800">{s.title}</div>
-                  <div className="text-xs text-slate-400">
-                    {s.categories.join(", ")} · usada {s.reuseCount}x
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-medium text-on-surface">{s.title}</span>
+                    {s.categories.map((c) => (
+                      <span key={c} className="bg-surface-variant px-2 py-0.5 text-xs text-on-surface-variant">
+                        {CATEGORY_LABELS[c] ?? c}
+                      </span>
+                    ))}
+                  </div>
+                  <p className="mt-1 text-xs text-on-surface-variant">{s.context}</p>
+                  <p className="mt-0.5 text-xs text-on-surface-variant">
+                    Fato: {s.fact}
+                    {s.number && <span className="text-primary"> · {s.number}</span>}
+                  </p>
+                  <div className="mt-1 font-mono text-xs uppercase tracking-widest text-on-surface-variant">
+                    Usada {s.reuseCount}x
                     {s.lastUsedAt && ` · última: ${new Date(s.lastUsedAt).toLocaleDateString()}`}
                   </div>
                 </div>
-                <Button variant="outline" onClick={() => void handleRegisterUse(s.id)} className="ml-3 shrink-0" aria-label={`Registar mais um uso de ${s.title}`}>
-                  +1 uso
+                <Button
+                  variant="outline"
+                  onClick={() => void handleRegisterUse(s.id)}
+                  className="ml-3 shrink-0"
+                  aria-label={`Registar mais um uso de ${s.title}`}
+                >
+                  <Icon icon={Plus} className="mr-1" /> +1 uso
                 </Button>
               </li>
             ))}

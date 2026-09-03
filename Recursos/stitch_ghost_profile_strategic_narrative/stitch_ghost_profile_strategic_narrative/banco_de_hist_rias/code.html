@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="pt"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Banco de Histórias - Ghost Profile</title>
+<!-- Google Fonts -->
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;700&amp;family=JetBrains+Mono:wght@500&amp;family=Libre+Caslon+Text:wght@400;700&amp;display=swap" rel="stylesheet"/>
+<!-- Material Symbols -->
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<!-- Tailwind CSS -->
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    colors: {
+                        "on-tertiary-fixed": "#211b00",
+                        "on-secondary-container": "#b3bca5",
+                        "primary": "#c6c6ca",
+                        "on-tertiary-container": "#4a3f00",
+                        "on-surface": "#e1e2e8",
+                        "primary-fixed-dim": "#c6c6ca",
+                        "inverse-primary": "#5d5e62",
+                        "surface-container": "#1d2024",
+                        "surface-variant": "#323539",
+                        "on-background": "#e1e2e8",
+                        "on-secondary-fixed": "#171e0f",
+                        "secondary-container": "#444c3a",
+                        "primary-container": "#121417",
+                        "primary-fixed": "#e2e2e6",
+                        "surface-container-highest": "#323539",
+                        "inverse-on-surface": "#2e3135",
+                        "on-primary-fixed-variant": "#45474a",
+                        "on-primary-container": "#7d7e82",
+                        "surface-container-high": "#272a2e",
+                        "on-secondary-fixed-variant": "#414938",
+                        "surface-bright": "#36393e",
+                        "secondary-fixed-dim": "#c1cab3",
+                        "inverse-surface": "#e1e2e8",
+                        "secondary-fixed": "#dde6ce",
+                        "on-surface-variant": "#c6c6ca",
+                        "surface-container-low": "#191c20",
+                        "on-error": "#690005",
+                        "outline": "#8f9094",
+                        "error-container": "#93000a",
+                        "on-primary-fixed": "#1a1c1f",
+                        "on-primary": "#2f3034",
+                        "tertiary-fixed": "#f7e382",
+                        "on-error-container": "#ffdad6",
+                        "surface": "#111417",
+                        "on-tertiary": "#393000",
+                        "error": "#ffb4ab",
+                        "on-tertiary-fixed-variant": "#524700",
+                        "tertiary-fixed-dim": "#dac769",
+                        "surface-tint": "#c6c6ca",
+                        "on-secondary": "#2b3323",
+                        "tertiary": "#dac76a",
+                        "tertiary-container": "#bdac52",
+                        "secondary": "#c1cab3",
+                        "surface-container-lowest": "#0b0e12",
+                        "background": "#111417",
+                        "outline-variant": "#45474a",
+                        "surface-dim": "#111417"
+                    },
+                    borderRadius: {
+                        "DEFAULT": "0px",
+                        "lg": "0px",
+                        "xl": "0px",
+                        "full": "0px"
+                    },
+                    spacing: {
+                        "margin-desktop": "64px",
+                        "gutter": "24px",
+                        "sidebar-width": "280px",
+                        "unit": "4px",
+                        "margin-mobile": "16px"
+                    },
+                    fontFamily: {
+                        "headline-lg": ["Libre Caslon Text", "serif"],
+                        "mono-metrics": ["JetBrains Mono", "monospace"],
+                        "headline-lg-mobile": ["Libre Caslon Text", "serif"],
+                        "label-caps": ["Hanken Grotesk", "sans-serif"],
+                        "headline-xl": ["Libre Caslon Text", "serif"],
+                        "body-md": ["Hanken Grotesk", "sans-serif"]
+                    },
+                    fontSize: {
+                        "headline-lg": ["32px", { "lineHeight": "1.2", "fontWeight": "600" }],
+                        "mono-metrics": ["14px", { "lineHeight": "1", "letterSpacing": "0.05em", "fontWeight": "500" }],
+                        "headline-lg-mobile": ["24px", { "lineHeight": "1.2", "fontWeight": "600" }],
+                        "label-caps": ["12px", { "lineHeight": "1", "letterSpacing": "0.1em", "fontWeight": "700" }],
+                        "headline-xl": ["48px", { "lineHeight": "1.1", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+                        "body-md": ["16px", { "lineHeight": "1.6", "fontWeight": "400" }]
+                    }
+                }
+            }
+        }
+    </script>
+<style>
+        .material-symbols-outlined {
+            font-variation-settings: 'FILL' 0, 'wght' 200, 'GRAD' 0, 'opsz' 24;
+        }
+        /* Overriding border radius to enforce flat brutalism */
+        * { border-radius: 0 !important; }
+    </style>
+</head>
+<body class="bg-surface text-on-surface font-body-md text-body-md min-h-screen flex selection:bg-tertiary selection:text-on-tertiary">
+<!-- SideNavBar Component -->
+<nav class="hidden md:flex flex-col h-screen w-sidebar-width bg-surface-container border-r border-outline-variant py-6 px-4 shrink-0 sticky top-0">
+<!-- Header -->
+<div class="mb-10 px-4">
+<h1 class="font-headline-lg text-headline-lg text-tertiary mb-1 tracking-tight">Ghost Profile</h1>
+<p class="font-mono-metrics text-mono-metrics text-on-surface-variant uppercase">Diretoria de Segurança</p>
+</div>
+<!-- Navigation Tabs -->
+<div class="flex-grow overflow-y-auto space-y-1">
+<!-- Normal Tab -->
+<a class="flex items-center gap-4 px-4 py-3 text-on-surface-variant font-label-caps text-label-caps hover:bg-surface-variant hover:text-primary transition-all duration-200 ease-in-out group" href="#">
+<span class="material-symbols-outlined text-[18px] group-hover:text-primary">dashboard</span>
+<span>Visão Geral</span>
+</a>
+<a class="flex items-center gap-4 px-4 py-3 text-on-surface-variant font-label-caps text-label-caps hover:bg-surface-variant hover:text-primary transition-all duration-200 ease-in-out group" href="#">
+<span class="material-symbols-outlined text-[18px] group-hover:text-primary">trending_up</span>
+<span>Dashboard</span>
+</a>
+<!-- Expanded Section Container -->
+<div class="mt-4 mb-2">
+<div class="flex items-center gap-4 px-4 py-2 text-on-surface-variant font-label-caps text-label-caps opacity-60">
+<span class="material-symbols-outlined text-[18px]">auto_stories</span>
+<span>Conteúdo</span>
+<span class="material-symbols-outlined ml-auto text-[16px]">expand_more</span>
+</div>
+<!-- Nested Tabs -->
+<div class="pl-8 space-y-1 mt-1 border-l border-outline-variant ml-6">
+<a class="flex items-center gap-4 px-4 py-2 text-on-surface-variant font-label-caps text-label-caps hover:bg-surface-variant hover:text-primary transition-all duration-200 ease-in-out" href="#">
+<span>Calendário Editorial</span>
+</a>
+<!-- Active Tab -->
+<a class="flex items-center gap-4 px-4 py-2 text-tertiary-fixed border-l-2 border-tertiary-fixed bg-surface-container-high transition-all duration-200 ease-in-out -ml-[1px]" href="#">
+<span>Banco de Histórias</span>
+</a>
+</div>
+</div>
+<a class="flex items-center gap-4 px-4 py-3 text-on-surface-variant font-label-caps text-label-caps hover:bg-surface-variant hover:text-primary transition-all duration-200 ease-in-out group mt-2" href="#">
+<span class="material-symbols-outlined text-[18px] group-hover:text-primary">architecture</span>
+<span>The Architect</span>
+</a>
+<!-- Truncated list for brevity, maintaining structure -->
+<a class="flex items-center gap-4 px-4 py-3 text-on-surface-variant font-label-caps text-label-caps hover:bg-surface-variant hover:text-primary transition-all duration-200 ease-in-out group" href="#">
+<span class="material-symbols-outlined text-[18px] group-hover:text-primary">support_agent</span>
+<span>Concierge</span>
+</a>
+</div>
+<!-- Footer / CTA -->
+<div class="mt-auto pt-6 border-t border-outline-variant px-4">
+<button class="w-full border border-secondary text-secondary hover:bg-secondary hover:text-on-secondary transition-colors font-label-caps text-label-caps uppercase py-3">
+                Upgrade Plan
+            </button>
+</div>
+</nav>
+<!-- Main Content Area -->
+<main class="flex-grow flex flex-col p-margin-mobile md:p-margin-desktop overflow-x-hidden">
+<!-- Page Header -->
+<header class="mb-12 flex justify-between items-end border-b border-outline-variant pb-6">
+<div>
+<p class="font-mono-metrics text-mono-metrics text-secondary mb-2 uppercase">Repositório Estratégico</p>
+<h2 class="font-headline-xl text-headline-xl text-on-surface">Banco de Histórias</h2>
+</div>
+<div class="hidden md:flex gap-4">
+<button class="bg-tertiary text-on-tertiary font-label-caps text-label-caps uppercase px-6 py-3 hover:bg-tertiary-fixed transition-colors">
+                    Nova História
+                </button>
+</div>
+</header>
+<!-- Asymmetric Grid Layout -->
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-gutter items-start">
+<!-- Left Column: Highlight Card (Sugestão do dia) -->
+<aside class="lg:col-span-4 order-2 lg:order-1 sticky top-6">
+<!-- Sidebar Alert Card Style -->
+<div class="bg-surface-container-low border-l-[3px] border-tertiary p-6 relative overflow-hidden group">
+<div class="absolute inset-0 bg-gradient-to-br from-tertiary/5 to-transparent opacity-0 group-hover:opacity-100 transition-opacity"></div>
+<div class="flex items-center gap-2 mb-6">
+<span class="material-symbols-outlined text-tertiary text-[20px]">lightbulb</span>
+<span class="font-label-caps text-label-caps text-tertiary uppercase tracking-widest">Sugestão do Dia</span>
+</div>
+<h3 class="font-headline-lg-mobile text-headline-lg-mobile text-on-surface mb-4 leading-tight">
+                        O Incidente do Fio de Cobre
+                    </h3>
+<p class="text-on-surface-variant font-body-md text-body-md mb-6 line-clamp-4">
+                        Relato detalhado da falha de segurança perimetral na instalação Alpha. Esta narrativa foca na importância da redundância física sobre a digital e tem alta taxa de engajamento quando usada em reuniões de board.
+                    </p>
+<div class="flex justify-between items-center border-t border-outline-variant pt-4 mt-auto">
+<div class="flex flex-col">
+<span class="font-mono-metrics text-[10px] text-on-surface-variant uppercase mb-1">Taxa de Uso</span>
+<span class="font-mono-metrics text-mono-metrics text-on-surface">0 USOS REGISTADOS</span>
+</div>
+<button class="text-secondary hover:text-tertiary transition-colors flex items-center gap-2 font-label-caps text-label-caps">
+                            REGISTAR <span class="material-symbols-outlined text-[16px]">add</span>
+</button>
+</div>
+</div>
+</aside>
+<!-- Right Column: Story List (Minimalist Table) -->
+<section class="lg:col-span-8 order-1 lg:order-2">
+<!-- Table Header -->
+<div class="flex justify-between items-end border-b-2 border-outline-variant pb-3 mb-2 px-2">
+<span class="font-label-caps text-label-caps text-on-surface-variant uppercase">Identificador Narrativo</span>
+<span class="font-label-caps text-label-caps text-on-surface-variant uppercase text-right w-32 hidden md:block">Frequência</span>
+<span class="font-label-caps text-label-caps text-on-surface-variant uppercase text-right w-24">Ação</span>
+</div>
+<!-- List Items -->
+<div class="flex flex-col">
+<!-- Item 1 -->
+<div class="flex flex-col md:flex-row justify-between items-start md:items-center py-4 border-b border-outline-variant/50 hover:bg-surface-container-low transition-colors px-2 group cursor-default gap-4 md:gap-0">
+<div class="flex-grow pr-4">
+<h4 class="font-headline-lg-mobile text-[18px] text-on-surface mb-1 group-hover:text-tertiary transition-colors">A Queda do Sistema Legado</h4>
+<p class="font-mono-metrics text-[12px] text-on-surface-variant truncate max-w-md">Metáfora técnica para explicar débito técnico à direção.</p>
+</div>
+<div class="font-mono-metrics text-mono-metrics text-secondary text-right w-32 hidden md:block">
+                            12x
+                        </div>
+<div class="w-full md:w-24 flex justify-end">
+<button class="border border-secondary text-secondary px-3 py-1 font-label-caps text-[10px] uppercase hover:bg-secondary hover:text-on-secondary transition-colors w-full md:w-auto text-center">
+                                Registar Uso
+                            </button>
+</div>
+</div>
+<!-- Item 2 -->
+<div class="flex flex-col md:flex-row justify-between items-start md:items-center py-4 border-b border-outline-variant/50 hover:bg-surface-container-low transition-colors px-2 group cursor-default gap-4 md:gap-0">
+<div class="flex-grow pr-4">
+<h4 class="font-headline-lg-mobile text-[18px] text-on-surface mb-1 group-hover:text-tertiary transition-colors">Operação "Clean Slate"</h4>
+<p class="font-mono-metrics text-[12px] text-on-surface-variant truncate max-w-md">Caso de sucesso em recuperação de desastres.</p>
+</div>
+<div class="font-mono-metrics text-mono-metrics text-secondary text-right w-32 hidden md:block">
+                            8x
+                        </div>
+<div class="w-full md:w-24 flex justify-end">
+<button class="border border-secondary text-secondary px-3 py-1 font-label-caps text-[10px] uppercase hover:bg-secondary hover:text-on-secondary transition-colors w-full md:w-auto text-center">
+                                Registar Uso
+                            </button>
+</div>
+</div>
+<!-- Item 3 -->
+<div class="flex flex-col md:flex-row justify-between items-start md:items-center py-4 border-b border-outline-variant/50 hover:bg-surface-container-low transition-colors px-2 group cursor-default gap-4 md:gap-0">
+<div class="flex-grow pr-4">
+<h4 class="font-headline-lg-mobile text-[18px] text-on-surface mb-1 group-hover:text-tertiary transition-colors">O Espião na Máquina de Café</h4>
+<p class="font-mono-metrics text-[12px] text-on-surface-variant truncate max-w-md">Narrativa sobre engenharia social e segurança física.</p>
+</div>
+<div class="font-mono-metrics text-mono-metrics text-secondary text-right w-32 hidden md:block opacity-50">
+                            2x
+                        </div>
+<div class="w-full md:w-24 flex justify-end">
+<button class="border border-secondary text-secondary px-3 py-1 font-label-caps text-[10px] uppercase hover:bg-secondary hover:text-on-secondary transition-colors w-full md:w-auto text-center">
+                                Registar Uso
+                            </button>
+</div>
+</div>
+<!-- Item 4 (Least used example mirroring suggestion) -->
+<div class="flex flex-col md:flex-row justify-between items-start md:items-center py-4 border-b border-outline-variant/50 hover:bg-surface-container-low transition-colors px-2 group cursor-default gap-4 md:gap-0 opacity-70">
+<div class="flex-grow pr-4">
+<h4 class="font-headline-lg-mobile text-[18px] text-on-surface mb-1 group-hover:text-tertiary transition-colors">O Incidente do Fio de Cobre</h4>
+<p class="font-mono-metrics text-[12px] text-on-surface-variant truncate max-w-md">Importância da redundância física sobre a digital.</p>
+</div>
+<div class="font-mono-metrics text-mono-metrics text-secondary text-right w-32 hidden md:block opacity-30">
+                            0x
+                        </div>
+<div class="w-full md:w-24 flex justify-end">
+<button class="border border-secondary text-secondary px-3 py-1 font-label-caps text-[10px] uppercase hover:bg-secondary hover:text-on-secondary transition-colors w-full md:w-auto text-center">
+                                Registar Uso
+                            </button>
+</div>
+</div>
+</div>
+</section>
+</div>
+</main>
+</body></html>

@@ -1,0 +1,536 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="pt-BR"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Analytics - Ghost Profile</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;700&amp;family=JetBrains+Mono:wght@500&amp;family=Libre+Caslon+Text:wght@400;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    "colors": {
+                        "on-tertiary-fixed": "#211b00",
+                        "on-secondary-container": "#b3bca5",
+                        "primary": "#c6c6ca",
+                        "on-tertiary-container": "#4a3f00",
+                        "on-surface": "#e1e2e8",
+                        "primary-fixed-dim": "#c6c6ca",
+                        "inverse-primary": "#5d5e62",
+                        "surface-container": "#1d2024",
+                        "surface-variant": "#323539",
+                        "on-background": "#e1e2e8",
+                        "on-secondary-fixed": "#171e0f",
+                        "secondary-container": "#444c3a",
+                        "primary-container": "#121417",
+                        "primary-fixed": "#e2e2e6",
+                        "surface-container-highest": "#323539",
+                        "inverse-on-surface": "#2e3135",
+                        "on-primary-fixed-variant": "#45474a",
+                        "on-primary-container": "#7d7e82",
+                        "surface-container-high": "#272a2e",
+                        "on-secondary-fixed-variant": "#414938",
+                        "surface-bright": "#36393e",
+                        "secondary-fixed-dim": "#c1cab3",
+                        "inverse-surface": "#e1e2e8",
+                        "secondary-fixed": "#dde6ce",
+                        "on-surface-variant": "#c6c6ca",
+                        "surface-container-low": "#191c20",
+                        "on-error": "#690005",
+                        "outline": "#8f9094",
+                        "error-container": "#93000a",
+                        "on-primary-fixed": "#1a1c1f",
+                        "on-primary": "#2f3034",
+                        "tertiary-fixed": "#f7e382",
+                        "on-error-container": "#ffdad6",
+                        "surface": "#111417",
+                        "on-tertiary": "#393000",
+                        "error": "#ffb4ab",
+                        "on-tertiary-fixed-variant": "#524700",
+                        "tertiary-fixed-dim": "#dac769",
+                        "surface-tint": "#c6c6ca",
+                        "on-secondary": "#2b3323",
+                        "tertiary": "#dac76a",
+                        "tertiary-container": "#bdac52",
+                        "secondary": "#c1cab3",
+                        "surface-container-lowest": "#0b0e12",
+                        "background": "#111417",
+                        "outline-variant": "#45474a",
+                        "surface-dim": "#111417"
+                    },
+                    "borderRadius": {
+                        "DEFAULT": "0.25rem",
+                        "lg": "0.5rem",
+                        "xl": "0.75rem",
+                        "full": "9999px"
+                    },
+                    "spacing": {
+                        "margin-desktop": "64px",
+                        "gutter": "24px",
+                        "sidebar-width": "280px",
+                        "unit": "4px",
+                        "margin-mobile": "16px"
+                    },
+                    "fontFamily": {
+                        "headline-lg": ["Libre Caslon Text"],
+                        "mono-metrics": ["JetBrains Mono"],
+                        "headline-lg-mobile": ["Libre Caslon Text"],
+                        "label-caps": ["Hanken Grotesk"],
+                        "headline-xl": ["Libre Caslon Text"],
+                        "body-md": ["Hanken Grotesk"]
+                    },
+                    "fontSize": {
+                        "headline-lg": ["32px", { "lineHeight": "1.2", "fontWeight": "600" }],
+                        "mono-metrics": ["14px", { "lineHeight": "1", "letterSpacing": "0.05em", "fontWeight": "500" }],
+                        "headline-lg-mobile": ["24px", { "lineHeight": "1.2", "fontWeight": "600" }],
+                        "label-caps": ["12px", { "lineHeight": "1", "letterSpacing": "0.1em", "fontWeight": "700" }],
+                        "headline-xl": ["48px", { "lineHeight": "1.1", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+                        "body-md": ["16px", { "lineHeight": "1.6", "fontWeight": "400" }]
+                    }
+                }
+            }
+        }
+    </script>
+<style>
+        body {
+            background-color: theme('colors.background');
+            color: theme('colors.on-background');
+            font-family: 'Hanken Grotesk', sans-serif;
+        }
+        
+        /* Custom scrollbar for sidebar */
+        .custom-scrollbar::-webkit-scrollbar {
+            width: 4px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+            background-color: theme('colors.outline-variant');
+            border-radius: 4px;
+        }
+
+        .metric-card {
+            border: 1px solid theme('colors.outline-variant');
+            background-color: theme('colors.surface-container');
+        }
+
+        .graph-container {
+            border: 1px solid theme('colors.outline-variant');
+            background-color: theme('colors.surface-container-lowest');
+            position: relative;
+            overflow: hidden;
+        }
+
+        .grid-lines {
+            position: absolute;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background-image: 
+                linear-gradient(to right, theme('colors.outline-variant') 1px, transparent 1px),
+                linear-gradient(to bottom, theme('colors.outline-variant') 1px, transparent 1px);
+            background-size: 50px 50px;
+            opacity: 0.1;
+            pointer-events: none;
+        }
+    </style>
+</head>
+<body class="flex h-screen overflow-hidden antialiased selection:bg-tertiary-fixed selection:text-on-tertiary-fixed">
+<!-- SideNavBar (Shared Component) -->
+<aside class="hidden md:flex flex-col h-screen w-sidebar-width docked left-0 h-screen w-sidebar-width border-r border-outline-variant flat no shadows bg-surface-container text-secondary font-label-caps text-label-caps z-20 shrink-0">
+<!-- Header -->
+<div class="px-6 py-8 border-b border-outline-variant">
+<h1 class="font-headline-lg text-headline-lg text-tertiary">Ghost Profile</h1>
+<p class="font-label-caps text-label-caps text-on-surface-variant mt-2 tracking-widest uppercase">Diretoria de Segurança</p>
+</div>
+<!-- Navigation -->
+<nav class="flex-1 overflow-y-auto custom-scrollbar py-6 flex flex-col gap-1 px-4">
+<a class="flex items-center gap-3 px-3 py-2.5 rounded-DEFAULT text-on-surface-variant font-label-caps hover:bg-surface-variant hover:text-primary transition-all duration-200 ease-in-out group" href="#">
+<span class="material-symbols-outlined text-[20px] group-hover:text-tertiary-fixed transition-colors" data-icon="dashboard">dashboard</span>
+<span>Visão Geral</span>
+</a>
+<a class="flex items-center gap-3 px-3 py-2.5 rounded-DEFAULT text-on-surface-variant font-label-caps hover:bg-surface-variant hover:text-primary transition-all duration-200 ease-in-out group" href="#">
+<span class="material-symbols-outlined text-[20px] group-hover:text-tertiary-fixed transition-colors" data-icon="trending_up">trending_up</span>
+<span>Dashboard</span>
+</a>
+<!-- Strategy Section -->
+<div class="mt-4 mb-1 px-3">
+<span class="text-[10px] uppercase tracking-widest text-outline">Estratégia</span>
+</div>
+<a class="flex items-center gap-3 px-3 py-2.5 rounded-DEFAULT text-on-surface-variant font-label-caps hover:bg-surface-variant hover:text-primary transition-all duration-200 ease-in-out group" href="#">
+<span class="material-symbols-outlined text-[20px] group-hover:text-tertiary-fixed transition-colors" data-icon="calendar_month">calendar_month</span>
+<span>Progresso</span>
+</a>
+<a class="flex items-center gap-3 px-3 py-2.5 rounded-DEFAULT text-on-surface-variant font-label-caps hover:bg-surface-variant hover:text-primary transition-all duration-200 ease-in-out group" href="#">
+<span class="material-symbols-outlined text-[20px] group-hover:text-tertiary-fixed transition-colors" data-icon="auto_stories">auto_stories</span>
+<span>Conteúdo</span>
+</a>
+<a class="flex items-center gap-3 px-3 py-2.5 rounded-DEFAULT text-on-surface-variant font-label-caps hover:bg-surface-variant hover:text-primary transition-all duration-200 ease-in-out group" href="#">
+<span class="material-symbols-outlined text-[20px] group-hover:text-tertiary-fixed transition-colors" data-icon="architecture">architecture</span>
+<span>Calendário Editorial</span>
+</a>
+<a class="flex items-center gap-3 px-3 py-2.5 rounded-DEFAULT text-on-surface-variant font-label-caps hover:bg-surface-variant hover:text-primary transition-all duration-200 ease-in-out group" href="#">
+<span class="material-symbols-outlined text-[20px] group-hover:text-tertiary-fixed transition-colors" data-icon="support_agent">support_agent</span>
+<span>Banco de Histórias</span>
+</a>
+<!-- Operations Section -->
+<div class="mt-4 mb-1 px-3">
+<span class="text-[10px] uppercase tracking-widest text-outline">Operações</span>
+</div>
+<a class="flex items-center gap-3 px-3 py-2.5 rounded-DEFAULT text-on-surface-variant font-label-caps hover:bg-surface-variant hover:text-primary transition-all duration-200 ease-in-out group" href="#">
+<span class="material-symbols-outlined text-[20px] group-hover:text-tertiary-fixed transition-colors" data-icon="hub">hub</span>
+<span>The Architect</span>
+</a>
+<a class="flex items-center gap-3 px-3 py-2.5 rounded-DEFAULT text-on-surface-variant font-label-caps hover:bg-surface-variant hover:text-primary transition-all duration-200 ease-in-out group" href="#">
+<span class="material-symbols-outlined text-[20px] group-hover:text-tertiary-fixed transition-colors" data-icon="person_search">person_search</span>
+<span>Concierge</span>
+</a>
+<!-- Expanded Section: Rede & Growth -->
+<div class="mt-2 flex flex-col">
+<a class="flex items-center gap-3 px-3 py-2.5 text-primary font-label-caps group cursor-default" href="#">
+<span class="material-symbols-outlined text-[20px] text-tertiary-fixed" data-icon="group_add">group_add</span>
+<span>Rede &amp; Growth</span>
+<span class="material-symbols-outlined ml-auto text-[16px] text-tertiary-fixed" data-icon="expand_more">expand_more</span>
+</a>
+<div class="flex flex-col pl-9 pr-3 gap-1 mt-1 border-l border-outline-variant ml-4 border-opacity-30">
+<a class="px-3 py-2 rounded-DEFAULT text-on-surface-variant font-label-caps hover:bg-surface-variant hover:text-primary transition-all duration-200 ease-in-out" href="#">
+                        Contactos
+                    </a>
+<a class="px-3 py-2 rounded-DEFAULT text-on-surface-variant font-label-caps hover:bg-surface-variant hover:text-primary transition-all duration-200 ease-in-out" href="#">
+                        Leads
+                    </a>
+<!-- Active State -->
+<a class="px-3 py-2 text-tertiary-fixed border-l-2 border-tertiary-fixed bg-surface-container-high transition-all duration-200 ease-in-out font-label-caps -ml-[1px]" href="#">
+                        Analytics
+                    </a>
+</div>
+</div>
+<div class="mt-4 mb-1 px-3">
+<span class="text-[10px] uppercase tracking-widest text-outline">Sistema</span>
+</div>
+<a class="flex items-center gap-3 px-3 py-2.5 rounded-DEFAULT text-on-surface-variant font-label-caps hover:bg-surface-variant hover:text-primary transition-all duration-200 ease-in-out group" href="#">
+<span class="material-symbols-outlined text-[20px] group-hover:text-tertiary-fixed transition-colors" data-icon="account_circle">account_circle</span>
+<span>Conta</span>
+</a>
+<a class="flex items-center gap-3 px-3 py-2.5 rounded-DEFAULT text-on-surface-variant font-label-caps hover:bg-surface-variant hover:text-primary transition-all duration-200 ease-in-out group" href="#">
+<span class="material-symbols-outlined text-[20px] group-hover:text-tertiary-fixed transition-colors" data-icon="perm_media">perm_media</span>
+<span>Media</span>
+</a>
+<a class="flex items-center gap-3 px-3 py-2.5 rounded-DEFAULT text-on-surface-variant font-label-caps hover:bg-surface-variant hover:text-primary transition-all duration-200 ease-in-out group" href="#">
+<span class="material-symbols-outlined text-[20px] group-hover:text-tertiary-fixed transition-colors" data-icon="payments">payments</span>
+<span>Billing &amp; Upgrade</span>
+</a>
+<a class="flex items-center gap-3 px-3 py-2.5 rounded-DEFAULT text-on-surface-variant font-label-caps hover:bg-surface-variant hover:text-primary transition-all duration-200 ease-in-out group" href="#">
+<span class="material-symbols-outlined text-[20px] group-hover:text-tertiary-fixed transition-colors" data-icon="settings">settings</span>
+<span>Definições</span>
+</a>
+<a class="flex items-center gap-3 px-3 py-2.5 rounded-DEFAULT text-on-surface-variant font-label-caps hover:bg-surface-variant hover:text-primary transition-all duration-200 ease-in-out group" href="#">
+<span class="material-symbols-outlined text-[20px] group-hover:text-tertiary-fixed transition-colors" data-icon="admin_panel_settings">admin_panel_settings</span>
+<span>Admin</span>
+</a>
+</nav>
+<!-- Footer CTA -->
+<div class="p-6 border-t border-outline-variant">
+<button class="w-full bg-tertiary-fixed text-on-tertiary-fixed font-label-caps text-label-caps py-3 rounded-DEFAULT hover:bg-tertiary transition-colors uppercase tracking-widest flex justify-center items-center gap-2">
+<span class="material-symbols-outlined text-[18px]" data-icon="rocket_launch">rocket_launch</span>
+                Upgrade Plan
+            </button>
+</div>
+</aside>
+<!-- Main Content Area -->
+<main class="flex-1 flex flex-col overflow-hidden bg-background relative">
+<!-- TopNavBar (Shared Component - Adapted for inner page context, minimal version) -->
+<header class="h-16 border-b border-outline-variant bg-surface flex justify-between items-center px-margin-desktop w-full shrink-0 z-10">
+<div class="flex items-center gap-4">
+<button class="md:hidden text-on-surface-variant hover:text-primary">
+<span class="material-symbols-outlined" data-icon="menu">menu</span>
+</button>
+<div class="flex items-center gap-2 text-on-surface-variant font-label-caps text-label-caps uppercase tracking-widest">
+<span>Rede &amp; Growth</span>
+<span class="material-symbols-outlined text-[14px]" data-icon="chevron_right">chevron_right</span>
+<span class="text-tertiary-fixed">Analytics</span>
+</div>
+</div>
+<div class="flex items-center gap-6">
+<!-- Period Selector Tabs -->
+<div class="hidden lg:flex items-center gap-4">
+<button class="font-mono-metrics text-mono-metrics text-on-surface-variant hover:text-primary pb-1 border-b-2 border-transparent transition-colors">7D</button>
+<button class="font-mono-metrics text-mono-metrics text-on-surface-variant hover:text-primary pb-1 border-b-2 border-transparent transition-colors">14D</button>
+<button class="font-mono-metrics text-mono-metrics text-tertiary pb-1 border-b-2 border-tertiary transition-colors">30D</button>
+<button class="font-mono-metrics text-mono-metrics text-on-surface-variant hover:text-primary pb-1 border-b-2 border-transparent transition-colors">90D</button>
+</div>
+<div class="w-px h-6 bg-outline-variant hidden lg:block"></div>
+<button class="text-on-surface-variant hover:text-primary transition-colors cursor-pointer active:opacity-80">
+<span class="material-symbols-outlined" data-icon="notifications">notifications</span>
+</button>
+<button class="text-on-surface-variant hover:text-primary transition-colors cursor-pointer active:opacity-80">
+<span class="material-symbols-outlined" data-icon="settings">settings</span>
+</button>
+<div class="w-8 h-8 rounded-full bg-surface-variant border border-outline-variant overflow-hidden">
+<img class="w-full h-full object-cover" data-alt="A minimalist, high-contrast monochrome portrait of a security executive, serving as a user avatar. Sharp lighting, dark background, professional demeanor. Cinematic studio quality." src="https://lh3.googleusercontent.com/aida-public/AB6AXuCjFBC4CD9nufL5DPv9dooHP_qWSsnMEzTWI2l8geJH6qChBLoa0ekrWzVay7ZEiborkCBPSXfZY-FgCwRYEMco6k7pGFIutYwdlI1xB8qSnPLmib-MUt70WveTPIrysaV5AFYE1wA9tM5hvzLiZOAteati9GhSOAiK5htxLD51S-Bt54Blq9A0-QcCo1g1kura65V6xpRSa3WUMlNb6JckENflxggJLHfa0uyCTKcQ7UFFGQn3Zvml"/>
+</div>
+</div>
+</header>
+<!-- Scrollable Canvas -->
+<div class="flex-1 overflow-y-auto custom-scrollbar p-margin-mobile md:p-gutter lg:p-margin-desktop">
+<div class="max-w-[1400px] mx-auto w-full flex flex-col gap-gutter">
+<!-- Page Header -->
+<div class="flex flex-col md:flex-row justify-between items-start md:items-end gap-4 mb-4">
+<div>
+<h2 class="font-headline-xl text-headline-lg-mobile md:text-headline-xl text-primary">Performance Overview</h2>
+<p class="font-body-md text-body-md text-on-surface-variant mt-2 max-w-2xl">Métricas agregadas referentes ao período selecionado. Análise de tração editorial e expansão de rede estratégica.</p>
+</div>
+<!-- Mobile Period Selector -->
+<div class="lg:hidden flex items-center gap-4 bg-surface-container p-2 border border-outline-variant rounded-DEFAULT w-full justify-between">
+<button class="font-mono-metrics text-mono-metrics text-on-surface-variant hover:text-primary px-2 transition-colors">7D</button>
+<button class="font-mono-metrics text-mono-metrics text-on-surface-variant hover:text-primary px-2 transition-colors">14D</button>
+<button class="font-mono-metrics text-mono-metrics text-tertiary border-b border-tertiary px-2 transition-colors">30D</button>
+<button class="font-mono-metrics text-mono-metrics text-on-surface-variant hover:text-primary px-2 transition-colors">90D</button>
+</div>
+</div>
+<!-- 4 Main Metric Cards (Bento style grid) -->
+<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+<!-- Card 1: Conteúdo -->
+<div class="metric-card p-6 flex flex-col justify-between relative group hover:border-tertiary-fixed transition-colors duration-300">
+<div class="flex justify-between items-start mb-6">
+<span class="font-label-caps text-label-caps text-on-surface-variant uppercase tracking-widest">Conteúdo Publicado</span>
+<span class="material-symbols-outlined text-outline-variant group-hover:text-tertiary transition-colors" data-icon="article">article</span>
+</div>
+<div class="flex items-end gap-3">
+<span class="font-mono-metrics text-[32px] text-primary leading-none">24</span>
+<span class="font-mono-metrics text-mono-metrics text-secondary-fixed flex items-center gap-1 mb-1">
+<span class="material-symbols-outlined text-[14px]" data-icon="arrow_upward">arrow_upward</span>
+                                12%
+                            </span>
+</div>
+<!-- Decorative subtle corner accent -->
+<div class="absolute bottom-0 right-0 w-4 h-4 border-b border-r border-tertiary-fixed opacity-0 group-hover:opacity-100 transition-opacity"></div>
+</div>
+<!-- Card 2: Engagement -->
+<div class="metric-card p-6 flex flex-col justify-between relative group hover:border-tertiary-fixed transition-colors duration-300">
+<div class="flex justify-between items-start mb-6">
+<span class="font-label-caps text-label-caps text-on-surface-variant uppercase tracking-widest">Taxa de Engajamento</span>
+<span class="material-symbols-outlined text-outline-variant group-hover:text-tertiary transition-colors" data-icon="forum">forum</span>
+</div>
+<div class="flex items-end gap-3">
+<span class="font-mono-metrics text-[32px] text-primary leading-none">4.8%</span>
+<span class="font-mono-metrics text-mono-metrics text-error flex items-center gap-1 mb-1">
+<span class="material-symbols-outlined text-[14px]" data-icon="arrow_downward">arrow_downward</span>
+                                0.3%
+                            </span>
+</div>
+<div class="absolute bottom-0 right-0 w-4 h-4 border-b border-r border-tertiary-fixed opacity-0 group-hover:opacity-100 transition-opacity"></div>
+</div>
+<!-- Card 3: Rede -->
+<div class="metric-card p-6 flex flex-col justify-between relative group hover:border-tertiary-fixed transition-colors duration-300">
+<div class="flex justify-between items-start mb-6">
+<span class="font-label-caps text-label-caps text-on-surface-variant uppercase tracking-widest">Crescimento de Rede</span>
+<span class="material-symbols-outlined text-outline-variant group-hover:text-tertiary transition-colors" data-icon="hub">hub</span>
+</div>
+<div class="flex items-end gap-3">
+<span class="font-mono-metrics text-[32px] text-primary leading-none">1,402</span>
+<span class="font-mono-metrics text-mono-metrics text-secondary-fixed flex items-center gap-1 mb-1">
+<span class="material-symbols-outlined text-[14px]" data-icon="arrow_upward">arrow_upward</span>
+                                8.5%
+                            </span>
+</div>
+<div class="absolute bottom-0 right-0 w-4 h-4 border-b border-r border-tertiary-fixed opacity-0 group-hover:opacity-100 transition-opacity"></div>
+</div>
+<!-- Card 4: Leads -->
+<div class="metric-card p-6 flex flex-col justify-between relative group hover:border-tertiary-fixed transition-colors duration-300 border-l-[3px] border-l-tertiary-fixed">
+<div class="flex justify-between items-start mb-6">
+<span class="font-label-caps text-label-caps text-tertiary-fixed uppercase tracking-widest">Leads Qualificados</span>
+<span class="material-symbols-outlined text-tertiary-fixed" data-icon="radar">radar</span>
+</div>
+<div class="flex items-end gap-3">
+<span class="font-mono-metrics text-[32px] text-tertiary-fixed leading-none">89</span>
+<span class="font-mono-metrics text-mono-metrics text-secondary-fixed flex items-center gap-1 mb-1">
+<span class="material-symbols-outlined text-[14px]" data-icon="arrow_upward">arrow_upward</span>
+                                22%
+                            </span>
+</div>
+</div>
+</div>
+<!-- Main Asymmetric Layout Zone -->
+<div class="grid grid-cols-1 xl:grid-cols-12 gap-gutter items-start">
+<!-- Left Column: Large Graph (Spans 8 cols) -->
+<div class="xl:col-span-8 flex flex-col gap-4">
+<div class="graph-container p-6 h-[400px] flex flex-col justify-between group">
+<div class="grid-lines"></div>
+<!-- Graph Header -->
+<div class="flex justify-between items-start relative z-10 mb-8">
+<div>
+<h3 class="font-label-caps text-label-caps text-on-surface uppercase tracking-widest mb-1">Tração de Atividade</h3>
+<p class="font-mono-metrics text-[10px] text-on-surface-variant">VOL (Y) vs TEMPO (X) — AGREGADO</p>
+</div>
+<div class="flex gap-4">
+<div class="flex items-center gap-2">
+<div class="w-2 h-2 rounded-full bg-tertiary-fixed"></div>
+<span class="font-mono-metrics text-[10px] text-on-surface-variant">IMPRESSÕES</span>
+</div>
+<div class="flex items-center gap-2">
+<div class="w-2 h-2 rounded-full bg-outline"></div>
+<span class="font-mono-metrics text-[10px] text-on-surface-variant">MÉDIA HIST.</span>
+</div>
+</div>
+</div>
+<!-- Conceptual SVG Graph Construction -->
+<div class="relative w-full flex-1 z-10 flex items-end justify-between px-2 pt-8 border-b border-l border-outline-variant pb-2 pl-2">
+<!-- Y Axis Labels -->
+<div class="absolute left-[-30px] top-0 bottom-0 flex flex-col justify-between text-[10px] font-mono-metrics text-outline-variant h-full pb-4">
+<span>5k</span>
+<span>4k</span>
+<span>3k</span>
+<span>2k</span>
+<span>1k</span>
+<span>0</span>
+</div>
+<!-- X Axis Labels -->
+<div class="absolute bottom-[-24px] left-0 right-0 flex justify-between text-[10px] font-mono-metrics text-outline-variant pl-4 pr-2">
+<span>01/10</span>
+<span>08/10</span>
+<span>15/10</span>
+<span>22/10</span>
+<span>29/10</span>
+</div>
+<!-- The Line Graph (Purely visual construction via SVG) -->
+<svg class="absolute inset-0 w-full h-full p-2 overflow-visible" preserveaspectratio="none" viewbox="0 0 100 100">
+<!-- Historical Average (Subtle) -->
+<path class="text-outline" d="M0,80 Q20,75 40,78 T80,70 T100,65" fill="none" stroke="currentColor" stroke-dasharray="2,2" stroke-width="0.5"></path>
+<!-- Main Metric Line (Aged Gold) -->
+<path class="text-tertiary-fixed" d="M0,90 Q15,60 30,70 T60,40 T80,10 T100,5" fill="none" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke"></path>
+<!-- Data Points -->
+<circle class="text-surface border border-tertiary-fixed" cx="30" cy="70" fill="currentColor" r="2" stroke="currentColor" stroke-width="1.5"></circle>
+<circle class="text-surface border border-tertiary-fixed" cx="60" cy="40" fill="currentColor" r="2" stroke="currentColor" stroke-width="1.5"></circle>
+<circle class="text-surface border border-tertiary-fixed" cx="80" cy="10" fill="currentColor" r="2" stroke="currentColor" stroke-width="1.5"></circle>
+<circle class="text-tertiary-fixed" cx="100" cy="5" fill="currentColor" r="2"></circle>
+<!-- Highlight Area under the curve (Subtle gradient) -->
+<lineargradient id="chart-gradient" x1="0" x2="0" y1="0" y2="1">
+<stop offset="0%" stop-color="theme('colors.tertiary-fixed')" stop-opacity="0.15"></stop>
+<stop offset="100%" stop-color="theme('colors.tertiary-fixed')" stop-opacity="0"></stop>
+</lineargradient>
+<path d="M0,90 Q15,60 30,70 T60,40 T80,10 T100,5 L100,100 L0,100 Z" fill="url(#chart-gradient)"></path>
+</svg>
+<!-- Tooltip conceptual representation on hover area -->
+<div class="absolute top-[5%] right-[15%] opacity-0 group-hover:opacity-100 transition-opacity duration-300 bg-surface-container-high border border-tertiary-fixed px-3 py-2 z-20 shadow-lg">
+<div class="font-mono-metrics text-[10px] text-tertiary-fixed mb-1">22/10/24</div>
+<div class="font-label-caps text-xs text-on-surface">Pico de Impressões</div>
+<div class="font-mono-metrics text-sm text-primary mt-1">4,892 <span class="text-outline-variant text-[10px]">VOL</span></div>
+</div>
+</div>
+</div>
+</div>
+<!-- Right Column: Distribution Blocks (Spans 4 cols) -->
+<div class="xl:col-span-4 flex flex-col gap-gutter">
+<!-- Block 1: Posts by status -->
+<div class="border border-outline-variant bg-surface-container p-6">
+<div class="flex justify-between items-center mb-6">
+<h3 class="font-label-caps text-label-caps text-on-surface uppercase tracking-widest">Status do Conteúdo</h3>
+<span class="material-symbols-outlined text-[16px] text-outline-variant" data-icon="data_usage">data_usage</span>
+</div>
+<div class="space-y-4">
+<!-- Bar 1 -->
+<div>
+<div class="flex justify-between font-mono-metrics text-[12px] mb-1">
+<span class="text-on-surface-variant">Publicado</span>
+<span class="text-primary">65%</span>
+</div>
+<div class="w-full bg-surface h-1 relative">
+<div class="absolute top-0 left-0 h-full bg-tertiary-fixed w-[65%]"></div>
+</div>
+</div>
+<!-- Bar 2 -->
+<div>
+<div class="flex justify-between font-mono-metrics text-[12px] mb-1">
+<span class="text-on-surface-variant">Rascunho / Aprovação</span>
+<span class="text-primary">25%</span>
+</div>
+<div class="w-full bg-surface h-1 relative">
+<div class="absolute top-0 left-0 h-full bg-outline w-[25%]"></div>
+</div>
+</div>
+<!-- Bar 3 -->
+<div>
+<div class="flex justify-between font-mono-metrics text-[12px] mb-1">
+<span class="text-on-surface-variant">Arquivado</span>
+<span class="text-primary">10%</span>
+</div>
+<div class="w-full bg-surface h-1 relative">
+<div class="absolute top-0 left-0 h-full bg-surface-variant w-[10%]"></div>
+</div>
+</div>
+</div>
+</div>
+<!-- Block 2: Contacts by phase -->
+<div class="border border-outline-variant bg-surface-container p-6">
+<div class="flex justify-between items-center mb-6">
+<h3 class="font-label-caps text-label-caps text-on-surface uppercase tracking-widest">Pipeline de Rede</h3>
+<span class="material-symbols-outlined text-[16px] text-outline-variant" data-icon="filter_alt">filter_alt</span>
+</div>
+<table class="w-full text-left">
+<tbody>
+<tr class="border-b border-outline-variant border-opacity-50">
+<td class="py-2 font-body-md text-[14px] text-on-surface-variant">Descoberta</td>
+<td class="py-2 font-mono-metrics text-[14px] text-primary text-right">450</td>
+</tr>
+<tr class="border-b border-outline-variant border-opacity-50">
+<td class="py-2 font-body-md text-[14px] text-on-surface-variant">Conexão Estabelecida</td>
+<td class="py-2 font-mono-metrics text-[14px] text-primary text-right">280</td>
+</tr>
+<tr class="border-b border-outline-variant border-opacity-50">
+<td class="py-2 font-body-md text-[14px] text-on-surface-variant">Engajamento Ativo</td>
+<td class="py-2 font-mono-metrics text-[14px] text-primary text-right">124</td>
+</tr>
+<tr>
+<td class="py-2 font-body-md text-[14px] text-tertiary-fixed">Convertidos (Leads)</td>
+<td class="py-2 font-mono-metrics text-[14px] text-tertiary-fixed text-right">89</td>
+</tr>
+</tbody>
+</table>
+</div>
+<!-- Block 3: Leads by origin -->
+<div class="border border-outline-variant bg-surface-container p-6">
+<div class="flex justify-between items-center mb-6">
+<h3 class="font-label-caps text-label-caps text-on-surface uppercase tracking-widest">Origem de Leads</h3>
+<span class="material-symbols-outlined text-[16px] text-outline-variant" data-icon="share">share</span>
+</div>
+<div class="flex flex-wrap gap-2">
+<div class="px-3 py-1 border border-outline-variant text-[12px] font-mono-metrics text-on-surface-variant flex gap-2 items-center w-full justify-between hover:bg-surface transition-colors cursor-default">
+<span>Pesquisa Orgânica</span>
+<span class="text-tertiary-fixed">42%</span>
+</div>
+<div class="px-3 py-1 border border-outline-variant text-[12px] font-mono-metrics text-on-surface-variant flex gap-2 items-center w-full justify-between hover:bg-surface transition-colors cursor-default">
+<span>Conteúdo Editorial (Posts)</span>
+<span class="text-tertiary-fixed">38%</span>
+</div>
+<div class="px-3 py-1 border border-outline-variant text-[12px] font-mono-metrics text-on-surface-variant flex gap-2 items-center w-full justify-between hover:bg-surface transition-colors cursor-default">
+<span>Indicações / Rede Direta</span>
+<span class="text-tertiary-fixed">15%</span>
+</div>
+<div class="px-3 py-1 border border-outline-variant text-[12px] font-mono-metrics text-on-surface-variant flex gap-2 items-center w-full justify-between hover:bg-surface transition-colors cursor-default">
+<span>Outros</span>
+<span class="text-outline">5%</span>
+</div>
+</div>
+</div>
+</div>
+</div>
+<!-- Footer (Shared Component) -->
+<footer class="mt-8 border-t border-outline-variant bg-surface-container-low flex justify-between items-center py-4 px-margin-desktop w-full text-on-surface-variant font-mono-metrics text-mono-metrics">
+<div class="opacity-90">© 2024 Ghost Profile. Infraestrutura de Segurança Crítica.</div>
+<div class="flex gap-6">
+<a class="hover:text-tertiary transition-colors opacity-90 hover:opacity-100" href="#">Privacidade</a>
+<a class="hover:text-tertiary transition-colors opacity-90 hover:opacity-100" href="#">Segurança</a>
+<a class="hover:text-tertiary transition-colors opacity-90 hover:opacity-100" href="#">Termos</a>
+<a class="hover:text-tertiary transition-colors opacity-90 hover:opacity-100" href="#">SLA</a>
+</div>
+</footer>
+</div>
+</div>
+</main>
+</body></html>

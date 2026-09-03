@@ -513,7 +513,7 @@ export class MemoryStore implements AppStore {
   ): Promise<Contact> {
     const now = new Date().toISOString();
     const full: Contact = {
-      priority: "standard",
+      priority: "medium",
       tier: 2,
       connectionPhase: "observing",
       lastDMAt: null,
@@ -855,7 +855,7 @@ export class MemoryStore implements AppStore {
       .filter(
         (c) =>
           c.workspaceId === workspaceId &&
-          (c.priority === "high" || c.priority === "critical"),
+          (c.priority === "high"),
       )
       .map((c) => ({ priority: c.priority, lastInteractionAt: c.lastInteractionAt }));
 

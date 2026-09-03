@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { useAppStore } from "./lib/appState";
 import { Card, CardHeader, Button, StatusBadge, LoadingState, PageHeader } from "./components/ui";
+import Icon from "./components/Icon";
+import { Check, Circle } from "lucide-react";
 import type { MaturityLevel, MaturityCriterionKey, MaturityRecommendation, MaturityResult, MaturitySnapshot } from "@ghost/domain";
 import { deriveRecommendations, LEVEL_ORDER } from "@ghost/domain";
 import { coachMaturityWithAI } from "./lib/maturityCoach";
@@ -20,12 +22,13 @@ const LEVEL_LABEL: Record<MaturityLevel, string> = {
   top_voice_eligible: "Elegível para Top Voice",
 };
 
+// Rampa GHOST: estável → surface, sucesso → olive, alerta → ocre, destaque → gold.
 const LEVEL_COLOR: Record<MaturityLevel, string> = {
-  foundation: "bg-slate-100 text-slate-600",
-  solid_profile: "bg-sky-100 text-sky-700",
-  consistent_content: "bg-emerald-100 text-emerald-700",
-  topical_authority: "bg-amber-100 text-amber-700",
-  top_voice_eligible: "bg-violet-100 text-violet-700",
+  foundation: "bg-surface-variant text-on-surface-variant",
+  solid_profile: "bg-outline-variant text-on-surface-variant",
+  consistent_content: "bg-secondary text-secondary-foreground",
+  topical_authority: "bg-[#3a2f0a] text-[#e4c56a]",
+  top_voice_eligible: "bg-primary text-primary-foreground",
 };
 
 const CRITERION_LABEL: Record<MaturityCriterionKey, string> = {
@@ -102,6 +105,13 @@ export default function ProgressPage() {
   const levelIndex = result ? LEVEL_ORDER.indexOf(result.level) : 0;
   const pct = result ? Math.round((levelIndex / (LEVEL_ORDER.length - 1)) * 100) : 0;
 
+  const linkedInStatus =
+    linkedInConnected === null
+      ? "text-on-surface-variant"
+      : linkedInConnected
+        ? "text-secondary" // sucesso — ligada
+        : "text-[#e4c56a]"; // alerta — não ligada
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -123,21 +133,21 @@ export default function ProgressPage() {
                 colorMap={LEVEL_COLOR}
                 aria-label={`Nível: ${LEVEL_LABEL[result.level]}`}
               />
-              <span className="text-sm text-slate-400">
+              <span className="font-mono text-xs uppercase tracking-widest text-on-surface-variant">
                 {result.criteriaMet.length}/{result.checks.length} critérios cumpridos
               </span>
             </div>
             <div
-              className="mt-3 h-2 w-full overflow-hidden rounded bg-slate-100"
+              className="mt-3 h-2 w-full overflow-hidden bg-surface"
               role="progressbar"
               aria-valuenow={pct}
               aria-valuemin={0}
               aria-valuemax={100}
               aria-label="Progresso até ao nível máximo"
             >
-              <div className="h-full bg-brand transition-all" style={{ width: `${pct}%` }} />
+              <div className="h-full bg-primary transition-all" style={{ width: `${pct}%` }} />
             </div>
-            <p className="mt-2 text-xs text-slate-400">
+            <p className="mt-2 text-xs text-on-surface-variant">
               A elegibilidade para Top Voice segue os critérios públicos do LinkedIn; a decisão final não é do produto.
             </p>
           </Card>
@@ -160,14 +170,14 @@ export default function ProgressPage() {
           {/* Estado da ligação LinkedIn — informação à parte, não bloqueia níveis (v0.2 l.25). */}
           <Card>
             <CardHeader>Ligação LinkedIn</CardHeader>
-            <p className="text-sm text-slate-700">
+            <p className={`text-sm ${linkedInStatus}`}>
               {linkedInConnected === null
                 ? "A verificar ligação..."
                 : linkedInConnected
                   ? "Ligada. Publicação real disponível."
                   : "Não ligada — publicação em modo de demonstração."}
             </p>
-            <p className="mt-1 text-xs text-slate-400">
+            <p className="mt-1 text-xs text-on-surface-variant">
               A ligação é independente do nível de maturidade (não bloqueia nenhum critério).
             </p>
           </Card>
@@ -179,14 +189,14 @@ export default function ProgressPage() {
               <ul className="space-y-2">
                 {[...snapshots].reverse().map((s, i) => (
                   <li key={s.id} className="flex items-center gap-3 text-sm">
-                    <span className="shrink-0 text-xs text-slate-400">
+                    <span className="shrink-0 font-mono text-xs text-on-surface-variant">
                       {new Date(s.computedAt).toLocaleDateString()}
                     </span>
                     <StatusBadge status={s.level} label={LEVEL_LABEL[s.level]} colorMap={LEVEL_COLOR} />
                     {s.selfReportedSSI !== null && (
-                      <span className="text-xs text-slate-400">SSI: {s.selfReportedSSI}</span>
+                      <span className="font-mono text-xs text-on-surface-variant">SSI: {s.selfReportedSSI}</span>
                     )}
-                    {i < snapshots.length - 1 && <span className="text-xs text-slate-300">↓</span>}
+                    {i < snapshots.length - 1 && <span className="text-xs text-on-surface-variant">↓</span>}
                   </li>
                 ))}
               </ul>
@@ -199,14 +209,14 @@ export default function ProgressPage() {
             <ul className="divide-y">
               {result.checks.map((check) => (
                 <li key={check.key} className="flex items-start gap-3 py-2 text-sm" role="status">
-                  <span aria-hidden="true" className={`mt-0.5 ${check.passed ? "text-emerald-500" : "text-slate-300"}`}>
-                    {check.passed ? "✓" : "○"}
+                  <span aria-hidden="true" className={`mt-0.5 ${check.passed ? "text-primary" : "text-on-surface-variant"}`}>
+                    <Icon icon={check.passed ? Check : Circle} size={14} />
                   </span>
                   <div className="min-w-0 flex-1">
-                    <div className="font-medium text-slate-800">
+                    <div className="font-medium text-on-surface">
                       {CRITERION_LABEL[check.key] ?? check.key}
                     </div>
-                    <div className="text-xs text-slate-400">{check.message}</div>
+                    <div className="text-xs text-on-surface-variant">{check.message}</div>
                   </div>
                 </li>
               ))}
@@ -220,8 +230,8 @@ export default function ProgressPage() {
               <ul className="space-y-2">
                 {recommendations.map((rec) => (
                   <li key={rec.criterionKey} className="flex items-center justify-between gap-3 text-sm">
-                    <span className="text-slate-700">{rec.action}</span>
-                    {rec.ctaHref && <span className="shrink-0 text-xs text-slate-400">{rec.ctaHref}</span>}
+                    <span className="text-on-surface">{rec.action}</span>
+                    {rec.ctaHref && <span className="shrink-0 font-mono text-xs text-on-surface-variant">{rec.ctaHref}</span>}
                   </li>
                 ))}
               </ul>
@@ -231,21 +241,21 @@ export default function ProgressPage() {
           {/* Coaching por IA (v0.3) — personalizado quando há provedor real, determinístico em demo. */}
           <Card>
             <CardHeader>Coaching por IA</CardHeader>
-            <p className="mb-3 text-sm text-slate-600">
+            <p className="mb-3 text-sm text-on-surface-variant">
               Recomendações priorizadas e personalizadas para o teu estado atual.
             </p>
             {coaching && coaching.recommendations.length > 0 && (
               <ul className="mb-3 space-y-2">
                 {coaching.recommendations.map((rec) => (
                   <li key={rec.criterionKey} className="flex items-start gap-3 text-sm">
-                    <span className="mt-0.5 shrink-0 font-mono text-xs text-slate-400">{rec.criterionKey}</span>
-                    <span className="text-slate-700">{rec.action}</span>
+                    <span className="mt-0.5 shrink-0 font-mono text-xs text-on-surface-variant">{rec.criterionKey}</span>
+                    <span className="text-on-surface">{rec.action}</span>
                   </li>
                 ))}
               </ul>
             )}
             {coaching && coaching.recommendations.length === 0 && (
-              <p className="mb-3 text-sm text-emerald-600" role="status">
+              <p className="mb-3 text-sm text-secondary" role="status">
                 Todos os critérios estão cumpridos — segue a estratégia atual.
               </p>
             )}
@@ -254,7 +264,7 @@ export default function ProgressPage() {
                 {coachingLoading ? "A gerar coaching..." : "Gerar recomendações por IA"}
               </Button>
               {coaching && (
-                <span className="text-xs text-slate-400" role="status">
+                <span className="font-mono text-xs text-on-surface-variant" role="status">
                   {coaching.source === "ai" ? "Recomendações por IA (provedor configurado)." : "Provedor não configurado — recomendações determinísticas."}
                 </span>
               )}
@@ -265,8 +275,10 @@ export default function ProgressPage() {
           <Card>
             <CardHeader>Dados opcionais</CardHeader>
             <div className="space-y-3">
-              <label className="block text-sm text-slate-700">
-                SSI autorreportado (0–100) — cola o valor do teu próprio LinkedIn
+              <label className="block text-sm text-on-surface">
+                <span className="font-mono text-xs uppercase tracking-widest text-on-surface-variant">
+                  SSI autorreportado (0–100) — cola o valor do teu próprio LinkedIn
+                </span>
                 <input
                   type="number"
                   min={0}
@@ -275,16 +287,16 @@ export default function ProgressPage() {
                   onChange={(e) => setSsi(e.target.value)}
                   placeholder="—"
                   aria-label="SSI autorreportado"
-                  className="mt-1 w-full rounded border px-3 py-1.5 text-sm"
+                  className="mt-1 w-full border border-outline-variant bg-surface px-3 py-1.5 text-sm text-on-surface"
                 />
               </label>
-              <label className="flex items-center gap-2 text-sm text-slate-700">
+              <label className="flex items-center gap-2 text-sm text-on-surface">
                 <input
                   type="checkbox"
                   checked={nomination}
                   onChange={(e) => setNomination(e.target.checked)}
                   aria-label="Formulário de auto-nomeação submetido"
-                  className="rounded"
+                  className="accent-primary"
                 />
                 Formulário de auto-nomeação submetido
               </label>
@@ -306,9 +318,9 @@ export default function ProgressPage() {
 /** Valor pontual de uma KPI contínua (rótulo + valor), usado em "Métricas contínuas". */
 function Metric({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded bg-slate-50 p-2">
-      <dt className="text-xs text-slate-400">{label}</dt>
-      <dd className="mt-0.5 font-medium text-slate-800">{value}</dd>
+    <div className="bg-surface p-2">
+      <dt className="font-mono text-xs uppercase tracking-widest text-on-surface-variant">{label}</dt>
+      <dd className="mt-0.5 font-mono text-sm text-on-surface">{value}</dd>
     </div>
   );
 }

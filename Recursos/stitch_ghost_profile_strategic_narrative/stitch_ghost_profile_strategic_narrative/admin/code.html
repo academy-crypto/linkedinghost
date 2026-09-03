@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="pt"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Administração - Ghost Profile</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;700&amp;family=JetBrains+Mono:wght@500&amp;family=Libre+Caslon+Text:wght@400;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+        tailwind.config = {
+          darkMode: "class",
+          theme: {
+            extend: {
+              "colors": {
+                      "on-tertiary-fixed": "#211b00",
+                      "on-secondary-container": "#b3bca5",
+                      "primary": "#c6c6ca",
+                      "on-tertiary-container": "#4a3f00",
+                      "on-surface": "#e1e2e8",
+                      "primary-fixed-dim": "#c6c6ca",
+                      "inverse-primary": "#5d5e62",
+                      "surface-container": "#1d2024",
+                      "surface-variant": "#323539",
+                      "on-background": "#e1e2e8",
+                      "on-secondary-fixed": "#171e0f",
+                      "secondary-container": "#444c3a",
+                      "primary-container": "#121417",
+                      "primary-fixed": "#e2e2e6",
+                      "surface-container-highest": "#323539",
+                      "inverse-on-surface": "#2e3135",
+                      "on-primary-fixed-variant": "#45474a",
+                      "on-primary-container": "#7d7e82",
+                      "surface-container-high": "#272a2e",
+                      "on-secondary-fixed-variant": "#414938",
+                      "surface-bright": "#36393e",
+                      "secondary-fixed-dim": "#c1cab3",
+                      "inverse-surface": "#e1e2e8",
+                      "secondary-fixed": "#dde6ce",
+                      "on-surface-variant": "#c6c6ca",
+                      "surface-container-low": "#191c20",
+                      "on-error": "#690005",
+                      "outline": "#8f9094",
+                      "error-container": "#93000a",
+                      "on-primary-fixed": "#1a1c1f",
+                      "on-primary": "#2f3034",
+                      "tertiary-fixed": "#f7e382",
+                      "on-error-container": "#ffdad6",
+                      "surface": "#111417",
+                      "on-tertiary": "#393000",
+                      "error": "#ffb4ab",
+                      "on-tertiary-fixed-variant": "#524700",
+                      "tertiary-fixed-dim": "#dac769",
+                      "surface-tint": "#c6c6ca",
+                      "on-secondary": "#2b3323",
+                      "tertiary": "#dac76a",
+                      "tertiary-container": "#bdac52",
+                      "secondary": "#c1cab3",
+                      "surface-container-lowest": "#0b0e12",
+                      "background": "#111417",
+                      "outline-variant": "#45474a",
+                      "surface-dim": "#111417"
+              },
+              "borderRadius": {
+                      "DEFAULT": "0.25rem",
+                      "lg": "0.5rem",
+                      "xl": "0.75rem",
+                      "full": "9999px"
+              },
+              "spacing": {
+                      "margin-desktop": "64px",
+                      "gutter": "24px",
+                      "sidebar-width": "280px",
+                      "unit": "4px",
+                      "margin-mobile": "16px"
+              },
+              "fontFamily": {
+                      "headline-lg": [
+                              "Libre Caslon Text"
+                      ],
+                      "mono-metrics": [
+                              "JetBrains Mono"
+                      ],
+                      "headline-lg-mobile": [
+                              "Libre Caslon Text"
+                      ],
+                      "label-caps": [
+                              "Hanken Grotesk"
+                      ],
+                      "headline-xl": [
+                              "Libre Caslon Text"
+                      ],
+                      "body-md": [
+                              "Hanken Grotesk"
+                      ]
+              },
+              "fontSize": {
+                      "headline-lg": [
+                              "32px",
+                              {
+                                      "lineHeight": "1.2",
+                                      "fontWeight": "600"
+                              }
+                      ],
+                      "mono-metrics": [
+                              "14px",
+                              {
+                                      "lineHeight": "1",
+                                      "letterSpacing": "0.05em",
+                                      "fontWeight": "500"
+                              }
+                      ],
+                      "headline-lg-mobile": [
+                              "24px",
+                              {
+                                      "lineHeight": "1.2",
+                                      "fontWeight": "600"
+                              }
+                      ],
+                      "label-caps": [
+                              "12px",
+                              {
+                                      "lineHeight": "1",
+                                      "letterSpacing": "0.1em",
+                                      "fontWeight": "700"
+                              }
+                      ],
+                      "headline-xl": [
+                              "48px",
+                              {
+                                      "lineHeight": "1.1",
+                                      "letterSpacing": "-0.02em",
+                                      "fontWeight": "700"
+                              }
+                      ],
+                      "body-md": [
+                              "16px",
+                              {
+                                      "lineHeight": "1.6",
+                                      "fontWeight": "400"
+                              }
+                      ]
+              }
+            },
+          }
+        }
+      </script>
+<style>
+        /* Base styles to enforce rigid typography behavior */
+        body {
+            -webkit-font-smoothing: antialiased;
+            -moz-osx-font-smoothing: grayscale;
+        }
+        /* Custom scrollbar for brutalist aesthetic */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #111417; 
+            border-left: 1px solid #45474a;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #323539; 
+            border-radius: 0;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #5d5e62; 
+        }
+      </style>
+</head>
+<body class="bg-background text-on-background h-screen w-screen overflow-hidden flex font-body-md text-body-md">
+<!-- SideNavBar (From JSON Blueprint) -->
+<nav class="hidden md:flex bg-surface-container docked left-0 h-screen w-sidebar-width border-r border-outline-variant flex-col h-full py-6 px-4 shrink-0 z-20">
+<!-- Header -->
+<div class="mb-10 px-4">
+<div class="font-headline-lg text-headline-lg text-tertiary mb-1">Ghost Profile</div>
+<div class="font-label-caps text-label-caps text-on-surface-variant">Diretoria de Segurança</div>
+</div>
+<!-- Navigation Links -->
+<div class="flex-1 overflow-y-auto space-y-1">
+<!-- Normal Items -->
+<a class="flex items-center space-x-3 px-4 py-3 text-on-surface-variant font-label-caps hover:bg-surface-variant hover:text-primary transition-all duration-200 ease-in-out" href="#">
+<span class="material-symbols-outlined text-[18px]">dashboard</span>
+<span class="font-label-caps text-label-caps">Visão Geral</span>
+</a>
+<a class="flex items-center space-x-3 px-4 py-3 text-on-surface-variant font-label-caps hover:bg-surface-variant hover:text-primary transition-all duration-200 ease-in-out" href="#">
+<span class="material-symbols-outlined text-[18px]">trending_up</span>
+<span class="font-label-caps text-label-caps">Dashboard</span>
+</a>
+<a class="flex items-center space-x-3 px-4 py-3 text-on-surface-variant font-label-caps hover:bg-surface-variant hover:text-primary transition-all duration-200 ease-in-out" href="#">
+<span class="material-symbols-outlined text-[18px]">calendar_month</span>
+<span class="font-label-caps text-label-caps">Progresso</span>
+</a>
+<a class="flex items-center space-x-3 px-4 py-3 text-on-surface-variant font-label-caps hover:bg-surface-variant hover:text-primary transition-all duration-200 ease-in-out" href="#">
+<span class="material-symbols-outlined text-[18px]">auto_stories</span>
+<span class="font-label-caps text-label-caps">Conteúdo</span>
+</a>
+<a class="flex items-center space-x-3 px-4 py-3 text-on-surface-variant font-label-caps hover:bg-surface-variant hover:text-primary transition-all duration-200 ease-in-out" href="#">
+<span class="material-symbols-outlined text-[18px]">architecture</span>
+<span class="font-label-caps text-label-caps">Calendário Editorial</span>
+</a>
+<a class="flex items-center space-x-3 px-4 py-3 text-on-surface-variant font-label-caps hover:bg-surface-variant hover:text-primary transition-all duration-200 ease-in-out" href="#">
+<span class="material-symbols-outlined text-[18px]">support_agent</span>
+<span class="font-label-caps text-label-caps">Banco de Histórias</span>
+</a>
+<a class="flex items-center space-x-3 px-4 py-3 text-on-surface-variant font-label-caps hover:bg-surface-variant hover:text-primary transition-all duration-200 ease-in-out" href="#">
+<span class="material-symbols-outlined text-[18px]">hub</span>
+<span class="font-label-caps text-label-caps">The Architect</span>
+</a>
+<a class="flex items-center space-x-3 px-4 py-3 text-on-surface-variant font-label-caps hover:bg-surface-variant hover:text-primary transition-all duration-200 ease-in-out" href="#">
+<span class="material-symbols-outlined text-[18px]">person_search</span>
+<span class="font-label-caps text-label-caps">Concierge</span>
+</a>
+<a class="flex items-center space-x-3 px-4 py-3 text-on-surface-variant font-label-caps hover:bg-surface-variant hover:text-primary transition-all duration-200 ease-in-out" href="#">
+<span class="material-symbols-outlined text-[18px]">group_add</span>
+<span class="font-label-caps text-label-caps">Rede &amp; Growth</span>
+</a>
+<a class="flex items-center space-x-3 px-4 py-3 text-on-surface-variant font-label-caps hover:bg-surface-variant hover:text-primary transition-all duration-200 ease-in-out" href="#">
+<span class="material-symbols-outlined text-[18px]">query_stats</span>
+<span class="font-label-caps text-label-caps">Contactos</span>
+</a>
+<a class="flex items-center space-x-3 px-4 py-3 text-on-surface-variant font-label-caps hover:bg-surface-variant hover:text-primary transition-all duration-200 ease-in-out" href="#">
+<span class="material-symbols-outlined text-[18px]">account_circle</span>
+<span class="font-label-caps text-label-caps">Leads</span>
+</a>
+<a class="flex items-center space-x-3 px-4 py-3 text-on-surface-variant font-label-caps hover:bg-surface-variant hover:text-primary transition-all duration-200 ease-in-out" href="#">
+<span class="material-symbols-outlined text-[18px]">perm_media</span>
+<span class="font-label-caps text-label-caps">Analytics</span>
+</a>
+<!-- Context Group Header (Simulating 'Conta' expansion context) -->
+<div class="pt-6 pb-2 px-4">
+<span class="font-label-caps text-label-caps text-outline uppercase tracking-widest">Conta</span>
+</div>
+<a class="flex items-center space-x-3 px-4 py-3 text-on-surface-variant font-label-caps hover:bg-surface-variant hover:text-primary transition-all duration-200 ease-in-out pl-8" href="#">
+<span class="material-symbols-outlined text-[18px]">payments</span>
+<span class="font-label-caps text-label-caps">Billing &amp; Upgrade</span>
+</a>
+<a class="flex items-center space-x-3 px-4 py-3 text-on-surface-variant font-label-caps hover:bg-surface-variant hover:text-primary transition-all duration-200 ease-in-out pl-8" href="#">
+<span class="material-symbols-outlined text-[18px]">settings</span>
+<span class="font-label-caps text-label-caps">Definições</span>
+</a>
+<!-- Active Item: Admin -->
+<a class="flex items-center space-x-3 px-4 py-3 transition-all duration-200 ease-in-out pl-8 text-tertiary-fixed border-l-2 border-tertiary-fixed bg-surface-container-high" href="#">
+<span class="material-symbols-outlined text-[18px]" style="font-variation-settings: 'FILL' 1;">admin_panel_settings</span>
+<span class="font-label-caps text-label-caps">Admin</span>
+</a>
+</div>
+<!-- CTA Footer -->
+<div class="mt-auto pt-6 px-4">
+<button class="w-full py-3 px-4 bg-surface border border-outline hover:border-tertiary text-on-surface font-label-caps text-label-caps transition-colors flex justify-center items-center">
+                Upgrade Plan
+            </button>
+</div>
+</nav>
+<!-- Main Content Area -->
+<main class="flex-1 flex flex-col min-w-0 bg-background relative overflow-y-auto">
+<div class="px-margin-desktop py-12 max-w-[1440px] mx-auto w-full">
+<!-- Page Header -->
+<header class="mb-12">
+<h1 class="font-headline-xl text-headline-xl text-on-surface mb-2">Administração Global</h1>
+<p class="font-mono-metrics text-mono-metrics text-on-surface-variant">INFRAESTRUTURA DE CONTROLO · GHOST PROFILE</p>
+</header>
+<!-- Counters (Bento/Alert Card style) -->
+<section class="grid grid-cols-1 md:grid-cols-3 gap-gutter mb-12">
+<!-- Pending Counter (Alert style) -->
+<div class="bg-surface border border-outline-variant border-l-[3px] border-l-tertiary p-6 flex flex-col justify-between h-[140px]">
+<h3 class="font-label-caps text-label-caps text-on-surface-variant uppercase tracking-widest">Pendentes</h3>
+<div class="flex items-baseline space-x-2">
+<span class="font-mono-metrics text-[48px] font-medium leading-none text-tertiary">42</span>
+<span class="font-mono-metrics text-mono-metrics text-on-surface-variant">REQ</span>
+</div>
+</div>
+<!-- Approved Counter -->
+<div class="bg-surface border border-outline-variant border-l-[3px] border-l-secondary p-6 flex flex-col justify-between h-[140px]">
+<h3 class="font-label-caps text-label-caps text-on-surface-variant uppercase tracking-widest">Aprovados (Hoje)</h3>
+<div class="flex items-baseline space-x-2">
+<span class="font-mono-metrics text-[48px] font-medium leading-none text-secondary">18</span>
+<span class="font-mono-metrics text-mono-metrics text-on-surface-variant">REQ</span>
+</div>
+</div>
+<!-- Total Counter -->
+<div class="bg-surface border border-outline-variant p-6 flex flex-col justify-between h-[140px]">
+<h3 class="font-label-caps text-label-caps text-on-surface-variant uppercase tracking-widest">Total Operacional</h3>
+<div class="flex items-baseline space-x-2">
+<span class="font-mono-metrics text-[48px] font-medium leading-none text-on-surface">1,048</span>
+<span class="font-mono-metrics text-mono-metrics text-on-surface-variant">CONTAS</span>
+</div>
+</div>
+</section>
+<!-- Filters / Tabs -->
+<div class="border-b border-outline-variant mb-8 flex space-x-8">
+<button class="pb-4 font-label-caps text-label-caps text-tertiary border-b-2 border-tertiary uppercase tracking-widest">
+                    Pedidos Pendentes
+                </button>
+<button class="pb-4 font-label-caps text-label-caps text-on-surface-variant hover:text-on-surface uppercase tracking-widest transition-colors">
+                    Histórico Aprovado
+                </button>
+<button class="pb-4 font-label-caps text-label-caps text-on-surface-variant hover:text-on-surface uppercase tracking-widest transition-colors">
+                    Rejeitados
+                </button>
+</div>
+<!-- Data Table (Minimalist Structural) -->
+<section class="border border-outline-variant bg-surface-container-low overflow-x-auto">
+<table class="w-full text-left border-collapse min-w-[800px]">
+<thead>
+<tr>
+<th class="py-4 px-6 border-b border-outline-variant font-label-caps text-label-caps text-on-surface-variant uppercase tracking-widest w-[30%]">Utilizador / Contacto</th>
+<th class="py-4 px-6 border-b border-outline-variant font-label-caps text-label-caps text-on-surface-variant uppercase tracking-widest w-[20%]">Plano Alvo</th>
+<th class="py-4 px-6 border-b border-outline-variant font-label-caps text-label-caps text-on-surface-variant uppercase tracking-widest w-[20%]">Método Pag.</th>
+<th class="py-4 px-6 border-b border-outline-variant font-label-caps text-label-caps text-on-surface-variant uppercase tracking-widest text-right w-[15%]">Valor (KZ)</th>
+<th class="py-4 px-6 border-b border-outline-variant font-label-caps text-label-caps text-on-surface-variant uppercase tracking-widest text-right w-[15%]">Ações</th>
+</tr>
+</thead>
+<tbody class="font-mono-metrics text-mono-metrics text-on-surface">
+<!-- Row 1 -->
+<tr class="border-b border-outline-variant border-opacity-50 hover:bg-surface-variant transition-colors group">
+<td class="py-4 px-6">
+<div class="flex items-center space-x-4">
+<div class="w-8 h-8 bg-surface-bright border border-outline flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined text-[16px] text-tertiary">person</span>
+</div>
+<div class="flex flex-col">
+<span class="text-on-surface">DR. ANTONIO C.</span>
+<span class="text-on-surface-variant text-[12px]">antonio@corp.ao</span>
+</div>
+</div>
+</td>
+<td class="py-4 px-6">
+<span class="inline-flex px-2 py-1 border border-tertiary text-tertiary text-[10px] uppercase tracking-widest bg-tertiary bg-opacity-10">Gold Executivo</span>
+</td>
+<td class="py-4 px-6 text-on-surface-variant">
+                                TPA / Transf. Bancária
+                            </td>
+<td class="py-4 px-6 text-right">
+                                450.000,00
+                            </td>
+<td class="py-4 px-6 text-right">
+<div class="flex justify-end space-x-2 opacity-0 group-hover:opacity-100 transition-opacity">
+<button class="p-2 border border-outline hover:border-tertiary text-on-surface-variant hover:text-tertiary transition-colors" title="Aprovar">
+<span class="material-symbols-outlined text-[16px]">check</span>
+</button>
+<button class="p-2 border border-outline hover:border-error text-on-surface-variant hover:text-error transition-colors" title="Rejeitar">
+<span class="material-symbols-outlined text-[16px]">close</span>
+</button>
+</div>
+</td>
+</tr>
+<!-- Row 2 -->
+<tr class="border-b border-outline-variant border-opacity-50 hover:bg-surface-variant transition-colors group">
+<td class="py-4 px-6">
+<div class="flex items-center space-x-4">
+<div class="w-8 h-8 bg-surface-bright border border-outline flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined text-[16px] text-secondary">person</span>
+</div>
+<div class="flex flex-col">
+<span class="text-on-surface">MARIA F. SILVA</span>
+<span class="text-on-surface-variant text-[12px]">mfsilva@secure.net</span>
+</div>
+</div>
+</td>
+<td class="py-4 px-6">
+<span class="inline-flex px-2 py-1 border border-secondary text-secondary text-[10px] uppercase tracking-widest bg-secondary bg-opacity-10">Bronze Base</span>
+</td>
+<td class="py-4 px-6 text-on-surface-variant">
+                                Referência Multicaixa
+                            </td>
+<td class="py-4 px-6 text-right">
+                                125.000,00
+                            </td>
+<td class="py-4 px-6 text-right">
+<div class="flex justify-end space-x-2 opacity-0 group-hover:opacity-100 transition-opacity">
+<button class="p-2 border border-outline hover:border-tertiary text-on-surface-variant hover:text-tertiary transition-colors" title="Aprovar">
+<span class="material-symbols-outlined text-[16px]">check</span>
+</button>
+<button class="p-2 border border-outline hover:border-error text-on-surface-variant hover:text-error transition-colors" title="Rejeitar">
+<span class="material-symbols-outlined text-[16px]">close</span>
+</button>
+</div>
+</td>
+</tr>
+<!-- Row 3 -->
+<tr class="border-b border-outline-variant border-opacity-50 hover:bg-surface-variant transition-colors group">
+<td class="py-4 px-6">
+<div class="flex items-center space-x-4">
+<div class="w-8 h-8 bg-surface-bright border border-outline flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined text-[16px] text-on-surface-variant">domain</span>
+</div>
+<div class="flex flex-col">
+<span class="text-on-surface">VANGUARD SEC.</span>
+<span class="text-on-surface-variant text-[12px]">admin@vanguard.ao</span>
+</div>
+</div>
+</td>
+<td class="py-4 px-6">
+<span class="inline-flex px-2 py-1 border border-outline-variant text-on-surface text-[10px] uppercase tracking-widest bg-surface-bright">Enterprise</span>
+</td>
+<td class="py-4 px-6 text-on-surface-variant">
+                                Faturação Direta
+                            </td>
+<td class="py-4 px-6 text-right">
+                                SOB CONSULTA
+                            </td>
+<td class="py-4 px-6 text-right">
+<div class="flex justify-end space-x-2 opacity-0 group-hover:opacity-100 transition-opacity">
+<button class="p-2 border border-outline hover:border-tertiary text-on-surface-variant hover:text-tertiary transition-colors" title="Analisar">
+<span class="material-symbols-outlined text-[16px]">visibility</span>
+</button>
+</div>
+</td>
+</tr>
+</tbody>
+</table>
+</section>
+</div>
+<!-- Footer (From JSON) -->
+<footer class="bg-surface-container-low border-t border-outline-variant flex justify-between items-center py-4 px-margin-desktop w-full mt-auto">
+<div class="font-mono-metrics text-mono-metrics text-on-surface-variant">
+                © 2024 Ghost Profile. Infraestrutura de Segurança Crítica.
+            </div>
+<div class="flex space-x-6">
+<a class="font-mono-metrics text-mono-metrics text-on-surface-variant opacity-90 hover:opacity-100 hover:text-tertiary transition-colors" href="#">Privacidade</a>
+<a class="font-mono-metrics text-mono-metrics text-on-surface-variant opacity-90 hover:opacity-100 hover:text-tertiary transition-colors" href="#">Segurança</a>
+<a class="font-mono-metrics text-mono-metrics text-on-surface-variant opacity-90 hover:opacity-100 hover:text-tertiary transition-colors" href="#">Termos</a>
+<a class="font-mono-metrics text-mono-metrics text-on-surface-variant opacity-90 hover:opacity-100 hover:text-tertiary transition-colors" href="#">SLA</a>
+</div>
+</footer>
+</main>
+</body></html>

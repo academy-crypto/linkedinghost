@@ -271,12 +271,12 @@ describe("MemoryStore", () => {
       workspaceId: ws.id,
       name: "Board Member",
       tags: [],
-      priority: "critical",
+      priority: "high",
       lastInteractionAt: null,
     });
-    expect(c.priority).toBe("critical");
+    expect(c.priority).toBe("high");
     const list = await store.listContacts(ws.id);
-    expect(list[0]!.priority).toBe("critical");
+    expect(list[0]!.priority).toBe("high");
   });
 
   it("aplica defaults RF-4.1 (tier=2, observing, DM null) quando omissos no upsertContact", async () => {

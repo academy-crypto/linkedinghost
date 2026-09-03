@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="pt-PT"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Media - Ghost Profile</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:ital,wght@0,100..900;1,100..900&amp;family=JetBrains+Mono:ital,wght@0,100..800;1,100..800&amp;family=Libre+Caslon+Text:ital,wght@0,400;0,700;1,400&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    "colors": {
+                        "on-tertiary-fixed": "#211b00",
+                        "on-secondary-container": "#b3bca5",
+                        "primary": "#c6c6ca",
+                        "on-tertiary-container": "#4a3f00",
+                        "on-surface": "#e1e2e8",
+                        "primary-fixed-dim": "#c6c6ca",
+                        "inverse-primary": "#5d5e62",
+                        "surface-container": "#1d2024",
+                        "surface-variant": "#323539",
+                        "on-background": "#e1e2e8",
+                        "on-secondary-fixed": "#171e0f",
+                        "secondary-container": "#444c3a",
+                        "primary-container": "#121417",
+                        "primary-fixed": "#e2e2e6",
+                        "surface-container-highest": "#323539",
+                        "inverse-on-surface": "#2e3135",
+                        "on-primary-fixed-variant": "#45474a",
+                        "on-primary-container": "#7d7e82",
+                        "surface-container-high": "#272a2e",
+                        "on-secondary-fixed-variant": "#414938",
+                        "surface-bright": "#36393e",
+                        "secondary-fixed-dim": "#c1cab3",
+                        "inverse-surface": "#e1e2e8",
+                        "secondary-fixed": "#dde6ce",
+                        "on-surface-variant": "#c6c6ca",
+                        "surface-container-low": "#191c20",
+                        "on-error": "#690005",
+                        "outline": "#8f9094",
+                        "error-container": "#93000a",
+                        "on-primary-fixed": "#1a1c1f",
+                        "on-primary": "#2f3034",
+                        "tertiary-fixed": "#f7e382",
+                        "on-error-container": "#ffdad6",
+                        "surface": "#111417",
+                        "on-tertiary": "#393000",
+                        "error": "#ffb4ab",
+                        "on-tertiary-fixed-variant": "#524700",
+                        "tertiary-fixed-dim": "#dac769",
+                        "surface-tint": "#c6c6ca",
+                        "on-secondary": "#2b3323",
+                        "tertiary": "#dac76a",
+                        "tertiary-container": "#bdac52",
+                        "secondary": "#c1cab3",
+                        "surface-container-lowest": "#0b0e12",
+                        "background": "#111417",
+                        "outline-variant": "#45474a",
+                        "surface-dim": "#111417"
+                    },
+                    "borderRadius": {
+                        "DEFAULT": "0.25rem",
+                        "lg": "0.5rem",
+                        "xl": "0.75rem",
+                        "full": "9999px"
+                    },
+                    "spacing": {
+                        "margin-desktop": "64px",
+                        "gutter": "24px",
+                        "sidebar-width": "280px",
+                        "unit": "4px",
+                        "margin-mobile": "16px"
+                    },
+                    "fontFamily": {
+                        "headline-lg": ["Libre Caslon Text"],
+                        "mono-metrics": ["JetBrains Mono"],
+                        "headline-lg-mobile": ["Libre Caslon Text"],
+                        "label-caps": ["Hanken Grotesk"],
+                        "headline-xl": ["Libre Caslon Text"],
+                        "body-md": ["Hanken Grotesk"]
+                    },
+                    "fontSize": {
+                        "headline-lg": ["32px", { "lineHeight": "1.2", "fontWeight": "600" }],
+                        "mono-metrics": ["14px", { "lineHeight": "1", "letterSpacing": "0.05em", "fontWeight": "500" }],
+                        "headline-lg-mobile": ["24px", { "lineHeight": "1.2", "fontWeight": "600" }],
+                        "label-caps": ["12px", { "lineHeight": "1", "letterSpacing": "0.1em", "fontWeight": "700" }],
+                        "headline-xl": ["48px", { "lineHeight": "1.1", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+                        "body-md": ["16px", { "lineHeight": "1.6", "fontWeight": "400" }]
+                    }
+                }
+            }
+        }
+    </script>
+<style>
+        body {
+            background-color: theme('colors.background');
+            color: theme('colors.on-background');
+        }
+    </style>
+</head>
+<body class="flex h-screen overflow-hidden font-body-md text-body-md">
+<!-- SideNavBar -->
+<nav class="hidden md:flex flex-col h-full py-6 px-4 bg-surface-container docked left-0 h-screen w-sidebar-width border-r border-outline-variant flat no shadows transition-all duration-200 ease-in-out">
+<div class="mb-8 px-4 flex items-center space-x-4">
+<img alt="GHOST PROFILE LOGO" class="w-10 h-10 object-cover" data-alt="A minimalist, monochromatic geometric logo representing 'Ghost Profile', utilizing sharp, angular shapes on a dark grey background to convey an aura of covert security and elite architecture. The logo should feel precise and technical." src="https://lh3.googleusercontent.com/aida-public/AB6AXuCbMcUMrpSlnWfdVgMRghl05UVu1i5sDPI6JMCc_h15OVWyCh7ypyaYB1ywmMHwmOdDhRfvjAV_rVA362ZQs6Bw6iJACdRaYoT8P5SIfmb98eUVY9Aqn8UcccgMGE-f1RsGjmUl-eN_7fZ1z0SEl_QdDOzPBWrGBBgntwKJV_a3OsB-f6Kp9Pdh1OZFjk9TFR3MtDbeJqErx1FrqnHhzCSawzVOY5LmR_br3HnniifggOVCCCwNKvIj"/>
+<div>
+<h1 class="font-headline-lg text-headline-lg text-tertiary">Ghost Profile</h1>
+<p class="font-mono-metrics text-mono-metrics text-on-surface-variant text-xs mt-1">Diretoria de Segurança</p>
+</div>
+</div>
+<div class="flex-1 overflow-y-auto space-y-1">
+<a class="flex items-center space-x-3 px-4 py-2 font-label-caps text-label-caps text-on-surface-variant hover:bg-surface-variant hover:text-primary transition-all duration-200 ease-in-out" href="#">
+<span class="material-symbols-outlined text-lg" data-icon="dashboard">dashboard</span>
+<span>Visão Geral</span>
+</a>
+<a class="flex items-center space-x-3 px-4 py-2 font-label-caps text-label-caps text-on-surface-variant hover:bg-surface-variant hover:text-primary transition-all duration-200 ease-in-out" href="#">
+<span class="material-symbols-outlined text-lg" data-icon="trending_up">trending_up</span>
+<span>Dashboard</span>
+</a>
+<a class="flex items-center space-x-3 px-4 py-2 font-label-caps text-label-caps text-on-surface-variant hover:bg-surface-variant hover:text-primary transition-all duration-200 ease-in-out" href="#">
+<span class="material-symbols-outlined text-lg" data-icon="calendar_month">calendar_month</span>
+<span>Progresso</span>
+</a>
+<a class="flex items-center space-x-3 px-4 py-2 font-label-caps text-label-caps text-on-surface-variant hover:bg-surface-variant hover:text-primary transition-all duration-200 ease-in-out" href="#">
+<span class="material-symbols-outlined text-lg" data-icon="auto_stories">auto_stories</span>
+<span>Conteúdo</span>
+</a>
+<a class="flex items-center space-x-3 px-4 py-2 font-label-caps text-label-caps text-on-surface-variant hover:bg-surface-variant hover:text-primary transition-all duration-200 ease-in-out" href="#">
+<span class="material-symbols-outlined text-lg" data-icon="architecture">architecture</span>
+<span>Calendário Editorial</span>
+</a>
+<a class="flex items-center space-x-3 px-4 py-2 font-label-caps text-label-caps text-on-surface-variant hover:bg-surface-variant hover:text-primary transition-all duration-200 ease-in-out" href="#">
+<span class="material-symbols-outlined text-lg" data-icon="support_agent">support_agent</span>
+<span>Banco de Histórias</span>
+</a>
+<a class="flex items-center space-x-3 px-4 py-2 font-label-caps text-label-caps text-on-surface-variant hover:bg-surface-variant hover:text-primary transition-all duration-200 ease-in-out" href="#">
+<span class="material-symbols-outlined text-lg" data-icon="hub">hub</span>
+<span>The Architect</span>
+</a>
+<a class="flex items-center space-x-3 px-4 py-2 font-label-caps text-label-caps text-on-surface-variant hover:bg-surface-variant hover:text-primary transition-all duration-200 ease-in-out" href="#">
+<span class="material-symbols-outlined text-lg" data-icon="person_search">person_search</span>
+<span>Concierge</span>
+</a>
+<a class="flex items-center space-x-3 px-4 py-2 font-label-caps text-label-caps text-on-surface-variant hover:bg-surface-variant hover:text-primary transition-all duration-200 ease-in-out" href="#">
+<span class="material-symbols-outlined text-lg" data-icon="group_add">group_add</span>
+<span>Rede &amp; Growth</span>
+</a>
+<a class="flex items-center space-x-3 px-4 py-2 font-label-caps text-label-caps text-on-surface-variant hover:bg-surface-variant hover:text-primary transition-all duration-200 ease-in-out" href="#">
+<span class="material-symbols-outlined text-lg" data-icon="query_stats">query_stats</span>
+<span>Contactos</span>
+</a>
+<a class="flex items-center space-x-3 px-4 py-2 font-label-caps text-label-caps text-on-surface-variant hover:bg-surface-variant hover:text-primary transition-all duration-200 ease-in-out" href="#">
+<span class="material-symbols-outlined text-lg" data-icon="account_circle">account_circle</span>
+<span>Leads</span>
+</a>
+<a class="flex items-center space-x-3 px-4 py-2 font-label-caps text-label-caps text-on-surface-variant hover:bg-surface-variant hover:text-primary transition-all duration-200 ease-in-out" href="#">
+<span class="material-symbols-outlined text-lg" data-icon="perm_media">perm_media</span>
+<span>Analytics</span>
+</a>
+<!-- Expanded Account Section -->
+<div class="mt-4">
+<div class="px-4 py-2 text-xs font-mono-metrics text-mono-metrics text-outline uppercase tracking-wider mb-2">Conta</div>
+<a class="flex items-center space-x-3 px-4 py-2 font-label-caps text-label-caps text-tertiary-fixed border-l-2 border-tertiary-fixed bg-surface-container-high transition-all duration-200 ease-in-out" href="#">
+<span class="material-symbols-outlined text-lg" data-icon="perm_media" data-weight="fill" style="font-variation-settings: 'FILL' 1;">perm_media</span>
+<span>Media</span>
+</a>
+<a class="flex items-center space-x-3 pl-8 pr-4 py-2 font-label-caps text-label-caps text-on-surface-variant hover:bg-surface-variant hover:text-primary transition-all duration-200 ease-in-out" href="#">
+<span class="material-symbols-outlined text-lg" data-icon="payments">payments</span>
+<span>Billing &amp; Upgrade</span>
+</a>
+<a class="flex items-center space-x-3 pl-8 pr-4 py-2 font-label-caps text-label-caps text-on-surface-variant hover:bg-surface-variant hover:text-primary transition-all duration-200 ease-in-out" href="#">
+<span class="material-symbols-outlined text-lg" data-icon="settings">settings</span>
+<span>Definições</span>
+</a>
+<a class="flex items-center space-x-3 pl-8 pr-4 py-2 font-label-caps text-label-caps text-on-surface-variant hover:bg-surface-variant hover:text-primary transition-all duration-200 ease-in-out" href="#">
+<span class="material-symbols-outlined text-lg" data-icon="admin_panel_settings">admin_panel_settings</span>
+<span>Admin</span>
+</a>
+</div>
+</div>
+<div class="mt-8 px-4">
+<button class="w-full py-3 bg-tertiary text-on-tertiary-fixed font-label-caps text-label-caps hover:bg-tertiary-fixed transition-colors">Upgrade Plan</button>
+</div>
+</nav>
+<!-- Main Content Canvas -->
+<main class="flex-1 flex flex-col h-full overflow-hidden bg-background">
+<!-- Top Navigation Area (Mobile) -->
+<header class="md:hidden flex justify-between items-center h-16 px-margin-mobile w-full bg-surface border-b border-outline-variant">
+<h1 class="font-headline-lg-mobile text-headline-lg-mobile text-tertiary-fixed tracking-tight">Ghost Profile</h1>
+<button class="text-on-surface-variant hover:text-primary">
+<span class="material-symbols-outlined text-2xl" data-icon="menu">menu</span>
+</button>
+</header>
+<!-- Scrollable Content -->
+<div class="flex-1 overflow-y-auto p-margin-mobile md:p-margin-desktop">
+<!-- Header -->
+<div class="mb-12">
+<h2 class="font-headline-xl text-headline-xl text-on-background mb-2">Media Library</h2>
+<p class="text-on-surface-variant max-w-2xl">Upload, gerencie e organize os seus ativos visuais e documentos de prova. O sistema requer precisão na categorização para indexação correta.</p>
+</div>
+<!-- Grid Layout -->
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-gutter">
+<!-- Upload Area (Left Column - 4 cols on lg) -->
+<div class="lg:col-span-4 space-y-6">
+<div class="bg-surface-container border border-outline-variant p-6 flex flex-col h-full">
+<h3 class="font-mono-metrics text-mono-metrics text-on-surface mb-6 uppercase tracking-wider">Novo Upload</h3>
+<div class="mb-6">
+<label class="block font-mono-metrics text-[10px] text-outline mb-2 uppercase tracking-wider">Tipo de Ativo</label>
+<select class="w-full bg-surface border border-outline-variant text-on-surface font-body-md p-3 focus:outline-none focus:border-tertiary focus:ring-1 focus:ring-tertiary transition-colors rounded-none appearance-none">
+<option value="avatar">Avatar</option>
+<option value="post_image">Post Image</option>
+<option value="proof">Proof Document</option>
+<option value="other">Outro</option>
+</select>
+</div>
+<!-- Dropzone -->
+<div class="border-2 border-dashed border-outline-variant hover:border-tertiary-fixed p-8 flex flex-col items-center justify-center text-center cursor-pointer transition-colors bg-surface h-48 mb-6 group">
+<span class="material-symbols-outlined text-4xl text-outline group-hover:text-tertiary-fixed mb-4 transition-colors" data-icon="cloud_upload">cloud_upload</span>
+<p class="font-body-md text-on-surface-variant group-hover:text-on-background mb-1">Arraste arquivos aqui</p>
+<p class="font-mono-metrics text-[10px] text-outline">ou clique para procurar</p>
+</div>
+<!-- Preview Area (Placeholder) -->
+<div class="bg-surface border border-outline-variant p-4 mt-auto">
+<p class="font-mono-metrics text-[10px] text-outline mb-2 uppercase tracking-wider">Preview</p>
+<div class="flex items-center justify-center h-24 bg-surface-variant text-on-surface-variant">
+<span class="font-mono-metrics text-[10px]">Nenhum arquivo selecionado</span>
+</div>
+</div>
+<button class="w-full mt-6 py-3 bg-tertiary text-on-tertiary-fixed font-label-caps text-label-caps hover:bg-tertiary-fixed transition-colors">Confirmar Upload</button>
+</div>
+</div>
+<!-- Media List (Right Column - 8 cols on lg) -->
+<div class="lg:col-span-8">
+<div class="bg-surface-container border border-outline-variant h-full flex flex-col">
+<div class="px-6 py-4 border-b border-outline-variant flex justify-between items-center">
+<h3 class="font-mono-metrics text-mono-metrics text-on-surface uppercase tracking-wider">Ativos Recentes</h3>
+<button class="text-on-surface-variant hover:text-tertiary transition-colors">
+<span class="material-symbols-outlined text-xl" data-icon="filter_list">filter_list</span>
+</button>
+</div>
+<!-- Minimalist Table -->
+<div class="flex-1 overflow-x-auto">
+<table class="w-full text-left border-collapse">
+<thead>
+<tr class="border-b border-outline-variant bg-surface-container-low">
+<th class="px-6 py-3 font-mono-metrics text-[10px] text-outline uppercase tracking-wider font-normal">Arquivo</th>
+<th class="px-6 py-3 font-mono-metrics text-[10px] text-outline uppercase tracking-wider font-normal">Tipo</th>
+<th class="px-6 py-3 font-mono-metrics text-[10px] text-outline uppercase tracking-wider font-normal text-right">Tamanho</th>
+<th class="px-6 py-3 font-mono-metrics text-[10px] text-outline uppercase tracking-wider font-normal text-center w-16">Ação</th>
+</tr>
+</thead>
+<tbody class="font-mono-metrics text-mono-metrics">
+<tr class="border-b border-outline-variant hover:bg-surface-variant transition-colors group">
+<td class="px-6 py-4 text-on-surface flex items-center space-x-3">
+<span class="material-symbols-outlined text-outline text-lg" data-icon="image">image</span>
+<span>hq_headshot_2024.jpg</span>
+</td>
+<td class="px-6 py-4 text-on-surface-variant">Avatar</td>
+<td class="px-6 py-4 text-outline text-right">2.4 MB</td>
+<td class="px-6 py-4 text-center">
+<button class="text-outline hover:text-error transition-colors opacity-0 group-hover:opacity-100 focus:opacity-100">
+<span class="material-symbols-outlined text-lg" data-icon="delete">delete</span>
+</button>
+</td>
+</tr>
+<tr class="border-b border-outline-variant hover:bg-surface-variant transition-colors group">
+<td class="px-6 py-4 text-on-surface flex items-center space-x-3">
+<span class="material-symbols-outlined text-outline text-lg" data-icon="description">description</span>
+<span>cert_infosec_q3.pdf</span>
+</td>
+<td class="px-6 py-4 text-on-surface-variant">Proof</td>
+<td class="px-6 py-4 text-outline text-right">845 KB</td>
+<td class="px-6 py-4 text-center">
+<button class="text-outline hover:text-error transition-colors opacity-0 group-hover:opacity-100 focus:opacity-100">
+<span class="material-symbols-outlined text-lg" data-icon="delete">delete</span>
+</button>
+</td>
+</tr>
+<tr class="border-b border-outline-variant hover:bg-surface-variant transition-colors group">
+<td class="px-6 py-4 text-on-surface flex items-center space-x-3">
+<span class="material-symbols-outlined text-outline text-lg" data-icon="image">image</span>
+<span>sys_architecture_diagram.png</span>
+</td>
+<td class="px-6 py-4 text-on-surface-variant">Post Image</td>
+<td class="px-6 py-4 text-outline text-right">1.1 MB</td>
+<td class="px-6 py-4 text-center">
+<button class="text-outline hover:text-error transition-colors opacity-0 group-hover:opacity-100 focus:opacity-100">
+<span class="material-symbols-outlined text-lg" data-icon="delete">delete</span>
+</button>
+</td>
+</tr>
+<tr class="border-b border-outline-variant hover:bg-surface-variant transition-colors group">
+<td class="px-6 py-4 text-on-surface flex items-center space-x-3">
+<span class="material-symbols-outlined text-outline text-lg" data-icon="description">description</span>
+<span>nda_signed_client_x.pdf</span>
+</td>
+<td class="px-6 py-4 text-on-surface-variant">Other</td>
+<td class="px-6 py-4 text-outline text-right">3.2 MB</td>
+<td class="px-6 py-4 text-center">
+<button class="text-outline hover:text-error transition-colors opacity-0 group-hover:opacity-100 focus:opacity-100">
+<span class="material-symbols-outlined text-lg" data-icon="delete">delete</span>
+</button>
+</td>
+</tr>
+</tbody>
+</table>
+</div>
+<div class="px-6 py-4 border-t border-outline-variant bg-surface-container-low flex justify-between items-center text-outline font-mono-metrics text-[10px] uppercase tracking-wider">
+<span>Mostrando 4 de 128 ativos</span>
+<div class="flex space-x-4">
+<button class="hover:text-on-surface transition-colors disabled:opacity-50">Anterior</button>
+<button class="hover:text-on-surface transition-colors">Próximo</button>
+</div>
+</div>
+</div>
+</div>
+</div>
+</div>
+</main>
+</body></html>

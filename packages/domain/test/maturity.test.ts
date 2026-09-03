@@ -168,13 +168,13 @@ describe("computeMaturity — um teste por critério (check individual falha iso
   });
 
   it("high_priority_contact_active falha sem contacto de prioridade alta ativo", () => {
-    const result = computeMaturity(baseInput({ activeHighPriorityContacts: [{ priority: "standard", lastInteractionAt: "2026-06-20T00:00:00.000Z" }] }));
+    const result = computeMaturity(baseInput({ activeHighPriorityContacts: [{ priority: "medium", lastInteractionAt: "2026-06-20T00:00:00.000Z" }] }));
     const check = result.checks.find((c) => c.key === "high_priority_contact_active");
     expect(check?.passed).toBe(false);
   });
 
   it("high_priority_contact_active falha se a interação tem mais de 60 dias", () => {
-    const result = computeMaturity(baseInput({ activeHighPriorityContacts: [{ priority: "critical", lastInteractionAt: "2026-04-20T00:00:00.000Z" }] }));
+    const result = computeMaturity(baseInput({ activeHighPriorityContacts: [{ priority: "high", lastInteractionAt: "2026-04-20T00:00:00.000Z" }] }));
     const check = result.checks.find((c) => c.key === "high_priority_contact_active");
     expect(check?.passed).toBe(false);
   });

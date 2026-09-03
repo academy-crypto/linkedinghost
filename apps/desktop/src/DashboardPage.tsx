@@ -6,6 +6,8 @@ import { SourceBadge } from "./components/SourceBadge";
 import { DraftEditor } from "./components/DraftEditor";
 import { Card, CardHeader, Button, EmptyState, LoadingState, PageHeader, StatusBadge } from "./components/ui";
 import { PublishDialog } from "./components/PublishDialog";
+import Icon from "./components/Icon";
+import { FileText } from "lucide-react";
 import type { ContentItem, PostEngagement } from "@ghost/domain";
 
 export default function DashboardPage() {
@@ -68,10 +70,11 @@ export default function DashboardPage() {
   const draft = appState.draft;
   const audit = appState.audit;
 
+  // Status GHOST: destaque = gold, sucesso = olive, estável = surface.
   const statusColorMap: Record<string, string> = {
-    ready: "bg-emerald-100 text-emerald-800",
-    draft: "bg-slate-100 text-slate-600",
-    published: "bg-sky-100 text-sky-800",
+    ready: "bg-primary text-primary-foreground", // destaque — pronto a publicar
+    draft: "bg-surface-variant text-on-surface-variant", // estável — em rascunho
+    published: "bg-secondary text-secondary-foreground", // sucesso — publicado
   };
 
   return (
@@ -86,7 +89,7 @@ export default function DashboardPage() {
         }
       />
       {appState.lastSync && (
-        <p className={`text-xs ${appState.lastSync.error ? "text-red-600" : "text-slate-400"}`} role="status" aria-live="polite">
+        <p className={`text-xs ${appState.lastSync.error ? "text-[#e4c56a]" : "text-on-surface-variant"}`} role="status" aria-live="polite">
           Último sync: {appState.lastSync.sent} enviado(s), {appState.lastSync.failed} com erro
           às {new Date(appState.lastSync.at).toLocaleTimeString()}.
           {appState.lastSync.error && ` (${appState.lastSync.error})`}
@@ -98,19 +101,19 @@ export default function DashboardPage() {
         <Card>
           <CardHeader>Auditoria do perfil</CardHeader>
           <div className="mb-2 flex items-center gap-3">
-            <div className="text-3xl font-bold text-slate-700">{audit.completenessScore}</div>
-            <div className="text-sm text-slate-500">/ 100</div>
+            <div className="font-mono text-3xl font-bold text-primary">{audit.completenessScore}</div>
+            <div className="text-sm text-on-surface-variant">/ 100</div>
           </div>
           {audit.weaknesses.length > 0 && (
             <div className="mb-2">
-              <span className="text-xs font-medium text-red-600">Lacunas:</span>
-              <ul className="mt-1 list-inside list-disc text-xs text-slate-600">
+              <span className="font-mono text-xs uppercase tracking-widest text-[#e4c56a]">Lacunas</span>
+              <ul className="mt-1 list-inside list-disc text-xs text-on-surface-variant">
                 {audit.weaknesses.map((w) => <li key={w}>{w}</li>)}
               </ul>
             </div>
           )}
           {audit.recommendations.length > 0 && (
-            <div className="text-xs text-slate-500">{audit.recommendations[0]}</div>
+            <div className="text-xs text-on-surface-variant">{audit.recommendations[0]}</div>
           )}
         </Card>
       )}
@@ -135,7 +138,7 @@ export default function DashboardPage() {
             </>
           ) : (
             <>
-              <div className="mb-2 whitespace-pre-wrap rounded bg-slate-50 p-3 text-sm">{draft.item.body}</div>
+              <div className="mb-2 whitespace-pre-wrap border border-outline-variant bg-surface p-3 text-sm text-on-surface">{draft.item.body}</div>
               <GateResult gate={draft.gate} />
               <div className="mt-3 flex gap-2">
                 <Button variant="cta" onClick={() => setShowPublish(true)} aria-label="Aprovar e publicar rascunho">Publicar</Button>
@@ -167,13 +170,13 @@ export default function DashboardPage() {
         {loading ? (
           <LoadingState message="A carregar conteúdos..." />
         ) : items.length === 0 ? (
-          <EmptyState message="Nenhum conteúdo ainda. Gera o primeiro rascunho no Onboarding." icon="📝" />
+          <EmptyState message="Nenhum conteúdo ainda. Gera o primeiro rascunho no Onboarding." icon={<Icon icon={FileText} />} />
         ) : (
           <ul className="divide-y">
             {items.map((item) => (
               <li key={item.id} className="py-2 text-sm">
                 <div className="flex items-center justify-between">
-                  <span className="truncate text-slate-700">{item.topic}</span>
+                  <span className="truncate text-on-surface">{item.topic}</span>
                   <StatusBadge status={item.status} colorMap={statusColorMap} />
                 </div>
                 {item.status === "published" && (
@@ -188,7 +191,7 @@ export default function DashboardPage() {
                       type="number"
                       min={0}
                       aria-label={`Likes do post ${item.topic}`}
-                      className="w-20 rounded border px-2 py-1 text-xs"
+                      className="w-20 border border-outline-variant bg-surface px-2 py-1 text-xs text-on-surface"
                     />
                     <input
                       value={engagementInputs[item.id]?.comments ?? ""}
@@ -200,7 +203,7 @@ export default function DashboardPage() {
                       type="number"
                       min={0}
                       aria-label={`Comentários do post ${item.topic}`}
-                      className="w-24 rounded border px-2 py-1 text-xs"
+                      className="w-24 border border-outline-variant bg-surface px-2 py-1 text-xs text-on-surface"
                     />
                     <Button variant="outline" size="sm" onClick={() => void handleRecordEngagement(item.id)} aria-label={`Registar interações de ${item.topic}`}>
                       Registar interações
@@ -220,12 +223,12 @@ export default function DashboardPage() {
 /** Mostra o total de interações já registadas num post (input manual v0.3). */
 function EngagementSummary({ itemId, engagements }: { itemId: string; engagements: PostEngagement[] }) {
   const mine = engagements.filter((e) => e.contentItemId === itemId);
-  if (mine.length === 0) return <span className="text-xs text-slate-400">sem interações registadas</span>;
+  if (mine.length === 0) return <span className="font-mono text-xs text-on-surface-variant">sem interações registadas</span>;
   const latest = mine[0]!;
   const total = mine.reduce((acc, e) => acc + e.likes + e.comments + e.shares, 0);
   return (
-    <span className="text-xs text-slate-500" role="status">
-      {latest.likes} 👍 · {latest.comments} 💬 · {latest.shares} ↗ (última leitura · {total} no total)
+    <span className="font-mono text-xs text-on-surface-variant" role="status">
+      {latest.likes} likes · {latest.comments} coment. · {latest.shares} partilhas (última leitura · {total} no total)
     </span>
   );
 }

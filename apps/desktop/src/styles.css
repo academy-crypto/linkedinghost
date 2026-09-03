@@ -2,8 +2,40 @@
 @tailwind components;
 @tailwind utilities;
 
-html,
-body,
-#root {
-  height: 100%;
+@layer base {
+  :root {
+    color-scheme: dark;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    background-color: #111417;
+    color: #e1e2e8;
+  }
+
+  body {
+    font-family: "Hanken Grotesk", system-ui, sans-serif;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    font-family: "Libre Caslon Text", serif;
+  }
+
+  .font-mono,
+  code,
+  kbd,
+  samp {
+    font-family: "JetBrains Mono", monospace;
+  }
+
+  * {
+    border-color: var(--color-border, #45474a);
+  }
 }

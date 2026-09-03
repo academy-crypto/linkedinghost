@@ -540,7 +540,7 @@ export class ContactRepository {
   ): Promise<Contact> {
     const now = new Date().toISOString();
     const full: Contact = {
-      priority: "standard",
+      priority: "medium",
       tier: 2,
       connectionPhase: "observing",
       lastDMAt: null,

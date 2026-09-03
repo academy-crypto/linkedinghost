@@ -5,8 +5,9 @@
   "type": "module",
   "description": "Motor de ghostwriting para LinkedIn — auditoria, calendário, geração e gestão de contactos",
   "scripts": {
+    "dev": "pnpm --filter @ghost/desktop run dev",
     "dev:desktop": "pnpm --filter @ghost/desktop run dev",
-    "dev:web": "pnpm --filter @ghost/desktop-web run dev",
+    "dev:web": "pnpm --filter @ghost/desktop run dev",
     "build": "pnpm run build:domain && pnpm run build:content-engine && pnpm run build:ai-gateway && pnpm run build:analytics && pnpm run build:concierge && pnpm --filter @ghost/sync run build && pnpm --filter @ghost/linkedin run build && pnpm run build:desktop",
     "build:domain": "pnpm --filter @ghost/domain run build",
     "build:content-engine": "pnpm --filter @ghost/content-engine run build",

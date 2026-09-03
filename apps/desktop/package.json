@@ -16,6 +16,9 @@
     "clean": "rimraf dist"
   },
   "dependencies": {
+    "@fontsource/hanken-grotesk": "^5.3.0",
+    "@fontsource/jetbrains-mono": "^5.3.0",
+    "@fontsource/libre-caslon-text": "^5.3.0",
     "@ghost/ai-gateway": "workspace:*",
     "@ghost/analytics": "workspace:*",
     "@ghost/concierge": "workspace:*",
@@ -27,6 +30,7 @@
     "@tanstack/react-query": "^5.62.0",
     "@tanstack/react-router": "^1.95.0",
     "@tauri-apps/api": "^2.3.0",
+    "lucide-react": "^1.38.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "zustand": "^5.0.2"

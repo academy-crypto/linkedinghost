@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="pt-BR"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Painel de Auditoria de Compliance - Ghost Profile</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;700&amp;family=JetBrains+Mono:wght@500&amp;family=Libre+Caslon+Text:wght@400;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+        tailwind.config = {
+            darkMode: "class",
+            theme: {
+                extend: {
+                    "colors": {
+                        "surface-bright": "#36393e",
+                        "secondary": "#c1cab3",
+                        "on-tertiary-fixed-variant": "#524700",
+                        "surface-variant": "#323539",
+                        "secondary-fixed-dim": "#c1cab3",
+                        "surface": "#111417",
+                        "on-tertiary-fixed": "#211b00",
+                        "tertiary-fixed": "#f7e382",
+                        "tertiary": "#dac76a",
+                        "surface-container": "#1d2024",
+                        "surface-container-high": "#272a2e",
+                        "inverse-on-surface": "#2e3135",
+                        "on-secondary-fixed-variant": "#414938",
+                        "on-primary": "#2f3034",
+                        "tertiary-fixed-dim": "#dac769",
+                        "on-secondary-container": "#b3bca5",
+                        "inverse-surface": "#e1e2e8",
+                        "primary": "#c6c6ca",
+                        "surface-tint": "#c6c6ca",
+                        "background": "#111417",
+                        "on-surface-variant": "#c6c6ca",
+                        "outline-variant": "#45474a",
+                        "outline": "#8f9094",
+                        "primary-container": "#121417",
+                        "on-primary-fixed": "#1a1c1f",
+                        "on-secondary-fixed": "#171e0f",
+                        "on-primary-fixed-variant": "#45474a",
+                        "secondary-container": "#444c3a",
+                        "on-error-container": "#ffdad6",
+                        "primary-fixed-dim": "#c6c6ca",
+                        "on-tertiary-container": "#4a3f00",
+                        "error": "#ffb4ab",
+                        "surface-dim": "#111417",
+                        "surface-container-highest": "#323539",
+                        "surface-container-lowest": "#0b0e12",
+                        "on-background": "#e1e2e8",
+                        "inverse-primary": "#5d5e62",
+                        "on-secondary": "#2b3323",
+                        "on-error": "#690005",
+                        "tertiary-container": "#bdac52",
+                        "primary-fixed": "#e2e2e6",
+                        "error-container": "#93000a",
+                        "on-primary-container": "#7d7e82",
+                        "on-tertiary": "#393000",
+                        "on-surface": "#e1e2e8",
+                        "secondary-fixed": "#dde6ce",
+                        "surface-container-low": "#191c20"
+                    },
+                    "borderRadius": {
+                        "DEFAULT": "0.25rem",
+                        "lg": "0.5rem",
+                        "xl": "0.75rem",
+                        "full": "9999px"
+                    },
+                    "spacing": {
+                        "margin-mobile": "16px",
+                        "gutter": "24px",
+                        "sidebar-width": "280px",
+                        "margin-desktop": "64px",
+                        "unit": "4px"
+                    },
+                    "fontFamily": {
+                        "headline-xl": ["Libre Caslon Text"],
+                        "headline-lg-mobile": ["Libre Caslon Text"],
+                        "headline-lg": ["Libre Caslon Text"],
+                        "mono-metrics": ["JetBrains Mono"],
+                        "label-caps": ["Hanken Grotesk"],
+                        "body-md": ["Hanken Grotesk"]
+                    },
+                    "fontSize": {
+                        "headline-xl": ["48px", { "lineHeight": "1.1", "letterSpacing": "-0.02em", "fontWeight": "700" }],
+                        "headline-lg-mobile": ["24px", { "lineHeight": "1.2", "fontWeight": "600" }],
+                        "headline-lg": ["32px", { "lineHeight": "1.2", "fontWeight": "600" }],
+                        "mono-metrics": ["14px", { "lineHeight": "1", "letterSpacing": "0.05em", "fontWeight": "500" }],
+                        "label-caps": ["12px", { "lineHeight": "1", "letterSpacing": "0.1em", "fontWeight": "700" }],
+                        "body-md": ["16px", { "lineHeight": "1.6", "fontWeight": "400" }]
+                    }
+                }
+            }
+        }
+    </script>
+<style>
+        .material-symbols-outlined {
+            font-variation-settings: 'FILL' 0, 'wght' 200, 'GRAD' 0, 'opsz' 24;
+        }
+    </style>
+</head>
+<body class="bg-background text-on-surface font-body-md min-h-screen flex antialiased">
+<!-- SideNavBar -->
+<nav class="fixed left-0 top-0 h-full z-40 flex flex-col py-6 w-sidebar-width bg-surface border-r border-outline-variant hidden md:flex">
+<div class="px-6 mb-8 flex items-center gap-3">
+<img alt="Foto de Perfil do Usuário" class="w-10 h-10 rounded-full object-cover grayscale" data-alt="A minimalist, high-contrast black and white corporate portrait avatar for a security professional, styled with rigorous architectural lighting and intense shadows. Ensure a completely abstract geometric background." src="https://lh3.googleusercontent.com/aida-public/AB6AXuDzhPLaonIWlNZ9FB1fNaTRH_qxLcY2d7-szlSCU2_QlczfuQx2_j5WJPGJPrzI1AkqHzjbcPtXs_GpUk6oxFZ7sqv1v3af7kiFU3NUSXnl77S1-eCUQIC7tGsC4zbhkmUprYRGkR534wKIJtKurw_cFyGTFnZIFqv_6iT_yjsIMg1exCdKzr7Rk0yjwQn1Cxl_yRXSPy6g_OwYSNI5xk2lf8jSM_cnZOdS3l9wC5GgkRzWyr642_Gx"/>
+<div>
+<h1 class="font-headline-lg text-headline-lg font-bold text-on-surface text-lg">Ghost Profile</h1>
+<p class="font-body-md text-body-md text-on-surface-variant text-sm">Gestão de Marca</p>
+</div>
+</div>
+<div class="px-6 mb-6">
+<button class="w-full py-3 bg-tertiary text-on-tertiary font-label-caps text-label-caps uppercase tracking-widest flex items-center justify-center gap-2 hover:bg-tertiary-fixed transition-colors">
+<span class="material-symbols-outlined text-[16px]">add</span>
+                Nova Publicação
+            </button>
+</div>
+<div class="flex-1 flex flex-col gap-1 px-2">
+<a class="flex items-center gap-3 px-4 py-3 text-on-surface-variant hover:bg-surface-variant hover:text-on-surface transition-colors duration-200 active:scale-95" href="#">
+<span class="material-symbols-outlined text-[20px]">dashboard</span>
+<span class="font-label-caps text-label-caps uppercase tracking-widest">Dashboard</span>
+</a>
+<a class="flex items-center gap-3 px-4 py-3 text-on-surface-variant hover:bg-surface-variant hover:text-on-surface transition-colors duration-200 active:scale-95" href="#">
+<span class="material-symbols-outlined text-[20px]">edit_note</span>
+<span class="font-label-caps text-label-caps uppercase tracking-widest">Editor de Conteúdo</span>
+</a>
+<a class="flex items-center gap-3 px-4 py-3 text-on-surface-variant hover:bg-surface-variant hover:text-on-surface transition-colors duration-200 active:scale-95" href="#">
+<span class="material-symbols-outlined text-[20px]">groups</span>
+<span class="font-label-caps text-label-caps uppercase tracking-widest">CRM</span>
+</a>
+<a class="flex items-center gap-3 px-4 py-3 bg-surface-container-high text-tertiary border-l-4 border-tertiary transition-colors duration-200 active:scale-95" href="#">
+<span class="material-symbols-outlined text-[20px]">verified_user</span>
+<span class="font-label-caps text-label-caps uppercase tracking-widest">Auditoria de Compliance</span>
+</a>
+</div>
+<div class="mt-auto flex flex-col gap-1 px-2 border-t border-outline-variant pt-4">
+<a class="flex items-center gap-3 px-4 py-3 text-on-surface-variant hover:bg-surface-variant hover:text-on-surface transition-colors duration-200" href="#">
+<span class="material-symbols-outlined text-[20px]">settings</span>
+<span class="font-label-caps text-label-caps uppercase tracking-widest">Configurações</span>
+</a>
+<a class="flex items-center gap-3 px-4 py-3 text-on-surface-variant hover:bg-surface-variant hover:text-on-surface transition-colors duration-200" href="#">
+<span class="material-symbols-outlined text-[20px]">logout</span>
+<span class="font-label-caps text-label-caps uppercase tracking-widest">Sair</span>
+</a>
+</div>
+</nav>
+<!-- Main Content Area -->
+<div class="flex-1 flex flex-col md:ml-sidebar-width min-h-screen">
+<!-- TopNavBar -->
+<header class="flex justify-between items-center w-full px-margin-desktop h-16 bg-surface-dim border-b border-outline-variant hidden md:flex sticky top-0 z-30">
+<div class="flex items-center gap-8">
+<h2 class="font-headline-lg text-headline-lg font-semibold text-primary text-xl hidden">Ghost Profile</h2>
+<nav class="flex gap-6">
+<a class="text-on-surface-variant font-medium hover:text-primary transition-colors cursor-pointer opacity-90 hover:opacity-100 font-label-caps text-label-caps uppercase" href="#">Visão Geral</a>
+<a class="text-tertiary border-b-2 border-tertiary pb-1 font-bold cursor-pointer opacity-90 hover:opacity-100 font-label-caps text-label-caps uppercase" href="#">Estatísticas</a>
+<a class="text-on-surface-variant font-medium hover:text-primary transition-colors cursor-pointer opacity-90 hover:opacity-100 font-label-caps text-label-caps uppercase" href="#">Arquivos</a>
+</nav>
+</div>
+<div class="flex items-center gap-6">
+<div class="relative">
+<span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-outline-variant text-[18px]">search</span>
+<input class="bg-surface-container border border-outline-variant text-on-surface text-sm focus:ring-1 focus:ring-tertiary focus:border-tertiary pl-10 pr-4 py-1.5 font-mono-metrics placeholder-outline w-64 bg-transparent outline-none" placeholder="Buscar..." type="text"/>
+</div>
+<button class="text-tertiary border border-tertiary px-4 py-1.5 font-label-caps text-label-caps uppercase hover:bg-surface-variant transition-colors">Trocar Persona</button>
+<div class="flex items-center gap-4 text-on-surface-variant">
+<button class="hover:text-primary transition-colors"><span class="material-symbols-outlined">notifications</span></button>
+<button class="hover:text-primary transition-colors"><span class="material-symbols-outlined">account_circle</span></button>
+</div>
+</div>
+</header>
+<main class="flex-1 p-margin-mobile md:p-margin-desktop flex flex-col gap-8">
+<!-- Page Header -->
+<div class="flex flex-col md:flex-row justify-between items-start md:items-end gap-6 border-b border-outline-variant pb-6">
+<div>
+<h2 class="font-headline-xl text-headline-lg-mobile md:text-headline-xl text-on-surface mb-2">Auditoria de Compliance</h2>
+<p class="font-body-md text-body-md text-on-surface-variant max-w-2xl">Relatório técnico rigoroso de verificação de segurança e conformidade de perfil, alinhado aos padrões ISO 27001 e requisitos de integridade de dados.</p>
+</div>
+<div class="flex items-end gap-8 bg-surface-container px-6 py-4 border-l-4 border-tertiary">
+<div>
+<p class="font-label-caps text-label-caps text-on-surface-variant mb-1 uppercase tracking-widest">Score Global</p>
+<p class="font-mono-metrics text-mono-metrics text-3xl text-tertiary">94.2%</p>
+</div>
+<div>
+<p class="font-label-caps text-label-caps text-on-surface-variant mb-1 uppercase tracking-widest">Última Varredura</p>
+<p class="font-mono-metrics text-mono-metrics text-xl text-on-surface">14:03 UTC</p>
+</div>
+</div>
+</div>
+<!-- Content Canvas -->
+<div class="grid grid-cols-1 lg:grid-cols-12 gap-gutter">
+<!-- Main List -->
+<div class="lg:col-span-8 flex flex-col gap-4">
+<h3 class="font-label-caps text-label-caps uppercase text-on-surface-variant border-b border-outline-variant pb-2 tracking-widest">Checks de Segurança (ISO 27001)</h3>
+<!-- Conform Check -->
+<div class="bg-surface-container border border-outline-variant p-5 flex items-start gap-4">
+<span class="material-symbols-outlined text-outline mt-1">check_circle</span>
+<div class="flex-1">
+<div class="flex justify-between items-start mb-2">
+<h4 class="font-mono-metrics text-mono-metrics text-on-surface text-lg">AUTH-01: Multi-Factor Authentication (MFA)</h4>
+<span class="font-label-caps text-label-caps text-on-surface bg-surface border border-outline-variant px-2 py-1 uppercase">Conforme</span>
+</div>
+<p class="font-body-md text-body-md text-on-surface-variant text-sm">Autenticação multifator habilitada e exigida para todos os acessos administrativos de nível T1.</p>
+<div class="mt-3 flex gap-4 text-xs font-mono-metrics text-outline">
+<span>POL: IAM-44</span>
+<span>LAST_VERIFIED: 2024-05-12</span>
+</div>
+</div>
+</div>
+<!-- Action Needed Check -->
+<div class="bg-surface-container border border-outline-variant p-5 flex items-start gap-4 border-l-[3px] border-l-tertiary relative overflow-hidden">
+<div class="absolute inset-0 bg-tertiary opacity-[0.02] pointer-events-none"></div>
+<span class="material-symbols-outlined text-tertiary mt-1">warning</span>
+<div class="flex-1">
+<div class="flex justify-between items-start mb-2">
+<h4 class="font-mono-metrics text-mono-metrics text-on-surface text-lg">DATA-03: Criptografia em Repouso (Pll)</h4>
+<span class="font-label-caps text-label-caps text-tertiary border border-tertiary px-2 py-1 uppercase">Ação Necessária</span>
+</div>
+<p class="font-body-md text-body-md text-on-surface-variant text-sm">Detectada chave de criptografia AES-128 em bucket S3 legado. Requer atualização imediata para AES-256 conforme política de dados sensíveis.</p>
+<div class="mt-4">
+<button class="bg-surface border border-tertiary text-tertiary px-4 py-2 font-label-caps text-label-caps uppercase hover:bg-tertiary hover:text-on-tertiary transition-colors">Rotacionar Chaves</button>
+</div>
+<div class="mt-4 pt-3 border-t border-outline-variant/30 flex gap-4 text-xs font-mono-metrics text-outline">
+<span>POL: ENC-12</span>
+<span>SEVERITY: HIGH</span>
+</div>
+</div>
+</div>
+<!-- Conform Check -->
+<div class="bg-surface-container border border-outline-variant p-5 flex items-start gap-4">
+<span class="material-symbols-outlined text-outline mt-1">check_circle</span>
+<div class="flex-1">
+<div class="flex justify-between items-start mb-2">
+<h4 class="font-mono-metrics text-mono-metrics text-on-surface text-lg">NET-08: Restrição de Acesso API</h4>
+<span class="font-label-caps text-label-caps text-on-surface bg-surface border border-outline-variant px-2 py-1 uppercase">Conforme</span>
+</div>
+<p class="font-body-md text-body-md text-on-surface-variant text-sm">Endpoints críticos restritos via lista de permissões de IP e tokens OAuth2 com escopo minimizado.</p>
+<div class="mt-3 flex gap-4 text-xs font-mono-metrics text-outline">
+<span>POL: API-99</span>
+<span>RATE_LIMIT: ACTIVE</span>
+</div>
+</div>
+</div>
+</div>
+<!-- Sidebar Metadata -->
+<div class="lg:col-span-4 flex flex-col gap-6">
+<div class="bg-surface-container border border-outline-variant p-6">
+<h3 class="font-label-caps text-label-caps uppercase text-on-surface-variant mb-4 tracking-widest">Resumo de Infraestrutura</h3>
+<ul class="flex flex-col gap-3 font-mono-metrics text-mono-metrics text-sm">
+<li class="flex justify-between border-b border-outline-variant/30 pb-2">
+<span class="text-on-surface-variant">Ambiente</span>
+<span class="text-on-surface">PRD-GCP-SA-EAST1</span>
+</li>
+<li class="flex justify-between border-b border-outline-variant/30 pb-2">
+<span class="text-on-surface-variant">Cluster Padrão</span>
+<span class="text-on-surface">K8S-SEC-01</span>
+</li>
+<li class="flex justify-between border-b border-outline-variant/30 pb-2">
+<span class="text-on-surface-variant">Chaves Ativas</span>
+<span class="text-on-surface">14</span>
+</li>
+<li class="flex justify-between pb-2">
+<span class="text-on-surface-variant">WAF Status</span>
+<span class="text-on-surface">ENFORCING</span>
+</li>
+</ul>
+</div>
+<div class="border border-outline-variant overflow-hidden h-64 relative bg-surface">
+<div class="bg-cover bg-center w-full h-full opacity-40 grayscale mix-blend-screen" data-alt="A highly abstract, minimalist data visualization map depicting global server nodes and secure connections. Use a strict monochrome palette with thin, precise lines on a deep black background, accented by subtle, non-glowing golden nodes representing active compliance zones. The aesthetic should be purely technical and structural, devoid of any text or organic shapes." style="background-image: url('https://lh3.googleusercontent.com/aida-public/AB6AXuA8mR9ATuz9Y5jklYmqD-kydoHVnBdQlnkCSEeIaY3U1av7g_QL5nFZPoyl2sihl4aO8rPAUFSrQCn6xd9z7aSwMexoSJeG9k15OfKPi6ynflB8zk6rDUkxdbrbv5N3TC7ZiuOSPzn3C08-n7l5ehcWBYXTN4tN7Tx40ScsWDRWxNjDyRfW1hynOe2d1NjCf0hoPg6i6XrdT4e03QzbvjJLdIkoVGHLENQRcEWWK6AhqKYXP0V6tjt2')"></div>
+<div class="absolute bottom-0 left-0 w-full p-4 bg-gradient-to-t from-surface to-transparent">
+<p class="font-mono-metrics text-xs text-on-surface-variant">GEO-LOC TRACE</p>
+</div>
+</div>
+</div>
+</div>
+</main>
+<!-- Footer -->
+<footer class="flex justify-between items-center px-margin-desktop py-4 bg-surface-container-lowest border-t border-outline-variant">
+<p class="font-label-caps text-label-caps text-on-surface-variant tracking-widest uppercase">© 2024 Ghost Profile. Segurança e Autoridade.</p>
+<div class="flex gap-6">
+<a class="font-label-caps text-label-caps text-outline hover:text-tertiary transition-opacity duration-200 uppercase tracking-widest" href="#">Privacidade</a>
+<a class="font-label-caps text-label-caps text-outline hover:text-tertiary transition-opacity duration-200 uppercase tracking-widest" href="#">Termos</a>
+<a class="font-label-caps text-label-caps text-outline hover:text-tertiary transition-opacity duration-200 uppercase tracking-widest" href="#">Suporte Técnico</a>
+</div>
+</footer>
+</div>
+</body></html>

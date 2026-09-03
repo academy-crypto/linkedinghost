@@ -7,25 +7,38 @@ import type { Distribution, TimePoint, WorkspaceAnalytics } from "@ghost/analyti
  * Analytics — painel de métricas offline (local-first, ADR-004).
  * Gráficos simples em CSS/SVG (sem recharts): cards de resumo, barras de
  * distribuição (posts, contactos, leads, IA) e série temporal de atividade.
- * Adaptado do painel Analytics do sindicate_Linkedin, com os dados que o
- * Ghost realmente tem localmente.
+ * Paleta GHOST (grafite/ouro/oliva) nos gráficos.
  */
 
 // ─── Mini-gráficos (CSS/SVG) ──────────────────────────────────────────────
 
+/** Paleta GHOST: grafite/ouro/oliva (tokens de apps/desktop/tailwind.config.js). */
+const GHOST = {
+  graphite: "#8f9094",
+  gold: "#dac76a",
+  olive: "#c1cab3",
+  ochre: "#bdac52",
+  oliveStrong: "#97a24f",
+} as const;
+
+const GHOST_BAR_COLORS = [GHOST.gold, GHOST.olive, GHOST.graphite, GHOST.ochre, GHOST.oliveStrong, "#b45309"];
+
 /** Barras horizontais — distribuição por categoria. */
 function HBarChart({ data, emptyLabel = "Sem dados ainda" }: { data: Distribution[]; emptyLabel?: string }) {
-  if (data.length === 0) return <p className="text-sm text-slate-400">{emptyLabel}</p>;
+  if (data.length === 0) return <p className="text-sm text-on-surface-variant">{emptyLabel}</p>;
   const max = Math.max(...data.map((d) => d.value));
   return (
     <div className="space-y-2" role="img" aria-label="Distribuição">
-      {data.map((d) => (
+      {data.map((d, i) => (
         <div key={d.label} className="flex items-center gap-2 text-xs">
-          <span className="w-32 shrink-0 truncate text-slate-500" title={d.label}>{d.label}</span>
-          <div className="h-3 flex-1 overflow-hidden rounded bg-slate-100">
-            <div className="h-full rounded" style={{ width: `${Math.max(4, (d.value / max) * 100)}%`, backgroundColor: d.color }} />
+          <span className="w-32 shrink-0 truncate text-on-surface-variant" title={d.label}>{d.label}</span>
+          <div className="h-3 flex-1 overflow-hidden bg-surface">
+            <div
+              className="h-full"
+              style={{ width: `${Math.max(4, (d.value / max) * 100)}%`, backgroundColor: GHOST_BAR_COLORS[i % GHOST_BAR_COLORS.length] }}
+            />
           </div>
-          <span className="w-8 shrink-0 text-right font-medium text-slate-700">{d.value}</span>
+          <span className="w-8 shrink-0 text-right font-medium text-on-surface">{d.value}</span>
         </div>
       ))}
     </div>
@@ -34,7 +47,7 @@ function HBarChart({ data, emptyLabel = "Sem dados ainda" }: { data: Distributio
 
 /** Série temporal — linha SVG simples (posts, contactos, leads, IA). */
 function LineChart({ series, color, label }: { series: TimePoint[]; color: string; label: string }) {
-  if (series.length === 0) return <p className="text-sm text-slate-400">Sem atividade ainda</p>;
+  if (series.length === 0) return <p className="text-sm text-on-surface-variant">Sem atividade ainda</p>;
   const W = 560;
   const H = 120;
   const PAD = 4;
@@ -57,9 +70,9 @@ function LineChart({ series, color, label }: { series: TimePoint[]; color: strin
           <circle key={i} cx={PAD + i * step} cy={H - PAD - ((p[label as keyof Omit<TimePoint, "date">] as number) / max) * (H - PAD * 2)} r="2" fill={color} />
         ))}
       </svg>
-      <div className="mt-1 flex items-center justify-between text-[10px] text-slate-400">
+      <div className="mt-1 flex items-center justify-between text-[10px] text-on-surface-variant">
         <span>{series[0]?.date}</span>
-        <span className="font-medium text-slate-600">última: {lastVal}</span>
+        <span className="font-medium text-on-surface">última: {lastVal}</span>
         <span>{last?.date}</span>
       </div>
     </div>
@@ -67,20 +80,20 @@ function LineChart({ series, color, label }: { series: TimePoint[]; color: strin
 }
 
 /** Gauge simples — percentagem (tipo donut simplificado em SVG). */
-function Gauge({ value, label, color = "#16a34a" }: { value: number; label: string; color?: string }) {
+function Gauge({ value, label, color = GHOST.gold }: { value: number; label: string; color?: string }) {
   const R = 26;
   const C = 2 * Math.PI * R;
   const filled = (Math.min(100, Math.max(0, value)) / 100) * C;
   return (
     <div className="flex items-center gap-3">
       <svg viewBox="0 0 64 64" className="h-14 w-14" role="img" aria-label={`${label}: ${value}%`}>
-        <circle cx="32" cy="32" r={R} fill="none" stroke="#e2e8f0" strokeWidth="6" />
+        <circle cx="32" cy="32" r={R} fill="none" stroke="#45474a" strokeWidth="6" />
         <circle cx="32" cy="32" r={R} fill="none" stroke={color} strokeWidth="6" strokeDasharray={`${filled} ${C - filled}`} strokeLinecap="round" transform="rotate(-90 32 32)" />
-        <text x="32" y="37" textAnchor="middle" className="fill-slate-700" fontSize="13" fontWeight="600">{value}%</text>
+        <text x="32" y="37" textAnchor="middle" className="fill-on-surface" fontSize="13" fontWeight="600">{value}%</text>
       </svg>
       <div>
-        <div className="text-xs font-medium text-slate-600">{label}</div>
-        <div className="text-[10px] text-slate-400">últimos registos</div>
+        <div className="text-xs font-medium text-on-surface">{label}</div>
+        <div className="text-[10px] text-on-surface-variant">últimos registos</div>
       </div>
     </div>
   );
@@ -118,7 +131,7 @@ export default function AnalyticsPage() {
                 key={p}
                 onClick={() => setDays(p)}
                 aria-pressed={days === p}
-                className={`rounded px-3 py-1.5 text-sm ${days === p ? "bg-slate-800 text-white" : "text-slate-600 hover:bg-slate-100"}`}
+                className={`px-3 py-1.5 text-sm ${days === p ? "bg-primary text-primary-foreground" : "text-on-surface-variant hover:bg-surface-container"}`}
               >
                 {p}d
               </button>
@@ -130,24 +143,24 @@ export default function AnalyticsPage() {
       {/* Cards de resumo */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Card>
-          <CardHeader className="mb-1 text-sm text-slate-500">Conteúdo</CardHeader>
-          <p className="text-2xl font-bold text-slate-900">{m.totalPosts}</p>
-          <p className="text-xs text-slate-400">{m.publishedPosts} publicados · {m.pendingPosts} em pipeline</p>
+          <p className="font-mono text-xs uppercase tracking-wider text-on-surface-variant">Conteúdo</p>
+          <p className="mt-1 font-mono text-2xl font-bold text-on-surface">{m.totalPosts}</p>
+          <p className="text-xs text-on-surface-variant">{m.publishedPosts} publicados · {m.pendingPosts} em pipeline</p>
         </Card>
         <Card>
-          <CardHeader className="mb-1 text-sm text-slate-500">Engagement</CardHeader>
-          <p className="text-2xl font-bold text-slate-900">{m.totalEngagements}</p>
-          <p className="text-xs text-slate-400">média {m.avgEngagementRate} por post</p>
+          <p className="font-mono text-xs uppercase tracking-wider text-on-surface-variant">Engagement</p>
+          <p className="mt-1 font-mono text-2xl font-bold text-on-surface">{m.totalEngagements}</p>
+          <p className="text-xs text-on-surface-variant">média {m.avgEngagementRate} por post</p>
         </Card>
         <Card>
-          <CardHeader className="mb-1 text-sm text-slate-500">Rede</CardHeader>
-          <p className="text-2xl font-bold text-slate-900">{m.totalContacts}</p>
-          <p className="text-xs text-slate-400">{m.connectedContacts} conectados</p>
+          <p className="font-mono text-xs uppercase tracking-wider text-on-surface-variant">Rede</p>
+          <p className="mt-1 font-mono text-2xl font-bold text-on-surface">{m.totalContacts}</p>
+          <p className="text-xs text-on-surface-variant">{m.connectedContacts} conectados</p>
         </Card>
         <Card>
-          <CardHeader className="mb-1 text-sm text-slate-500">Leads</CardHeader>
-          <p className="text-2xl font-bold text-slate-900">{m.totalLeads}</p>
-          <p className="text-xs text-slate-400">{m.convertedLeads} convertidos · {m.conversionRate}%</p>
+          <p className="font-mono text-xs uppercase tracking-wider text-on-surface-variant">Leads</p>
+          <p className="mt-1 font-mono text-2xl font-bold text-on-surface">{m.totalLeads}</p>
+          <p className="text-xs text-on-surface-variant">{m.convertedLeads} convertidos · {m.conversionRate}%</p>
         </Card>
       </div>
 
@@ -155,11 +168,11 @@ export default function AnalyticsPage() {
       <Card>
         <CardHeader>Atividade — {days} dias</CardHeader>
         <div className="space-y-4">
-          <LineChart series={data.series} color="#0f172a" label="posts" />
+          <LineChart series={data.series} color={GHOST.graphite} label="posts" />
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <LineChart series={data.series} color="#0ea5e9" label="contacts" />
-            <LineChart series={data.series} color="#16a34a" label="leads" />
-            <LineChart series={data.series} color="#6366f1" label="aiRuns" />
+            <LineChart series={data.series} color={GHOST.gold} label="contacts" />
+            <LineChart series={data.series} color={GHOST.olive} label="leads" />
+            <LineChart series={data.series} color={GHOST.ochre} label="aiRuns" />
           </div>
         </div>
       </Card>
@@ -193,7 +206,7 @@ export default function AnalyticsPage() {
             <StatusBadge
               status={data.ai.totalRuns > 0 && data.ai.successCount === data.ai.totalRuns ? "ok" : "mix"}
               label={`${data.ai.totalRuns > 0 ? Math.round((data.ai.successCount / data.ai.totalRuns) * 100) : 0}% sucesso · ${data.ai.totalTokens} tokens`}
-              colorMap={{ ok: "bg-emerald-100 text-emerald-800", mix: "bg-amber-100 text-amber-800" }}
+              colorMap={{ ok: "bg-secondary text-secondary-foreground", mix: "bg-[#3a2f0a] text-[#e4c56a]" }}
             />
           </div>
           <HBarChart data={data.ai.byOperation} />

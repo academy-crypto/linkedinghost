@@ -1,0 +1,595 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="pt-BR"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Billing &amp; Upgrade - Ghost Profile</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Libre+Caslon+Text:wght@400;700&amp;family=Hanken+Grotesk:wght@400;600;700&amp;family=JetBrains+Mono:wght@500&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+        tailwind.config = {
+          darkMode: "class",
+          theme: {
+            extend: {
+              "colors": {
+                      "surface-container-lowest": "#0b0e12",
+                      "on-tertiary-container": "#4a3f00",
+                      "inverse-primary": "#5d5e62",
+                      "surface-tint": "#c6c6ca",
+                      "background": "#111417",
+                      "on-tertiary-fixed": "#211b00",
+                      "surface-container-highest": "#323539",
+                      "tertiary-container": "#bdac52",
+                      "secondary-container": "#444c3a",
+                      "on-surface": "#e1e2e8",
+                      "on-secondary-container": "#b3bca5",
+                      "on-primary": "#2f3034",
+                      "primary-fixed-dim": "#c6c6ca",
+                      "on-background": "#e1e2e8",
+                      "primary-fixed": "#e2e2e6",
+                      "error-container": "#93000a",
+                      "on-secondary-fixed-variant": "#414938",
+                      "on-tertiary-fixed-variant": "#524700",
+                      "tertiary": "#dac76a",
+                      "on-primary-fixed-variant": "#45474a",
+                      "on-secondary": "#2b3323",
+                      "surface-container": "#1d2024",
+                      "on-secondary-fixed": "#171e0f",
+                      "inverse-on-surface": "#2e3135",
+                      "surface-container-low": "#191c20",
+                      "on-error-container": "#ffdad6",
+                      "surface-container-high": "#272a2e",
+                      "on-error": "#690005",
+                      "surface-dim": "#111417",
+                      "error": "#ffb4ab",
+                      "surface": "#111417",
+                      "on-surface-variant": "#c6c6ca",
+                      "inverse-surface": "#e1e2e8",
+                      "on-primary-fixed": "#1a1c1f",
+                      "outline-variant": "#45474a",
+                      "primary": "#c6c6ca",
+                      "on-tertiary": "#393000",
+                      "outline": "#8f9094",
+                      "secondary": "#c1cab3",
+                      "on-primary-container": "#7d7e82",
+                      "surface-variant": "#323539",
+                      "surface-bright": "#36393e",
+                      "secondary-fixed-dim": "#c1cab3",
+                      "primary-container": "#121417",
+                      "tertiary-fixed-dim": "#dac769",
+                      "secondary-fixed": "#dde6ce",
+                      "tertiary-fixed": "#f7e382"
+              },
+              "borderRadius": {
+                      "DEFAULT": "0.25rem",
+                      "lg": "0.5rem",
+                      "xl": "0.75rem",
+                      "full": "9999px"
+              },
+              "spacing": {
+                      "gutter": "24px",
+                      "sidebar-width": "280px",
+                      "unit": "4px",
+                      "margin-desktop": "64px",
+                      "margin-mobile": "16px"
+              },
+              "fontFamily": {
+                      "headline-xl": [
+                              "Libre Caslon Text"
+                      ],
+                      "label-caps": [
+                              "Hanken Grotesk"
+                      ],
+                      "body-md": [
+                              "Hanken Grotesk"
+                      ],
+                      "headline-lg": [
+                              "Libre Caslon Text"
+                      ],
+                      "headline-lg-mobile": [
+                              "Libre Caslon Text"
+                      ],
+                      "mono-metrics": [
+                              "JetBrains Mono"
+                      ]
+              },
+              "fontSize": {
+                      "headline-xl": [
+                              "48px",
+                              {
+                                      "lineHeight": "1.1",
+                                      "letterSpacing": "-0.02em",
+                                      "fontWeight": "700"
+                              }
+                      ],
+                      "label-caps": [
+                              "12px",
+                              {
+                                      "lineHeight": "1",
+                                      "letterSpacing": "0.1em",
+                                      "fontWeight": "700"
+                              }
+                      ],
+                      "body-md": [
+                              "16px",
+                              {
+                                      "lineHeight": "1.6",
+                                      "fontWeight": "400"
+                              }
+                      ],
+                      "headline-lg": [
+                              "32px",
+                              {
+                                      "lineHeight": "1.2",
+                                      "fontWeight": "600"
+                              }
+                      ],
+                      "headline-lg-mobile": [
+                              "24px",
+                              {
+                                      "lineHeight": "1.2",
+                                      "fontWeight": "600"
+                              }
+                      ],
+                      "mono-metrics": [
+                              "14px",
+                              {
+                                      "lineHeight": "1",
+                                      "letterSpacing": "0.05em",
+                                      "fontWeight": "500"
+                              }
+                      ]
+              }
+            },
+          }
+        }
+    </script>
+<style>
+        /* Minimalist Reset for Editorial Feel */
+        body {
+            -webkit-font-smoothing: antialiased;
+            -moz-osx-font-smoothing: grayscale;
+        }
+        
+        .material-symbols-outlined {
+            font-variation-settings: 'FILL' 0, 'wght' 300, 'GRAD' 0, 'opsz' 24;
+        }
+        
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar {
+            width: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: theme('colors.surface'); 
+        }
+        ::-webkit-scrollbar-thumb {
+            background: theme('colors.outline-variant'); 
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: theme('colors.outline'); 
+        }
+
+        /* Toggle Switch */
+        .toggle-checkbox:checked {
+            right: 0;
+            border-color: theme('colors.tertiary');
+        }
+        .toggle-checkbox:checked + .toggle-label {
+            background-color: theme('colors.tertiary');
+        }
+        .toggle-checkbox:checked + .toggle-label:after {
+            transform: translateX(100%);
+            border-color: theme('colors.tertiary');
+        }
+    </style>
+</head>
+<body class="bg-background text-on-background min-h-screen flex selection:bg-tertiary selection:text-on-tertiary">
+<!-- SideNavBar -->
+<nav class="hidden md:flex flex-col h-screen sticky top-0 bg-surface-container w-sidebar-width border-r border-outline-variant z-50">
+<div class="p-gutter flex items-center gap-4">
+<div class="w-10 h-10 rounded-DEFAULT bg-surface-container-high flex items-center justify-center border border-outline-variant shrink-0">
+<span class="material-symbols-outlined text-tertiary" style="font-variation-settings: 'wght' 200;">fitbit_push_ups</span>
+</div>
+<div>
+<h2 class="font-headline-lg-mobile text-headline-lg-mobile text-on-surface whitespace-nowrap overflow-hidden text-ellipsis">GHOST PROFILE</h2>
+<p class="font-label-caps text-label-caps uppercase tracking-widest text-on-surface-variant">LINKEDIN ARCHITECT</p>
+</div>
+</div>
+<button class="mx-gutter mb-6 bg-tertiary text-on-tertiary font-label-caps text-label-caps uppercase tracking-widest py-3 px-4 rounded-none hover:bg-tertiary-fixed transition-colors flex items-center justify-center gap-2">
+<span class="material-symbols-outlined" style="font-variation-settings: 'wght' 400;">add</span>
+            GERAR NOVO POST
+        </button>
+<div class="flex-1 overflow-y-auto">
+<ul class="space-y-1">
+<li>
+<a class="flex items-center gap-4 text-on-surface-variant hover:text-on-surface pl-4 py-3 transition-all hover:bg-surface-container-highest font-label-caps text-label-caps uppercase tracking-widest" href="#">
+<span class="material-symbols-outlined" data-icon="dashboard">dashboard</span>
+                        Visão Geral
+                    </a>
+</li>
+<li>
+<a class="flex items-center gap-4 text-on-surface-variant hover:text-on-surface pl-4 py-3 transition-all hover:bg-surface-container-highest font-label-caps text-label-caps uppercase tracking-widest" href="#">
+<span class="material-symbols-outlined" data-icon="edit_note">edit_note</span>
+                        Conteúdo
+                    </a>
+</li>
+<li>
+<a class="flex items-center gap-4 text-on-surface-variant hover:text-on-surface pl-4 py-3 transition-all hover:bg-surface-container-highest font-label-caps text-label-caps uppercase tracking-widest" href="#">
+<span class="material-symbols-outlined" data-icon="hub">hub</span>
+                        Rede &amp; Growth
+                    </a>
+</li>
+<!-- Active Group -->
+<li class="mt-4">
+<div class="flex items-center justify-between pl-4 pr-gutter py-2 group cursor-pointer">
+<div class="flex items-center gap-4 text-on-surface-variant font-label-caps text-label-caps uppercase tracking-widest">
+<span class="material-symbols-outlined" data-icon="person">person</span>
+                            Conta
+                        </div>
+<span class="material-symbols-outlined text-on-surface-variant group-hover:text-on-surface transition-colors">expand_more</span>
+</div>
+<ul class="mt-1 space-y-1 bg-surface-container-low border-y border-outline-variant py-2">
+<li>
+<a class="flex items-center gap-4 text-on-surface-variant hover:text-on-surface pl-12 py-2 transition-all hover:bg-surface-container-highest font-label-caps text-label-caps uppercase tracking-widest text-[10px]" href="#">
+                                Perfil Público
+                            </a>
+</li>
+<li>
+<a class="flex items-center gap-4 text-tertiary border-l-4 border-tertiary bg-surface-container-high pl-11 py-2 transition-all font-label-caps text-label-caps uppercase tracking-widest text-[10px]" href="#">
+                                Billing &amp; Upgrade
+                            </a>
+</li>
+<li>
+<a class="flex items-center gap-4 text-on-surface-variant hover:text-on-surface pl-12 py-2 transition-all hover:bg-surface-container-highest font-label-caps text-label-caps uppercase tracking-widest text-[10px]" href="#">
+                                Integrações
+                            </a>
+</li>
+</ul>
+</li>
+</ul>
+</div>
+<div class="mt-auto border-t border-outline-variant pt-4 pb-gutter">
+<ul class="space-y-1">
+<li>
+<a class="flex items-center gap-4 text-on-surface-variant hover:text-on-surface pl-4 py-3 transition-all hover:bg-surface-container-highest font-label-caps text-label-caps uppercase tracking-widest" href="#">
+<span class="material-symbols-outlined" data-icon="settings">settings</span>
+                        Configurações
+                    </a>
+</li>
+<li>
+<a class="flex items-center gap-4 text-on-surface-variant hover:text-on-surface pl-4 py-3 transition-all hover:bg-surface-container-highest font-label-caps text-label-caps uppercase tracking-widest" href="#">
+<span class="material-symbols-outlined" data-icon="logout">logout</span>
+                        Sair
+                    </a>
+</li>
+</ul>
+</div>
+</nav>
+<!-- Main Content Area -->
+<div class="flex-1 flex flex-col min-h-screen">
+<!-- TopAppBar (Mobile Only - Simplified for focus) -->
+<header class="md:hidden flex justify-between items-center px-gutter h-16 border-b border-outline-variant bg-background sticky top-0 z-40">
+<div class="flex items-center gap-3">
+<span class="material-symbols-outlined text-tertiary">fitbit_push_ups</span>
+<span class="font-headline-lg-mobile text-headline-lg-mobile text-on-background">GHOST</span>
+</div>
+<button class="text-on-surface-variant">
+<span class="material-symbols-outlined">menu</span>
+</button>
+</header>
+<!-- Canvas -->
+<main class="flex-1 p-gutter md:p-margin-desktop max-w-7xl mx-auto w-full">
+<!-- Header Section -->
+<div class="mb-16 md:mb-24 flex flex-col md:flex-row md:items-end justify-between gap-8 border-b border-outline-variant pb-8">
+<div class="max-w-2xl">
+<p class="font-mono-metrics text-mono-metrics uppercase text-tertiary mb-4 tracking-widest">Arquitetura de Assinatura</p>
+<h1 class="font-headline-xl text-headline-xl text-on-surface mb-6">Eleve sua presença.</h1>
+<p class="font-body-md text-body-md text-on-surface-variant text-lg max-w-xl">
+                        Acesso irrestrito às ferramentas de inteligência editorial e análise preditiva. Selecione o tier adequado à sua operação de influência.
+                    </p>
+</div>
+<!-- Toggle -->
+<div class="flex items-center gap-4 bg-surface-container p-2 border border-outline-variant shrink-0">
+<span class="font-label-caps text-label-caps uppercase text-on-surface-variant" id="billing-monthly">Mensal</span>
+<div class="relative inline-block w-12 mr-2 align-middle select-none transition duration-200 ease-in">
+<input class="toggle-checkbox absolute block w-6 h-6 rounded-full bg-background border-4 border-surface-container appearance-none cursor-pointer transition-transform duration-200 ease-in-out z-10 top-0 checked:translate-x-6 checked:border-tertiary" id="billing-toggle" name="toggle" type="checkbox"/>
+<label class="toggle-label block overflow-hidden h-6 rounded-full bg-outline-variant cursor-pointer transition-colors duration-200 ease-in-out" for="billing-toggle"></label>
+</div>
+<span class="font-label-caps text-label-caps uppercase text-on-surface" id="billing-annual">Anual <span class="text-tertiary ml-1">-20%</span></span>
+</div>
+</div>
+<!-- Pricing Grid -->
+<div class="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-6 mb-24">
+<!-- Gratuito -->
+<div class="border border-outline-variant bg-surface-container-low p-6 flex flex-col hover:border-outline transition-colors group">
+<div class="mb-8">
+<h3 class="font-headline-lg-mobile text-headline-lg-mobile text-on-surface mb-2 group-hover:text-primary transition-colors">Gratuito</h3>
+<p class="font-body-md text-body-md text-on-surface-variant text-sm mb-6 h-10">O essencial para iniciar sua jornada.</p>
+<div class="flex items-baseline gap-1">
+<span class="font-mono-metrics text-mono-metrics text-on-surface-variant">Kz</span>
+<span class="font-headline-lg text-headline-lg text-on-surface">0</span>
+<span class="font-label-caps text-label-caps text-on-surface-variant">/mês</span>
+</div>
+</div>
+<ul class="space-y-4 mb-8 flex-1">
+<li class="flex items-start gap-3">
+<span class="material-symbols-outlined text-outline text-[16px] mt-1">remove</span>
+<span class="font-body-md text-body-md text-sm text-on-surface-variant">1 Perfil LinkedIn</span>
+</li>
+<li class="flex items-start gap-3">
+<span class="material-symbols-outlined text-outline text-[16px] mt-1">remove</span>
+<span class="font-body-md text-body-md text-sm text-on-surface-variant">5 Posts Gerados / mês</span>
+</li>
+<li class="flex items-start gap-3">
+<span class="material-symbols-outlined text-outline text-[16px] mt-1">remove</span>
+<span class="font-body-md text-body-md text-sm text-on-surface-variant">Analytics Básico (7 dias)</span>
+</li>
+</ul>
+<button class="w-full py-3 border border-outline-variant text-on-surface font-label-caps text-label-caps uppercase tracking-widest hover:bg-surface-container-high hover:border-outline transition-all">
+                        Plano Atual
+                    </button>
+</div>
+<!-- Bronze -->
+<div class="border border-outline-variant bg-surface-container p-6 flex flex-col hover:border-outline transition-colors group">
+<div class="mb-8">
+<h3 class="font-headline-lg-mobile text-headline-lg-mobile text-on-surface mb-2 group-hover:text-primary transition-colors">Bronze</h3>
+<p class="font-body-md text-body-md text-on-surface-variant text-sm mb-6 h-10">Para criadores consistentes.</p>
+<div class="flex items-baseline gap-1">
+<span class="font-mono-metrics text-mono-metrics text-on-surface-variant">Kz</span>
+<span class="font-headline-lg text-headline-lg text-on-surface" data-price="9000">9.000</span>
+<span class="font-label-caps text-label-caps text-on-surface-variant">/mês</span>
+</div>
+</div>
+<ul class="space-y-4 mb-8 flex-1">
+<li class="flex items-start gap-3">
+<span class="material-symbols-outlined text-primary text-[16px] mt-1">arrow_forward</span>
+<span class="font-body-md text-body-md text-sm text-on-surface">3 Perfis LinkedIn</span>
+</li>
+<li class="flex items-start gap-3">
+<span class="material-symbols-outlined text-primary text-[16px] mt-1">arrow_forward</span>
+<span class="font-body-md text-body-md text-sm text-on-surface">30 Posts Gerados / mês</span>
+</li>
+<li class="flex items-start gap-3">
+<span class="material-symbols-outlined text-primary text-[16px] mt-1">arrow_forward</span>
+<span class="font-body-md text-body-md text-sm text-on-surface">Analytics Histórico (30 dias)</span>
+</li>
+<li class="flex items-start gap-3 opacity-50">
+<span class="material-symbols-outlined text-outline text-[16px] mt-1">close</span>
+<span class="font-body-md text-body-md text-sm text-on-surface-variant line-through">IA Treinada no seu tom</span>
+</li>
+</ul>
+<button class="w-full py-3 border border-outline-variant text-on-surface font-label-caps text-label-caps uppercase tracking-widest hover:border-primary transition-all">
+                        Upgrade
+                    </button>
+</div>
+<!-- Silver -->
+<div class="border border-outline-variant bg-surface-container p-6 flex flex-col hover:border-outline transition-colors group">
+<div class="mb-8">
+<h3 class="font-headline-lg-mobile text-headline-lg-mobile text-on-surface mb-2 group-hover:text-primary transition-colors">Silver</h3>
+<p class="font-body-md text-body-md text-on-surface-variant text-sm mb-6 h-10">Agências e consultores independentes.</p>
+<div class="flex items-baseline gap-1">
+<span class="font-mono-metrics text-mono-metrics text-on-surface-variant">Kz</span>
+<span class="font-headline-lg text-headline-lg text-on-surface" data-price="25000">25.000</span>
+<span class="font-label-caps text-label-caps text-on-surface-variant">/mês</span>
+</div>
+</div>
+<ul class="space-y-4 mb-8 flex-1">
+<li class="flex items-start gap-3">
+<span class="material-symbols-outlined text-primary text-[16px] mt-1">arrow_forward</span>
+<span class="font-body-md text-body-md text-sm text-on-surface">10 Perfis LinkedIn</span>
+</li>
+<li class="flex items-start gap-3">
+<span class="material-symbols-outlined text-primary text-[16px] mt-1">arrow_forward</span>
+<span class="font-body-md text-body-md text-sm text-on-surface">Posts Ilimitados</span>
+</li>
+<li class="flex items-start gap-3">
+<span class="material-symbols-outlined text-primary text-[16px] mt-1">arrow_forward</span>
+<span class="font-body-md text-body-md text-sm text-on-surface">IA Treinada (1 Persona)</span>
+</li>
+<li class="flex items-start gap-3">
+<span class="material-symbols-outlined text-primary text-[16px] mt-1">arrow_forward</span>
+<span class="font-body-md text-body-md text-sm text-on-surface">Agendamento Automático</span>
+</li>
+</ul>
+<button class="w-full py-3 border border-outline-variant text-on-surface font-label-caps text-label-caps uppercase tracking-widest hover:border-primary transition-all">
+                        Upgrade
+                    </button>
+</div>
+<!-- Gold (Highlighted) -->
+<div class="relative bg-surface-container-high flex flex-col group -mt-4 mb-4 shadow-2xl shadow-black/50 border-l-[3px] border-tertiary">
+<div class="absolute top-0 left-0 w-full bg-tertiary text-on-tertiary font-label-caps text-label-caps uppercase tracking-widest py-1 text-center text-[10px]">
+                        Recomendado - Padrão Ouro
+                    </div>
+<div class="p-6 pt-10 flex flex-col h-full border-t border-r border-b border-outline-variant">
+<div class="mb-8 border-b border-outline-variant pb-6">
+<h3 class="font-headline-lg-mobile text-headline-lg-mobile text-tertiary mb-2">Gold</h3>
+<p class="font-body-md text-body-md text-on-surface-variant text-sm mb-6 h-10">Diretores, C-Level e liderança de mercado.</p>
+<div class="flex items-baseline gap-1">
+<span class="font-mono-metrics text-mono-metrics text-on-surface-variant">Kz</span>
+<span class="font-headline-lg text-headline-lg text-on-surface" data-price="65000">65.000</span>
+<span class="font-label-caps text-label-caps text-on-surface-variant">/mês</span>
+</div>
+</div>
+<ul class="space-y-4 mb-8 flex-1">
+<li class="flex items-start gap-3">
+<span class="material-symbols-outlined text-tertiary text-[16px] mt-1">arrow_forward</span>
+<span class="font-body-md text-body-md text-sm text-on-surface">25 Perfis LinkedIn</span>
+</li>
+<li class="flex items-start gap-3">
+<span class="material-symbols-outlined text-tertiary text-[16px] mt-1">arrow_forward</span>
+<span class="font-body-md text-body-md text-sm text-on-surface">IA Treinada (Múltiplas Personas)</span>
+</li>
+<li class="flex items-start gap-3">
+<span class="material-symbols-outlined text-tertiary text-[16px] mt-1">arrow_forward</span>
+<span class="font-body-md text-body-md text-sm text-on-surface">Análise de Sentimento de Rede</span>
+</li>
+<li class="flex items-start gap-3">
+<span class="material-symbols-outlined text-tertiary text-[16px] mt-1">arrow_forward</span>
+<span class="font-body-md text-body-md text-sm text-on-surface">Exportação de Relatórios PDF/CSV</span>
+</li>
+<li class="flex items-start gap-3">
+<span class="material-symbols-outlined text-tertiary text-[16px] mt-1">arrow_forward</span>
+<span class="font-body-md text-body-md text-sm text-on-surface">Prioridade na Fila de Geração</span>
+</li>
+</ul>
+<button class="w-full py-3 bg-tertiary text-on-tertiary font-label-caps text-label-caps uppercase tracking-widest hover:bg-tertiary-fixed transition-all">
+                            Selecionar Gold
+                        </button>
+</div>
+</div>
+<!-- Platinum -->
+<div class="border border-outline-variant bg-surface-container p-6 flex flex-col hover:border-outline transition-colors group">
+<div class="mb-8">
+<h3 class="font-headline-lg-mobile text-headline-lg-mobile text-on-surface mb-2 group-hover:text-primary transition-colors">Platinum</h3>
+<p class="font-body-md text-body-md text-on-surface-variant text-sm mb-6 h-10">Enterprise e operações em escala.</p>
+<div class="flex items-baseline gap-1">
+<span class="font-headline-lg text-headline-lg text-on-surface">Sob Consulta</span>
+</div>
+</div>
+<ul class="space-y-4 mb-8 flex-1">
+<li class="flex items-start gap-3">
+<span class="material-symbols-outlined text-primary text-[16px] mt-1">arrow_forward</span>
+<span class="font-body-md text-body-md text-sm text-on-surface">Perfis Ilimitados</span>
+</li>
+<li class="flex items-start gap-3">
+<span class="material-symbols-outlined text-primary text-[16px] mt-1">arrow_forward</span>
+<span class="font-body-md text-body-md text-sm text-on-surface">API Access (Completo)</span>
+</li>
+<li class="flex items-start gap-3">
+<span class="material-symbols-outlined text-primary text-[16px] mt-1">arrow_forward</span>
+<span class="font-body-md text-body-md text-sm text-on-surface">SLA 99.9% Garantido</span>
+</li>
+<li class="flex items-start gap-3">
+<span class="material-symbols-outlined text-primary text-[16px] mt-1">arrow_forward</span>
+<span class="font-body-md text-body-md text-sm text-on-surface">Account Manager Dedicado</span>
+</li>
+<li class="flex items-start gap-3">
+<span class="material-symbols-outlined text-primary text-[16px] mt-1">arrow_forward</span>
+<span class="font-body-md text-body-md text-sm text-on-surface">Onboarding Presencial/Remoto</span>
+</li>
+</ul>
+<button class="w-full py-3 border border-outline-variant text-on-surface font-label-caps text-label-caps uppercase tracking-widest hover:border-primary transition-all">
+                        Falar com Vendas
+                    </button>
+</div>
+</div>
+<!-- Detailed Feature Comparison (Table Style) -->
+<div class="border border-outline-variant bg-surface-container-low mb-24 overflow-x-auto">
+<div class="p-6 border-b border-outline-variant">
+<h2 class="font-headline-lg-mobile text-headline-lg-mobile text-on-surface">Análise Granular de Recursos</h2>
+</div>
+<table class="w-full text-left border-collapse min-w-[800px]">
+<thead>
+<tr class="bg-surface-container border-b border-outline-variant">
+<th class="p-4 font-mono-metrics text-mono-metrics text-on-surface-variant font-normal">Funcionalidade</th>
+<th class="p-4 font-mono-metrics text-mono-metrics text-on-surface-variant font-normal text-center w-32">Gratuito</th>
+<th class="p-4 font-mono-metrics text-mono-metrics text-on-surface-variant font-normal text-center w-32">Bronze</th>
+<th class="p-4 font-mono-metrics text-mono-metrics text-on-surface-variant font-normal text-center w-32">Silver</th>
+<th class="p-4 font-mono-metrics text-mono-metrics text-tertiary font-normal text-center w-32 border-l border-r border-tertiary/30 bg-tertiary/5">Gold</th>
+<th class="p-4 font-mono-metrics text-mono-metrics text-on-surface-variant font-normal text-center w-32">Platinum</th>
+</tr>
+</thead>
+<tbody class="font-body-md text-body-md text-on-surface text-sm">
+<!-- Categoria: Inteligência -->
+<tr>
+<td class="p-4 pt-8 font-label-caps text-label-caps uppercase tracking-widest text-on-surface-variant border-b border-outline-variant/50" colspan="6">Motor de Inteligência Artificial</td>
+</tr>
+<tr class="border-b border-outline-variant/30 hover:bg-surface-container transition-colors">
+<td class="p-4">Modelo Base</td>
+<td class="p-4 text-center text-on-surface-variant">GPT-3.5</td>
+<td class="p-4 text-center">GPT-4 Turbo</td>
+<td class="p-4 text-center">GPT-4 Turbo</td>
+<td class="p-4 text-center border-l border-r border-tertiary/30 bg-tertiary/5 font-semibold text-tertiary">Claude 3 Opus / GPT-4</td>
+<td class="p-4 text-center">Modelos Customizados</td>
+</tr>
+<tr class="border-b border-outline-variant/30 hover:bg-surface-container transition-colors">
+<td class="p-4">Treinamento de Persona (Voz)</td>
+<td class="p-4 text-center text-outline"><span class="material-symbols-outlined text-[18px]">remove</span></td>
+<td class="p-4 text-center text-outline"><span class="material-symbols-outlined text-[18px]">remove</span></td>
+<td class="p-4 text-center">1 Persona</td>
+<td class="p-4 text-center border-l border-r border-tertiary/30 bg-tertiary/5 text-tertiary"><span class="material-symbols-outlined text-[18px]">check</span> Até 5</td>
+<td class="p-4 text-center">Ilimitado</td>
+</tr>
+<!-- Categoria: Rede -->
+<tr>
+<td class="p-4 pt-8 font-label-caps text-label-caps uppercase tracking-widest text-on-surface-variant border-b border-outline-variant/50" colspan="6">Gestão de Rede &amp; Analytics</td>
+</tr>
+<tr class="border-b border-outline-variant/30 hover:bg-surface-container transition-colors">
+<td class="p-4">Retenção de Dados (Analytics)</td>
+<td class="p-4 text-center text-on-surface-variant">7 dias</td>
+<td class="p-4 text-center">30 dias</td>
+<td class="p-4 text-center">6 meses</td>
+<td class="p-4 text-center border-l border-r border-tertiary/30 bg-tertiary/5 text-tertiary">Histórico Completo</td>
+<td class="p-4 text-center">Histórico + Data Lake Export</td>
+</tr>
+<tr class="border-b border-outline-variant/30 hover:bg-surface-container transition-colors">
+<td class="p-4">Monitoramento de Concorrência</td>
+<td class="p-4 text-center text-outline"><span class="material-symbols-outlined text-[18px]">remove</span></td>
+<td class="p-4 text-center text-outline"><span class="material-symbols-outlined text-[18px]">remove</span></td>
+<td class="p-4 text-center text-outline"><span class="material-symbols-outlined text-[18px]">remove</span></td>
+<td class="p-4 text-center border-l border-r border-tertiary/30 bg-tertiary/5 text-tertiary"><span class="material-symbols-outlined text-[18px]">check</span> Até 3 perfis</td>
+<td class="p-4 text-center">Até 20 perfis</td>
+</tr>
+</tbody>
+</table>
+</div>
+<!-- FAQ Subtle Section -->
+<div class="max-w-3xl mx-auto border-t border-outline-variant pt-16">
+<h3 class="font-headline-lg-mobile text-headline-lg-mobile text-on-surface mb-8 text-center">Questões Operacionais</h3>
+<div class="space-y-6">
+<div class="border-l-2 border-outline-variant pl-4">
+<h4 class="font-body-md text-body-md text-on-surface font-semibold mb-2">Como funciona o faturamento anual?</h4>
+<p class="font-body-md text-body-md text-on-surface-variant text-sm">O valor é cobrado integralmente no momento da assinatura, garantindo um desconto de 20% sobre o montante total. Você terá acesso ininterrupto durante 12 meses.</p>
+</div>
+<div class="border-l-2 border-outline-variant pl-4">
+<h4 class="font-body-md text-body-md text-on-surface font-semibold mb-2">Posso alterar meu tier posteriormente?</h4>
+<p class="font-body-md text-body-md text-on-surface-variant text-sm">Sim. Upgrades são processados imediatamente com rateio proporcional (prorata). Downgrades entrarão em vigor no início do próximo ciclo de faturamento.</p>
+</div>
+</div>
+</div>
+</main>
+<!-- Footer -->
+<footer class="bg-surface-container-low border-t border-outline-variant mt-auto flex flex-col md:flex-row justify-between items-center py-6 px-gutter">
+<span class="font-mono-metrics text-mono-metrics uppercase text-on-surface-variant text-xs">© 2024 GHOST PROFILE. SISTEMA DE ALTA SEGURANÇA.</span>
+<div class="flex gap-6 mt-4 md:mt-0">
+<a class="font-mono-metrics text-mono-metrics uppercase text-on-surface-variant hover:text-tertiary transition-colors text-xs underline-offset-4 hover:underline" href="#">Termos de Uso</a>
+<a class="font-mono-metrics text-mono-metrics uppercase text-on-surface-variant hover:text-tertiary transition-colors text-xs underline-offset-4 hover:underline" href="#">Documentação API</a>
+<a class="font-mono-metrics text-mono-metrics uppercase text-on-surface-variant hover:text-tertiary transition-colors text-xs underline-offset-4 hover:underline" href="#">Suporte Técnico</a>
+</div>
+</footer>
+</div>
+<script>
+        // Simple logic for Monthly/Annual Toggle
+        document.addEventListener('DOMContentLoaded', () => {
+            const toggle = document.getElementById('billing-toggle');
+            const monthlyLabel = document.getElementById('billing-monthly');
+            const annualLabel = document.getElementById('billing-annual');
+            const priceElements = document.querySelectorAll('[data-price]');
+
+            toggle.addEventListener('change', (e) => {
+                const isAnnual = e.target.checked;
+                
+                if (isAnnual) {
+                    monthlyLabel.classList.replace('text-on-surface', 'text-on-surface-variant');
+                    annualLabel.classList.replace('text-on-surface-variant', 'text-on-surface');
+                    
+                    priceElements.forEach(el => {
+                        const basePrice = parseInt(el.getAttribute('data-price'), 10);
+                        const annualMonthlyPrice = (basePrice * 0.8).toLocaleString('pt-AO'); // 20% discount applied to display monthly equivalent
+                        el.textContent = annualMonthlyPrice;
+                    });
+                } else {
+                    annualLabel.classList.replace('text-on-surface', 'text-on-surface-variant');
+                    monthlyLabel.classList.replace('text-on-surface-variant', 'text-on-surface');
+                    
+                    priceElements.forEach(el => {
+                        const basePrice = parseInt(el.getAttribute('data-price'), 10);
+                        el.textContent = basePrice.toLocaleString('pt-AO');
+                    });
+                }
+            });
+        });
+    </script>
+</body></html>

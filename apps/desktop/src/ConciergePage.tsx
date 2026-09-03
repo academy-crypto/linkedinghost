@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { useAppStore } from "./lib/appState";
 import { SourceBadge } from "./components/SourceBadge";
 import { Card, CardHeader, Button, EmptyState, LoadingState, PageHeader } from "./components/ui";
+import Icon from "./components/Icon";
+import { AlertTriangle, CalendarDays, CheckCircle2, FileText, RefreshCw } from "lucide-react";
 import { generateConciergePackage, type ConciergePackage } from "@ghost/concierge";
 
 /**
@@ -74,6 +76,7 @@ export default function ConciergePage() {
         subtitle={`Semana de ${new Date(weekKey).toLocaleDateString()}`}
         action={
           <Button variant="primary" onClick={() => void generate()} disabled={loading} aria-label="Regenerar pacote concierge">
+            <Icon icon={RefreshCw} className="mr-1.5" />
             {loading ? "A gerar..." : "Regenerar pacote"}
           </Button>
         }
@@ -84,7 +87,7 @@ export default function ConciergePage() {
       {!pkg && !loading && (
         <Card>
           <EmptyState
-            icon="📋"
+            icon={<Icon icon={FileText} />}
             message="Perfil, keywords e histórias necessários. Completa o onboarding primeiro."
           />
         </Card>
@@ -95,34 +98,61 @@ export default function ConciergePage() {
           {/* Resumo */}
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <Card>
-              <div className="text-2xl font-bold text-slate-700">{pkg.audit.completenessScore}</div>
-              <div className="text-xs text-slate-400">Score de auditoria</div>
+              <div className="font-mono text-2xl font-bold text-primary">{pkg.audit.completenessScore}</div>
+              <div className="font-mono text-xs uppercase tracking-widest text-on-surface-variant">Score de auditoria</div>
             </Card>
             <Card>
-              <div className="text-2xl font-bold text-slate-700">{pkg.metadata.draftsApproved}</div>
-              <div className="text-xs text-slate-400">Rascunhos aprovados</div>
+              <div className="font-mono text-2xl font-bold text-primary">{pkg.metadata.draftsApproved}</div>
+              <div className="font-mono text-xs uppercase tracking-widest text-on-surface-variant">Rascunhos aprovados</div>
             </Card>
             <Card>
-              <div className="text-2xl font-bold text-slate-700">{pkg.metadata.draftsFailed}</div>
-              <div className="text-xs text-slate-400">Com falhas no gate</div>
+              <div className="font-mono text-2xl font-bold text-[#e4c56a]">{pkg.metadata.draftsFailed}</div>
+              <div className="font-mono text-xs uppercase tracking-widest text-on-surface-variant">Com falhas no gate</div>
             </Card>
             <Card>
-              <div className="text-2xl font-bold text-slate-700">{pkg.calendar.length}</div>
-              <div className="text-xs text-slate-400">Temas no calendário</div>
+              <div className="font-mono text-2xl font-bold text-primary">{pkg.calendar.length}</div>
+              <div className="font-mono text-xs uppercase tracking-widest text-on-surface-variant">Temas no calendário</div>
             </Card>
           </div>
+
+          {/* Auditoria */}
+          <Card>
+            <CardHeader>Auditoria da estratégia</CardHeader>
+            {pkg.audit.weaknesses.length > 0 && (
+              <div className="mb-2">
+                <span className="font-mono text-xs uppercase tracking-widest text-[#e4c56a]">Lacunas</span>
+                <ul className="mt-1 list-inside list-disc text-xs text-on-surface-variant">
+                  {pkg.audit.weaknesses.map((w) => (
+                    <li key={w}>{w}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {pkg.audit.recommendations.length > 0 && (
+              <div>
+                <span className="font-mono text-xs uppercase tracking-widest text-on-surface-variant">
+                  Recomendações
+                </span>
+                <ul className="mt-1 list-inside list-disc text-xs text-on-surface-variant">
+                  {pkg.audit.recommendations.map((r) => (
+                    <li key={r}>{r}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </Card>
 
           {/* Calendário */}
           <Card>
             <CardHeader>Calendário editorial</CardHeader>
             {pkg.calendar.length === 0 ? (
-              <EmptyState message="Sem temas no calendário." icon="📅" />
+              <EmptyState message="Sem temas no calendário." icon={<Icon icon={CalendarDays} />} />
             ) : (
               <ul className="divide-y">
                 {pkg.calendar.map((c) => (
                   <li key={c.id} className="flex items-center justify-between py-2 text-sm">
-                    <span className="text-slate-700">{c.topic}</span>
-                    <span className="text-xs text-slate-400">
+                    <span className="text-on-surface">{c.topic}</span>
+                    <span className="font-mono text-xs text-on-surface-variant">
                       {new Date(c.scheduledFor).toLocaleDateString()}
                     </span>
                   </li>
@@ -135,31 +165,35 @@ export default function ConciergePage() {
           <Card>
             <CardHeader>Rascunhos ({pkg.drafts.length})</CardHeader>
             {pkg.drafts.length === 0 ? (
-              <EmptyState message="Nenhum rascunho gerado." icon="📝" />
+              <EmptyState message="Nenhum rascunho gerado." icon={<Icon icon={FileText} />} />
             ) : (
               <ul className="divide-y">
-                {pkg.drafts.map((d) => (
-                  <li key={d.item.id} className="py-3 text-sm">
-                    <div className="flex items-center justify-between">
-                      <span className="font-medium text-slate-800">{d.item.topic}</span>
-                      <span
-                        className={`rounded px-2 py-0.5 text-xs font-medium ${
-                          d.gateResult.status === "approved"
-                            ? "bg-emerald-100 text-emerald-700"
-                            : "bg-red-100 text-red-700"
-                        }`}
-                        role="status"
-                        aria-live="polite"
-                      >
-                        Gate: {d.gateResult.status.toUpperCase()}
-                      </span>
-                    </div>
-                    <div className="mt-1 flex items-center gap-2 text-xs text-slate-500">
-                      <SourceBadge source={d.item.source} />
-                      <span className="truncate">{d.item.body.slice(0, 160)}…</span>
-                    </div>
-                  </li>
-                ))}
+                {pkg.drafts.map((d) => {
+                  const approved = d.gateResult.status === "approved";
+                  return (
+                    <li key={d.item.id} className="py-3 text-sm">
+                      <div className="flex items-center justify-between">
+                        <span className="font-medium text-on-surface">{d.item.topic}</span>
+                        <span
+                          className={`inline-flex items-center gap-1.5 font-mono text-xs uppercase tracking-widest ${
+                            approved
+                              ? "bg-secondary px-2 py-0.5 text-secondary-foreground"
+                              : "bg-[#3a2f0a] px-2 py-0.5 text-[#e4c56a]"
+                          }`}
+                          role="status"
+                          aria-live="polite"
+                        >
+                          <Icon icon={approved ? CheckCircle2 : AlertTriangle} />
+                          Gate: {d.gateResult.status.toUpperCase()}
+                        </span>
+                      </div>
+                      <div className="mt-1 flex items-center gap-2 text-xs text-on-surface-variant">
+                        <SourceBadge source={d.item.source} />
+                        <span className="truncate">{d.item.body.slice(0, 160)}…</span>
+                      </div>
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </Card>

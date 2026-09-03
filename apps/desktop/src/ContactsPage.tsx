@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
+import { Users } from "lucide-react";
 import { useAppStore } from "./lib/appState";
+import Icon from "./components/Icon";
 import { Card, CardHeader, Button, EmptyState } from "./components/ui";
 import type { Contact, ContactPriority } from "@ghost/domain";
 
@@ -7,6 +9,16 @@ import type { Contact, ContactPriority } from "@ghost/domain";
  * CRM de contactos (PRD P1): networking de alto nível com contexto da relação
  * para personalizar follow-up. Dados cifrados em repouso no SQLite real.
  */
+
+const PRIORITY_CONFIG: Record<ContactPriority, { label: string; color: string }> = {
+  high: { label: "alta", color: "bg-[#3a2f0a] text-[#e4c56a]" },
+  medium: { label: "média", color: "bg-secondary text-secondary-foreground" },
+  low: { label: "baixa", color: "bg-surface text-on-surface-variant" },
+};
+
+const FIELD_CLASS =
+  "w-full border border-outline-variant bg-surface px-3 py-1.5 text-sm text-on-surface placeholder:text-on-surface-variant";
+
 export default function ContactsPage() {
   const appState = useAppStore();
   const ws = appState.workspace;
@@ -15,7 +27,7 @@ export default function ContactsPage() {
   const [company, setCompany] = useState("");
   const [role, setRole] = useState("");
   const [tags, setTags] = useState("");
-  const [priority, setPriority] = useState<ContactPriority>("standard");
+  const [priority, setPriority] = useState<ContactPriority>("medium");
 
   useEffect(() => {
     if (!ws) return;
@@ -39,7 +51,7 @@ export default function ContactsPage() {
     setCompany("");
     setRole("");
     setTags("");
-    setPriority("standard");
+    setPriority("medium");
   };
 
   const handleRemove = async (id: string) => {
@@ -49,7 +61,7 @@ export default function ContactsPage() {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-bold text-slate-900">Contactos (CRM)</h1>
+      <h1 className="font-serif text-2xl font-bold text-on-surface">Contactos (CRM)</h1>
 
       {/* Novo contacto */}
       <Card>
@@ -61,7 +73,7 @@ export default function ContactsPage() {
             placeholder="Nome"
             aria-label="Nome do contacto"
             data-testid="contact-name"
-            className="w-full rounded border px-3 py-1.5 text-sm"
+            className={FIELD_CLASS}
           />
           <input
             value={company}
@@ -69,7 +81,7 @@ export default function ContactsPage() {
             placeholder="Empresa"
             aria-label="Empresa do contacto"
             data-testid="contact-company"
-            className="w-full rounded border px-3 py-1.5 text-sm"
+            className={FIELD_CLASS}
           />
           <input
             value={role}
@@ -77,7 +89,7 @@ export default function ContactsPage() {
             placeholder="Função"
             aria-label="Função do contacto"
             data-testid="contact-role"
-            className="w-full rounded border px-3 py-1.5 text-sm"
+            className={FIELD_CLASS}
           />
           <input
             value={tags}
@@ -85,18 +97,18 @@ export default function ContactsPage() {
             placeholder="Tags (separadas por vírgula)"
             aria-label="Tags do contacto"
             data-testid="contact-tags"
-            className="w-full rounded border px-3 py-1.5 text-sm"
+            className={FIELD_CLASS}
           />
           <select
             value={priority}
             onChange={(e) => setPriority(e.target.value as ContactPriority)}
             aria-label="Prioridade do contacto"
             data-testid="contact-priority"
-            className="w-full rounded border px-3 py-1.5 text-sm"
+            className={FIELD_CLASS}
           >
-            <option value="standard">Prioridade: standard</option>
             <option value="high">Prioridade: alta</option>
-            <option value="critical">Prioridade: crítica</option>
+            <option value="medium">Prioridade: média</option>
+            <option value="low">Prioridade: baixa</option>
           </select>
         </div>
         <Button onClick={() => void handleAdd()} disabled={!name.trim()} className="mt-3">
@@ -108,21 +120,21 @@ export default function ContactsPage() {
       <Card>
         <CardHeader>Todos os contactos ({contacts.length})</CardHeader>
         {contacts.length === 0 ? (
-          <EmptyState message="Nenhum contacto ainda. Adiciona o primeiro acima." icon="👥" />
+          <EmptyState message="Nenhum contacto ainda. Adiciona o primeiro acima." icon={<Icon icon={Users} />} />
         ) : (
           <ul className="divide-y">
             {contacts.map((c) => (
               <li key={c.id} className="flex items-center justify-between py-3 text-sm">
                 <div className="min-w-0 flex-1">
-                  <div className="truncate font-medium text-slate-800">{c.name}</div>
-                  <div className="text-xs text-slate-400">
+                  <div className="truncate font-medium text-on-surface">{c.name}</div>
+                  <div className="text-xs text-on-surface-variant">
                     {[c.company, c.role].filter(Boolean).join(" · ") || "—"}
-                    {c.priority !== "standard" && (
-                      <span className={`ml-2 ${c.priority === "critical" ? "text-red-600" : "text-amber-600"}`}>
-                        {c.priority === "critical" ? "crítica" : "alta"}
-                      </span>
+                    <span className={`ml-2 px-1.5 py-0.5 text-xs font-medium ${PRIORITY_CONFIG[c.priority].color}`}>
+                      {PRIORITY_CONFIG[c.priority].label}
+                    </span>
+                    {c.tags.length > 0 && (
+                      <span className="ml-2 text-primary">{c.tags.map((t) => `#${t}`).join(" ")}</span>
                     )}
-                    {c.tags.length > 0 && <span className="ml-2 text-sky-600">#{c.tags.join(" #")}</span>}
                   </div>
                 </div>
                 <Button variant="danger" onClick={() => void handleRemove(c.id)} className="ml-3 shrink-0" aria-label={`Remover contacto ${c.name}`}>

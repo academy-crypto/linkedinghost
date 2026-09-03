@@ -221,7 +221,7 @@ export function computeMaturity(input: MaturityInput): MaturityResult {
   // interação nos últimos 60 dias.
   const highContactActive = input.activeHighPriorityContacts.some(
     (c) =>
-      (c.priority === "high" || c.priority === "critical") &&
+      (c.priority === "high") &&
       c.lastInteractionAt !== null &&
       withinWindowMs(c.lastInteractionAt, nowMs, SIXTY_DAYS_MS),
   );
@@ -267,7 +267,7 @@ export function computeMaturity(input: MaturityInput): MaturityResult {
     hasStoriesUsedRecently: storyUsedRecently,
     highPriorityContactsActive: input.activeHighPriorityContacts.filter(
       (c) =>
-        (c.priority === "high" || c.priority === "critical") &&
+        (c.priority === "high") &&
         c.lastInteractionAt !== null &&
         withinWindowMs(c.lastInteractionAt, nowMs, SIXTY_DAYS_MS),
     ).length,

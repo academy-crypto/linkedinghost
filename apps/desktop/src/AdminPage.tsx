@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
+import { ClipboardList } from "lucide-react";
 import { useAppStore } from "./lib/appState";
 import { Button, Card, CardHeader, EmptyState, LoadingState, PageHeader, StatusBadge } from "./components/ui";
+import Icon from "./components/Icon";
 import { formatKz, PLANS, PAYMENT_METHODS, type BillingRequest, type PaymentStatus } from "@ghost/domain";
 
 /**
- * Painel Admin — validação de pedidos de upgrade (adaptado de sindicate_Linkedin Admin.tsx).
+ * Painel Admin — validação de pedidos de upgrade.
  * Lista os pedidos pending e permite aprovar/rejeitar cada um.
  */
 
@@ -45,16 +47,16 @@ export default function AdminPage() {
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <Card>
-          <CardHeader className="mb-1 text-sm text-slate-500">Pendentes</CardHeader>
-          <p className="text-2xl font-bold text-amber-600">{pending}</p>
+          <CardHeader className="mb-1 text-sm text-on-surface-variant">Pendentes</CardHeader>
+          <p className="font-mono text-2xl font-bold text-primary">{pending}</p>
         </Card>
         <Card>
-          <CardHeader className="mb-1 text-sm text-slate-500">Aprovados</CardHeader>
-          <p className="text-2xl font-bold text-emerald-600">{approved}</p>
+          <CardHeader className="mb-1 text-sm text-on-surface-variant">Aprovados</CardHeader>
+          <p className="font-mono text-2xl font-bold text-secondary">{approved}</p>
         </Card>
         <Card>
-          <CardHeader className="mb-1 text-sm text-slate-500">Total</CardHeader>
-          <p className="text-2xl font-bold text-slate-900">{requests.length}</p>
+          <CardHeader className="mb-1 text-sm text-on-surface-variant">Total</CardHeader>
+          <p className="font-mono text-2xl font-bold text-on-surface">{requests.length}</p>
         </Card>
       </div>
 
@@ -64,7 +66,7 @@ export default function AdminPage() {
             key={s}
             onClick={() => setFilter(s)}
             aria-pressed={filter === s}
-            className={`rounded px-3 py-1.5 text-sm ${filter === s ? "bg-slate-800 text-white" : "text-slate-600 hover:bg-slate-100"}`}
+            className={`px-3 py-1.5 text-sm ${filter === s ? "bg-primary text-primary-foreground" : "text-on-surface-variant hover:bg-surface-container"}`}
           >
             {s === "all" ? "Todos" : s.charAt(0).toUpperCase() + s.slice(1)}
           </button>
@@ -74,16 +76,16 @@ export default function AdminPage() {
       <Card>
         <CardHeader>Pedidos ({visible.length})</CardHeader>
         {visible.length === 0 ? (
-          <EmptyState message="Nenhum pedido neste estado." icon="🗂️" />
+          <EmptyState message="Nenhum pedido neste estado." icon={<Icon icon={ClipboardList} />} />
         ) : (
           <ul className="divide-y">
             {visible.map((r) => (
               <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
                 <div className="min-w-0 flex-1">
-                  <div className="font-medium text-slate-800">
+                  <div className="font-medium text-on-surface">
                     {PLANS[r.plan].label} · {formatKz(r.amountKz)}
                   </div>
-                  <div className="text-xs text-slate-400">
+                  <div className="text-xs text-on-surface-variant">
                     {r.paymentRef} · {PAYMENT_METHODS[r.paymentMethod]} · {r.billingCycle} · {r.workspaceId.slice(0, 8)}
                     {r.notes && <span className="ml-2">“{r.notes}”</span>}
                   </div>
@@ -93,9 +95,9 @@ export default function AdminPage() {
                     status={r.status}
                     label={r.status === "approved" ? "Aprovado" : r.status === "rejected" ? "Rejeitado" : "Pendente"}
                     colorMap={{
-                      pending: "bg-amber-100 text-amber-800",
-                      approved: "bg-emerald-100 text-emerald-800",
-                      rejected: "bg-red-100 text-red-800",
+                      pending: "bg-primary text-primary-foreground",
+                      approved: "bg-secondary text-secondary-foreground",
+                      rejected: "bg-[#3a2f0a] text-[#e4c56a]",
                     }}
                   />
                   {r.status === "pending" && (

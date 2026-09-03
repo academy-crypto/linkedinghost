@@ -1,0 +1,539 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="pt-PT"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>The Architect - Ghost Profile</title>
+<!-- Material Symbols -->
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<!-- Fonts -->
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;700&amp;family=JetBrains+Mono:wght@500&amp;family=Libre+Caslon+Text:wght@400;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<!-- Tailwind Configuration -->
+<script id="tailwind-config">
+      tailwind.config = {
+        darkMode: "class",
+        theme: {
+          extend: {
+            "colors": {
+                    "on-tertiary-fixed": "#211b00",
+                    "on-secondary-container": "#b3bca5",
+                    "primary": "#c6c6ca",
+                    "on-tertiary-container": "#4a3f00",
+                    "on-surface": "#e1e2e8",
+                    "primary-fixed-dim": "#c6c6ca",
+                    "inverse-primary": "#5d5e62",
+                    "surface-container": "#1d2024",
+                    "surface-variant": "#323539",
+                    "on-background": "#e1e2e8",
+                    "on-secondary-fixed": "#171e0f",
+                    "secondary-container": "#444c3a",
+                    "primary-container": "#121417",
+                    "primary-fixed": "#e2e2e6",
+                    "surface-container-highest": "#323539",
+                    "inverse-on-surface": "#2e3135",
+                    "on-primary-fixed-variant": "#45474a",
+                    "on-primary-container": "#7d7e82",
+                    "surface-container-high": "#272a2e",
+                    "on-secondary-fixed-variant": "#414938",
+                    "surface-bright": "#36393e",
+                    "secondary-fixed-dim": "#c1cab3",
+                    "inverse-surface": "#e1e2e8",
+                    "secondary-fixed": "#dde6ce",
+                    "on-surface-variant": "#c6c6ca",
+                    "surface-container-low": "#191c20",
+                    "on-error": "#690005",
+                    "outline": "#8f9094",
+                    "error-container": "#93000a",
+                    "on-primary-fixed": "#1a1c1f",
+                    "on-primary": "#2f3034",
+                    "tertiary-fixed": "#f7e382",
+                    "on-error-container": "#ffdad6",
+                    "surface": "#111417",
+                    "on-tertiary": "#393000",
+                    "error": "#ffb4ab",
+                    "on-tertiary-fixed-variant": "#524700",
+                    "tertiary-fixed-dim": "#dac769",
+                    "surface-tint": "#c6c6ca",
+                    "on-secondary": "#2b3323",
+                    "tertiary": "#dac76a",
+                    "tertiary-container": "#bdac52",
+                    "secondary": "#c1cab3",
+                    "surface-container-lowest": "#0b0e12",
+                    "background": "#111417",
+                    "outline-variant": "#45474a",
+                    "surface-dim": "#111417"
+            },
+            "borderRadius": {
+                    "DEFAULT": "0.25rem",
+                    "lg": "0.5rem",
+                    "xl": "0.75rem",
+                    "full": "9999px"
+            },
+            "spacing": {
+                    "margin-desktop": "64px",
+                    "gutter": "24px",
+                    "sidebar-width": "280px",
+                    "unit": "4px",
+                    "margin-mobile": "16px"
+            },
+            "fontFamily": {
+                    "headline-lg": [
+                            "Libre Caslon Text"
+                    ],
+                    "mono-metrics": [
+                            "JetBrains Mono"
+                    ],
+                    "headline-lg-mobile": [
+                            "Libre Caslon Text"
+                    ],
+                    "label-caps": [
+                            "Hanken Grotesk"
+                    ],
+                    "headline-xl": [
+                            "Libre Caslon Text"
+                    ],
+                    "body-md": [
+                            "Hanken Grotesk"
+                    ]
+            },
+            "fontSize": {
+                    "headline-lg": [
+                            "32px",
+                            {
+                                    "lineHeight": "1.2",
+                                    "fontWeight": "600"
+                            }
+                    ],
+                    "mono-metrics": [
+                            "14px",
+                            {
+                                    "lineHeight": "1",
+                                    "letterSpacing": "0.05em",
+                                    "fontWeight": "500"
+                            }
+                    ],
+                    "headline-lg-mobile": [
+                            "24px",
+                            {
+                                    "lineHeight": "1.2",
+                                    "fontWeight": "600"
+                            }
+                    ],
+                    "label-caps": [
+                            "12px",
+                            {
+                                    "lineHeight": "1",
+                                    "letterSpacing": "0.1em",
+                                    "fontWeight": "700"
+                            }
+                    ],
+                    "headline-xl": [
+                            "48px",
+                            {
+                                    "lineHeight": "1.1",
+                                    "letterSpacing": "-0.02em",
+                                    "fontWeight": "700"
+                            }
+                    ],
+                    "body-md": [
+                            "16px",
+                            {
+                                    "lineHeight": "1.6",
+                                    "fontWeight": "400"
+                            }
+                    ]
+            }
+          }
+        }
+      }
+    </script>
+<style>
+        .material-symbols-outlined {
+          font-variation-settings: 'FILL' 0, 'wght' 300, 'GRAD' 0, 'opsz' 24;
+        }
+        
+        /* Custom scrollbar for webkit */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #111417; 
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #323539; 
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #45474a; 
+        }
+    </style>
+</head>
+<body class="bg-surface text-on-surface antialiased min-h-screen flex flex-col md:flex-row overflow-x-hidden">
+<!-- TopNavBar (Mobile Only) -->
+<nav class="md:hidden flex justify-between items-center h-16 px-margin-mobile w-full bg-surface border-b border-outline-variant z-50 sticky top-0">
+<div class="flex items-center gap-4">
+<span class="material-symbols-outlined text-primary cursor-pointer" id="mobile-menu-btn">menu</span>
+<div class="font-headline-lg-mobile text-headline-lg-mobile text-tertiary-fixed tracking-tight">GHOST PROFILE</div>
+</div>
+<div class="flex items-center gap-4">
+<span class="material-symbols-outlined text-on-surface-variant cursor-pointer active:opacity-80">notifications</span>
+<span class="material-symbols-outlined text-on-surface-variant cursor-pointer active:opacity-80">settings</span>
+<div class="w-8 h-8 rounded-full overflow-hidden border border-outline-variant">
+<img alt="User profile avatar" class="object-cover w-full h-full" data-alt="A small, professional headshot of a person looking confidently at the camera. The lighting is studio-quality, emphasizing clarity and professionalism. The background is a muted, abstract texture in shades of deep graphite, maintaining focus on the subject. The overall aesthetic is polished, high-contrast, and corporate, fitting an authoritative design system." src="https://lh3.googleusercontent.com/aida-public/AB6AXuAtUVn3b_LPZreeLyzAw8O905if8rao9DtknZ0n0U0ftGPcyRaSGDR2HhjghkCJpP6RBHeyzuiCnD0hSY2zCxJluqN6LNR8c46IYEHErRZ6RKbQmFYtlDopvfwcPJSpXA2C_GxHeRbh__rfq4IILpBMb_v3hGodQNPfUoT1a8ZG6kjqQP-iOX-i8rIbe2pwuH9qJPTJX-79QDpTQtTJlBaujZntOLK5fC6SoheoYEpda05VSik_ZoPn"/>
+</div>
+</div>
+</nav>
+<!-- SideNavBar (Desktop & Mobile Slide-out) -->
+<aside class="fixed inset-y-0 left-0 z-40 w-sidebar-width bg-surface-container border-r border-outline-variant transform -translate-x-full md:translate-x-0 transition-transform duration-300 ease-in-out md:static flex flex-col h-full py-6 px-4 shrink-0" id="sidebar">
+<!-- Header -->
+<div class="mb-8 flex flex-col gap-2 px-2">
+<div class="flex items-center gap-3">
+<div class="w-10 h-10 rounded-full border border-tertiary flex items-center justify-center shrink-0">
+<img alt="GHOST PROFILE LOGO" class="object-cover w-full h-full rounded-full" data-alt="A minimalist logo icon representing a shield or a structured geometric form. The design is precise, utilizing fine lines and high contrast against a dark background. It conveys security, architecture, and structural integrity. The styling aligns perfectly with a high-end, brutalist-refined aesthetic." src="https://lh3.googleusercontent.com/aida-public/AB6AXuDTtIiHzg5knAJQF2zYTkKxgX94PjWe_ww2i8nqDEJhPH2cJl5LJL1P-p2WpGbDY1ktn3FAZIb_M98nJtKe-I-eMvMT3XEjBK9KMAQdTMZe8oVZ8s22mecmt3gc_WMTKn9scCJ4CSoUEZ82UsHawA7jzEy_Hf1bDfIIMKddeImCwt3Ow9xHBZ72XIlYV3y6A7keS_O0JGe6n1teGdZc_ONjoUGNidiatyH8DWniwCgSiC-_gTtYVX0r"/>
+</div>
+<div class="font-headline-lg text-headline-lg text-tertiary leading-none uppercase" style="font-size: 20px;">Ghost Profile</div>
+</div>
+<div class="font-mono-metrics text-mono-metrics text-secondary uppercase tracking-widest pl-[52px]">Diretoria de Segurança</div>
+</div>
+<!-- Navigation List -->
+<nav class="flex-1 overflow-y-auto pr-2 pb-8">
+<ul class="flex flex-col gap-1">
+<!-- Visão Geral -->
+<li>
+<a class="flex items-center gap-3 px-3 py-2 rounded-DEFAULT text-on-surface-variant font-label-caps hover:bg-surface-variant hover:text-primary transition-all duration-200 ease-in-out uppercase" href="#">
+<span class="material-symbols-outlined">dashboard</span>
+<span>Visão Geral</span>
+</a>
+</li>
+<!-- Dashboard -->
+<li>
+<a class="flex items-center gap-3 px-3 py-2 rounded-DEFAULT text-on-surface-variant font-label-caps hover:bg-surface-variant hover:text-primary transition-all duration-200 ease-in-out uppercase" href="#">
+<span class="material-symbols-outlined">trending_up</span>
+<span>Dashboard</span>
+</a>
+</li>
+<!-- Progresso -->
+<li>
+<a class="flex items-center gap-3 px-3 py-2 rounded-DEFAULT text-on-surface-variant font-label-caps hover:bg-surface-variant hover:text-primary transition-all duration-200 ease-in-out uppercase" href="#">
+<span class="material-symbols-outlined">calendar_month</span>
+<span>Progresso</span>
+</a>
+</li>
+<!-- Separator -->
+<li class="my-3 border-t border-outline-variant/30"></li>
+<!-- Conteúdo (Expanded Section) -->
+<li>
+<div class="flex flex-col gap-1">
+<div class="flex items-center justify-between px-3 py-2 text-primary font-mono-metrics text-mono-metrics">
+<div class="flex items-center gap-3">
+<span class="material-symbols-outlined">auto_stories</span>
+<span>Conteúdo</span>
+</div>
+<span class="material-symbols-outlined text-sm">expand_more</span>
+</div>
+<ul class="pl-9 flex flex-col gap-1">
+<!-- Calendário Editorial -->
+<li>
+<a class="flex items-center gap-3 px-3 py-2 rounded-DEFAULT text-on-surface-variant font-label-caps hover:bg-surface-variant hover:text-primary transition-all duration-200 ease-in-out uppercase" href="#">
+<span>Calendário Editorial</span>
+</a>
+</li>
+<!-- Banco de Histórias -->
+<li>
+<a class="flex items-center gap-3 px-3 py-2 rounded-DEFAULT text-on-surface-variant font-label-caps hover:bg-surface-variant hover:text-primary transition-all duration-200 ease-in-out uppercase" href="#">
+<span>Banco de Histórias</span>
+</a>
+</li>
+<!-- The Architect (ACTIVE) -->
+<li>
+<a class="flex items-center gap-3 px-3 py-2 text-tertiary-fixed border-l-2 border-tertiary-fixed bg-surface-container-high transition-all duration-200 ease-in-out uppercase font-label-caps tracking-widest" href="#">
+<span>The Architect</span>
+</a>
+</li>
+</ul>
+</div>
+</li>
+<!-- Separator -->
+<li class="my-3 border-t border-outline-variant/30"></li>
+<!-- Concierge -->
+<li>
+<a class="flex items-center gap-3 px-3 py-2 rounded-DEFAULT text-on-surface-variant font-label-caps hover:bg-surface-variant hover:text-primary transition-all duration-200 ease-in-out uppercase" href="#">
+<span class="material-symbols-outlined">support_agent</span>
+<span>Concierge</span>
+</a>
+</li>
+<!-- Rede & Growth -->
+<li>
+<a class="flex items-center gap-3 px-3 py-2 rounded-DEFAULT text-on-surface-variant font-label-caps hover:bg-surface-variant hover:text-primary transition-all duration-200 ease-in-out uppercase" href="#">
+<span class="material-symbols-outlined">hub</span>
+<span>Rede &amp; Growth</span>
+</a>
+</li>
+<!-- Contactos -->
+<li>
+<a class="flex items-center gap-3 px-3 py-2 rounded-DEFAULT text-on-surface-variant font-label-caps hover:bg-surface-variant hover:text-primary transition-all duration-200 ease-in-out uppercase" href="#">
+<span class="material-symbols-outlined">person_search</span>
+<span>Contactos</span>
+</a>
+</li>
+<!-- Leads -->
+<li>
+<a class="flex items-center gap-3 px-3 py-2 rounded-DEFAULT text-on-surface-variant font-label-caps hover:bg-surface-variant hover:text-primary transition-all duration-200 ease-in-out uppercase" href="#">
+<span class="material-symbols-outlined">group_add</span>
+<span>Leads</span>
+</a>
+</li>
+<!-- Separator -->
+<li class="my-3 border-t border-outline-variant/30"></li>
+<!-- Analytics -->
+<li>
+<a class="flex items-center gap-3 px-3 py-2 rounded-DEFAULT text-on-surface-variant font-label-caps hover:bg-surface-variant hover:text-primary transition-all duration-200 ease-in-out uppercase" href="#">
+<span class="material-symbols-outlined">query_stats</span>
+<span>Analytics</span>
+</a>
+</li>
+<!-- Conta -->
+<li>
+<a class="flex items-center gap-3 px-3 py-2 rounded-DEFAULT text-on-surface-variant font-label-caps hover:bg-surface-variant hover:text-primary transition-all duration-200 ease-in-out uppercase" href="#">
+<span class="material-symbols-outlined">account_circle</span>
+<span>Conta</span>
+</a>
+</li>
+<!-- Media -->
+<li>
+<a class="flex items-center gap-3 px-3 py-2 rounded-DEFAULT text-on-surface-variant font-label-caps hover:bg-surface-variant hover:text-primary transition-all duration-200 ease-in-out uppercase" href="#">
+<span class="material-symbols-outlined">perm_media</span>
+<span>Media</span>
+</a>
+</li>
+<!-- Billing & Upgrade -->
+<li>
+<a class="flex items-center gap-3 px-3 py-2 rounded-DEFAULT text-on-surface-variant font-label-caps hover:bg-surface-variant hover:text-primary transition-all duration-200 ease-in-out uppercase" href="#">
+<span class="material-symbols-outlined">payments</span>
+<span>Billing &amp; Upgrade</span>
+</a>
+</li>
+<!-- Definições -->
+<li>
+<a class="flex items-center gap-3 px-3 py-2 rounded-DEFAULT text-on-surface-variant font-label-caps hover:bg-surface-variant hover:text-primary transition-all duration-200 ease-in-out uppercase" href="#">
+<span class="material-symbols-outlined">settings</span>
+<span>Definições</span>
+</a>
+</li>
+<!-- Admin -->
+<li>
+<a class="flex items-center gap-3 px-3 py-2 rounded-DEFAULT text-on-surface-variant font-label-caps hover:bg-surface-variant hover:text-primary transition-all duration-200 ease-in-out uppercase" href="#">
+<span class="material-symbols-outlined">admin_panel_settings</span>
+<span>Admin</span>
+</a>
+</li>
+</ul>
+</nav>
+<!-- CTA Footer -->
+<div class="pt-4 border-t border-outline-variant mt-auto">
+<button class="w-full py-3 bg-tertiary text-on-tertiary-fixed font-mono-metrics text-mono-metrics uppercase tracking-wider hover:bg-tertiary-fixed-dim transition-colors flex items-center justify-center gap-2">
+<span class="material-symbols-outlined text-[18px]">upgrade</span>
+                Upgrade Plan
+            </button>
+</div>
+</aside>
+<!-- Overlay for mobile sidebar -->
+<div class="fixed inset-0 bg-black/50 z-30 hidden md:hidden transition-opacity opacity-0 backdrop-blur-sm" id="sidebar-overlay"></div>
+<!-- Main Canvas -->
+<main class="flex-1 flex flex-col relative w-full">
+<!-- TopAppBar (Desktop) -->
+<header class="hidden md:flex justify-between items-center h-16 px-margin-desktop w-full border-b border-outline-variant bg-surface sticky top-0 z-30">
+<div class="flex items-center gap-4">
+<h1 class="font-headline-lg text-headline-lg text-tertiary-fixed tracking-tight">The Architect</h1>
+</div>
+<div class="flex items-center gap-6">
+<!-- Search -->
+<div class="relative group">
+<span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant group-focus-within:text-tertiary text-[20px]">search</span>
+<input class="bg-surface-container border-b border-outline-variant focus:border-tertiary py-2 pl-10 pr-4 text-primary font-mono-metrics text-mono-metrics placeholder:text-on-surface-variant focus:outline-none transition-colors w-64" placeholder="Pesquisar..." type="text"/>
+</div>
+<div class="flex items-center gap-4 border-l border-outline-variant pl-6">
+<button class="text-on-surface-variant hover:text-primary transition-colors">
+<span class="material-symbols-outlined">notifications</span>
+</button>
+<button class="text-on-surface-variant hover:text-primary transition-colors">
+<span class="material-symbols-outlined">settings</span>
+</button>
+<div class="w-8 h-8 rounded-full overflow-hidden border border-outline-variant cursor-pointer">
+<img alt="User profile avatar" class="object-cover w-full h-full" data-alt="A small, professional headshot of a person looking confidently at the camera. The lighting is studio-quality, emphasizing clarity and professionalism. The background is a muted, abstract texture in shades of deep graphite, maintaining focus on the subject. The overall aesthetic is polished, high-contrast, and corporate, fitting an authoritative design system." src="https://lh3.googleusercontent.com/aida-public/AB6AXuD_Pxxb7C-UTnFm1SAvkv7JPrRhI3g9-nsHXs_HU_Q44HRimOwoMyT6obbjzw2fAtpjgD1Ucw0OzfGVBNKkGd_1b_PeU1Wno2tLHq3MX9fmDIJQrEDcuknFGu6Rd9TKGJnsGAnxgc-MuriRWsFm5u5ec9Uajrpl8jxzU0UQgnEeAheYpNEvN4hf4gpLZnV_tuKi1F2R-4R_GI2dPq8tTMnKEp1pkQMnTl0p1ITlmsOfmeHna7kE6Av2"/>
+</div>
+</div>
+</div>
+</header>
+<!-- Content Area -->
+<div class="flex-1 p-margin-mobile md:p-margin-desktop overflow-y-auto">
+<!-- Intro / Header Section -->
+<div class="mb-12 max-w-4xl">
+<p class="font-mono-metrics text-mono-metrics text-secondary uppercase tracking-widest mb-4">Motor de Geração de Copy</p>
+<h2 class="font-headline-xl text-headline-xl text-on-surface mb-6">Sintetize narrativas com precisão algorítmica.</h2>
+<p class="font-body-md text-body-md text-on-surface-variant max-w-2xl leading-relaxed">
+                    Utilize os geradores estruturados abaixo para instanciar blocos de conteúdo fundamentais. O motor <i>The Architect</i> garante aderência ao tom e rigor estratégico.
+                </p>
+</div>
+<!-- Generators Layout (Bento/Asymmetric) -->
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-6 auto-rows-min">
+<!-- Generator 1: Headline -->
+<div class="bg-surface-container border border-outline-variant flex flex-col relative overflow-hidden group hover:border-outline transition-colors">
+<!-- Anchor Border -->
+<div class="absolute left-0 top-0 bottom-0 w-[3px] bg-tertiary"></div>
+<div class="p-6 flex-1 flex flex-col">
+<div class="flex justify-between items-start mb-6">
+<h3 class="font-headline-lg text-headline-lg text-primary">Headline</h3>
+<span class="font-mono-metrics text-[10px] text-secondary border border-secondary px-2 py-1 uppercase tracking-wider flex items-center gap-1">
+<span class="material-symbols-outlined text-[12px]">psychology</span> IA-Powered
+                            </span>
+</div>
+<div class="space-y-4 mb-6 flex-1">
+<div>
+<label class="block font-mono-metrics text-mono-metrics text-on-surface-variant mb-2">Nicho</label>
+<input class="w-full bg-surface border-b border-outline-variant py-2 text-primary font-body-md focus:border-tertiary focus:outline-none transition-colors" type="text" value="Cibersegurança Empresarial"/>
+</div>
+<div>
+<label class="block font-mono-metrics text-mono-metrics text-on-surface-variant mb-2">Resultado Esperado</label>
+<input class="w-full bg-surface border-b border-outline-variant py-2 text-primary font-body-md focus:border-tertiary focus:outline-none transition-colors" type="text" value="Mitigação de Risco Zero-Day"/>
+</div>
+</div>
+<button class="w-full py-3 border border-outline-variant text-primary font-mono-metrics text-mono-metrics uppercase tracking-wider hover:bg-surface hover:text-tertiary transition-colors flex justify-center items-center gap-2">
+<span class="material-symbols-outlined text-[18px]">bolt</span>
+                            Gerar
+                        </button>
+<!-- Outputs (Mocked) -->
+<div class="mt-6 border-t border-outline-variant pt-4 space-y-3">
+<div class="flex items-start justify-between gap-2 group/item">
+<p class="font-body-md text-body-md text-on-surface leading-snug">"O protocolo absoluto para mitigar ameaças Zero-Day antes do impacto."</p>
+<button class="text-on-surface-variant hover:text-tertiary opacity-0 group-hover/item:opacity-100 transition-all">
+<span class="material-symbols-outlined text-[18px]">content_copy</span>
+</button>
+</div>
+<div class="flex items-start justify-between gap-2 group/item">
+<p class="font-body-md text-body-md text-on-surface leading-snug">"Arquitetura invisível: como redefinimos a segurança empresarial moderna."</p>
+<button class="text-on-surface-variant hover:text-tertiary opacity-0 group-hover/item:opacity-100 transition-all">
+<span class="material-symbols-outlined text-[18px]">content_copy</span>
+</button>
+</div>
+<div class="flex items-start justify-between gap-2 group/item">
+<p class="font-body-md text-body-md text-on-surface leading-snug">"Além do firewall: a engenharia por trás do risco zero."</p>
+<button class="text-on-surface-variant hover:text-tertiary opacity-0 group-hover/item:opacity-100 transition-all">
+<span class="material-symbols-outlined text-[18px]">content_copy</span>
+</button>
+</div>
+</div>
+</div>
+</div>
+<!-- Generator 2: About -->
+<div class="bg-surface-container border border-outline-variant flex flex-col relative overflow-hidden group hover:border-outline transition-colors lg:-mt-8">
+<!-- Anchor Border -->
+<div class="absolute left-0 top-0 bottom-0 w-[3px] bg-secondary-container"></div>
+<div class="p-6 flex-1 flex flex-col">
+<div class="flex justify-between items-start mb-6">
+<h3 class="font-headline-lg text-headline-lg text-primary">About Section</h3>
+<span class="font-mono-metrics text-[10px] text-secondary border border-secondary px-2 py-1 uppercase tracking-wider flex items-center gap-1">
+<span class="material-symbols-outlined text-[12px]">psychology</span> IA-Powered
+                            </span>
+</div>
+<div class="space-y-4 mb-6 flex-1">
+<div>
+<label class="block font-mono-metrics text-mono-metrics text-on-surface-variant mb-2">O Problema (Status Quo)</label>
+<textarea class="w-full bg-surface border border-outline-variant py-2 px-3 text-primary font-body-md focus:border-tertiary focus:outline-none transition-colors resize-none" rows="3">Vulnerabilidades sistemáticas em infraestruturas legadas causam quebras de SLA.</textarea>
+</div>
+<div>
+<label class="block font-mono-metrics text-mono-metrics text-on-surface-variant mb-2">A Solução (Nosso Protocolo)</label>
+<textarea class="w-full bg-surface border border-outline-variant py-2 px-3 text-primary font-body-md focus:border-tertiary focus:outline-none transition-colors resize-none" rows="3">Auditoria heurística contínua e deploy de contramedidas automatizadas.</textarea>
+</div>
+</div>
+<button class="w-full py-3 bg-tertiary text-on-tertiary-fixed font-mono-metrics text-mono-metrics uppercase tracking-wider hover:bg-tertiary-fixed-dim transition-colors flex justify-center items-center gap-2">
+<span class="material-symbols-outlined text-[18px]">architecture</span>
+                            Estruturar Narrativa
+                        </button>
+</div>
+</div>
+<!-- Generator 3: Hashtags -->
+<div class="bg-surface-container border border-outline-variant flex flex-col relative overflow-hidden group hover:border-outline transition-colors lg:mt-12">
+<!-- Anchor Border -->
+<div class="absolute left-0 top-0 bottom-0 w-[3px] bg-surface-variant"></div>
+<div class="p-6 flex-1 flex flex-col">
+<div class="flex justify-between items-start mb-6">
+<h3 class="font-headline-lg text-headline-lg text-primary">Taxonomia</h3>
+<span class="font-mono-metrics text-[10px] text-secondary border border-secondary px-2 py-1 uppercase tracking-wider flex items-center gap-1">
+<span class="material-symbols-outlined text-[12px]">psychology</span> IA-Powered
+                            </span>
+</div>
+<div class="space-y-4 mb-6 flex-1">
+<div>
+<label class="block font-mono-metrics text-mono-metrics text-on-surface-variant mb-2">Tema Macro</label>
+<input class="w-full bg-surface border-b border-outline-variant py-2 text-primary font-body-md focus:border-tertiary focus:outline-none transition-colors" type="text" value="Infraestrutura Crítica"/>
+</div>
+<div>
+<label class="block font-mono-metrics text-mono-metrics text-on-surface-variant mb-2">Foco Específico</label>
+<input class="w-full bg-surface border-b border-outline-variant py-2 text-primary font-body-md focus:border-tertiary focus:outline-none transition-colors" type="text" value="Zero Trust Architecture"/>
+</div>
+</div>
+<button class="w-full py-3 border border-outline-variant text-primary font-mono-metrics text-mono-metrics uppercase tracking-wider hover:bg-surface hover:text-tertiary transition-colors flex justify-center items-center gap-2 mb-6">
+<span class="material-symbols-outlined text-[18px]">tag</span>
+                            Extrair Tags
+                        </button>
+<!-- Outputs -->
+<div class="flex flex-wrap gap-2">
+<span class="px-2 py-1 bg-surface border border-outline-variant font-mono-metrics text-[12px] text-on-surface-variant hover:text-tertiary cursor-pointer transition-colors">#ZeroTrust</span>
+<span class="px-2 py-1 bg-surface border border-outline-variant font-mono-metrics text-[12px] text-on-surface-variant hover:text-tertiary cursor-pointer transition-colors">#InfoSec</span>
+<span class="px-2 py-1 bg-surface border border-outline-variant font-mono-metrics text-[12px] text-on-surface-variant hover:text-tertiary cursor-pointer transition-colors">#CriticalInfra</span>
+<span class="px-2 py-1 bg-surface border border-outline-variant font-mono-metrics text-[12px] text-on-surface-variant hover:text-tertiary cursor-pointer transition-colors">#CyberResilience</span>
+<span class="px-2 py-1 bg-surface border border-outline-variant font-mono-metrics text-[12px] text-on-surface-variant hover:text-tertiary cursor-pointer transition-colors">#TechLeadership</span>
+</div>
+<div class="mt-4 flex justify-end">
+<button class="text-tertiary hover:text-tertiary-fixed-dim transition-colors flex items-center gap-1 font-mono-metrics text-[12px] uppercase tracking-wider">
+<span class="material-symbols-outlined text-[14px]">content_copy</span> Copiar Bloco
+                            </button>
+</div>
+</div>
+</div>
+</div>
+<!-- Decorative bottom spacing -->
+<div class="h-24"></div>
+</div>
+<!-- Footer -->
+<footer class="flex justify-between items-center py-4 px-margin-desktop w-full border-t border-outline-variant bg-surface-container-low mt-auto shrink-0">
+<div class="font-mono-metrics text-mono-metrics text-on-surface-variant">
+                © 2024 Ghost Profile. Infraestrutura de Segurança Crítica.
+            </div>
+<div class="flex items-center gap-6">
+<a class="font-mono-metrics text-mono-metrics text-on-surface-variant hover:text-tertiary transition-colors opacity-90 hover:opacity-100" href="#">Privacidade</a>
+<a class="font-mono-metrics text-mono-metrics text-on-surface-variant hover:text-tertiary transition-colors opacity-90 hover:opacity-100" href="#">Segurança</a>
+<a class="font-mono-metrics text-mono-metrics text-on-surface-variant hover:text-tertiary transition-colors opacity-90 hover:opacity-100" href="#">Termos</a>
+<a class="font-mono-metrics text-mono-metrics text-on-surface-variant hover:text-tertiary transition-colors opacity-90 hover:opacity-100" href="#">SLA</a>
+</div>
+</footer>
+</main>
+<script>
+        // Simple mobile menu toggle
+        const menuBtn = document.getElementById('mobile-menu-btn');
+        const sidebar = document.getElementById('sidebar');
+        const overlay = document.getElementById('sidebar-overlay');
+
+        function toggleMenu() {
+            const isClosed = sidebar.classList.contains('-translate-x-full');
+            if (isClosed) {
+                sidebar.classList.remove('-translate-x-full');
+                overlay.classList.remove('hidden');
+                setTimeout(() => overlay.classList.remove('opacity-0'), 10);
+            } else {
+                sidebar.classList.add('-translate-x-full');
+                overlay.classList.add('opacity-0');
+                setTimeout(() => overlay.classList.add('hidden'), 300);
+            }
+        }
+
+        menuBtn.addEventListener('click', toggleMenu);
+        overlay.addEventListener('click', toggleMenu);
+    </script>
+</body></html>
