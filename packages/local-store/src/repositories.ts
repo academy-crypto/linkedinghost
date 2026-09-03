@@ -530,12 +530,14 @@ export class ContactRepository {
       | "connectionPhase"
       | "lastDMAt"
       | "commentActivityStartedAt"
+      | "linkedinSsiRelevance"
     > & {
       priority?: Contact["priority"];
       tier?: Contact["tier"];
       connectionPhase?: Contact["connectionPhase"];
       lastDMAt?: Contact["lastDMAt"];
       commentActivityStartedAt?: Contact["commentActivityStartedAt"];
+      linkedinSsiRelevance?: Contact["linkedinSsiRelevance"];
     },
   ): Promise<Contact> {
     const now = new Date().toISOString();
@@ -551,8 +553,8 @@ export class ContactRepository {
     };
     this.db
       .prepare(
-        `INSERT INTO contacts (id, workspace_id, name, company, role, linkedin_url, email, tags_json, priority, tier, connection_phase, last_dm_at, comment_activity_started_at, notes, last_interaction_at, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO contacts (id, workspace_id, name, company, role, linkedin_url, email, tags_json, priority, tier, connection_phase, last_dm_at, comment_activity_started_at, linkedin_ssi_relevance, notes, last_interaction_at, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET
            name = excluded.name,
            company = excluded.company,
@@ -565,6 +567,7 @@ export class ContactRepository {
            connection_phase = excluded.connection_phase,
            last_dm_at = excluded.last_dm_at,
            comment_activity_started_at = excluded.comment_activity_started_at,
+           linkedin_ssi_relevance = excluded.linkedin_ssi_relevance,
            notes = excluded.notes,
            last_interaction_at = excluded.last_interaction_at,
            updated_at = excluded.updated_at`,
@@ -583,6 +586,7 @@ export class ContactRepository {
         full.connectionPhase,
         full.lastDMAt,
         full.commentActivityStartedAt,
+        full.linkedinSsiRelevance ?? null,
         full.notes ? await enc(this.key, full.notes) : null,
         full.lastInteractionAt,
         full.createdAt,
@@ -613,6 +617,10 @@ export class ContactRepository {
         commentActivityStartedAt: r["comment_activity_started_at"]
           ? rowGet(r, "comment_activity_started_at")
           : null,
+        linkedinSsiRelevance:
+          r["linkedin_ssi_relevance"] !== null && r["linkedin_ssi_relevance"] !== undefined
+            ? Number(r["linkedin_ssi_relevance"])
+            : undefined,
         notes: r["notes"] ? await dec(this.key, rowGet(r, "notes")) : undefined,
         lastInteractionAt: r["last_interaction_at"] ? rowGet(r, "last_interaction_at") : null,
         createdAt: rowGet(r, "created_at"),

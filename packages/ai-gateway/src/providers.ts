@@ -95,6 +95,10 @@ export type ProviderFactory = (operation: AiOperation) => AiProvider;
 
 /** Lê o ambiente de forma segura no browser (onde `process` não existe). */
 function readEnv(): Record<string, string | undefined> {
+  // Browser: nunca expor chaves de integração ao bundle (PLR §4). O Vite
+  // injeta `process.env` apenas com prefixo VITE_ quando há polyfill; mesmo
+  // assim, uma chave real nunca deve chegar a este ramo no cliente.
+  if (typeof window !== "undefined") return {};
   if (typeof process !== "undefined" && typeof process.env === "object" && process.env !== null) {
     return process.env as Record<string, string | undefined>;
   }

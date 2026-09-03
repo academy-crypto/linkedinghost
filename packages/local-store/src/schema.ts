@@ -8,7 +8,7 @@
  * schema via rusqlite (mesmo DDL) quando houver Rust na build.
  */
 
-export const SCHEMA_VERSION = 10;
+export const SCHEMA_VERSION = 11;
 
 export const SCHEMA_DDL = `
 CREATE TABLE IF NOT EXISTS meta (
@@ -139,6 +139,9 @@ CREATE TABLE IF NOT EXISTS contacts (
   connection_phase TEXT NOT NULL DEFAULT 'observing',
   last_dm_at TEXT,
   comment_activity_started_at TEXT,
+  -- R14 — relevância no SSI (Social Selling Index) do LinkedIn, 0-100.
+  linkedin_ssi_relevance INTEGER
+    CHECK (linkedin_ssi_relevance IS NULL OR (linkedin_ssi_relevance BETWEEN 0 AND 100)),
   notes TEXT,                       -- [cifrada]
   last_interaction_at TEXT,
   created_at TEXT NOT NULL,
@@ -295,11 +298,17 @@ const CALENDAR_V9_MIGRATIONS: string[] = [
 /** V10 — media_items (nova tabela); as bases novas já a têm no DDL. */
 const MEDIA_V10_MIGRATIONS: string[] = [];
 
+/** V11 — R14: relevância SSI do contacto (0-100). */
+const CONTACT_V11_MIGRATIONS: string[] = [
+  `ALTER TABLE contacts ADD COLUMN linkedin_ssi_relevance INTEGER CHECK (linkedin_ssi_relevance IS NULL OR (linkedin_ssi_relevance BETWEEN 0 AND 100))`,
+];
+
 const INCREMENTAL_MIGRATIONS: string[] = [
   ...CONTACT_V5_MIGRATIONS,
   ...POST_ENGAGEMENT_V6_MIGRATIONS,
   ...CALENDAR_V9_MIGRATIONS,
   ...MEDIA_V10_MIGRATIONS,
+  ...CONTACT_V11_MIGRATIONS,
 ];
 
 /** Aplica o schema e regista a versão. Chamado na abertura da base de dados. */
