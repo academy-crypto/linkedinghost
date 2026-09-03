@@ -123,9 +123,18 @@ jobs:
       - name: Aplicar migrations e arrancar serviços locais
         run: supabase start
 
-      - name: Instalar supabase-test-helpers
+      - name: Instalar supabase-test-helpers e preparar ambiente de testes
         run: |
-          curl -sL https://raw.githubusercontent.com/usebasejump/supabase-test-helpers/main/supabase_test_helpers--0.0.6.sql | sed '/\\quit/d' | psql "postgresql://postgres:postgres@localhost:54322/postgres"
+          DB="postgresql://postgres:postgres@localhost:54322/postgres"
+          # 1. Ativar pgtap (necessário para que is() exista durante a instalação dos helpers)
+          psql "$DB" -c "CREATE EXTENSION IF NOT EXISTS pgtap;"
+          # 2. Instalar os helpers (agora is() já existe)
+          curl -sL https://raw.githubusercontent.com/usebasejump/supabase-test-helpers/main/supabase_test_helpers--0.0.6.sql \
+            | sed '/\\\\quit/d' \
+            | psql "$DB"
+          # 3. Conceder acesso ao schema public a anon e authenticated (necessário para testes RLS)
+          psql "$DB" -c "GRANT USAGE ON SCHEMA public TO anon, authenticated;"
+          psql "$DB" -c "GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO authenticated;"
 
       - name: Correr testes de base de dados (pgTAP)
         run: supabase test db
