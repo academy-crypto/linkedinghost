@@ -13,6 +13,25 @@ select plan(30);
 truncate auth.users cascade;
 truncate public.workspaces cascade;
 
+-- Função auxiliar para teste 5 (RF-03): tentar passar para ready em draft sem gate deve falhar.
+create or replace function public.try_draft_ready(ws_id uuid)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  update public.content_items
+  set status = 'ready'
+  where workspace_id = ws_id;
+  return true;
+exception
+  when others then
+    return false;
+end;
+$$;
+grant execute on function public.try_draft_ready(uuid) to anon, authenticated, service_role;
+
 -- ------------------------------------------------------------
 -- Setup: alice e bob em workspaces separadas.
 -- ------------------------------------------------------------
@@ -93,24 +112,6 @@ select is(
   1,
   'trigger content_gate_guard existe'
 );
-
--- Função auxiliar: tentar passar para ready em draft sem gate deve falhar.
-create or replace function public.try_draft_ready(ws_id uuid)
-returns boolean
-language plpgsql
-security definer
-set search_path = public
-as $$
-begin
-  update public.content_items
-  set status = 'ready'
-  where workspace_id = ws_id;
-  return true;
-exception
-  when others then
-    return false;
-end;
-$$;
 
 select tests.authenticate_as('alice@example.com');
 -- Insere conteúdo em draft (permitido).

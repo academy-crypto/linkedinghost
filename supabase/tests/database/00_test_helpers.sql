@@ -394,3 +394,7 @@ BEGIN
     PERFORM set_config('search_path', current_setting('tests.original_search_path'), true);
 END
 $$ LANGUAGE plpgsql;
+
+select plan(1);
+select ok(true, 'supabase-test-helpers instalados com sucesso');
+select * from finish();
