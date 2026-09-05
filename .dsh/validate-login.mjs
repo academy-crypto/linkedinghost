@@ -1,20 +1,36 @@
-// Validacao temporaria do fluxo de login Supabase (nao commitado).
-// Lê a anon key do .env e faz signIn com as credenciais de teste.
+// Validacao do fluxo de login Supabase (script de desenvolvimento).
+// Lê URL, anon key e credenciais do .env local — NUNCA hardcoded (SECURITY.md / governance.md §3).
 import { readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const envRaw = readFileSync(join(root, ".env"), "utf8");
-const m = envRaw.match(/VITE_SUPABASE_ANON_KEY\s*=\s*["']?([^"'\r\n]+)/);
-if (!m) {
+let envRaw = "";
+try { envRaw = readFileSync(join(root, ".env"), "utf8"); } catch { /* .env opcional */ }
+function env(name) {
+  const prefix = name + "=";
+  for (const line of envRaw.split(/\r?\n/)) {
+    const t = line.trim();
+    if (t.startsWith(prefix)) return t.slice(prefix.length).trim().replace(/^["']|["']$/g, "");
+  }
+  return (process.env[name] ?? "").trim();
+}
+
+const anonKey = env("VITE_SUPABASE_ANON_KEY");
+const supabaseUrl = env("VITE_SUPABASE_URL");
+const email = env("TEST_EMAIL");
+const password = env("TEST_PASSWORD");
+if (!anonKey) {
   console.log("RESULT: anon key nao encontrada no .env");
   process.exit(2);
 }
-const anonKey = m[1].trim();
-const url = "https://grpxjyubijnueirmoinp.supabase.co/auth/v1/token?grant_type=password";
+if (!supabaseUrl || !email || !password) {
+  console.log("MISSING_ENV: define VITE_SUPABASE_URL, TEST_EMAIL, TEST_PASSWORD no .env");
+  process.exit(2);
+}
+const url = `${supabaseUrl}/auth/v1/token?grant_type=password`;
 
-const body = JSON.stringify({ email: "teste.e2e@example.com", password: "Teste123!" });
+const body = JSON.stringify({ email, password });
 
 try {
   const resp = await fetch(url, {
