@@ -47,6 +47,8 @@ Thumbs.db
 
 # Sessão/extract e backups locais (o .7z contém os segredos acima)
 .dsh-session-extract/
+# Detritos de tooling do agente (skills + scripts one-off) — não pertencem ao produto (SEC-03)
+.dsh/
 session-restore/
 dsh-session-session-*.zip
 ghost-profile-linkedin_v1.7z
