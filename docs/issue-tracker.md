@@ -58,13 +58,28 @@ server-side para LinkedIn/Resend; design system GHOST.
 
 ---
 
+### Ciclo 2026-09-05-1324 — SEC-02
+- **Problema:** `notifications.ts` guardava a chave Resend em memória do renderer e fazia `fetch` direto a `api.resend.com` — viola a fronteira server-side (PLR §4 / SECURITY.md / governance.md §3).
+- **Causa confirmada:** `apps/desktop/src/lib/notifications.ts:20-29` (`_resendKey`/`setResendApiKey`/`getResendApiKey`) e `:59-71` (`fetch` a `api.resend.com` com `Bearer ${_resendKey}`). `setResendApiKey` só era chamado em testes (report: "sempre consola"); `to: []` hardcoded → nunca enviaria.
+- **Ficheiros alterados:** `supabase/functions/notify/index.ts` (novo), `apps/desktop/src/lib/notifications.ts`, `apps/desktop/src/App.tsx` (1 linha), `apps/desktop/src/lib/notifications.test.ts`.
+- **Alteração realizada:** nova Edge Function `notify` (padrão `ai-gateway`): valida JWT via `auth.getUser`, destinatário = email da sessão autenticada (cliente não escolhe destino), chave `RESEND_API_KEY` só via `Deno.env`/Vault (`get_vault_secret`), erros do provedor genéricos ao cliente. Renderer: removidos chave+setters; `sendNotification(event, accessToken?)` chama `/functions/v1/notify` com o JWT; sem env/token → modo demo (console). `App.tsx` passa `user?.accessToken`.
+- **Commit:** `f26ba35 fix(SEC-02): mover envio Resend para Edge Function server-side (sem chave no renderer)` (só este ID).
+- **Testes adicionados/atualizados:** `notifications.test.ts` reescrito (8 casos): demo sem rede; sem env; falha→warn; com sessão chama `/functions/v1/notify` (URL/headers/body); **guarda "nunca contacta api.resend.com"**; erro não-OK→none; `notifyPublishCycle`; **guarda estático** lendo o fonte e afirmando ausência de `api.resend.com`/`RESEND_API_KEY`/`_resendKey`/setters.
+- **Comandos executados:** `pnpm typecheck` (0), `pnpm lint` (0, 9 warnings pré-existentes, 0 novos), `pnpm test` (0, **410/410** — desktop 102→104). `grep` confirma `setResendApiKey`/`getResendApiKey`/`api.resend.com` fora do renderer.
+- **Resultado:** nenhuma chave Resend no renderer/bundle; envio passa por fronteira server-side autenticada. Bónus: `to` derivado da sessão resolve o stub `to: []`.
+- **Riscos/regressões avaliados:** diff revisto — só os 4 ficheiros; `channel` `"resend"`→`"email"` (consumidores: só o teste, atualizado); CLEAN-03 (duplicação `notifyPublishCycle`) NÃO tocada (ID separado). Suite verde.
+- **Bloqueios / limitações:** `deno` não está instalado → a Edge Function não foi `deno check`'d nem coberta pelo typecheck do workspace (igual a `ai-gateway`/`linkedin-oauth-callback`); validada por revisão + contrato no cliente. Deploy (`supabase functions deploy notify --no-verify-jwt`) e secret `RESEND_API_KEY` no Vault = **ação humana**, não executada.
+- **Próximo passo:** `SEC-03` (detritos `.dsh` e scripts one-off) — P0 seguinte.
+
+---
+
 ## Tabela de estado
 
 | ID | Problema | Prioridade | Estado |
 |---|---|---:|---|
 | ENV-01 | `node_modules` corrompido / EPERM | P0 | **resolvido** (install/typecheck/lint/test reais; E2E pendente) |
 | SEC-01 | Credenciais e URLs sensíveis commitadas | P0 | **resolvido** (working tree; histórico remoto exige rotação+purge humanos) |
-| SEC-02 | Resend no renderer | P0 | aberto |
+| SEC-02 | Resend no renderer | P0 | **resolvido** (Edge Function `notify`; deploy+Vault pendentes humanos) |
 | SEC-03 | Detritos `.dsh` e scripts one-off | P0 | aberto |
 | PUB-01 | Token LinkedIn não chega à publicação | P0 | aberto |
 | SYNC-01 | `createWorkspace` sem outbox | P1 | aberto |
