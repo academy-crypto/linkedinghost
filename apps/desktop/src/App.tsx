@@ -127,7 +127,7 @@ function AppShell() {
         const cycle = await runPublishCycle(store, workspace.id, publishToLinkedIn, new Date().toISOString());
         // Notificações (email/console) por cada publicação ou falha do ciclo.
         for (const event of cycle.events) {
-          void sendNotification(event);
+          void sendNotification(event, user?.accessToken);
         }
       } catch {
         // Nunca derruba a app por causa do ciclo.
