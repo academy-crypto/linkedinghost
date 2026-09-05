@@ -88,6 +88,21 @@ server-side para LinkedIn/Resend; design system GHOST.
 
 ---
 
+### Ciclo 2026-09-05-1324 — PUB-01 (diagnóstico; **bloqueado** para revisão humana)
+- **Problema:** a publicação LinkedIn nunca recebe o token — o agendamento falha "sem token" para sempre; o claim "LinkedIn publish real" de `e95ae72` é falso end-to-end.
+- **Causa confirmada (lida no código):**
+  - OAuth callback (`supabase/functions/linkedin-oauth-callback/index.ts`) guarda o token **cifrado no Vault** (`vault_create_secret`, nome `linkedin_token_${workspace_id}`) e só grava `token_ref` em `integration_connections`. Correto/seguro.
+  - `App.tsx:127` chama `runPublishCycle(store, workspace.id, publishToLinkedIn, now)` **sem token/authorUrn** → `publishToLinkedIn` recebe `token=undefined` → modo demo (`success:true, demo:true`) → `scheduler.ts:111-113` marca **falha** "sem token". Todo o agendamento falha.
+  - `DashboardPage.tsx:155` publicação manual: `token={undefined} // VIA OAuth server-side (futuro)` — o caminho server-side nunca foi construído.
+  - `OnboardingPage.tsx:114` escreve `tokenRef: appState.user.linkedinId` — **placeholder** (member id, não Vault ref). Além de fingir conexão, **corrompe o guard CSRF/replay** do callback (`index.ts:67` rejeita se `token_ref` já preenchido).
+  - `packages/linkedin/src/oauth.ts` tem `exchangeCodeForToken` mas **sem refresh**; `token_expires_at` é guardado mas nunca renovado.
+- **Ficheiros alterados / Commit:** nenhum — não implementado (aguarda decisão).
+- **Correção proposta (a aprovar):** nova Edge Function `linkedin-publish` (padrão `ai-gateway`/`notify`): valida JWT → `is_workspace_member` → lê `token_ref` → obtém token do Vault → `createPost` server-side → devolve `{success,id}`; token nunca no renderer. `publishToLinkedIn` passa a cliente fino dessa função (como `aiBridge`); scheduler/App/DashboardPage usam o caminho server-side. Remover o `tokenRef` placeholder do Onboarding. Definir estratégia de refresh/expiração.
+- **Bloqueio (por que paro):** (1) **alteração de arquitetura server-side** — gatilho explícito de revisão humana; (2) **impossível provar o fluxo completo** OAuth→token→publicação sem credenciais LinkedIn reais + conta ligada + publicar de facto (ação externa, proibida sem aprovação); (3) decisões de design (origem da chamada, refresh, expiração) cabem ao responsável.
+- **Próximo passo:** direção humana para PUB-01. Entretanto P1 (SYNC-01/02, SSI-01, E2E-01, UI-01/02/03) pode avançar sem tocar a arquitetura LinkedIn.
+
+---
+
 ## Tabela de estado
 
 | ID | Problema | Prioridade | Estado |
@@ -96,7 +111,7 @@ server-side para LinkedIn/Resend; design system GHOST.
 | SEC-01 | Credenciais e URLs sensíveis commitadas | P0 | **resolvido** (working tree; histórico remoto exige rotação+purge humanos) |
 | SEC-02 | Resend no renderer | P0 | **resolvido** (Edge Function `notify`; deploy+Vault pendentes humanos) |
 | SEC-03 | Detritos `.dsh` e scripts one-off | P0 | **resolvido** (desindexado + gitignore; working tree preservado) |
-| PUB-01 | Token LinkedIn não chega à publicação | P0 | aberto |
+| PUB-01 | Token LinkedIn não chega à publicação | P0 | **bloqueado** (arquitetura server-side + creds reais → revisão humana) |
 | SYNC-01 | `createWorkspace` sem outbox | P1 | aberto |
 | SYNC-02 | Outbox incompleto para entidades | P1 | aberto |
 | SSI-01 | SSI diário ausente/incompleto | P1 | aberto |
