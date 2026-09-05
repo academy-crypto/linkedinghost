@@ -103,6 +103,20 @@ server-side para LinkedIn/Resend; design system GHOST.
 
 ---
 
+### Ciclo 2026-09-05-1324 — PUB-01 (implementação do plumbing — aprovado pelo operador)
+- **Decisão:** operador aprovou "Implementar plumbing" (arquitetura + validação real ficam humanas).
+- **Ficheiros alterados:** `supabase/functions/linkedin-publish/index.ts` (novo), `apps/desktop/src/lib/publishService.ts`, `apps/desktop/src/lib/scheduler.ts` (param `token`→`accessToken`), `apps/desktop/src/App.tsx`, `apps/desktop/src/components/PublishDialog.tsx` (prop `token`→`accessToken`), `apps/desktop/src/DashboardPage.tsx`, `apps/desktop/src/CalendarPage.tsx`, `apps/desktop/src/OnboardingPage.tsx` (remove `tokenRef` placeholder), `apps/desktop/src/lib/publishService.test.ts`.
+- **Alteração realizada:** `publishToLinkedIn` passa a cliente fino da Edge Function `linkedin-publish` (autorizada pelo JWT da sessão; envia só `{workspaceId,text,authorUrn}`). A função server-side valida sessão+`is_workspace_member`, confirma ligação `connected`, lê o token do Vault (`get_vault_secret` nome `linkedin_token_${ws}`), resolve autor via `/userinfo` se preciso, chama `POST api.linkedin.com/rest/posts` e só devolve `success:true` com `x-restli-id` real. Renderer nunca vê o token LinkedIn. App/scheduler/dialogos passam `user?.accessToken`. Sem sessão/env → demo (não publica).
+- **Commit:** `4518f88 fix(PUB-01): publicar LinkedIn via Edge Function server-side (token nunca no renderer)` (só este ID).
+- **Testes:** `publishService.test.ts` expandido (2→6): demo sem rede; RF-05; com sessão chama `/functions/v1/linkedin-publish` (URL/headers/body); **guarda "nunca contacta api.linkedin.com nem envia token LinkedIn"**; falha lógica; HTTP não-OK. `scheduler.test.ts` inalterado (posicional) e verde.
+- **Comandos executados:** `pnpm typecheck` (0), `pnpm lint` (0, 9 warnings pré-existentes), `pnpm test` (0, **414/414** — desktop 104→108).
+- **Resultado:** caminho de publicação passa por fronteira server-side; placeholder `tokenRef` eliminado; demo preservada.
+- **Riscos/regressões avaliados:** diff revisto — 9 ficheiros, todos servem PUB-01 (não combina IDs). `@ghost/linkedin` mantém-se para OAuth de login (só removido o uso direto no publish). Suite verde.
+- **Bloqueios / VERIFICAÇÃO PENDENTE (não posso fechar como "resolvido"):** (1) `deno` ausente → Edge Function não `deno check`'d nem no typecheck do workspace (igual às outras); (2) **fluxo real OAuth→token→publicação não validado** — requer `supabase functions deploy linkedin-publish --no-verify-jwt`, secret `LINKEDIN_*`/Vault, conta LinkedIn real ligada e publicar de facto (ação externa, aprovação humana); (3) **sem refresh de token** — `expires_at` é verificado (falha fechada) mas não renovado; reconexão manual necessária.
+- **Próximo passo:** `SYNC-01` (outbox em `createWorkspace`) — 1.º P1.
+
+---
+
 ## Tabela de estado
 
 | ID | Problema | Prioridade | Estado |
@@ -111,7 +125,7 @@ server-side para LinkedIn/Resend; design system GHOST.
 | SEC-01 | Credenciais e URLs sensíveis commitadas | P0 | **resolvido** (working tree; histórico remoto exige rotação+purge humanos) |
 | SEC-02 | Resend no renderer | P0 | **resolvido** (Edge Function `notify`; deploy+Vault pendentes humanos) |
 | SEC-03 | Detritos `.dsh` e scripts one-off | P0 | **resolvido** (desindexado + gitignore; working tree preservado) |
-| PUB-01 | Token LinkedIn não chega à publicação | P0 | **bloqueado** (arquitetura server-side + creds reais → revisão humana) |
+| PUB-01 | Token LinkedIn não chega à publicação | P0 | **corrigido** (plumbing server-side; verificação pendente: deploy+OAuth real+refresh) |
 | SYNC-01 | `createWorkspace` sem outbox | P1 | aberto |
 | SYNC-02 | Outbox incompleto para entidades | P1 | aberto |
 | SSI-01 | SSI diário ausente/incompleto | P1 | aberto |
