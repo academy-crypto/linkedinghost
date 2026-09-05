@@ -43,12 +43,27 @@ server-side para LinkedIn/Resend; design system GHOST.
 
 ---
 
+### Ciclo 2026-09-05-1324 — SEC-01
+- **Problema:** credenciais de teste (`Teste123!` + emails `teste.e2e@*`) e URL do projeto Supabase hardcoded em ficheiros commitados.
+- **Causa confirmada:** `.dsh/check-signin.mjs:13`, `.dsh/probe-auth.mjs:25-26,33-34`, `.dsh/validate-login.mjs:17` e `docs/guia-de-testes.md:12-13,28-29,432` continham literalmente password, email de teste e URL `https://grpxjyubijnueirmoinp.supabase.co`. Confirmado por leitura direta antes de editar.
+- **Ficheiros alterados:** `.dsh/check-signin.mjs`, `.dsh/probe-auth.mjs`, `.dsh/validate-login.mjs`, `docs/guia-de-testes.md`.
+- **Alteração realizada:** scripts passam a ler `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `TEST_EMAIL`, `TEST_PASSWORD` (e `TEST_EMAIL_ALT` opcional) do `.env`/`process.env` via helper `env()`, com guarda `MISSING_ENV` + `process.exit(2)`; nenhum literal de segredo permanece. Doc: valores literais substituídos por referências a `.env`.
+- **Commit:** `bc88b87 fix(SEC-01): remover credenciais de teste e URLs hardcoded dos scripts .dsh e guia-de-testes` (só este ID).
+- **Testes adicionados/atualizados:** nenhum teste TS é relevante (ficheiros fora do scope de typecheck/lint/vitest). Verificação aplicável: `node --check` nos 3 scripts (exit 0) + secret-scan por grep.
+- **Comandos executados:** `node --check` ×3; `grep Teste123|teste.e2e|grpxjyubijnueirmoinp`; `pnpm typecheck` (0), `pnpm lint` (0), `pnpm test` (0, 408/408).
+- **Resultado:** `Teste123!`/`teste.e2e@` **ausentes de todos os ficheiros tracked**. Ocorrências restantes de `grpxjyubijnueirmoinp` são só o `project_id` legítimo em `supabase/config.toml` e referências de ambiente em `docs/governance.md`, `docs/handoff-login-onboarding-ssi.md`, `security-reports/*` — fora do scope declarado de SEC-01 (`.dsh/*.mjs` + `docs/guia-de-testes.md`) e não-credencial (URL público por design, vai no bundle).
+- **Riscos/regressões avaliados:** diff revisto — só os 4 ficheiros, sem alterações fora de scope, sem segredos novos, sem tocar design system. Suite verde após alteração.
+- **Bloqueios / ESCALADA HUMANA (crítico):** o segredo **já está publicado no histórico de `origin/master`** (Passo 0). Remover do working tree **não** o remove do histórico. Ações que **exigem aprovação humana explícita** e **não** foram executadas: (1) **rotação/revogação** da password e da conta de teste `teste.e2e@*` (governance.md:34 — obrigatória); (2) **purge de histórico** (`git filter-repo`/BFG) + force-push; (3) confirmar se o repo foi público e auditar acessos. Este agente não roda push nem rotação.
+- **Próximo passo:** `SEC-02` (Resend no renderer) — P0 seguinte na fila.
+
+---
+
 ## Tabela de estado
 
 | ID | Problema | Prioridade | Estado |
 |---|---|---:|---|
 | ENV-01 | `node_modules` corrompido / EPERM | P0 | **resolvido** (install/typecheck/lint/test reais; E2E pendente) |
-| SEC-01 | Credenciais e URLs sensíveis commitadas | P0 | em análise |
+| SEC-01 | Credenciais e URLs sensíveis commitadas | P0 | **resolvido** (working tree; histórico remoto exige rotação+purge humanos) |
 | SEC-02 | Resend no renderer | P0 | aberto |
 | SEC-03 | Detritos `.dsh` e scripts one-off | P0 | aberto |
 | PUB-01 | Token LinkedIn não chega à publicação | P0 | aberto |
