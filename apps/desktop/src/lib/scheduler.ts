@@ -27,7 +27,7 @@ export interface PublishResult {
 }
 
 export interface PublishFn {
-  (item: ContentItem, confirmed: boolean, token?: string, authorUrn?: string): Promise<PublishResult>;
+  (item: ContentItem, confirmed: boolean, accessToken?: string, authorUrn?: string): Promise<PublishResult>;
 }
 
 /** Máximo de entradas processadas por ciclo (evita timeout em Vercel/Edge). */
@@ -67,7 +67,7 @@ async function processEntry(
   entry: CalendarEntry,
   publish: PublishFn,
   now: string,
-  token?: string,
+  accessToken?: string,
   authorUrn?: string,
 ): Promise<EntryResult> {
   const topic = entry.topic ?? "Sem tema";
@@ -94,7 +94,7 @@ async function processEntry(
     }
 
     // Publica — confirmed=true exige que RF-05 seja cumprido pelo caller.
-    const result = await publish(item, true, token, authorUrn);
+    const result = await publish(item, true, accessToken, authorUrn);
 
     if (result.success && !result.demo) {
       // ✅ Publicado com sucesso: requer ID real da API LinkedIn.
@@ -135,7 +135,7 @@ export async function runPublishCycle(
   workspaceId: string,
   publish: PublishFn,
   now: string,
-  token?: string,
+  accessToken?: string,
   authorUrn?: string,
 ): Promise<{ published: number; errors: number; events: NotificationEvent[] }> {
   // Lock global — ciclos sobrepostos são ignorados, não causam dupla publicação.
@@ -161,7 +161,7 @@ export async function runPublishCycle(
     // Processar em paralelo — Promise.allSettled nunca rejeita o ciclo inteiro
     const results = await Promise.allSettled(
       batch.map((entry) =>
-        processEntry(store, workspaceId, entry, publish, now, token, authorUrn),
+        processEntry(store, workspaceId, entry, publish, now, accessToken, authorUrn),
       ),
     );
 

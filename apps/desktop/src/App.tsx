@@ -124,7 +124,7 @@ function AppShell() {
       if (cancelled) return;
       try {
         // Sem token real (demo) o ciclo regista erro e mantém a entrada pendente.
-        const cycle = await runPublishCycle(store, workspace.id, publishToLinkedIn, new Date().toISOString());
+        const cycle = await runPublishCycle(store, workspace.id, publishToLinkedIn, new Date().toISOString(), user?.accessToken);
         // Notificações (email/console) por cada publicação ou falha do ciclo.
         for (const event of cycle.events) {
           void sendNotification(event, user?.accessToken);

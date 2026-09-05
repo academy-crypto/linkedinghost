@@ -107,11 +107,14 @@ export default function OnboardingPage() {
       const audit = await store.auditProfile(stubProfile);
       appState.setAudit(audit);
 
-      // Conexão LinkedIn automática se o login foi feito via LinkedIn
+      // Conexão LinkedIn registada se o login foi feito via LinkedIn.
+      // NOTA (PUB-01): NÃO escrever um tokenRef falso — o token real de
+      // publicação só existe após o fluxo OAuth (linkedin-oauth-callback),
+      // que grava o Vault e preenche token_ref. Um placeholder corromperia o
+      // guard CSRF/replay do callback e fingiria uma ligação autorizada.
       if (appState.user?.provider === "linkedin") {
         await store.upsertLinkedInConnection(ws.id, {
           scopes: ["w_member_social", "openid", "profile", "email"],
-          tokenRef: appState.user.linkedinId,
         });
       }
 

@@ -152,8 +152,7 @@ export default function DashboardPage() {
       {showPublish && draft && (
         <PublishDialog
           item={draft.item}
-          token={undefined} // VIA OAuth server-side (futuro)
-          authorUrn={undefined}
+          accessToken={appState.user?.accessToken}
           onClose={() => setShowPublish(false)}
           onPublished={(_id) => {
             appState.store.updateContentStatus(draft.item.id, "published").then((updated) => {
