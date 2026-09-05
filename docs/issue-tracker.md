@@ -73,6 +73,21 @@ server-side para LinkedIn/Resend; design system GHOST.
 
 ---
 
+### Ciclo 2026-09-05-1324 — SEC-03
+- **Problema:** detritos de tooling commitados no produto — `.dsh/skills/**` (101 ficheiros de skills do agente, entrados pelo "wip" `4406966`) + 3 scripts sonda one-off (`.dsh/*.mjs`).
+- **Causa confirmada:** `git ls-files .dsh` = 104 ficheiros versionados; `.dsh/` não estava em `.gitignore`; `grep` por `\.dsh/` em ts/tsx/js/mjs/json/toml/yaml = **0 referências** no produto/config. Zero impacto de build/teste.
+- **Ficheiros alterados:** `.gitignore` (+2) e 104 ficheiros `.dsh/**` deixados de versionar.
+- **Alteração realizada:** `git rm -r --cached .dsh` (desindexa mantendo o working tree — não quebra o carregamento local de skills do agente) + entrada `.dsh/` no `.gitignore`. Escolhido "desindexar+ignorar" em vez de apagar do disco porque o conjunto `.dsh/skills/**` corresponde exatamente às skills do harness; o objetivo (detritos fora do produto) é cumprado sem efeito colateral local. Totalmente recuperável do histórico.
+- **Commit:** `3d4ac01 fix(SEC-03): deixar de versionar detritos de tooling .dsh (skills + scripts one-off)` (só este ID).
+- **Testes adicionados/atualizados:** n/a (remoção de ficheiros sem código de produto). Verificação: `git check-ignore .dsh/...` (ignorado), `Test-Path` (working tree intacto), `pnpm typecheck` (0), `pnpm test` (0, 410/410).
+- **Comandos executados:** `git ls-files .dsh`; `grep \.dsh/`; `git rm -r --cached .dsh`; `git check-ignore`; `Test-Path`; `pnpm typecheck`; `pnpm test`.
+- **Resultado:** produto limpo de tooling do agente; clone fresco já não traz `.dsh/`. Scripts one-off (já saneados em SEC-01) removidos do versionamento.
+- **Riscos/regressões avaliados:** sem referências no produto → sem regressão (confirmado por suite verde). Working tree preservado → harness local intacto.
+- **Bloqueios / limitações:** como em SEC-01, o conteúdo persiste no **histórico** (não é segredo após SEC-01, apenas ruído); purge de histórico não se justifica e é humano-gated. `scripts/git-guardrails.ps1` é tooling de repositório legítimo e ficou FORA de scope.
+- **Próximo passo:** `PUB-01` (token LinkedIn não chega à publicação) — último P0.
+
+---
+
 ## Tabela de estado
 
 | ID | Problema | Prioridade | Estado |
@@ -80,7 +95,7 @@ server-side para LinkedIn/Resend; design system GHOST.
 | ENV-01 | `node_modules` corrompido / EPERM | P0 | **resolvido** (install/typecheck/lint/test reais; E2E pendente) |
 | SEC-01 | Credenciais e URLs sensíveis commitadas | P0 | **resolvido** (working tree; histórico remoto exige rotação+purge humanos) |
 | SEC-02 | Resend no renderer | P0 | **resolvido** (Edge Function `notify`; deploy+Vault pendentes humanos) |
-| SEC-03 | Detritos `.dsh` e scripts one-off | P0 | aberto |
+| SEC-03 | Detritos `.dsh` e scripts one-off | P0 | **resolvido** (desindexado + gitignore; working tree preservado) |
 | PUB-01 | Token LinkedIn não chega à publicação | P0 | aberto |
 | SYNC-01 | `createWorkspace` sem outbox | P1 | aberto |
 | SYNC-02 | Outbox incompleto para entidades | P1 | aberto |
