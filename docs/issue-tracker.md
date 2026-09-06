@@ -204,6 +204,18 @@ server-side para LinkedIn/Resend; design system GHOST.
 
 ---
 
+### Ciclo 2026-09-05-1715 — UI-03 (`rounded-full` em avatares) — **resolvido**
+- **Problema:** o GHOST usa `radius: 0` (cantos retos); os avatares tinham `rounded-full`.
+- **Ficheiros alterados:** `OnboardingPage.tsx:207/210` (avatar `<img>` + fallback de iniciais), `components/Sidebar.tsx:205/208` (avatar `<img>` + fallback).
+- **Commit:** `39f8b9e fix(UI-03): avatares com cantos retos (radius 0) - remover rounded-full` (só este ID).
+- **Alteração realizada:** removido `rounded-full` dos **4 avatares** → quadrados.
+- **Escopo deliberado:** mantidos os `rounded-full` **não-avatar** — o spinner circular do `LoginPage:134` (um spinner tem de ser redondo) e o badge pill do `AdminPage:164` (não é avatar; fora de UI-03). Fica registado como observação de design system à parte, não misturado neste ID.
+- **Testes/Comandos:** `pnpm typecheck` (0), `pnpm lint` (0, 9 warnings pré-existentes), `pnpm test` (0, 420/420).
+- **Estado:** **resolvido**.
+- **Próximo passo:** re-verificar o E2E (UI-01/02/03 tocaram login/onboarding) e depois avançar para P2.
+
+---
+
 ## Tabela de estado
 
 | ID | Problema | Prioridade | Estado |
@@ -219,7 +231,7 @@ server-side para LinkedIn/Resend; design system GHOST.
 | E2E-01 | Texto fantasma no onboarding E2E | P1 | **resolvido** (locator real; E2E executado e verde 17s) |
 | UI-01 | Azul LinkedIn proibido | P1 | **resolvido** (`#0077b5`/`#70b5f9` → tokens GHOST; zero ocorrências) |
 | UI-02 | Sombras proibidas | P1 | **resolvido** (`shadow-*` removidos; elevação por borda) |
-| UI-03 | `rounded-full` em avatares | P1 | aberto |
+| UI-03 | `rounded-full` em avatares | P1 | **resolvido** (4 avatares quadrados; spinner/badge não-avatars preservados) |
 | MEDIA-01 | Media sem outbox e `localPath` truncado | P2 | aberto |
 | RBAC-01 | Papel `owner` hardcoded | P2 | aberto |
 | DATA-01 | Quotas 50k/100k divergentes | P2 | aberto |
