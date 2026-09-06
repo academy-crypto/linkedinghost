@@ -422,7 +422,7 @@ export default function SettingsPage() {
           aria-labelledby="cancel-title"
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
         >
-          <div className="w-full max-w-md border border-outline bg-surface p-6 shadow-xl space-y-4">
+          <div className="w-full max-w-md border border-outline bg-surface p-6 space-y-4">
             <div className="flex items-center gap-2 text-[#e4c56a]">
               <Icon icon={AlertTriangle} size={24} />
               <h3 id="cancel-title" className="text-lg font-bold text-on-surface">Confirmar Cancelamento</h3>

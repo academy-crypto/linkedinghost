@@ -75,7 +75,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
             <div
               key={t.id}
               role="status"
-              className={`flex items-start gap-2.5 p-3 rounded shadow-lg border text-sm pointer-events-auto transition-all transform translate-y-0 ${bgClass}`}
+              className={`flex items-start gap-2.5 p-3 rounded border text-sm pointer-events-auto transition-all transform translate-y-0 ${bgClass}`}
             >
               <Icon icon={icon} size={18} className="shrink-0 mt-0.5" />
               <p className="flex-1 font-medium">{t.message}</p>

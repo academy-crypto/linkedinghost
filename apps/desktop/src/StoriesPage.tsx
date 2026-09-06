@@ -272,7 +272,7 @@ export default function StoriesPage() {
           aria-labelledby="story-modal-title"
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
         >
-          <div className="w-full max-w-lg border border-outline bg-surface p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
+          <div className="w-full max-w-lg border border-outline bg-surface p-6 space-y-4 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-outline-variant pb-3">
               <h3 id="story-modal-title" className="text-base font-bold text-on-surface">
                 {editingStory ? "Editar História" : "Nova História no Banco"}
@@ -396,7 +396,7 @@ export default function StoriesPage() {
           aria-labelledby="delete-story-title"
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
         >
-          <div className="w-full max-w-sm border border-outline bg-surface p-6 shadow-xl space-y-4">
+          <div className="w-full max-w-sm border border-outline bg-surface p-6 space-y-4">
             <div className="flex items-center gap-2 text-[#e4c56a]">
               <Icon icon={AlertTriangle} size={24} />
               <h3 id="delete-story-title" className="text-base font-bold text-on-surface">
