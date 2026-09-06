@@ -4,7 +4,7 @@
 --
 -- Domínio (packages/domain/src/entities/contact.ts):
 --   ContactPrioritySchema = {high, medium, low}, default "medium".
--- A DB (20260108000000_contacts_priority.sql) tinha:
+-- A DB (20260906500000_contacts_priority.sql, renomeado — ver SCHEMA-01) tinha:
 --   check (priority in ('standard','high','critical')), default 'standard'.
 -- Só "high" sobrepunha → o upsert de um contacto com priority "medium"/"low"
 -- rebentava o check no Supabase, o que bloqueava a sincronização de contactos
