@@ -31,7 +31,7 @@ import type {
   WorkspaceMember,
   WorkspaceRole,
 } from "@ghost/domain";
-import { getPersonaPreset, computeMaturity, MATURITY_VERSION, DEFAULT_AI_QUOTA_MONTHLY_TOKENS, type MaturityInput } from "@ghost/domain";
+import { getPersonaPreset, computeMaturity, MATURITY_VERSION, DEFAULT_AI_QUOTA_MONTHLY_TOKENS, DEFAULT_VOICE_CONFIG, type MaturityInput } from "@ghost/domain";
 import { auditProfile, type GeneratedDraft } from "@ghost/content-engine";
 import { computeWorkspaceAnalytics, type WorkspaceAnalytics } from "@ghost/analytics";
 
@@ -283,8 +283,7 @@ export class MemoryStore implements AppStore {
   }
 
   async createWorkspace(input: { name: string; persona: PersonaType; voice?: Partial<VoiceConfig>; selfReportedSSI?: number | null; ownerId?: string }): Promise<Workspace> {
-    const defaults: VoiceConfig = { tone: "neutro", audience: "", language: "pt-PT", volume: "medium", preferredHook: null, offLimitsTopics: [] };
-    const voice: VoiceConfig = { ...defaults, ...input.voice };
+    const voice: VoiceConfig = { ...DEFAULT_VOICE_CONFIG, ...input.voice };
     const ws: Workspace = {
       id: crypto.randomUUID(),
       name: input.name,

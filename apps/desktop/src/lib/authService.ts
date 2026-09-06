@@ -1,7 +1,7 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { SessionUser } from "./appState";
 import type { Workspace } from "@ghost/domain";
-import { DEFAULT_AI_QUOTA_MONTHLY_TOKENS } from "@ghost/domain";
+import { DEFAULT_AI_QUOTA_MONTHLY_TOKENS, DEFAULT_VOICE_CONFIG } from "@ghost/domain";
 
 /**
  * Autenticação (RF-01): nada é mostrado sem sessão.
@@ -322,7 +322,7 @@ export async function fetchWorkspaceFromCloud(user: SessionUser): Promise<Worksp
     id: row.id,
     name: row.name,
     persona: row.persona as Workspace["persona"],
-    voice: { tone: "neutro", audience: "", language: "pt-PT", volume: "medium", preferredHook: null, offLimitsTopics: [] },
+    voice: { ...DEFAULT_VOICE_CONFIG },
     aiQuotaMonthlyTokens: DEFAULT_AI_QUOTA_MONTHLY_TOKENS,
     aiQuotaUsedTokens: 0,
     createdAt: row.created_at,

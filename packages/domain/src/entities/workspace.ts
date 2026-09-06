@@ -78,6 +78,21 @@ export type VoiceConfig = z.infer<typeof VoiceConfigSchema>;
 export type Workspace = z.infer<typeof WorkspaceSchema>;
 
 /**
+ * Config de voz neutra usada como fallback por MemoryStore e pela reconstrução
+ * cloud (CLEAN-02: elimina o literal duplicado entre `store.ts` e `authService.ts`).
+ * Não passa pelo parse do schema (o `audience` pode arrancar vazio); é só o ponto
+ * de partida editável pelo utilizador no onboarding.
+ */
+export const DEFAULT_VOICE_CONFIG: VoiceConfig = {
+  tone: "neutro",
+  audience: "",
+  language: "pt-PT",
+  volume: "medium",
+  preferredHook: null,
+  offLimitsTopics: [],
+};
+
+/**
  * Papéis de utilizadores dentro de um workspace (RBAC).
  * owner: controlo total, faturação e gestão de membros.
  * approver: autorização de pedidos de upgrade e moderação.
