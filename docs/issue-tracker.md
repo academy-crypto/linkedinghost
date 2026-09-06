@@ -212,7 +212,9 @@ server-side para LinkedIn/Resend; design system GHOST.
 - **Escopo deliberado:** mantidos os `rounded-full` **não-avatar** — o spinner circular do `LoginPage:134` (um spinner tem de ser redondo) e o badge pill do `AdminPage:164` (não é avatar; fora de UI-03). Fica registado como observação de design system à parte, não misturado neste ID.
 - **Testes/Comandos:** `pnpm typecheck` (0), `pnpm lint` (0, 9 warnings pré-existentes), `pnpm test` (0, 420/420).
 - **Estado:** **resolvido**.
-- **Próximo passo:** re-verificar o E2E (UI-01/02/03 tocaram login/onboarding) e depois avançar para P2.
+- **Pós-verificação:** E2E re-executado após UI-01/02/03 → **1 passed (exit 0)**; sem regressão visual no fluxo crítico.
+- **Marco P1:** todos os itens P1 concluídos — ENV-01, PUB-01, SEC-01/02/03, SYNC-01/02, SSI-01, E2E-01, UI-01/02/03.
+- **Próximo passo:** P2. Vários itens tocam **condições de paragem** (RBAC-01/MEDIA-01/CRM-01/IDEM-01 → arquitetura server-side/schema; METRICS-01/TEST-01 → dados/DB reais). Local e seguro: DATA-01 (alinhar quota), ADMIN-01 (ApproachGuard visível). Requer direção do operador para os bloqueados.
 
 ---
 
