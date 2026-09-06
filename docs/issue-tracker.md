@@ -285,6 +285,17 @@ server-side para LinkedIn/Resend; design system GHOST.
 
 ---
 
+### Ciclo 2026-09-05-1940 — CLEAN-03 (loop de notificações duplicado) — **resolvido**
+- **Problema:** `App.tsx` iterava `cycle.events` e chamava `sendNotification` inline, reimplementando `notifyPublishCycle` (`notifications.ts:83-94`) que ficava **por usar** (Duplicated Code).
+- **Ficheiros alterados:** `apps/desktop/src/App.tsx` (import `sendNotification`→`notifyPublishCycle`; loop → chamada única).
+- **Commit:** `4f0bdd7 refactor(CLEAN-03): usar notifyPublishCycle em vez de loop duplicado no App.tsx` (só este ID).
+- **Alteração realizada:** `notifyPublishCycle(cycle, cycle.events, user?.accessToken)` — `runPublishCycle` devolve `{published,errors,events}`, compatível com a assinatura. Passa a ser coberto pelos testes de `notifyPublishCycle`.
+- **Testes/Comandos:** `pnpm typecheck` (0), `pnpm lint` (0, 9 warnings pré-existentes — sem novo unused-import), `pnpm test` (0, 420/420).
+- **Estado:** **resolvido**.
+- **Próximo passo:** CLEAN-02 (reconstrução de `Workspace` duplicada `authService.ts` vs `store.ts`).
+
+---
+
 ## Tabela de estado
 
 | ID | Problema | Prioridade | Estado |
@@ -311,5 +322,5 @@ server-side para LinkedIn/Resend; design system GHOST.
 | METRICS-01 | Métricas apenas manuais/zero | P2 | **bloqueado** (recursos: LinkedIn Analytics API + creds reais; análogo a PUB-01) |
 | CLEAN-01 | Theme morto | P3 | aberto |
 | CLEAN-02 | Workspace duplicado | P3 | aberto |
-| CLEAN-03 | Loop de notificações duplicado | P3 | aberto |
+| CLEAN-03 | Loop de notificações duplicado | P3 | **resolvido** (`App.tsx` usa `notifyPublishCycle`) |
 | DOC-01 | Comentário obsoleto | P3 | **resolvido** (comentário alinhado com o filtro + enum pós-CRM-01) |
