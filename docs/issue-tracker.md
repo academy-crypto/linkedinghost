@@ -286,14 +286,14 @@ server-side para LinkedIn/Resend; design system GHOST.
 | UI-01 | Azul LinkedIn proibido | P1 | **resolvido** (`#0077b5`/`#70b5f9` → tokens GHOST; zero ocorrências) |
 | UI-02 | Sombras proibidas | P1 | **resolvido** (`shadow-*` removidos; elevação por borda) |
 | UI-03 | `rounded-full` em avatares | P1 | **resolvido** (4 avatares quadrados; spinner/badge não-avatars preservados) |
-| MEDIA-01 | Media sem outbox e `localPath` truncado | P2 | aberto |
+| MEDIA-01 | Media sem outbox e `localPath` truncado | P2 | **bloqueado** (arquitetura: upload p/ Supabase Storage → `remoteUrl`; truncamento é sintoma) |
 | RBAC-01 | Papel `owner` hardcoded | P2 | **resolvido** (papel real derivado, fail-closed; enforcement real = RLS) |
 | DATA-01 | Quotas 50k/100k divergentes | P2 | **resolvido** (constante única `DEFAULT_AI_QUOTA_MONTHLY_TOKENS`=50k) |
-| IDEM-01 | Idempotência apenas em memória | P2 | aberto |
-| TEST-01 | pgTAP sem casos approver/billing | P2 | aberto |
+| IDEM-01 | Idempotência apenas em memória | P2 | **bloqueado** (arquitetura: lock persistente partilhado + idempotency-key na API LinkedIn) |
+| TEST-01 | pgTAP sem casos approver/billing | P2 | **bloqueado** (validação: precisa Postgres real p/ correr pgTAP; escrever às cegas não é verificável) |
 | CRM-01 | Mapa de enums ausente | P2 | **corrigido** (migração nova DB→domínio; pgTAP atualizado; verificação pendente Postgres real) |
 | ADMIN-01 | ApproachGuard não visível | P2 | **resolvido** (`suggestNextAction` renderizado em Contactos; E2E verde) |
-| METRICS-01 | Métricas apenas manuais/zero | P2 | aberto |
+| METRICS-01 | Métricas apenas manuais/zero | P2 | **bloqueado** (recursos: LinkedIn Analytics API + creds reais; análogo a PUB-01) |
 | CLEAN-01 | Theme morto | P3 | aberto |
 | CLEAN-02 | Workspace duplicado | P3 | aberto |
 | CLEAN-03 | Loop de notificações duplicado | P3 | aberto |
