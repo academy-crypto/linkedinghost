@@ -296,6 +296,18 @@ server-side para LinkedIn/Resend; design system GHOST.
 
 ---
 
+### Ciclo 2026-09-05-2000 — CLEAN-02 (default de `VoiceConfig` duplicado) — **resolvido**
+- **Problema:** o literal do default de voz (`{tone:"neutro", audience:"", ...}`) estava **duplicado** entre `authService.ts:325` (reconstrução cloud) e `store.ts:286` (createWorkspace) — "mesmos defaults voice/quota" (o quota já fora unificado em DATA-01).
+- **Ficheiros alterados:** `packages/domain/.../workspace.ts` (novo `export const DEFAULT_VOICE_CONFIG`), `apps/desktop/src/lib/store.ts`, `apps/desktop/src/lib/authService.ts`.
+- **Commit:** `cc620b0 refactor(CLEAN-02): extrair DEFAULT_VOICE_CONFIG partilhado (elimina literal duplicado)` (só este ID).
+- **Alteração realizada:** fonte única — `store` faz `{...DEFAULT_VOICE_CONFIG, ...input.voice}`, `authService` faz `voice: {...DEFAULT_VOICE_CONFIG}` (cópia, evita referência partilhada mutável). grep `tone: "neutro"` → só na constante.
+- **Nota:** o default tem `audience:""` que falharia o `.min(1)` do schema em parse — mas nenhum destes caminhos faz parse (só local-store, que usa presets de persona); comportamento preservado.
+- **Testes/Comandos:** `pnpm --filter "./packages/**" -r build` (0), `pnpm typecheck` (0), `pnpm lint` (0, 9 warnings pré-existentes), `pnpm test` (0, 420/420).
+- **Estado:** **resolvido**.
+- **Próximo passo:** CLEAN-01 (estado `theme` morto em `appState.ts`).
+
+---
+
 ## Tabela de estado
 
 | ID | Problema | Prioridade | Estado |
@@ -321,6 +333,6 @@ server-side para LinkedIn/Resend; design system GHOST.
 | ADMIN-01 | ApproachGuard não visível | P2 | **resolvido** (`suggestNextAction` renderizado em Contactos; E2E verde) |
 | METRICS-01 | Métricas apenas manuais/zero | P2 | **bloqueado** (recursos: LinkedIn Analytics API + creds reais; análogo a PUB-01) |
 | CLEAN-01 | Theme morto | P3 | aberto |
-| CLEAN-02 | Workspace duplicado | P3 | aberto |
+| CLEAN-02 | Workspace duplicado | P3 | **resolvido** (`DEFAULT_VOICE_CONFIG` partilhado; quota já unificado em DATA-01) |
 | CLEAN-03 | Loop de notificações duplicado | P3 | **resolvido** (`App.tsx` usa `notifyPublishCycle`) |
 | DOC-01 | Comentário obsoleto | P3 | **resolvido** (comentário alinhado com o filtro + enum pós-CRM-01) |
