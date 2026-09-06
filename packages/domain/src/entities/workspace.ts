@@ -47,8 +47,15 @@ export const VoiceConfigSchema = z.object({
   offLimitsTopics: z.array(z.string()).default([]),
 });
 
-/** Quota mensal padrão de tokens de IA (Plano Free) — fonte única de verdade (DATA-01). */
-export const DEFAULT_AI_QUOTA_MONTHLY_TOKENS = 50_000;
+/**
+ * Quota mensal padrão de tokens de IA para workspaces NOVOS — fonte única de
+ * verdade (DATA-01). Unificada em **100.000** para não reduzir a quota de quem
+ * já corria com esse valor em MemoryStore/authService/quotaLoader (evitar
+ * regressão silenciosa). O enforcement real lê `workspaces.ai_quota_monthly_tokens`
+ * da DB (ai-gateway); esta constante é só o valor inicial/fallback.
+ * "Quota por plano" (não constante) é trabalho futuro — TASK-06.
+ */
+export const DEFAULT_AI_QUOTA_MONTHLY_TOKENS = 100_000;
 
 /**
  * Uma conta (workspace) do Ghost Profile.
@@ -60,7 +67,7 @@ export const WorkspaceSchema = z.object({
   name: z.string().min(1).max(120),
   persona: PersonaTypeSchema,
   voice: VoiceConfigSchema,
-  /** Quota mensal de tokens de IA (usada pelo ai-gateway — PLR secção 4; default Plano Free = 50.000 tokens). */
+  /** Quota mensal de tokens de IA (usada pelo ai-gateway — PLR secção 4; default unificado — ver DEFAULT_AI_QUOTA_MONTHLY_TOKENS). */
   aiQuotaMonthlyTokens: z.number().int().nonnegative().default(DEFAULT_AI_QUOTA_MONTHLY_TOKENS),
   aiQuotaUsedTokens: z.number().int().nonnegative().default(0),
   createdAt: z.string().datetime(),
