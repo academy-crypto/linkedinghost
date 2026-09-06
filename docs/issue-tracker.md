@@ -192,6 +192,18 @@ server-side para LinkedIn/Resend; design system GHOST.
 
 ---
 
+### Ciclo 2026-09-05-1655 — UI-02 (sombras proibidas) — **resolvido**
+- **Problema:** o design system GHOST proíbe sombras (`shadow-*`). 4 ocorrências.
+- **Ficheiros alterados:** `StoriesPage.tsx:275` (`shadow-2xl`), `StoriesPage.tsx:399` (`shadow-xl`), `SettingsPage.tsx:425` (`shadow-xl`), `components/ToastProvider.tsx:78` (`shadow-lg`).
+- **Commit:** `a303b9f fix(UI-02): remover sombras proibidas (shadow-*) dos dialogos e toast` (só este ID).
+- **Alteração realizada:** removidas as classes `shadow-*`. Diálogos/toast já têm `border border-outline`/`border` → elevação por borda (padrão GHOST), sem sombra.
+- **Testes/Comandos:** `pnpm typecheck` (0), `pnpm lint` (0, 9 warnings pré-existentes), `pnpm test` (0, 420/420). grep `shadow-|box-shadow|drop-shadow` → **zero ocorrências**.
+- **Nota operacional:** um `git commit` inicial ficou pendurado ~120s (sem hooks configurados; provavelmente o dev server do E2E retinha o shell). Repetido com `add` e `commit` separados → ok.
+- **Estado:** **resolvido**.
+- **Próximo passo:** `UI-03` (`rounded-full` em avatares).
+
+---
+
 ## Tabela de estado
 
 | ID | Problema | Prioridade | Estado |
@@ -206,7 +218,7 @@ server-side para LinkedIn/Resend; design system GHOST.
 | SSI-01 | SSI diário ausente/incompleto | P1 | **parcial** (validação+pré-fill+outbox feitos; R20 "SSI nas Definições" + sync real pendentes) |
 | E2E-01 | Texto fantasma no onboarding E2E | P1 | **resolvido** (locator real; E2E executado e verde 17s) |
 | UI-01 | Azul LinkedIn proibido | P1 | **resolvido** (`#0077b5`/`#70b5f9` → tokens GHOST; zero ocorrências) |
-| UI-02 | Sombras proibidas | P1 | aberto |
+| UI-02 | Sombras proibidas | P1 | **resolvido** (`shadow-*` removidos; elevação por borda) |
 | UI-03 | `rounded-full` em avatares | P1 | aberto |
 | MEDIA-01 | Media sem outbox e `localPath` truncado | P2 | aberto |
 | RBAC-01 | Papel `owner` hardcoded | P2 | aberto |
