@@ -230,6 +230,19 @@ server-side para LinkedIn/Resend; design system GHOST.
 
 ---
 
+### Ciclo 2026-09-05-1810 — DATA-01 (quota 50k/100k divergente) — **resolvido**
+- **Problema:** "dois números para o mesmo conceito": default do domínio `50_000` (`workspace.ts:61`, comentado "Plano Free = 50.000") + local-store `50_000`, mas MemoryStore/authService/quotaLoader usavam `100_000`.
+- **Decisão do operador:** unificar em **50_000** (o valor canónico do Plano Free, confirmado pelo comentário do schema).
+- **Ficheiros alterados:** `packages/domain/.../workspace.ts` (novo `export const DEFAULT_AI_QUOTA_MONTHLY_TOKENS = 50_000` + usado no `.default()`), `packages/local-store/.../repositories.ts`, `apps/desktop/src/lib/store.ts` (createWorkspace + quotaLoader), `apps/desktop/src/lib/authService.ts` (reconstrução cloud).
+- **Commit:** `efa897f fix(DATA-01): unificar quota default em DEFAULT_AI_QUOTA_MONTHLY_TOKENS (50k)` (só este ID).
+- **Alteração realizada:** **fonte única de verdade** — todos os defaults referenciam a constante; elimina a divergência na raiz (não só troca de número).
+- **Testes/Comandos:** `pnpm --filter "./packages/**" -r build` (0), `pnpm typecheck` (0), `pnpm lint` (0, 9 warnings pré-existentes), `pnpm test` (0, 420/420). grep `100_000` → só em fixtures de teste (ai-gateway, store.test save explícito), nenhum default de produção.
+- **Nota:** requisito real "quota por plano" (não constante) fica como melhoria futura (TASK-06 ⚠️); DATA-01 tratava apenas a divergência.
+- **Estado:** **resolvido**.
+- **Próximo passo:** RBAC-01 (derivar papel real, fail-closed).
+
+---
+
 ## Tabela de estado
 
 | ID | Problema | Prioridade | Estado |
@@ -248,7 +261,7 @@ server-side para LinkedIn/Resend; design system GHOST.
 | UI-03 | `rounded-full` em avatares | P1 | **resolvido** (4 avatares quadrados; spinner/badge não-avatars preservados) |
 | MEDIA-01 | Media sem outbox e `localPath` truncado | P2 | aberto |
 | RBAC-01 | Papel `owner` hardcoded | P2 | aberto |
-| DATA-01 | Quotas 50k/100k divergentes | P2 | aberto |
+| DATA-01 | Quotas 50k/100k divergentes | P2 | **resolvido** (constante única `DEFAULT_AI_QUOTA_MONTHLY_TOKENS`=50k) |
 | IDEM-01 | Idempotência apenas em memória | P2 | aberto |
 | TEST-01 | pgTAP sem casos approver/billing | P2 | aberto |
 | CRM-01 | Mapa de enums ausente | P2 | aberto |
