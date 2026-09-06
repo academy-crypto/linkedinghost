@@ -274,6 +274,17 @@ server-side para LinkedIn/Resend; design system GHOST.
 
 ---
 
+### Ciclo 2026-09-05-1920 — DOC-01 (comentário obsoleto) — **resolvido**
+- **Problema:** `store.ts` comentava "Contactos de prioridade alta/**critical**" mas o filtro só testava `c.priority === "high"`. Pior: `"critical"` deixou de existir no enum após CRM-01 (`{high,medium,low}`).
+- **Ficheiros alterados:** `apps/desktop/src/lib/store.ts` (só comentário).
+- **Commit:** `b29a886 fix(DOC-01): corrigir comentario obsoleto (referencia a 'critical' pos-CRM-01)` (só este ID).
+- **Alteração realizada:** comentário passa a dizer `prioridade "high"` + nota `Enum do domínio: high|medium|low`. Sem mudança de comportamento.
+- **Testes/Comandos:** `pnpm typecheck` (0), `pnpm lint` (0, 9 warnings pré-existentes), `pnpm test` (0, 420/420).
+- **Estado:** **resolvido**.
+- **Próximo passo:** CLEAN-03 (loop de eventos duplicado em `App.tsx` vs `notifyPublishCycle`).
+
+---
+
 ## Tabela de estado
 
 | ID | Problema | Prioridade | Estado |
@@ -301,4 +312,4 @@ server-side para LinkedIn/Resend; design system GHOST.
 | CLEAN-01 | Theme morto | P3 | aberto |
 | CLEAN-02 | Workspace duplicado | P3 | aberto |
 | CLEAN-03 | Loop de notificações duplicado | P3 | aberto |
-| DOC-01 | Comentário obsoleto | P3 | aberto |
+| DOC-01 | Comentário obsoleto | P3 | **resolvido** (comentário alinhado com o filtro + enum pós-CRM-01) |
