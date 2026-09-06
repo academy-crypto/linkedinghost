@@ -216,7 +216,7 @@ export default function Sidebar({
                 </p>
                 {userProvider === "linkedin" && (
                   <span
-                    className="shrink-0 rounded bg-[#0077b5]/20 px-1 py-0.5 text-[9px] font-mono text-[#70b5f9]"
+                    className="shrink-0 rounded bg-primary/15 px-1 py-0.5 text-[9px] font-mono text-primary"
                     title="Autenticado via LinkedIn"
                   >
                     in

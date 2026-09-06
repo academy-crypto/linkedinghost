@@ -199,20 +199,20 @@ export default function OnboardingPage() {
           }
         >
           {appState.user?.provider === "linkedin" && (
-            <div className="mb-4 flex items-center gap-3 border border-[#0077b5]/30 bg-[#0077b5]/10 p-3 text-xs text-on-surface">
+            <div className="mb-4 flex items-center gap-3 border border-outline-variant bg-surface-container p-3 text-xs text-on-surface">
               {appState.user.avatarUrl ? (
                 <img
                   src={appState.user.avatarUrl}
                   alt={appState.user.name || "LinkedIn"}
-                  className="h-9 w-9 rounded-full object-cover border border-[#0077b5]/50"
+                  className="h-9 w-9 rounded-full object-cover border border-outline-variant"
                 />
               ) : (
-                <div className="flex h-9 w-9 items-center justify-center rounded-full bg-[#0077b5] text-white font-bold text-xs">
+                <div className="flex h-9 w-9 items-center justify-center rounded-full bg-primary text-primary-foreground font-bold text-xs">
                   in
                 </div>
               )}
               <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-1.5 font-medium text-[#70b5f9]">
+                <div className="flex items-center gap-1.5 font-medium text-on-surface">
                   <span>Perfil LinkedIn Conectado</span>
                 </div>
                 <p className="truncate text-on-surface font-semibold">{appState.user.name ?? "Utilizador LinkedIn"}</p>
