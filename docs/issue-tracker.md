@@ -37,6 +37,7 @@ server-side para LinkedIn/Resend; design system GHOST.
   - `pnpm lint` → **exit 0** (0 erros, 9 warnings pré-existentes de imports não usados).
   - `pnpm test` → **exit 0** — **408/408 testes passam** (domain 143, local-store 58, content-engine 21, ai-gateway 46, analytics 10, concierge 4, sync 7, linkedin 17, desktop 102).
 - **Resultado:** o claim do commit "408 testes 100% pass" está **confirmado por execução**. ENV-01 deixa de bloquear verificação.
+- **Re-verificação (2026-09-05, após P2):** `pnpm install` → **"Already up to date", exit 0** (10 projetos, 383ms) — sem EPERM/locks; `node_modules\.bin` com 15 binários, `packages/domain/dist/index.d.ts` presente. `pnpm test` → **420/420** por **execução real do Vitest** (output por pacote com contagens e timings, não estático). `test:e2e` → **Chromium real, 1 passed (3.6s)**. A contagem subiu de 408→420 com os testes adicionados nos ciclos SEC/PUB/SYNC/SSI.
 - **Riscos/regressões avaliados:** nenhum código alterado.
 - **Bloqueios:** execução **E2E (Playwright)** ainda não confirmada (browsers podem não estar instalados) — tratada no ciclo `E2E-01`, não bloqueia verificação unit/typecheck/lint.
 - **Próximo passo:** hotfix `SEC-01` (obrigatório por Passo 0).
@@ -232,7 +233,9 @@ server-side para LinkedIn/Resend; design system GHOST.
 
 ### Ciclo 2026-09-05-1810 — DATA-01 (quota 50k/100k divergente) — **resolvido**
 - **Problema:** "dois números para o mesmo conceito": default do domínio `50_000` (`workspace.ts:61`, comentado "Plano Free = 50.000") + local-store `50_000`, mas MemoryStore/authService/quotaLoader usavam `100_000`.
-- **Decisão do operador:** unificar em **50_000** (o valor canónico do Plano Free, confirmado pelo comentário do schema).
+- **Decisão do operador (inicial):** a seleção registada no `ask_user_question` veio como **"Unificar em 50_000"** → implementei 50_000 (reforçado pelo comentário do schema "Plano Free = 50.000").
+- **CORREÇÃO (`0a274d8`):** o operador clarificou que a intenção era **100_000** (não reduzir a quota de quem já corria com 100k em MemoryStore/authService/quotaLoader). Constante corrigida para `100_000`; comentário do schema reconciliado. **Análise de regressão:** o enforcement real lê `workspaces.ai_quota_monthly_tokens` da DB (`ai-gateway/index.ts:156-159`), logo a constante só afeta o valor **inicial** de workspaces novos + o fallback de reconstrução cloud; workspaces existentes mantêm o valor guardado. local-store subiu de 50k→100k (aumento, não regressão).
+- **Bug adjacente encontrado (fora de DATA-01, fica por abrir):** `authService.ts:326` reconstrói o Workspace cloud com o DEFAULT em vez de ler `row.ai_quota_monthly_tokens` → mostra o default, não a quota real. Não corrigido aqui (fora do escopo do enum/valor).
 - **Ficheiros alterados:** `packages/domain/.../workspace.ts` (novo `export const DEFAULT_AI_QUOTA_MONTHLY_TOKENS = 50_000` + usado no `.default()`), `packages/local-store/.../repositories.ts`, `apps/desktop/src/lib/store.ts` (createWorkspace + quotaLoader), `apps/desktop/src/lib/authService.ts` (reconstrução cloud).
 - **Commit:** `efa897f fix(DATA-01): unificar quota default em DEFAULT_AI_QUOTA_MONTHLY_TOKENS (50k)` (só este ID).
 - **Alteração realizada:** **fonte única de verdade** — todos os defaults referenciam a constante; elimina a divergência na raiz (não só troca de número).
@@ -250,7 +253,8 @@ server-side para LinkedIn/Resend; design system GHOST.
 - **Commit:** `52f474b fix(RBAC-01): derivar papel real do membro (fail-closed) em vez de owner hardcoded` (só este ID).
 - **Alteração realizada:** `userRole = members.find(m => m.userId === currentUserId)?.role ?? null`; `canDecide = userRole!==null && DECISION_ROLES.has(userRole)`; `isOwner = userRole==="owner"`. Não-membro → `null` → sem permissões (fail-closed).
 - **Porquê seguro:** o `members` já é carregado por `listWorkspaceMembers` e o UI gated está atrás de `if (loading) return <LoadingState/>` (linha 126) → `userRole` só é consumido com membros carregados. Em demo o membro seed tem `userId:"user-owner-default"` = o fallback de `currentUserId` → continua owner; em cloud o trigger cria o membro com `auth.uid()` → casa.
-- **Limitação honesta:** o gating no cliente é **decorativo** (mostra/oculta UI); a **autorização real** é imposta por RLS no servidor. Este ciclo elimina o papel *fingido*; não substitui enforcement server-side (já coberto por RLS nas migrações).
+- **Enforcement server-side — PROVA (não suposição):** `20260906000000_billing_rbac_and_credits_ledger.sql` **linhas 11-24** definem `is_workspace_approver(ws)` = `select exists(... from public.workspace_members m where m.workspace_id=ws and m.user_id=auth.uid() and m.role in ('owner','approver'))`; **linhas 29-32** aplicam-no como policy `billing_requests_update` na tabela `public.billing_requests` (`using` + `with check`). Logo, mesmo que um cliente adulterado mostre os botões, o **banco rejeita** o update sem papel approver/owner. Opção 2 (reforço server-side) já está coberta por esta migração → **não é preciso RBAC-02**.
+- **Limitação honesta:** o gating no cliente é decorativo (mostra/oculta UI); a autorização real é a policy RLS acima. Este ciclo elimina o papel *fingido*.
 - **Testes/Comandos:** `pnpm typecheck` (0), `pnpm lint` (0, 9 warnings pré-existentes), `pnpm test` (0, 420/420).
 - **Estado:** **resolvido**.
 - **Próximo passo:** CRM-01 (nova migração a alinhar `contacts.priority` da DB → domínio `{high,medium,low}`).
@@ -288,7 +292,7 @@ server-side para LinkedIn/Resend; design system GHOST.
 | UI-03 | `rounded-full` em avatares | P1 | **resolvido** (4 avatares quadrados; spinner/badge não-avatars preservados) |
 | MEDIA-01 | Media sem outbox e `localPath` truncado | P2 | **bloqueado** (arquitetura: upload p/ Supabase Storage → `remoteUrl`; truncamento é sintoma) |
 | RBAC-01 | Papel `owner` hardcoded | P2 | **resolvido** (papel real derivado, fail-closed; enforcement real = RLS) |
-| DATA-01 | Quotas 50k/100k divergentes | P2 | **resolvido** (constante única `DEFAULT_AI_QUOTA_MONTHLY_TOKENS`=50k) |
+| DATA-01 | Quotas 50k/100k divergentes | P2 | **resolvido** (constante única `DEFAULT_AI_QUOTA_MONTHLY_TOKENS`=**100k**, corrigido em `0a274d8`) |
 | IDEM-01 | Idempotência apenas em memória | P2 | **bloqueado** (arquitetura: lock persistente partilhado + idempotency-key na API LinkedIn) |
 | TEST-01 | pgTAP sem casos approver/billing | P2 | **bloqueado** (validação: precisa Postgres real p/ correr pgTAP; escrever às cegas não é verificável) |
 | CRM-01 | Mapa de enums ausente | P2 | **corrigido** (migração nova DB→domínio; pgTAP atualizado; verificação pendente Postgres real) |
