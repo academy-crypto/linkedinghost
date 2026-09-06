@@ -8,6 +8,7 @@ import { Check, Circle } from "lucide-react";
 import type { MaturityLevel, MaturityCriterionKey, MaturityRecommendation, MaturityResult, MaturitySnapshot } from "@ghost/domain";
 import { deriveRecommendations, LEVEL_ORDER } from "@ghost/domain";
 import { coachMaturityWithAI } from "./lib/maturityCoach";
+import { parseSsi } from "./lib/ssi";
 
 /**
  * Ecrã "Progresso" — Escala Ghost (roadmap de maturidade).
@@ -99,9 +100,12 @@ export default function ProgressPage() {
   // Primeiro cálculo ao entrar / quando muda a workspace.
   useEffect(() => {
     if (!ws) return;
-    void recalc(null, false);
-    setNomination(false);
-    setSsi("");
+    // SSI-01: pré-fill a partir das preferências guardadas (não começar vazio).
+    void appState.store.getMaturityPrefs(ws.id).then((prefs) => {
+      setSsi(prefs.selfReportedSSI === null ? "" : String(prefs.selfReportedSSI));
+      setNomination(prefs.selfNominationSubmitted);
+      void recalc(prefs.selfReportedSSI, prefs.selfNominationSubmitted);
+    });
     void appState.store.getLinkedInConnection(ws.id).then((c) => {
       setLinkedInConnected(c !== null && c.status === "connected");
     });
@@ -114,6 +118,10 @@ export default function ProgressPage() {
   );
 
   if (!ws) return <LoadingState message="Sem conta ativa." />;
+
+  // SSI-01: validação inteira (rejeita decimais) via parseSsi.
+  const parsedSsi = parseSsi(ssi);
+  const ssiError = ssi.trim() !== "" && !parsedSsi.ok ? parsedSsi.error : null;
 
   const levelIndex = result ? LEVEL_ORDER.indexOf(result.level) : 0;
   const pct = result ? Math.round((levelIndex / (LEVEL_ORDER.length - 1)) * 100) : 0;
@@ -311,12 +319,14 @@ export default function ProgressPage() {
                   type="number"
                   min={0}
                   max={100}
+                  step={1}
                   value={ssi}
                   onChange={(e) => setSsi(e.target.value)}
                   placeholder="—"
                   aria-label="SSI autorreportado"
                   className="mt-1 w-full border border-outline-variant bg-surface px-3 py-1.5 text-sm text-on-surface"
                 />
+                {ssiError && <span className="mt-1 block text-xs text-[#e4c56a]">{ssiError}</span>}
               </label>
               <label className="flex items-center gap-2 text-sm text-on-surface">
                 <input
@@ -329,8 +339,11 @@ export default function ProgressPage() {
                 Formulário de auto-nomeação submetido
               </label>
               <Button
-                onClick={() => void recalc(ssi.trim() === "" ? null : Number(ssi), nomination)}
-                disabled={ssi.trim() !== "" && (Number.isNaN(Number(ssi)) || Number(ssi) < 0 || Number(ssi) > 100)}
+                onClick={() => {
+                  if (ssi.trim() === "") void recalc(null, nomination);
+                  else if (parsedSsi.ok) void recalc(parsedSsi.value, nomination);
+                }}
+                disabled={ssiError !== null}
                 className="mt-1"
               >
                 Recalcular

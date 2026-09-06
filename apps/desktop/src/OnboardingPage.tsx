@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { AlertTriangle, ArrowRight, CheckCircle2, Loader2, Sparkles } from "lucide-react";
 import { useOnboardingStore } from "./stores/onboarding";
 import { useAppStore } from "./lib/appState";
+import { parseSsi } from "./lib/ssi";
 import { generateFirstDraft } from "@ghost/content-engine";
 import { GateResult } from "./components/GateResult";
 import { SourceBadge } from "./components/SourceBadge";
@@ -31,13 +32,13 @@ export default function OnboardingPage() {
     setGenerating(true);
     setError(null);
     try {
-      // Validar SSI se preenchido
+      // Validar SSI se preenchido (inteiro 0-100; rejeita decimais — SSI-01).
       const ssiRaw = onboarding.ssi.trim();
+      let ssiValue: number | null = null;
       if (ssiRaw !== "") {
-        const n = Number(ssiRaw);
-        if (Number.isNaN(n) || n < 0 || n > 100) {
-          throw new Error("O SSI autorreportado deve ser um número entre 0 e 100.");
-        }
+        const parsed = parseSsi(ssiRaw);
+        if (!parsed.ok) throw new Error(parsed.error);
+        ssiValue = parsed.value;
       }
       const store = appState.store;
       const ws = await store.createWorkspace({
@@ -51,7 +52,7 @@ export default function OnboardingPage() {
           preferredHook: null,
           offLimitsTopics: [],
         },
-        selfReportedSSI: onboarding.ssi.trim() === "" ? null : Number(onboarding.ssi),
+        selfReportedSSI: ssiValue,
         ownerId: appState.user?.id,
       });      appState.setWorkspace(ws);
 

@@ -200,6 +200,8 @@ export interface AppStore {
   ): Promise<MaturityResult>;
   /** Histórico de snapshots (ordenado do mais recente para o mais antigo). */
   listMaturitySnapshots(workspaceId: string): Promise<MaturitySnapshot[]>;
+  /** Estado atual das preferências de maturidade (SSI/nomeação autorreportados) — para pré-fill (SSI-01). */
+  getMaturityPrefs(workspaceId: string): Promise<{ selfReportedSSI: number | null; selfNominationSubmitted: boolean }>;
   /** Estado da ligação a uma API autorizada (LinkedIn — informação à parte no Progresso, não bloqueia níveis). */
   getLinkedInConnection(workspaceId: string): Promise<IntegrationConnection | null>;
   /** Regista ou atualiza a ligação ao LinkedIn (ex: pós LinkedIn Auth). */
@@ -1115,8 +1117,28 @@ export class MemoryStore implements AppStore {
         updatedAt: now,
       };
       this.maturitySnapshots.set(snap.id, snap);
+      // SSI-01: sincronizar o snapshot (histórico de SSI). Payload em snake_case
+      // EXPLÍCITO porque o camelToSnake genérico não trata o acrónimo:
+      // `selfReportedSSI`→"self_reported_s_s_i" (coluna é `self_reported_ssi`) e
+      // `checks`→"checks" (coluna é `checks_json`). Chaves já snake passam intactas.
+      this.enqueue("insert", "maturity_snapshot", snap.id, {
+        id: snap.id,
+        workspace_id: snap.workspaceId,
+        level: snap.level,
+        checks_json: snap.checks,
+        maturity_version: snap.maturityVersion,
+        self_reported_ssi: snap.selfReportedSSI,
+        self_nomination_submitted: snap.selfNominationSubmitted,
+        computed_at: snap.computedAt,
+        created_at: snap.createdAt,
+        updated_at: snap.updatedAt,
+      });
     }
     return result;
+  }
+
+  async getMaturityPrefs(workspaceId: string): Promise<{ selfReportedSSI: number | null; selfNominationSubmitted: boolean }> {
+    return this.maturityPrefs.get(workspaceId) ?? { selfReportedSSI: null, selfNominationSubmitted: false };
   }
 
   async getLinkedInConnection(workspaceId: string): Promise<IntegrationConnection | null> {

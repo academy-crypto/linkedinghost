@@ -101,6 +101,23 @@ describe("MemoryStore", () => {
     ).toBe(true);
   });
 
+  it("computeMaturity guarda prefs e faz push do snapshot com colunas snake_case (SSI-01)", async () => {
+    const store = new MemoryStore();
+    const ws = await store.createWorkspace({ name: "Conta SSI", persona: "P2" });
+    expect(await store.getMaturityPrefs(ws.id)).toEqual({ selfReportedSSI: null, selfNominationSubmitted: false });
+    await store.computeMaturity(ws.id, { selfReportedSSI: 42, selfNominationSubmitted: true });
+    expect(await store.getMaturityPrefs(ws.id)).toEqual({ selfReportedSSI: 42, selfNominationSubmitted: true });
+    const snap = store.pendingOutbox.find((o) => o.entity === "maturity_snapshot");
+    expect(snap).toBeDefined();
+    // Chaves snake_case EXPLÍCITAS: o acrónimo SSI não converte via camelToSnake.
+    expect(snap!.payload.self_reported_ssi).toBe(42);
+    expect(snap!.payload.self_nomination_submitted).toBe(true);
+    expect(snap!.payload).toHaveProperty("checks_json");
+    expect(snap!.payload).toHaveProperty("workspace_id");
+    expect(snap!.payload).not.toHaveProperty("self_reported_s_s_i");
+    expect(snap!.payload).not.toHaveProperty("checks");
+  });
+
   it("guarda rascunho e associa gate apenas quando aprovado (RF-03)", async () => {
     const store = new MemoryStore();
     const ws = await store.createWorkspace({ name: "Conta B", persona: "P1" });
