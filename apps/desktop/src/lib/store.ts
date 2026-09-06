@@ -267,6 +267,19 @@ export class MemoryStore implements AppStore {
     return this.outbox.filter((o) => !this.outboxSent.has(o.id)).length;
   }
 
+  /**
+   * Enfileira uma operação de sincronização no outbox (SYNC-02). Centraliza o
+   * `id`/shape para que cada mutação só declare operação, entidade, id e payload.
+   */
+  private enqueue(
+    operation: PendingOperation["operation"],
+    entity: string,
+    entityId: string,
+    payload: Record<string, unknown>,
+  ): void {
+    this.outbox.push({ id: crypto.randomUUID(), operation, entity, entityId, payload });
+  }
+
   async createWorkspace(input: { name: string; persona: PersonaType; voice?: Partial<VoiceConfig>; selfReportedSSI?: number | null; ownerId?: string }): Promise<Workspace> {
     const defaults: VoiceConfig = { tone: "neutro", audience: "", language: "pt-PT", volume: "medium", preferredHook: null, offLimitsTopics: [] };
     const voice: VoiceConfig = { ...defaults, ...input.voice };
@@ -342,6 +355,14 @@ export class MemoryStore implements AppStore {
       updatedAt: new Date().toISOString(),
     };
     this.workspaces.set(id, updated);
+    // SYNC-02: sincronizar alterações de nome/persona (payload projetado nas
+    // colunas reais de `workspaces`; owner_id não muda, voice/quota são locais).
+    this.enqueue("update", "workspace", id, {
+      id,
+      name: updated.name,
+      persona: updated.persona,
+      updatedAt: updated.updatedAt,
+    });
     return updated;
   }
 
@@ -536,6 +557,8 @@ export class MemoryStore implements AppStore {
     const now = new Date().toISOString();
     const full: CalendarEntry = { ...entry, createdAt: now, updatedAt: now };
     this.calendar.set(full.id, full);
+    // SYNC-02: calendar_entry sincroniza (domínio ↔ colunas verificados, enums alinhados).
+    this.enqueue("upsert", "calendar_entry", full.id, full as unknown as Record<string, unknown>);
     return full;
   }
 
@@ -564,6 +587,8 @@ export class MemoryStore implements AppStore {
       updatedAt: now,
     };
     this.calendar.set(id, updated);
+    // SYNC-02: propaga estado de publicação da entrada.
+    this.enqueue("update", "calendar_entry", id, updated as unknown as Record<string, unknown>);
     return updated;
   }
 
@@ -640,6 +665,8 @@ export class MemoryStore implements AppStore {
       updatedAt: now,
     };
     this.leads.set(full.id, full);
+    // SYNC-02: lead sincroniza (domínio ↔ colunas verificados, enums alinhados).
+    this.enqueue("insert", "lead", full.id, full as unknown as Record<string, unknown>);
     return full;
   }
 
@@ -660,11 +687,15 @@ export class MemoryStore implements AppStore {
       updatedAt: new Date().toISOString(),
     };
     this.leads.set(id, updated);
+    // SYNC-02: propaga alterações de estado/tier/notas do lead.
+    this.enqueue("update", "lead", id, updated as unknown as Record<string, unknown>);
     return updated;
   }
 
   async removeLead(id: string): Promise<void> {
     this.leads.delete(id);
+    // SYNC-02: remoção propaga delete à cloud (payload não é usado no delete).
+    this.enqueue("delete", "lead", id, {});
   }
 
   leadStats(workspaceId: string): { total: number; byStatus: Record<Lead["status"], number>; conversionRate: number } {

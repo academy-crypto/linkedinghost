@@ -46,6 +46,61 @@ describe("MemoryStore", () => {
     expect(entry!.payload.ownerId).toBeUndefined();
   });
 
+  it("updateWorkspace faz push projetado (só colunas reais de workspaces) (SYNC-02)", async () => {
+    const store = new MemoryStore();
+    const ws = await store.createWorkspace({ name: "Conta S2", persona: "P2", ownerId: "u1" });
+    await store.updateWorkspace(ws.id, { name: "Renomeada" });
+    const pushes = store.pendingOutbox.filter((o) => o.entity === "workspace");
+    const upd = pushes[pushes.length - 1]!;
+    expect(upd.operation).toBe("update");
+    expect(Object.keys(upd.payload).sort()).toEqual(["id", "name", "persona", "updatedAt"]);
+    expect(upd.payload.name).toBe("Renomeada");
+  });
+
+  it("upsertCalendarEntry e markCalendarPublished fazem push de calendar_entry (SYNC-02)", async () => {
+    const store = new MemoryStore();
+    const ws = await store.createWorkspace({ name: "Conta Cal", persona: "P2" });
+    const entry = await store.upsertCalendarEntry({
+      id: crypto.randomUUID(),
+      workspaceId: ws.id,
+      scheduledFor: "2025-01-02T09:00:00.000Z",
+      weekKey: "2025-01-01",
+      topic: "Tema",
+      status: "scheduled",
+      contentItemId: null,
+      publishedAt: null,
+      publishError: null,
+    });
+    const upsert = store.pendingOutbox.find(
+      (o) => o.entity === "calendar_entry" && o.entityId === entry.id && o.operation === "upsert",
+    );
+    expect(upsert).toBeDefined();
+    expect((upsert!.payload as { workspaceId: string }).workspaceId).toBe(ws.id);
+    await store.markCalendarPublished(entry.id, "2025-01-02T09:05:00.000Z", null);
+    const upd = store.pendingOutbox
+      .filter((o) => o.entity === "calendar_entry" && o.operation === "update")
+      .pop();
+    expect(upd).toBeDefined();
+    expect((upd!.payload as { status: string }).status).toBe("published");
+  });
+
+  it("createLead/updateLead/removeLead fazem push de lead (SYNC-02)", async () => {
+    const store = new MemoryStore();
+    const ws = await store.createWorkspace({ name: "Conta Lead", persona: "P2" });
+    const lead = await store.createLead({ workspaceId: ws.id, name: "Ana" });
+    expect(
+      store.pendingOutbox.some((o) => o.entity === "lead" && o.entityId === lead.id && o.operation === "insert"),
+    ).toBe(true);
+    await store.updateLead(lead.id, { status: "contacted" });
+    expect(
+      store.pendingOutbox.some((o) => o.entity === "lead" && o.entityId === lead.id && o.operation === "update"),
+    ).toBe(true);
+    await store.removeLead(lead.id);
+    expect(
+      store.pendingOutbox.some((o) => o.entity === "lead" && o.entityId === lead.id && o.operation === "delete"),
+    ).toBe(true);
+  });
+
   it("guarda rascunho e associa gate apenas quando aprovado (RF-03)", async () => {
     const store = new MemoryStore();
     const ws = await store.createWorkspace({ name: "Conta B", persona: "P1" });
