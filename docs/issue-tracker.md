@@ -131,6 +131,25 @@ server-side para LinkedIn/Resend; design system GHOST.
 
 ---
 
+### Ciclo 2026-09-05-1455 — SYNC-02 (outbox incompleto para entidades)
+- **Problema:** o outbox só cobria `story_bank_item`, `content_item` e (desde SYNC-01) `workspace`. Calendar, leads, contactos, media, ligações e snapshots não sincronizavam — os métodos de mutação não faziam `outbox.push`.
+- **Auditoria de alinhamento domínio↔tabela (o ponto crítico, aprendido em SYNC-01):** para cada entidade verifiquei colunas reais + enums antes de escrever o push:
+  - `lead` e `calendar_entry`: **batem exatamente** com as colunas (calendar após `20260904000000_scheduled_publish` que adiciona `published_at`/`publish_error`) e **enums alinhados** → push do objeto completo é seguro.
+  - `workspace` (update): payload **projetado** (`id,name,persona,updated_at`) — `voice`/quota locais, `owner_id` não muda.
+  - `contact`: **NÃO sincronizado aqui** — o enum `priority` do domínio é `{high,medium,low}` mas o check da DB é `{standard,high,critical}` (`20260108000000`); o default da app `"medium"` rebentaria o check em **cada** sync. É o mapa de enums do **CRM-01** → adiar o push para depois do alinhamento.
+  - `media_item`: **adiado para MEDIA-01** — `localPath` é caminho local privado + truncamento + precisa de upload/`remoteUrl` antes de sincronizar.
+  - `integration_connection`: **excluído por segurança** — `token_ref` é gerido **server-side** pelo OAuth callback (PUB-01); um push do cliente escreveria o placeholder `"oauth_token_ref"` e corromperia o guard CSRF/replay do callback. A ligação lê-se da cloud, não se empurra.
+  - `maturity_snapshot`: não está em `ENTITY_TABLES` e sobrepõe-se a **SSI-01** → tratado lá.
+- **Ficheiros alterados:** `apps/desktop/src/lib/store.ts` (helper privado `enqueue` + 6 pushes: workspace-update, `upsertCalendarEntry`, `markCalendarPublished`, `createLead`, `updateLead`, `removeLead`), `apps/desktop/src/lib/store.test.ts` (+3).
+- **Commit:** `2fca481 fix(SYNC-02): outbox cobre workspace-update, calendar_entry e lead` (só este ID).
+- **Testes:** +3 — workspace-update só com colunas reais; calendar upsert+published propagados; lead insert/update/delete no outbox.
+- **Comandos executados:** `pnpm typecheck` (0), `pnpm lint` (0, 9 warnings pré-existentes), `pnpm test` (0, **419/419** — desktop 110→113).
+- **Riscos/regressões avaliados:** `enqueue` é adição local (não refatora pushes existentes); deletes enviam payload vazio (o `SyncEngine` ignora-o no delete); suite verde. Diff revisto: 2 ficheiros, tudo serve SYNC-02.
+- **Bloqueios / VERIFICAÇÃO PENDENTE:** mesmo caveat de SYNC-01 — o push é validado por teste unitário, mas o sync real contra Postgres (RLS `is_workspace_member`, upsert on-conflict) não é exercitável aqui.
+- **Próximo passo:** `SSI-01` (SSI diário).
+
+---
+
 ## Tabela de estado
 
 | ID | Problema | Prioridade | Estado |
@@ -141,7 +160,7 @@ server-side para LinkedIn/Resend; design system GHOST.
 | SEC-03 | Detritos `.dsh` e scripts one-off | P0 | **resolvido** (desindexado + gitignore; working tree preservado) |
 | PUB-01 | Token LinkedIn não chega à publicação | P0 | **corrigido** (plumbing server-side; verificação pendente: deploy+OAuth real+refresh) |
 | SYNC-01 | `createWorkspace` sem outbox | P1 | **corrigido** (push projetado + owner_id; verificação pendente: sync real Postgres) |
-| SYNC-02 | Outbox incompleto para entidades | P1 | aberto |
+| SYNC-02 | Outbox incompleto para entidades | P1 | **corrigido** (workspace-update/calendar/lead; contact→CRM-01, media→MEDIA-01, connection→server-managed, snapshot→SSI-01) |
 | SSI-01 | SSI diário ausente/incompleto | P1 | aberto |
 | E2E-01 | Texto fantasma no onboarding E2E | P1 | aberto |
 | UI-01 | Azul LinkedIn proibido | P1 | aberto |
