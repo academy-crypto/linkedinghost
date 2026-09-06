@@ -165,11 +165,26 @@ server-side para LinkedIn/Resend; design system GHOST.
 
 ---
 
+### Ciclo 2026-09-05-1610 — E2E-01 (texto fantasma no onboarding E2E) — **resolvido**
+- **Problema:** `onboarding.spec.ts:11` esperava o texto `"Inicia sessão para ver os teus dados"`, que **não existe** em lado nenhum do `LoginPage` → o E2E de master falhava logo no primeiro `expect`.
+- **Causa:** locator inventado. O `LoginPage` real mostra o `<h1>` "Ghost Profile" e os campos `login-email`/`login-password` (RF-01: nada de conteúdo antes do login).
+- **Verificação prévia:** grep confirmou que **todos os outros** locators do spec existem na UI ("Bem-vindo ao Ghost Profile", "Regra de redação", "Conta uma história", "Gerar primeiro rascunho", "Primeiro rascunho gerado", "Ir para o dashboard", placeholders) — só a linha 11 era fantasma.
+- **Ficheiro alterado:** `apps/desktop/e2e/onboarding.spec.ts`.
+- **Commit:** `ca399bf test(E2E-01): substituir texto fantasma do login por locator real (h1 Ghost Profile)` (só este ID).
+- **Alteração realizada:** `getByText("Inicia sessão…")` → `getByRole("heading", { name: "Ghost Profile" })` (único no ecrã de login, antes do onboarding renderizar).
+- **Execução (prova real):** `pnpm --filter @ghost/desktop run test:e2e` → **1 passed (17.0s), exit 0**. Fluxo completo verde em modo demo: login → onboarding → gate APPROVED → sync → navegação → CRM → Concierge. Chromium já instalado no sandbox; o Playwright correu sem EPERM.
+- **Bónus de validação:** prova **ENV-01** (E2E exequível) e confirma que PUB-01/SEC-02/SYNC-01/02/SSI-01 não partiram o boot nem o fluxo crítico.
+- **Riscos/regressões:** o spec está fora do `typecheck` (`include:["src"]`) e do `lint` (`eslint src`) — coberto apenas pela execução real, que foi feita e passou.
+- **Estado:** **resolvido** (validado por execução E2E real, não apenas estática).
+- **Próximo passo:** `UI-01` (azul LinkedIn proibido `#0077b5`).
+
+---
+
 ## Tabela de estado
 
 | ID | Problema | Prioridade | Estado |
 |---|---|---:|---|
-| ENV-01 | `node_modules` corrompido / EPERM | P0 | **resolvido** (install/typecheck/lint/test reais; E2E pendente) |
+| ENV-01 | `node_modules` corrompido / EPERM | P0 | **resolvido** (install/typecheck/lint/test reais; **E2E verde** desde E2E-01) |
 | SEC-01 | Credenciais e URLs sensíveis commitadas | P0 | **resolvido** (working tree; histórico remoto exige rotação+purge humanos) |
 | SEC-02 | Resend no renderer | P0 | **resolvido** (Edge Function `notify`; deploy+Vault pendentes humanos) |
 | SEC-03 | Detritos `.dsh` e scripts one-off | P0 | **resolvido** (desindexado + gitignore; working tree preservado) |
@@ -177,7 +192,7 @@ server-side para LinkedIn/Resend; design system GHOST.
 | SYNC-01 | `createWorkspace` sem outbox | P1 | **corrigido** (push projetado + owner_id; verificação pendente: sync real Postgres) |
 | SYNC-02 | Outbox incompleto para entidades | P1 | **corrigido** (workspace-update/calendar/lead; contact→CRM-01, media→MEDIA-01, connection→server-managed, snapshot→SSI-01) |
 | SSI-01 | SSI diário ausente/incompleto | P1 | **parcial** (validação+pré-fill+outbox feitos; R20 "SSI nas Definições" + sync real pendentes) |
-| E2E-01 | Texto fantasma no onboarding E2E | P1 | aberto |
+| E2E-01 | Texto fantasma no onboarding E2E | P1 | **resolvido** (locator real; E2E executado e verde 17s) |
 | UI-01 | Azul LinkedIn proibido | P1 | aberto |
 | UI-02 | Sombras proibidas | P1 | aberto |
 | UI-03 | `rounded-full` em avatares | P1 | aberto |
