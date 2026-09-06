@@ -47,6 +47,9 @@ export const VoiceConfigSchema = z.object({
   offLimitsTopics: z.array(z.string()).default([]),
 });
 
+/** Quota mensal padrão de tokens de IA (Plano Free) — fonte única de verdade (DATA-01). */
+export const DEFAULT_AI_QUOTA_MONTHLY_TOKENS = 50_000;
+
 /**
  * Uma conta (workspace) do Ghost Profile.
  * Todas as entidades de dados do utilizador estão isoladas por workspace_id
@@ -58,7 +61,7 @@ export const WorkspaceSchema = z.object({
   persona: PersonaTypeSchema,
   voice: VoiceConfigSchema,
   /** Quota mensal de tokens de IA (usada pelo ai-gateway — PLR secção 4; default Plano Free = 50.000 tokens). */
-  aiQuotaMonthlyTokens: z.number().int().nonnegative().default(50_000),
+  aiQuotaMonthlyTokens: z.number().int().nonnegative().default(DEFAULT_AI_QUOTA_MONTHLY_TOKENS),
   aiQuotaUsedTokens: z.number().int().nonnegative().default(0),
   createdAt: z.string().datetime(),
   updatedAt: z.string().datetime(),

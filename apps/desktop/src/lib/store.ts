@@ -31,7 +31,7 @@ import type {
   WorkspaceMember,
   WorkspaceRole,
 } from "@ghost/domain";
-import { getPersonaPreset, computeMaturity, MATURITY_VERSION, type MaturityInput } from "@ghost/domain";
+import { getPersonaPreset, computeMaturity, MATURITY_VERSION, DEFAULT_AI_QUOTA_MONTHLY_TOKENS, type MaturityInput } from "@ghost/domain";
 import { auditProfile, type GeneratedDraft } from "@ghost/content-engine";
 import { computeWorkspaceAnalytics, type WorkspaceAnalytics } from "@ghost/analytics";
 
@@ -290,9 +290,9 @@ export class MemoryStore implements AppStore {
       name: input.name,
       persona: input.persona,
       voice,
-      // Quota mensal padrão por conta (demo). O quotaLoader devolve o mesmo
-      // valor em load(); os campos do Workspace espelham-no para o gateway.
-      aiQuotaMonthlyTokens: 100_000,
+      // Quota mensal padrão por conta (Plano Free). O quotaLoader devolve o
+      // mesmo valor (DEFAULT_AI_QUOTA_MONTHLY_TOKENS) em load().
+      aiQuotaMonthlyTokens: DEFAULT_AI_QUOTA_MONTHLY_TOKENS,
       aiQuotaUsedTokens: 0,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
@@ -1006,7 +1006,7 @@ export class MemoryStore implements AppStore {
   async load(workspaceId: string): Promise<{ monthlyTokens: number; usedTokens: number }> {
     return (
       this.quotas.get(workspaceId) ?? {
-        monthlyTokens: 100_000, // quota demo padrão por conta
+        monthlyTokens: DEFAULT_AI_QUOTA_MONTHLY_TOKENS, // quota demo padrão por conta
         usedTokens: 0,
       }
     );
