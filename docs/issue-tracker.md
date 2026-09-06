@@ -180,6 +180,18 @@ server-side para LinkedIn/Resend; design system GHOST.
 
 ---
 
+### Ciclo 2026-09-05-1635 — UI-01 (azul LinkedIn proibido) — **resolvido**
+- **Problema:** o design system GHOST proíbe azul LinkedIn. Havia `#0077b5` (e o azul-claro `#70b5f9`) em vários sítios.
+- **Ficheiros alterados:** `LoginPage.tsx` (botão "Continuar com LinkedIn" + spinner + ícone svg), `OnboardingPage.tsx` (banner "Perfil LinkedIn Conectado" + avatar + label), `components/Sidebar.tsx` (badge "in").
+- **Commit:** `4ff5555 fix(UI-01): substituir azul LinkedIn (#0077b5/#70b5f9) por tokens GHOST` (só este ID).
+- **Alteração realizada:** cores substituídas por tokens GHOST (`outline-variant`, `surface-container`, `surface-container-high`, `on-surface`, `primary`, `primary-foreground`). **Apenas cores** — o `rounded-full` dos avatares fica para **UI-03** (não misturo IDs).
+- **Testes/Comandos:** `pnpm typecheck` (0), `pnpm lint` (0, 9 warnings pré-existentes), `pnpm test` (0, 420/420). Sem testes afetados (E2E usa login por email; o banner só renderiza com `provider==="linkedin"`).
+- **Verificação:** grep `#0077b5|#70b5f9|#0a66c2|#004182` → **zero ocorrências** no `src`.
+- **Estado:** **resolvido** (violação de design system, validável estaticamente).
+- **Próximo passo:** `UI-02` (sombras proibidas `shadow-*`).
+
+---
+
 ## Tabela de estado
 
 | ID | Problema | Prioridade | Estado |
@@ -193,7 +205,7 @@ server-side para LinkedIn/Resend; design system GHOST.
 | SYNC-02 | Outbox incompleto para entidades | P1 | **corrigido** (workspace-update/calendar/lead; contact→CRM-01, media→MEDIA-01, connection→server-managed, snapshot→SSI-01) |
 | SSI-01 | SSI diário ausente/incompleto | P1 | **parcial** (validação+pré-fill+outbox feitos; R20 "SSI nas Definições" + sync real pendentes) |
 | E2E-01 | Texto fantasma no onboarding E2E | P1 | **resolvido** (locator real; E2E executado e verde 17s) |
-| UI-01 | Azul LinkedIn proibido | P1 | aberto |
+| UI-01 | Azul LinkedIn proibido | P1 | **resolvido** (`#0077b5`/`#70b5f9` → tokens GHOST; zero ocorrências) |
 | UI-02 | Sombras proibidas | P1 | aberto |
 | UI-03 | `rounded-full` em avatares | P1 | aberto |
 | MEDIA-01 | Media sem outbox e `localPath` truncado | P2 | aberto |
