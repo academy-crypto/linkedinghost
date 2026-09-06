@@ -1065,8 +1065,8 @@ export class MemoryStore implements AppStore {
       )
       .map((s) => ({ id: s.id, lastUsedAt: s.lastUsedAt as string }));
 
-    // Contactos de prioridade alta/critical (interação nos últimos 60 dias é
-    // avaliada dentro do computeMaturity).
+    // Contactos de prioridade "high" (a interação nos últimos 60 dias é
+    // avaliada dentro do computeMaturity). Enum do domínio: high|medium|low.
     const activeHighPriorityContacts = [...this.contacts.values()]
       .filter(
         (c) =>
