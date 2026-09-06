@@ -117,6 +117,20 @@ server-side para LinkedIn/Resend; design system GHOST.
 
 ---
 
+### Ciclo 2026-09-05-1410 — SYNC-01 (`createWorkspace` sem outbox)
+- **Problema:** `createWorkspace` só populava os Maps locais; nunca fazia `outbox.push`. Como o sync é push-only, o workspace nunca chegava à cloud → `fetchWorkspaceFromCloud` não o encontrava numa máquina nova → o onboarding repetia-se.
+- **Causa confirmada (lida no código):** `store.ts:270-309` sem push. Restrições descobertas: (a) a tabela `workspaces` (`20260101000000`) tem **apenas** `id, name, persona, owner_id, created_at, updated_at` — `voice`/quota são locais (reconstruídos com defaults em `fetchWorkspaceFromCloud`), logo o payload **não pode** ser o `Workspace` inteiro (colunas inexistentes rebentariam o upsert Supabase); (b) o insert RLS exige `owner_id = auth.uid()` (`:95`) e um trigger cria o membro owner (`:72`).
+- **Ficheiros alterados:** `apps/desktop/src/lib/store.ts` (interface `:46` + impl `:270`), `apps/desktop/src/OnboardingPage.tsx`, `apps/desktop/src/lib/store.test.ts`.
+- **Alteração realizada:** `createWorkspace` passa a aceitar `ownerId?: string` e faz `outbox.push({ operation:"upsert", entity:"workspace", entityId: ws.id, payload: { id, name, persona, ownerId, createdAt, updatedAt } })` — payload **projetado** nas colunas reais. `OnboardingPage` passa `ownerId: appState.user?.id`. `toDbRow` converte `ownerId`→`owner_id` e omite `undefined` (modo demo/testes sem sessão ficam verdes).
+- **Commit:** `386e254 fix(SYNC-01): createWorkspace regista o workspace no outbox com owner_id` (só este ID).
+- **Testes:** `store.test.ts` +2: payload projetado contém exatamente as colunas de `workspaces` com `owner_id`; sem `ownerId` não inventa a chave.
+- **Comandos executados:** `pnpm typecheck` (0), `pnpm lint` (0, 9 warnings pré-existentes), `pnpm test` (0, **416/416** — desktop 108→110).
+- **Riscos/regressões avaliados:** `ownerId` opcional → todos os ~30 call-sites de teste existentes inalterados e verdes; nenhuma asserção prévia sobre `outboxCount`/`pendingOutbox`. Diff revisto: 3 ficheiros, todos servem SYNC-01.
+- **Bloqueios / VERIFICAÇÃO PENDENTE:** o push e a projeção são validados por teste unitário, mas o **sync real contra Postgres** (insert com `owner_id`, trigger de membro, `fetchWorkspaceFromCloud` numa máquina nova) não é exercitável aqui — exige Supabase real + sessão + segundo dispositivo (ENV-01/E2E pendente). Não fecho como "resolvido".
+- **Próximo passo:** `SYNC-02` (cobertura do outbox para as restantes entidades).
+
+---
+
 ## Tabela de estado
 
 | ID | Problema | Prioridade | Estado |
@@ -126,7 +140,7 @@ server-side para LinkedIn/Resend; design system GHOST.
 | SEC-02 | Resend no renderer | P0 | **resolvido** (Edge Function `notify`; deploy+Vault pendentes humanos) |
 | SEC-03 | Detritos `.dsh` e scripts one-off | P0 | **resolvido** (desindexado + gitignore; working tree preservado) |
 | PUB-01 | Token LinkedIn não chega à publicação | P0 | **corrigido** (plumbing server-side; verificação pendente: deploy+OAuth real+refresh) |
-| SYNC-01 | `createWorkspace` sem outbox | P1 | aberto |
+| SYNC-01 | `createWorkspace` sem outbox | P1 | **corrigido** (push projetado + owner_id; verificação pendente: sync real Postgres) |
 | SYNC-02 | Outbox incompleto para entidades | P1 | aberto |
 | SSI-01 | SSI diário ausente/incompleto | P1 | aberto |
 | E2E-01 | Texto fantasma no onboarding E2E | P1 | aberto |
