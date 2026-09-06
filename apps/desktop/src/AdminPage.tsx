@@ -39,8 +39,12 @@ export default function AdminPage() {
 
   // Utilizador atual e respetivo papel
   const currentUserId = appState.user?.id ?? "user-owner-default";
-  const userRole: string = "owner";
-  const canDecide = DECISION_ROLES.has(userRole);
+  // RBAC-01: papel REAL derivado da adesão ao workspace (fail-closed se não for
+  // membro). Em demo, o membro seed tem userId "user-owner-default" → owner;
+  // em cloud, o trigger adiciona o auth.uid() como owner → casa também.
+  const userRole: WorkspaceRole | null =
+    members.find((m) => m.userId === currentUserId)?.role ?? null;
+  const canDecide = userRole !== null && DECISION_ROLES.has(userRole);
   const isOwner = userRole === "owner";
 
   const showToast = (message: string, ok: boolean) => {
