@@ -3,6 +3,7 @@ import { Users } from "lucide-react";
 import { useAppStore } from "./lib/appState";
 import Icon from "./components/Icon";
 import { Card, CardHeader, Button, EmptyState } from "./components/ui";
+import { suggestNextAction } from "./lib/networkingSuggestions";
 import type { Contact, ContactPriority } from "@ghost/domain";
 
 /**
@@ -123,25 +124,36 @@ export default function ContactsPage() {
           <EmptyState message="Nenhum contacto ainda. Adiciona o primeiro acima." icon={<Icon icon={Users} />} />
         ) : (
           <ul className="divide-y">
-            {contacts.map((c) => (
-              <li key={c.id} className="flex items-center justify-between py-3 text-sm">
-                <div className="min-w-0 flex-1">
-                  <div className="truncate font-medium text-on-surface">{c.name}</div>
-                  <div className="text-xs text-on-surface-variant">
-                    {[c.company, c.role].filter(Boolean).join(" · ") || "—"}
-                    <span className={`ml-2 px-1.5 py-0.5 text-xs font-medium ${PRIORITY_CONFIG[c.priority].color}`}>
-                      {PRIORITY_CONFIG[c.priority].label}
-                    </span>
-                    {c.tags.length > 0 && (
-                      <span className="ml-2 text-primary">{c.tags.map((t) => `#${t}`).join(" ")}</span>
-                    )}
+            {contacts.map((c) => {
+              const s = suggestNextAction(c);
+              return (
+                <li key={c.id} className="flex items-center justify-between py-3 text-sm">
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate font-medium text-on-surface">{c.name}</div>
+                    <div className="text-xs text-on-surface-variant">
+                      {[c.company, c.role].filter(Boolean).join(" · ") || "—"}
+                      <span className={`ml-2 px-1.5 py-0.5 text-xs font-medium ${PRIORITY_CONFIG[c.priority].color}`}>
+                        {PRIORITY_CONFIG[c.priority].label}
+                      </span>
+                      {c.tags.length > 0 && (
+                        <span className="ml-2 text-primary">{c.tags.map((t) => `#${t}`).join(" ")}</span>
+                      )}
+                    </div>
+                    {/* ADMIN-01: ApproachGuard (RF-4.2) — próxima ação sugerida, gerada offline. */}
+                    <div className="mt-1 flex flex-wrap items-center gap-x-2 text-xs">
+                      <span className="font-mono text-[10px] uppercase tracking-widest text-on-surface-variant">
+                        Próxima ação
+                      </span>
+                      <span className={s.allowed ? "text-on-surface" : "text-[#e4c56a]"}>{s.action}</span>
+                      <span className="text-on-surface-variant/60">· offline</span>
+                    </div>
                   </div>
-                </div>
-                <Button variant="danger" onClick={() => void handleRemove(c.id)} className="ml-3 shrink-0" aria-label={`Remover contacto ${c.name}`}>
-                  Remover
-                </Button>
-              </li>
-            ))}
+                  <Button variant="danger" onClick={() => void handleRemove(c.id)} className="ml-3 shrink-0" aria-label={`Remover contacto ${c.name}`}>
+                    Remover
+                  </Button>
+                </li>
+              );
+            })}
           </ul>
         )}
       </Card>
