@@ -43,7 +43,7 @@ import { computeWorkspaceAnalytics, type WorkspaceAnalytics } from "@ghost/analy
  */
 export interface AppStore {
   // Workspaces
-  createWorkspace(input: { name: string; persona: PersonaType; voice?: Partial<VoiceConfig>; selfReportedSSI?: number | null }): Promise<Workspace>;
+  createWorkspace(input: { name: string; persona: PersonaType; voice?: Partial<VoiceConfig>; selfReportedSSI?: number | null; ownerId?: string }): Promise<Workspace>;
   getWorkspace(id: string): Promise<Workspace | null>;
   /** Atualiza nome, persona e voz da conta (ecrã Definições — T6.2.1). */
   updateWorkspace(id: string, patch: { name?: string; persona?: PersonaType; voice?: Partial<VoiceConfig> }): Promise<Workspace>;
@@ -267,7 +267,7 @@ export class MemoryStore implements AppStore {
     return this.outbox.filter((o) => !this.outboxSent.has(o.id)).length;
   }
 
-  async createWorkspace(input: { name: string; persona: PersonaType; voice?: Partial<VoiceConfig>; selfReportedSSI?: number | null }): Promise<Workspace> {
+  async createWorkspace(input: { name: string; persona: PersonaType; voice?: Partial<VoiceConfig>; selfReportedSSI?: number | null; ownerId?: string }): Promise<Workspace> {
     const defaults: VoiceConfig = { tone: "neutro", audience: "", language: "pt-PT", volume: "medium", preferredHook: null, offLimitsTopics: [] };
     const voice: VoiceConfig = { ...defaults, ...input.voice };
     const ws: Workspace = {
@@ -283,6 +283,22 @@ export class MemoryStore implements AppStore {
       updatedAt: new Date().toISOString(),
     };
     this.workspaces.set(ws.id, ws);
+    // SYNC-01: registar no outbox para o workspace sincronizar na cloud.
+    // Payload projetado nas colunas reais de `workspaces` (voice/quota são locais).
+    this.outbox.push({
+      id: crypto.randomUUID(),
+      operation: "upsert",
+      entity: "workspace",
+      entityId: ws.id,
+      payload: {
+        id: ws.id,
+        name: ws.name,
+        persona: ws.persona,
+        ownerId: input.ownerId,
+        createdAt: ws.createdAt,
+        updatedAt: ws.updatedAt,
+      },
+    });
     // SSI autorreportado pedido logo no início (decisão v0.2): persiste nas
     // preferências de maturidade para o computeMaturity o reutilizar.
     if (input.selfReportedSSI !== undefined) {

@@ -21,6 +21,31 @@ describe("MemoryStore", () => {
     expect(kw?.priorityKeywords).toEqual(["liderança", "gestão de equipa", "decisão"]);
   });
 
+  it("createWorkspace regista o workspace no outbox com owner_id (SYNC-01)", async () => {
+    const store = new MemoryStore();
+    const ws = await store.createWorkspace({ name: "Conta Sync", persona: "P2", ownerId: "user-abc" });
+    const entry = store.pendingOutbox.find((o) => o.entity === "workspace" && o.entityId === ws.id);
+    expect(entry).toBeDefined();
+    expect(entry!.operation).toBe("upsert");
+    // Payload só com as colunas reais de `workspaces` (voice/quota são locais).
+    expect(entry!.payload).toEqual({
+      id: ws.id,
+      name: "Conta Sync",
+      persona: "P2",
+      ownerId: "user-abc",
+      createdAt: ws.createdAt,
+      updatedAt: ws.updatedAt,
+    });
+  });
+
+  it("createWorkspace sem ownerId não inventa owner_id no payload (SYNC-01)", async () => {
+    const store = new MemoryStore();
+    const ws = await store.createWorkspace({ name: "Conta Demo", persona: "P1" });
+    const entry = store.pendingOutbox.find((o) => o.entity === "workspace" && o.entityId === ws.id);
+    expect(entry).toBeDefined();
+    expect(entry!.payload.ownerId).toBeUndefined();
+  });
+
   it("guarda rascunho e associa gate apenas quando aprovado (RF-03)", async () => {
     const store = new MemoryStore();
     const ws = await store.createWorkspace({ name: "Conta B", persona: "P1" });

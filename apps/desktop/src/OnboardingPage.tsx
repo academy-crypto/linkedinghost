@@ -52,6 +52,7 @@ export default function OnboardingPage() {
           offLimitsTopics: [],
         },
         selfReportedSSI: onboarding.ssi.trim() === "" ? null : Number(onboarding.ssi),
+        ownerId: appState.user?.id,
       });      appState.setWorkspace(ws);
 
       const rule = await store.createRedactionRule({
