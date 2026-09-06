@@ -235,7 +235,7 @@ server-side para LinkedIn/Resend; design system GHOST.
 - **Problema:** "dois números para o mesmo conceito": default do domínio `50_000` (`workspace.ts:61`, comentado "Plano Free = 50.000") + local-store `50_000`, mas MemoryStore/authService/quotaLoader usavam `100_000`.
 - **Decisão do operador (inicial):** a seleção registada no `ask_user_question` veio como **"Unificar em 50_000"** → implementei 50_000 (reforçado pelo comentário do schema "Plano Free = 50.000").
 - **CORREÇÃO (`0a274d8`):** o operador clarificou que a intenção era **100_000** (não reduzir a quota de quem já corria com 100k em MemoryStore/authService/quotaLoader). Constante corrigida para `100_000`; comentário do schema reconciliado. **Análise de regressão:** o enforcement real lê `workspaces.ai_quota_monthly_tokens` da DB (`ai-gateway/index.ts:156-159`), logo a constante só afeta o valor **inicial** de workspaces novos + o fallback de reconstrução cloud; workspaces existentes mantêm o valor guardado. local-store subiu de 50k→100k (aumento, não regressão).
-- **Bug adjacente encontrado (fora de DATA-01, fica por abrir):** `authService.ts:326` reconstrói o Workspace cloud com o DEFAULT em vez de ler `row.ai_quota_monthly_tokens` → mostra o default, não a quota real. Não corrigido aqui (fora do escopo do enum/valor).
+- **Bug adjacente encontrado (fora de DATA-01, aberto como DATA-02):** `authService.ts:326` reconstrói o Workspace cloud com o DEFAULT em vez de ler `row.ai_quota_monthly_tokens` → mostrava o default, não a quota real. Não corrigido em DATA-01 (fora do escopo do enum/valor); **tratado em DATA-02** (ver registo abaixo).
 - **Ficheiros alterados:** `packages/domain/.../workspace.ts` (novo `export const DEFAULT_AI_QUOTA_MONTHLY_TOKENS = 50_000` + usado no `.default()`), `packages/local-store/.../repositories.ts`, `apps/desktop/src/lib/store.ts` (createWorkspace + quotaLoader), `apps/desktop/src/lib/authService.ts` (reconstrução cloud).
 - **Commit:** `efa897f fix(DATA-01): unificar quota default em DEFAULT_AI_QUOTA_MONTHLY_TOKENS (50k)` (só este ID).
 - **Alteração realizada:** **fonte única de verdade** — todos os defaults referenciam a constante; elimina a divergência na raiz (não só troca de número).
@@ -320,6 +320,21 @@ server-side para LinkedIn/Resend; design system GHOST.
 
 ---
 
+### Ciclo 2026-09-06-0900 — DATA-02 (quota real ignorada na reconstrução cloud) — **corrigido** (verificação pendente)
+- **Problema:** `authService.ts:326` (`fetchWorkspaceFromCloud`) reconstruía o Workspace vindo da cloud sempre com `DEFAULT_AI_QUOTA_MONTHLY_TOKENS`, ignorando a quota real → **anulava o DATA-01 na prática** (qualquer workspace com quota ≠ default era sobrescrito ao reconstruir o estado a partir da cloud).
+- **Causa confirmada:** a tabela `workspaces` (`20260101000000:14-21`) **não tinha colunas de quota**; o `.select()` (`authService.ts:315`) não as pedia e não havia de onde ler. É a raiz do bug adjacente sinalizado em DATA-01.
+- **Descoberta associada:** o `ai-gateway` Edge Function (`index.ts:154-163` select + `248-251` update) assume `ai_quota_monthly_tokens`/`ai_quota_used_tokens` → sem as colunas, `monthly=0` → **429 "quota esgotada" em toda a chamada de IA**. Estado de deploy remoto **não confirmável** neste ambiente (sem CLI Supabase/rede; CI `db-tests` só corre pgTAP local, não faz deploy de functions).
+- **Decisão do operador:** abrir como **P1**; criar branch dedicada `fix/data-quota-columns` (os 45 commits do ciclo P0–P3 seguem nela); migração nova (não reescrever aplicada).
+- **Ficheiros alterados:** NOVO `supabase/migrations/20260908000000_workspace_quota.sql`; `apps/desktop/src/lib/authService.ts` (select + leitura com fallback); `apps/desktop/src/lib/store.ts` (payload SYNC-01 inclui quota); NOVO `apps/desktop/src/lib/authService.cloud.test.ts`; `apps/desktop/src/lib/store.test.ts` (asserção do payload atualizada).
+- **Commit:** `35b2f04 fix(DATA-02): ler quota real do workspace na reconstrucao cloud` (só este ID; migração+cliente+teste inseparáveis).
+- **Alteração realizada:** migração adiciona `ai_quota_monthly_tokens` (default 100000) e `ai_quota_used_tokens` (default 0), `add column if not exists` + check `>=0`. Cliente lê as colunas com fallback default/0 para linhas legado. **ai-gateway: SEM alteração de código** — o `.select()`/`.update()` passam a funcionar assim que as colunas existirem.
+- **Testes/Comandos:** `pnpm typecheck` (0), `pnpm lint` (0, 9 warnings pré-existentes, nenhum novo), `pnpm test` (0, **423/423**). **Red→green demonstrado empiricamente:** com a correção em `git stash`, o teste falha (`expected 100000 to be 250000` + select sem as colunas); com a correção, passa.
+- **Verificação pendente:** aplicar a migração + pgTAP num Postgres real (CI `db-tests`); confirmar deploy do ai-gateway e que o 429 desaparece. Não reescrevi migração aplicada.
+- **Estado:** **corrigido** (verificação pendente de Postgres real).
+- **Próximo passo:** à espera de instrução do operador (push/branch, verificação de deploy remoto, e novos itens).
+
+---
+
 ## Tabela de estado
 
 | ID | Problema | Prioridade | Estado |
@@ -336,6 +351,7 @@ server-side para LinkedIn/Resend; design system GHOST.
 | UI-01 | Azul LinkedIn proibido | P1 | **resolvido** (`#0077b5`/`#70b5f9` → tokens GHOST; zero ocorrências) |
 | UI-02 | Sombras proibidas | P1 | **resolvido** (`shadow-*` removidos; elevação por borda) |
 | UI-03 | `rounded-full` em avatares | P1 | **resolvido** (4 avatares quadrados; spinner/badge não-avatars preservados) |
+| DATA-02 | Quota real ignorada na reconstrução cloud | P1 | **corrigido** (migração nova + leitura no cliente; gateway sem alteração; verificação pendente Postgres real) |
 | MEDIA-01 | Media sem outbox e `localPath` truncado | P2 | **bloqueado** (arquitetura: upload p/ Supabase Storage → `remoteUrl`; truncamento é sintoma) |
 | RBAC-01 | Papel `owner` hardcoded | P2 | **resolvido** (papel real derivado, fail-closed; enforcement real = RLS) |
 | DATA-01 | Quotas 50k/100k divergentes | P2 | **resolvido** (constante única `DEFAULT_AI_QUOTA_MONTHLY_TOKENS`=**100k**, corrigido em `0a274d8`) |
