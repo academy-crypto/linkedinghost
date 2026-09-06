@@ -312,7 +312,7 @@ export async function fetchWorkspaceFromCloud(user: SessionUser): Promise<Worksp
   // 2. Carregar o workspace
   const { data: wsRows, error: wErr } = await c
     .from("workspaces")
-    .select("id, name, persona, created_at, updated_at")
+    .select("id, name, persona, created_at, updated_at, ai_quota_monthly_tokens, ai_quota_used_tokens")
     .eq("id", memberWsId)
     .limit(1);
   if (wErr || !wsRows || wsRows.length === 0) return null;
@@ -323,8 +323,10 @@ export async function fetchWorkspaceFromCloud(user: SessionUser): Promise<Worksp
     name: row.name,
     persona: row.persona as Workspace["persona"],
     voice: { ...DEFAULT_VOICE_CONFIG },
-    aiQuotaMonthlyTokens: DEFAULT_AI_QUOTA_MONTHLY_TOKENS,
-    aiQuotaUsedTokens: 0,
+    // DATA-02: ler a quota real da cloud; fallback ao default/0 cobre linhas
+    // antigas criadas antes da migração 20260908000000_workspace_quota.
+    aiQuotaMonthlyTokens: Number(row.ai_quota_monthly_tokens ?? DEFAULT_AI_QUOTA_MONTHLY_TOKENS),
+    aiQuotaUsedTokens: Number(row.ai_quota_used_tokens ?? 0),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };

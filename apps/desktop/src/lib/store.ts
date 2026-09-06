@@ -298,7 +298,10 @@ export class MemoryStore implements AppStore {
     };
     this.workspaces.set(ws.id, ws);
     // SYNC-01: registar no outbox para o workspace sincronizar na cloud.
-    // Payload projetado nas colunas reais de `workspaces` (voice/quota são locais).
+    // Payload projetado nas colunas reais de `workspaces`. DATA-02: a quota
+    // passa a ser incluída (as colunas existem desde 20260908000000); voice
+    // continua local (sem coluna). toDbRow faz camelCase→snake_case
+    // (aiQuotaMonthlyTokens → ai_quota_monthly_tokens).
     this.outbox.push({
       id: crypto.randomUUID(),
       operation: "upsert",
@@ -309,6 +312,8 @@ export class MemoryStore implements AppStore {
         name: ws.name,
         persona: ws.persona,
         ownerId: input.ownerId,
+        aiQuotaMonthlyTokens: ws.aiQuotaMonthlyTokens,
+        aiQuotaUsedTokens: ws.aiQuotaUsedTokens,
         createdAt: ws.createdAt,
         updatedAt: ws.updatedAt,
       },

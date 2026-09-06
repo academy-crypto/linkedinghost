@@ -27,12 +27,15 @@ describe("MemoryStore", () => {
     const entry = store.pendingOutbox.find((o) => o.entity === "workspace" && o.entityId === ws.id);
     expect(entry).toBeDefined();
     expect(entry!.operation).toBe("upsert");
-    // Payload só com as colunas reais de `workspaces` (voice/quota são locais).
+    // DATA-02: payload com as colunas reais de `workspaces` — a quota passou a
+    // ser incluída (as colunas existem desde 20260908000000); voice continua local.
     expect(entry!.payload).toEqual({
       id: ws.id,
       name: "Conta Sync",
       persona: "P2",
       ownerId: "user-abc",
+      aiQuotaMonthlyTokens: ws.aiQuotaMonthlyTokens,
+      aiQuotaUsedTokens: ws.aiQuotaUsedTokens,
       createdAt: ws.createdAt,
       updatedAt: ws.updatedAt,
     });
