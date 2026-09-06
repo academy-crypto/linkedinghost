@@ -336,16 +336,19 @@ server-side para LinkedIn/Resend; design system GHOST.
 
 ---
 
-### Ciclo 2026-09-06-1030 — SCHEMA-01 (drift schema produção↔repositório) — **parcial** (repo-side feito; reconciliação pendente)
-- **Problema:** o repositório **não é fonte de verdade completa** do schema de produção. Existe em produção uma migration `quota_and_oauth_fields` (aplicada ~28/08) **nunca versionada neste repo** (`git log --all` sem qualquer rasto). Revelado ao investigar DATA-02: as colunas de quota já lá estavam → a migração de DATA-02 foi no-op em produção.
+### Ciclo 2026-09-06-1030 — SCHEMA-01 (drift schema produção↔repositório) — **resolvido** (produção = linhagem do repo)
+- **Problema:** o repositório **não era fonte de verdade** do schema de produção. `migration list --linked` (ANTES) confirmou: produção tinha **8 migrations de 28/08** (`20260828102919…20260828103535`) **nunca versionadas neste repo** e **zero** das 23 do repo — duas linhagens separadas.
 - **Causa:** SQL corrido diretamente (SQL Editor) contra produção; o Supabase regista migrations aplicadas independentemente de existir `.sql` no disco.
 - **Sintoma concreto:** `20260108000000_contacts_priority.sql` colidia em versão com a migration aplicada em produção sob outro nome → `db push`/`db reset` inconsistentes e um `db reset` noutra máquina não bateria com produção.
-- **Correção repo-side (feita — commit `50d2c71`):** renomeado `20260108000000_contacts_priority.sql` → `20260906500000_contacts_priority.sql` (DDL inalterado; só header + timestamp), para (a) não colidir com a versão aplicada em produção e (b) correr antes de `20260907000000` (align_domain), que depende da constraint criada aqui. Comentário de referência em `align_domain` atualizado.
-- **Validação local (Passo 1):** 23 migrations, **sem duplicados de timestamp**; ordem `…20260906000000 → 20260906500000 → 20260907000000 → 20260908000000` correta; **zero** `DROP TABLE`/`DROP COLUMN`/`TRUNCATE`/`DELETE FROM` (só `drop constraint if exists`, benigno).
-- **Reconciliação com produção (PENDENTE — requer CLI+rede, fora deste ambiente):** `supabase db pull` (ou `supabase db diff -f reconcile_prod_schema`) contra `grpxjyubijnueirmoinp` para capturar o delta real (campos OAuth de `integration_connections` + definições exatas das colunas de quota); depois `supabase db reset --linked` (**destrutivo** — apaga produção; só aceitável porque não há dados reais) e `supabase migration list --linked`. **Nada disto foi executado** — sem CLI/rede/painel aqui.
-- **Artefacto à parte:** `supabase.zip` (50 KB, untracked, nunca versionado) na raiz — provavelmente export; **não commitado**; recomendo apagar ou `.gitignore`.
-- **Estado:** **parcial** — repo-side (renomeação + validação) feito; reconciliação com produção pendente de acesso.
-- **Próximo passo:** operador corre `supabase db pull` + (confirmado) `db reset --linked`; eu transformo o diff numa migration documentada e verifico se a de DATA-02 bate com as definições reais de produção.
+- **Correção repo-side (commit `50d2c71`):** renomeado `20260108000000_contacts_priority.sql` → `20260906500000_contacts_priority.sql` (DDL inalterado), para não colidir com a versão aplicada em produção e correr antes de `20260907000000` (align_domain). Comentário de referência em `align_domain` atualizado. Validação local: 23 migrations, sem duplicados, zero ops destrutivas proibidas.
+- **Reconciliação EXECUTADA (2026-09-06):** CLI instalado (`supabase` v2.116.0 via npm); `login`+`link` (token no Credential Manager do Windows; nota: `link` tem de correr DENTRO do repo — estado em `supabase/.temp/`, gitignored). `migration list` pré-reset capturou as 8 versões de 28/08 (único registo que resta delas).
+- **INCIDENTE no reset (documentado):** `db reset --linked` corrido da **home** do operador (sem `config.toml`/`migrations/` → contexto vazio, WARN `no files matched seed.sql`) → **apagou a produção inteira e aplicou 0 migrations**. Confirmação destrutiva dada duas vezes (operador + prompt `[y/N]` do CLI). **Recuperação:** `supabase db push --linked --yes` a partir do repo aplicou **as 23/23** ("Finished", exit 0).
+- **Verificação pós-reconciliação:** `migration list` → **23/23 Local=Remote** (inclui `20260906500000`); `gen types typescript --linked` (sem Docker) → **22 tabelas** (`workspaces`, `workspace_members`, `contacts`, `integration_connections`, `billing_requests`, `ai_runs`, `calendar_entries`, `media_items`, `leads`, …) + RPC/vault (`get_vault_secret`, `is_workspace_approver`, `is_workspace_member`, `vault_create_secret`) + `ai_quota_monthly_tokens`/`ai_quota_used_tokens` ✓ + `contacts.priority` do domínio ✓. `db dump` indisponível (exige Docker; não há backup pré-reset — dados perdidos eram só os de 28/08, sem utilizadores reais por declaração do operador). Edge Functions não tocadas.
+- **Nota DATA-02:** após o reset, as colunas de quota existem PORQUE a migração `20260908000000` as criou — a nota "no-op em produção" deixa de se aplicar.
+- **pgTAP (Passo 6): NÃO corrido contra produção** — `supabase test db` exige Docker (ausente) e os testes criam users fake (`alice`/`bob`) em `auth.users`. Sítio certo: CI `db-tests` (DB efémera) ao abrir o PR, ou Docker local.
+- **Artefacto à parte:** `supabase.zip` (50 KB, untracked) e `$USERPROFILE\supabase\` (resíduo do link na home) — não commitados; apagar.
+- **Estado:** **resolvido** — produção = linhagem do repo; fonte de verdade única restaurada.
+- **Próximo passo:** abrir PR (dispara CI com gitleaks+pgTAP sobre as 23 migrations); investigar 429 do ai-gateway via logs agora que o schema está limpo; deploy das Edge Functions quando ativados os segredos (SEC-02/PUB-01).
 
 ---
 
@@ -366,7 +369,7 @@ server-side para LinkedIn/Resend; design system GHOST.
 | UI-02 | Sombras proibidas | P1 | **resolvido** (`shadow-*` removidos; elevação por borda) |
 | UI-03 | `rounded-full` em avatares | P1 | **resolvido** (4 avatares quadrados; spinner/badge não-avatars preservados) |
 | DATA-02 | Quota real ignorada na reconstrução cloud | P1 | **corrigido (só leitura no cliente)**; migração = **no-op provável em produção** (colunas já existiam desde ~28/08 via `quota_and_oauth_fields`, nunca versionada no repo); incidente 429 **não confirmado**; revelou **drift schema produção↔repo** por reconciliar |
-| SCHEMA-01 | Drift schema produção↔repo (migration não versionada) | P1 | **parcial** (renomeação repo-side `50d2c71` + validação feitas; reconciliação com produção pendente — requer CLI/rede/painel) |
+| SCHEMA-01 | Drift schema produção↔repo (migration não versionada) | P1 | **resolvido** (renomeação `50d2c71` + reset incidente recuperado + **23/23 migrations aplicadas** e verificadas via `gen types`; pgTAP na CI ao abrir PR) |
 | MEDIA-01 | Media sem outbox e `localPath` truncado | P2 | **bloqueado** (arquitetura: upload p/ Supabase Storage → `remoteUrl`; truncamento é sintoma) |
 | RBAC-01 | Papel `owner` hardcoded | P2 | **resolvido** (papel real derivado, fail-closed; enforcement real = RLS) |
 | DATA-01 | Quotas 50k/100k divergentes | P2 | **resolvido** (constante única `DEFAULT_AI_QUOTA_MONTHLY_TOKENS`=**100k**, corrigido em `0a274d8`) |
