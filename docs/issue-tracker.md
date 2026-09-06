@@ -218,6 +218,18 @@ server-side para LinkedIn/Resend; design system GHOST.
 
 ---
 
+### Ciclo 2026-09-05-1740 — ADMIN-01 (ApproachGuard não visível) — **resolvido**
+- **Problema:** o módulo `networkingSuggestions.ts` (adaptador do ApproachGuard RF-4.2) estava testado mas **morto** — nunca era renderizado na UI (report: "não renderizado em Contactos/Leads").
+- **Ficheiros alterados:** `ContactsPage.tsx` (import `suggestNextAction` + linha "Próxima ação" por contacto).
+- **Commit:** `9ab81a9 fix(ADMIN-01): renderizar ApproachGuard (RF-4.2) na lista de contactos` (só este ID).
+- **Alteração realizada:** cada contacto mostra a próxima ação sugerida (`s.allowed` → `text-on-surface`; bloqueada → dourado `#e4c56a`), marcada `· offline`. GHOST-compliant (sem sombra, sem azul LinkedIn, cantos retos).
+- **Escopo:** só **Contactos** — `suggestNextAction` consome `connectionPhase`/`tier` (existem em `Contact`, não em `Lead`); "Leads" do report não é aplicável sem esse estado.
+- **Testes/Comandos:** `pnpm typecheck` (0), `pnpm lint` (0, 9 warnings pré-existentes), `pnpm test` (0, 420/420), **E2E re-executado → 1 passed (exit 0)** (página Contactos é exercitada pelo fluxo).
+- **Estado:** **resolvido**.
+- **Próximo passo:** restantes P2 são condições de paragem → apresentar diagnóstico consolidado e pedir direção.
+
+---
+
 ## Tabela de estado
 
 | ID | Problema | Prioridade | Estado |
@@ -240,7 +252,7 @@ server-side para LinkedIn/Resend; design system GHOST.
 | IDEM-01 | Idempotência apenas em memória | P2 | aberto |
 | TEST-01 | pgTAP sem casos approver/billing | P2 | aberto |
 | CRM-01 | Mapa de enums ausente | P2 | aberto |
-| ADMIN-01 | ApproachGuard não visível | P2 | aberto |
+| ADMIN-01 | ApproachGuard não visível | P2 | **resolvido** (`suggestNextAction` renderizado em Contactos; E2E verde) |
 | METRICS-01 | Métricas apenas manuais/zero | P2 | aberto |
 | CLEAN-01 | Theme morto | P3 | aberto |
 | CLEAN-02 | Workspace duplicado | P3 | aberto |
