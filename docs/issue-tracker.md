@@ -348,3 +348,24 @@ server-side para LinkedIn/Resend; design system GHOST.
 | CLEAN-02 | Workspace duplicado | P3 | **resolvido** (`DEFAULT_VOICE_CONFIG` partilhado; quota já unificado em DATA-01) |
 | CLEAN-03 | Loop de notificações duplicado | P3 | **resolvido** (`App.tsx` usa `notifyPublishCycle`) |
 | DOC-01 | Comentário obsoleto | P3 | **resolvido** (comentário alinhado com o filtro + enum pós-CRM-01) |
+
+---
+
+## Resumo de encerramento (sessão de loop)
+
+**Verificação cumulativa final (execução real, não estática):** `pnpm install` limpo (exit 0, sem EPERM) · `pnpm --filter "./packages/**" -r build` (0) · `pnpm typecheck` (0) · `pnpm lint` (0 erros, 9 warnings pré-existentes) · `pnpm test` **420/420** · `test:e2e` **Chromium real, 1 passed**.
+
+**Por prioridade:**
+- **P0** (ENV-01, SEC-01/02/03): resolvido.
+- **P1** (PUB-01, SYNC-01/02, SSI-01, E2E-01, UI-01/02/03): resolvido/corrigido.
+- **P2** (ADMIN-01, DATA-01, RBAC-01, CRM-01): resolvido/corrigido. **Bloqueados (recursos reais):** MEDIA-01, IDEM-01, METRICS-01, TEST-01.
+- **P3** (DOC-01, CLEAN-01/02/03): resolvido.
+
+**Pendências de ação humana (não executáveis neste ambiente):**
+1. **SEC-01**: rotação da password exposta + purge do histórico remoto (`e95ae72` está em `origin/master`).
+2. **SEC-02 / PUB-01**: `supabase functions deploy notify|linkedin-publish --no-verify-jwt` + secrets no Vault + OAuth LinkedIn real + publicação numa conta real.
+3. **CRM-01 / SYNC / SSI**: aplicar migrações num Postgres real, correr `rls.test.sql` (pgTAP) e validar o outbox contra a cloud.
+4. **MEDIA-01 / IDEM-01 / METRICS-01**: decisões de arquitetura (upload/storage, lock persistente, ingestão de métricas) — fora do escopo local.
+5. **Bug adjacente (por abrir, a pedido do operador):** `authService.ts:326` reconstrói Workspace cloud com o default em vez de ler `row.ai_quota_monthly_tokens`.
+
+**Commits da sessão:** 44 (todos locais; **nada foi feito push**).
