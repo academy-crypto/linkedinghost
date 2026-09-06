@@ -150,6 +150,21 @@ server-side para LinkedIn/Resend; design system GHOST.
 
 ---
 
+### Ciclo 2026-09-05-1540 — SSI-01 (SSI diário ausente/incompleto) — **parcial**
+- **Problema:** `parseSsi()` existia mas não era usado na UI; a validação inline aceitava **decimais** (`ProgressPage.tsx:332-333`, `OnboardingPage.tsx:35-40`); o campo do Progresso começava **vazio** (sem pré-fill); SSI/snapshots eram **voláteis** (sem outbox).
+- **Causa:** as duas UIs duplicavam a validação com `Number()`; o `useEffect` do Progresso fazia `setSsi("")`; `computeMaturity` não fazia push; `maturity_snapshot` não estava em `ENTITY_TABLES`.
+- **Descoberta crítica (alinhamento):** o `camelToSnake` genérico **não trata o acrónimo** — `selfReportedSSI`→`"self_reported_s_s_i"` (coluna real: `self_reported_ssi`) e `checks`→`"checks"` (coluna: `checks_json`). Logo o push do snapshot usa **projeção snake_case explícita** (chaves já-snake passam intactas pelo `toDbRow`).
+- **Ficheiros alterados:** `store.ts` (`getMaturityPrefs` + push do snapshot), `packages/sync/src/map.ts` (`maturity_snapshot`), `ProgressPage.tsx` (`parseSsi` + pré-fill + mensagem de erro), `OnboardingPage.tsx` (`parseSsi`), `store.test.ts` (+1).
+- **Commit:** `12186ff fix(SSI-01): validacao inteira, pre-fill e persistencia/outbox do SSI` (só este ID).
+- **Alteração realizada:** `parseSsi` ligado às duas UIs (rejeita decimais, mostra erro, desativa o botão quando inválido); Progresso pré-preenche de `getMaturityPrefs`; `computeMaturity` faz `enqueue("insert","maturity_snapshot",…)` com payload snake_case; adicionado `maturity_snapshot` ao mapa de sync.
+- **Testes:** +1 (prefs persistidos; push do snapshot com `self_reported_ssi`/`checks_json`/`workspace_id`, e **sem** `self_reported_s_s_i`/`checks`). `ssi.test.ts` (6) já cobria `parseSsi`.
+- **Comandos executados:** `pnpm typecheck` (0), `pnpm lint` (0, 9 warnings pré-existentes), `pnpm test` (0, **420/420** — desktop 114; `sync.test.ts` 7/7).
+- **Riscos/regressões:** o pré-fill não apaga prefs (`computeMaturity(null)` faz `?? prefs`); save do Progresso inalterado; `maturity_snapshot` é aditivo no mapa.
+- **PARCIAL — sub-itens pendentes:** (a) **"SSI nas Definições (R20)" não adicionado** — exige decisão de UX (segundo save-path via `computeMaturity` vs o `updateWorkspace` existente); fica como follow-up explícito, não o implemento às pressas. (b) sync real do snapshot contra Postgres não exercitável aqui (caveat SYNC).
+- **Próximo passo:** `E2E-01` (texto fantasma no onboarding E2E).
+
+---
+
 ## Tabela de estado
 
 | ID | Problema | Prioridade | Estado |
@@ -161,7 +176,7 @@ server-side para LinkedIn/Resend; design system GHOST.
 | PUB-01 | Token LinkedIn não chega à publicação | P0 | **corrigido** (plumbing server-side; verificação pendente: deploy+OAuth real+refresh) |
 | SYNC-01 | `createWorkspace` sem outbox | P1 | **corrigido** (push projetado + owner_id; verificação pendente: sync real Postgres) |
 | SYNC-02 | Outbox incompleto para entidades | P1 | **corrigido** (workspace-update/calendar/lead; contact→CRM-01, media→MEDIA-01, connection→server-managed, snapshot→SSI-01) |
-| SSI-01 | SSI diário ausente/incompleto | P1 | aberto |
+| SSI-01 | SSI diário ausente/incompleto | P1 | **parcial** (validação+pré-fill+outbox feitos; R20 "SSI nas Definições" + sync real pendentes) |
 | E2E-01 | Texto fantasma no onboarding E2E | P1 | aberto |
 | UI-01 | Azul LinkedIn proibido | P1 | aberto |
 | UI-02 | Sombras proibidas | P1 | aberto |
