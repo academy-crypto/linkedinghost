@@ -204,10 +204,10 @@ export default function OnboardingPage() {
                 <img
                   src={appState.user.avatarUrl}
                   alt={appState.user.name || "LinkedIn"}
-                  className="h-9 w-9 rounded-full object-cover border border-outline-variant"
+                  className="h-9 w-9 object-cover border border-outline-variant"
                 />
               ) : (
-                <div className="flex h-9 w-9 items-center justify-center rounded-full bg-primary text-primary-foreground font-bold text-xs">
+                <div className="flex h-9 w-9 items-center justify-center bg-primary text-primary-foreground font-bold text-xs">
                   in
                 </div>
               )}

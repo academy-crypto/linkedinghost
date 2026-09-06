@@ -202,10 +202,10 @@ export default function Sidebar({
               <img
                 src={userAvatar}
                 alt={userName ?? userEmail}
-                className="h-8 w-8 shrink-0 rounded-full object-cover border border-outline-variant"
+                className="h-8 w-8 shrink-0 object-cover border border-outline-variant"
               />
             ) : (
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-surface-container-highest font-mono text-xs font-bold text-on-surface">
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center bg-surface-container-highest font-mono text-xs font-bold text-on-surface">
                 {(userName || userEmail).slice(0, 2).toUpperCase()}
               </div>
             )}
