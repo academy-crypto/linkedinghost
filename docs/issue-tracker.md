@@ -243,6 +243,20 @@ server-side para LinkedIn/Resend; design system GHOST.
 
 ---
 
+### Ciclo 2026-09-05-1830 — RBAC-01 (papel `owner` hardcoded) — **resolvido**
+- **Problema:** `AdminPage.tsx:42` `const userRole: string = "owner"` — papel fingido; qualquer utilizador via/bloqueava ações de admin (gating decorativo). Viola a regra "no fake RBAC".
+- **Decisão do operador:** derivar o papel real, **fail-closed**.
+- **Ficheiros alterados:** `apps/desktop/src/AdminPage.tsx`.
+- **Commit:** `52f474b fix(RBAC-01): derivar papel real do membro (fail-closed) em vez de owner hardcoded` (só este ID).
+- **Alteração realizada:** `userRole = members.find(m => m.userId === currentUserId)?.role ?? null`; `canDecide = userRole!==null && DECISION_ROLES.has(userRole)`; `isOwner = userRole==="owner"`. Não-membro → `null` → sem permissões (fail-closed).
+- **Porquê seguro:** o `members` já é carregado por `listWorkspaceMembers` e o UI gated está atrás de `if (loading) return <LoadingState/>` (linha 126) → `userRole` só é consumido com membros carregados. Em demo o membro seed tem `userId:"user-owner-default"` = o fallback de `currentUserId` → continua owner; em cloud o trigger cria o membro com `auth.uid()` → casa.
+- **Limitação honesta:** o gating no cliente é **decorativo** (mostra/oculta UI); a **autorização real** é imposta por RLS no servidor. Este ciclo elimina o papel *fingido*; não substitui enforcement server-side (já coberto por RLS nas migrações).
+- **Testes/Comandos:** `pnpm typecheck` (0), `pnpm lint` (0, 9 warnings pré-existentes), `pnpm test` (0, 420/420).
+- **Estado:** **resolvido**.
+- **Próximo passo:** CRM-01 (nova migração a alinhar `contacts.priority` da DB → domínio `{high,medium,low}`).
+
+---
+
 ## Tabela de estado
 
 | ID | Problema | Prioridade | Estado |
@@ -260,7 +274,7 @@ server-side para LinkedIn/Resend; design system GHOST.
 | UI-02 | Sombras proibidas | P1 | **resolvido** (`shadow-*` removidos; elevação por borda) |
 | UI-03 | `rounded-full` em avatares | P1 | **resolvido** (4 avatares quadrados; spinner/badge não-avatars preservados) |
 | MEDIA-01 | Media sem outbox e `localPath` truncado | P2 | aberto |
-| RBAC-01 | Papel `owner` hardcoded | P2 | aberto |
+| RBAC-01 | Papel `owner` hardcoded | P2 | **resolvido** (papel real derivado, fail-closed; enforcement real = RLS) |
 | DATA-01 | Quotas 50k/100k divergentes | P2 | **resolvido** (constante única `DEFAULT_AI_QUOTA_MONTHLY_TOKENS`=50k) |
 | IDEM-01 | Idempotência apenas em memória | P2 | aberto |
 | TEST-01 | pgTAP sem casos approver/billing | P2 | aberto |
