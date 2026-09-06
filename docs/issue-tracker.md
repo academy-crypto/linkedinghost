@@ -257,6 +257,19 @@ server-side para LinkedIn/Resend; design system GHOST.
 
 ---
 
+### Ciclo 2026-09-05-1855 — CRM-01 (enum `contacts.priority` divergente) — **corrigido** (verificação pendente)
+- **Problema:** domínio `Contact.priority = {high,medium,low}` (default "medium") vs DB `check in ('standard','high','critical')` (default 'standard'). Só "high" sobrepunha → o upsert de contactos rebentava o check no Supabase, **bloqueando a sincronização de contactos** (adiada em SYNC-02 por esta razão).
+- **Decisão do operador:** nova migração a alinhar a **DB → domínio** (não reescrever a aplicada).
+- **Ficheiros alterados:** NOVO `supabase/migrations/20260907000000_contacts_priority_align_domain.sql`; `supabase/tests/database/rls.test.sql` (asserção do default `'standard'`→`'medium'`).
+- **Commit:** `94143a8 fix(CRM-01): nova migração alinha contacts.priority da DB ao dominio (high/medium/low)` (só este ID).
+- **Alteração realizada:** mapeia dados (`standard`→`medium`, `critical`→`high`), troca o check para `{high,medium,low}`, default→`'medium'`. `local-store` **já** usava o enum do domínio (`schema.ts:135`) → nada a alterar aí.
+- **Testes/Comandos:** `pnpm typecheck` (0), `pnpm test` (0, 420/420). **A migração e o pgTAP não correm no TS suite** — precisam de Postgres real (`supabase db` / CI).
+- **Verificação pendente:** aplicar a migração num Postgres e correr `rls.test.sql` (não há DB local no ambiente). Não reescrevi migração aplicada; adicionei uma nova.
+- **Estado:** **corrigido** (verificação pendente de Postgres real).
+- **Próximo passo:** P2 restantes = resource-blocked (MEDIA-01/IDEM-01/METRICS-01/TEST-01) → handoff; depois P3.
+
+---
+
 ## Tabela de estado
 
 | ID | Problema | Prioridade | Estado |
@@ -278,7 +291,7 @@ server-side para LinkedIn/Resend; design system GHOST.
 | DATA-01 | Quotas 50k/100k divergentes | P2 | **resolvido** (constante única `DEFAULT_AI_QUOTA_MONTHLY_TOKENS`=50k) |
 | IDEM-01 | Idempotência apenas em memória | P2 | aberto |
 | TEST-01 | pgTAP sem casos approver/billing | P2 | aberto |
-| CRM-01 | Mapa de enums ausente | P2 | aberto |
+| CRM-01 | Mapa de enums ausente | P2 | **corrigido** (migração nova DB→domínio; pgTAP atualizado; verificação pendente Postgres real) |
 | ADMIN-01 | ApproachGuard não visível | P2 | **resolvido** (`suggestNextAction` renderizado em Contactos; E2E verde) |
 | METRICS-01 | Métricas apenas manuais/zero | P2 | aberto |
 | CLEAN-01 | Theme morto | P3 | aberto |
