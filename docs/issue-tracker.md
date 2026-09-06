@@ -308,6 +308,18 @@ server-side para LinkedIn/Resend; design system GHOST.
 
 ---
 
+### Ciclo 2026-09-05-2020 — CLEAN-01 (estado `theme` morto) — **resolvido**
+- **Problema:** `appState.ts` tinha `theme`/`setTheme`/`loadTheme`/`THEME_KEY` (persistência em localStorage) **sem qualquer consumidor na UI** — o `App.tsx:52` força `classList.add("dark")` incondicionalmente. Speculative Generality; o merge plan lista "theme morto" em REMOVE.
+- **Ficheiros alterados:** `apps/desktop/src/lib/appState.ts` (remoção).
+- **Commit:** `9b180d4 refactor(CLEAN-01): remover estado theme morto (app e dark-only)` (só este ID; 24 linhas removidas).
+- **Alteração realizada:** removidos campo `theme`, `setTheme` (tipo + impl), `loadTheme()`, `THEME_KEY`, e `theme: loadTheme()` da init. O app continua dark-only via `App.tsx:52` (comportamento real inalterado).
+- **Verificação de segurança:** grep `theme|Theme|THEME_KEY|loadTheme|setTheme` no `src` → **zero ocorrências** (nenhum consumidor perdido).
+- **Testes/Comandos:** `pnpm typecheck` (0), `pnpm lint` (0, 9 warnings pré-existentes — o `_t` em appState mantém-se), `pnpm test` (0, 420/420).
+- **Estado:** **resolvido**.
+- **Próximo passo:** P3 concluído. Verificar se resta algo acionável; senão, handoff final.
+
+---
+
 ## Tabela de estado
 
 | ID | Problema | Prioridade | Estado |
@@ -332,7 +344,7 @@ server-side para LinkedIn/Resend; design system GHOST.
 | CRM-01 | Mapa de enums ausente | P2 | **corrigido** (migração nova DB→domínio; pgTAP atualizado; verificação pendente Postgres real) |
 | ADMIN-01 | ApproachGuard não visível | P2 | **resolvido** (`suggestNextAction` renderizado em Contactos; E2E verde) |
 | METRICS-01 | Métricas apenas manuais/zero | P2 | **bloqueado** (recursos: LinkedIn Analytics API + creds reais; análogo a PUB-01) |
-| CLEAN-01 | Theme morto | P3 | aberto |
+| CLEAN-01 | Theme morto | P3 | **resolvido** (estado/setTheme/loadTheme removidos; app dark-only) |
 | CLEAN-02 | Workspace duplicado | P3 | **resolvido** (`DEFAULT_VOICE_CONFIG` partilhado; quota já unificado em DATA-01) |
 | CLEAN-03 | Loop de notificações duplicado | P3 | **resolvido** (`App.tsx` usa `notifyPublishCycle`) |
 | DOC-01 | Comentário obsoleto | P3 | **resolvido** (comentário alinhado com o filtro + enum pós-CRM-01) |
