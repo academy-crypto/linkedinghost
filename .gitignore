@@ -57,3 +57,6 @@ ghost-profile-linkedin_v1.7z
 supabase/.branches/
 supabase/.temp/
 supabase/.storage_v1/
+
+# Vercel CLI (estado local do link — nunca commitar)
+.vercel/
