@@ -25,7 +25,19 @@ export interface AuthResult {
 function supabaseConfig(): { url: string; anonKey: string } | null {
   const url = import.meta.env?.VITE_SUPABASE_URL as string | undefined;
   const anonKey = import.meta.env?.VITE_SUPABASE_ANON_KEY as string | undefined;
-  return url && anonKey ? { url, anonKey } : null;
+  if (!url || !anonKey) return null; // ausentes → modo demo/E2E (AA-02)
+  const cleanUrl = url.trim();
+  const cleanAnonKey = anonKey.trim();
+  if (!cleanUrl || !cleanAnonKey) return null; // vazias após trim
+  // Valor presente mas inválido → erro explícito que nomeia a variável
+  // (ex.: valor colado no painel com '=' ou espaço — "Invalid supabaseUrl"
+  // genérico do supabase-js não diz qual var está mal).
+  if (!/^https:\/\/.+/.test(cleanUrl)) {
+    throw new Error(
+      `VITE_SUPABASE_URL invalida: comeca por "${cleanUrl.slice(0, 12)}" — espera-se https://... (valor colado com '=' ou espaco no painel?)`,
+    );
+  }
+  return { url: cleanUrl, anonKey: cleanAnonKey };
 }
 
 function hasSupabaseConfig(): boolean {
