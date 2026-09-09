@@ -104,6 +104,8 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Instalar browsers do Playwright
         run: pnpm --filter @ghost/desktop exec playwright install --with-deps chromium
+      - name: Build dos pacotes internos (o Vite do E2E resolve @ghost/* por dist/)
+        run: pnpm run build:domain && pnpm run build:content-engine && pnpm run build:ai-gateway && pnpm run build:analytics && pnpm run build:concierge && pnpm --filter @ghost/sync run build && pnpm --filter @ghost/linkedin run build
       - name: Testes E2E
         run: pnpm run test:e2e
 
