@@ -226,13 +226,13 @@ select is(
 select tests.clear_authentication();
 
 -- ------------------------------------------------------------
--- 14) Contact priority default é 'standard' (Escala Ghost).
+-- 14) Contact priority default é 'medium' (alinha com o domínio — CRM-01).
 -- ------------------------------------------------------------
 select tests.authenticate_as('alice@example.com');
 select is(
   (select priority from public.contacts where name = 'Ana Martins'),
-  'standard',
-  'contact priority default é standard'
+  'medium',
+  'contact priority default é medium'
 );
 select tests.clear_authentication();
 

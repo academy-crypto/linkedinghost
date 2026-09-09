@@ -1,14 +1,15 @@
-import { createPost, getMe, type LinkedInConfig } from "@ghost/linkedin";
 import type { ContentItem } from "@ghost/domain";
 
 /**
- * Serviço de publicação (T6.4.2 / RF-05).
+ * Serviço de publicação (T6.4.2 / RF-05) — fronteira server-side (PUB-01).
  *
- * O token LinkedIn NUNCA vem de VITE_ env nem do bundle cliente (PLR §4 /
- * threat-model §4-5: chaves de integração só server-side — Supabase Vault).
- * É injetado pelo chamador a partir de OAuth server-side. Sem token, o
- * serviço opera em modo de demonstração: mostra o que seria publicado e
- * devolve `success: false` com `demo: true` (não fabrica sucesso).
+ * O token LinkedIn NUNCA passa por aqui nem pelo bundle. Este módulo é um
+ * cliente fino da Edge Function `linkedin-publish`, autorizada pelo JWT da
+ * sessão Supabase (padrão idêntico a `aiBridge`). A função, server-side, lê o
+ * token do Vault e contacta a API do LinkedIn.
+ *
+ * Sem `VITE_SUPABASE_URL` ou sem token de sessão → modo demo (não publica de
+ * verdade; devolve `demo:true` para o scheduler tratar como não-publicado).
  */
 
 export interface PublishResult {
@@ -17,27 +18,31 @@ export interface PublishResult {
   error?: string;
   /** Em modo demo, o conteúdo que seria publicado (sem chamada à API). */
   preview?: string;
-  /** true quando o modo demo está ativo (sem token real). */
+  /** true quando o modo demo está ativo (sem sessão/cloud). */
   demo?: boolean;
 }
 
+function supabaseUrl(): string | undefined {
+  return import.meta.env?.VITE_SUPABASE_URL as string | undefined;
+}
+
 /**
- * Publica um conteúdo no LinkedIn.
- * @param token — access token de OAuth (server-side); omisso = modo demo.
- * @param authorUrn — URN do autor (urn:li:person:...) obtido no OAuth;
- *   omisso em modo demo.
+ * Publica um conteúdo no LinkedIn via Edge Function server-side.
+ * @param accessToken — JWT da sessão Supabase (NÃO o token do LinkedIn). Ausente → demo.
+ * @param authorUrn — URN do autor; omisso, resolvido server-side via /userinfo.
  */
 export async function publishToLinkedIn(
   item: ContentItem,
   confirmed: boolean,
-  token?: string,
+  accessToken?: string,
   authorUrn?: string,
 ): Promise<PublishResult> {
   if (!confirmed) {
     return { success: false, error: "linkedin: publicação exige confirmação explícita (RF-05)" };
   }
 
-  if (!token) {
+  const url = supabaseUrl();
+  if (!url || !accessToken) {
     return {
       success: true,
       demo: true,
@@ -47,19 +52,26 @@ export async function publishToLinkedIn(
     };
   }
 
-  const config: LinkedInConfig = { accessToken: token };
-
   try {
-    // Autor não fornecido? Obtém do /userinfo (sub é o ID da pessoa).
-    const me = authorUrn ? undefined : await getMe(config);
-    const finalAuthorUrn = authorUrn ?? (me ? me.sub : "");
-    const result = await createPost(config, {
-      text: item.body,
-      authorUrn: finalAuthorUrn,
-      visibility: "PUBLIC",
-      confirmed: true,
+    const res = await fetch(`${url.replace(/\/+$/, "")}/functions/v1/linkedin-publish`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body: JSON.stringify({ workspaceId: item.workspaceId, text: item.body, authorUrn }),
     });
-    return { success: true, id: result.id };
+
+    if (!res.ok) {
+      const body = await res.text().catch(() => "sem corpo");
+      return { success: false, error: `linkedin-publish ${res.status}: ${body}` };
+    }
+
+    const data = (await res.json()) as { success?: boolean; id?: string; error?: string };
+    if (data.success && data.id) {
+      return { success: true, id: data.id };
+    }
+    return { success: false, error: data.error ?? "falha ao publicar no LinkedIn" };
   } catch (e) {
     return { success: false, error: (e as Error).message };
   }

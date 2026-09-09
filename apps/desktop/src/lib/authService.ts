@@ -1,6 +1,7 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { SessionUser } from "./appState";
 import type { Workspace } from "@ghost/domain";
+import { DEFAULT_AI_QUOTA_MONTHLY_TOKENS, DEFAULT_VOICE_CONFIG } from "@ghost/domain";
 
 /**
  * Autenticação (RF-01): nada é mostrado sem sessão.
@@ -24,7 +25,19 @@ export interface AuthResult {
 function supabaseConfig(): { url: string; anonKey: string } | null {
   const url = import.meta.env?.VITE_SUPABASE_URL as string | undefined;
   const anonKey = import.meta.env?.VITE_SUPABASE_ANON_KEY as string | undefined;
-  return url && anonKey ? { url, anonKey } : null;
+  if (!url || !anonKey) return null; // ausentes → modo demo/E2E (AA-02)
+  const cleanUrl = url.trim();
+  const cleanAnonKey = anonKey.trim();
+  if (!cleanUrl || !cleanAnonKey) return null; // vazias após trim
+  // Valor presente mas inválido → erro explícito que nomeia a variável
+  // (ex.: valor colado no painel com '=' ou espaço — "Invalid supabaseUrl"
+  // genérico do supabase-js não diz qual var está mal).
+  if (!/^https:\/\/.+/.test(cleanUrl)) {
+    throw new Error(
+      `VITE_SUPABASE_URL invalida: comeca por "${cleanUrl.slice(0, 12)}" — espera-se https://... (valor colado com '=' ou espaco no painel?)`,
+    );
+  }
+  return { url: cleanUrl, anonKey: cleanAnonKey };
 }
 
 function hasSupabaseConfig(): boolean {
@@ -311,7 +324,7 @@ export async function fetchWorkspaceFromCloud(user: SessionUser): Promise<Worksp
   // 2. Carregar o workspace
   const { data: wsRows, error: wErr } = await c
     .from("workspaces")
-    .select("id, name, persona, created_at, updated_at")
+    .select("id, name, persona, created_at, updated_at, ai_quota_monthly_tokens, ai_quota_used_tokens")
     .eq("id", memberWsId)
     .limit(1);
   if (wErr || !wsRows || wsRows.length === 0) return null;
@@ -321,9 +334,11 @@ export async function fetchWorkspaceFromCloud(user: SessionUser): Promise<Worksp
     id: row.id,
     name: row.name,
     persona: row.persona as Workspace["persona"],
-    voice: { tone: "neutro", audience: "", language: "pt-PT", volume: "medium", preferredHook: null, offLimitsTopics: [] },
-    aiQuotaMonthlyTokens: 100_000,
-    aiQuotaUsedTokens: 0,
+    voice: { ...DEFAULT_VOICE_CONFIG },
+    // DATA-02: ler a quota real da cloud; fallback ao default/0 cobre linhas
+    // antigas criadas antes da migração 20260908000000_workspace_quota.
+    aiQuotaMonthlyTokens: Number(row.ai_quota_monthly_tokens ?? DEFAULT_AI_QUOTA_MONTHLY_TOKENS),
+    aiQuotaUsedTokens: Number(row.ai_quota_used_tokens ?? 0),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };

@@ -12,6 +12,7 @@ export const ENTITY_TABLES: Record<string, string> = {
   content_item: "content_items",
   content_gate_result: "content_gate_results",
   calendar_entry: "calendar_entries",
+  maturity_snapshot: "maturity_snapshots",
   contact: "contacts",
   lead: "leads",
   ai_run: "ai_runs",

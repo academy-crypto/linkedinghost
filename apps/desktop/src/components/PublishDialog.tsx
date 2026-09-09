@@ -9,20 +9,21 @@ import { AlertTriangle, CheckCircle2, Send } from "lucide-react";
  * Diálogo de confirmação de publicação (RF-05 / T6.4.2).
  * Exige confirmação explícita do utilizador antes de publicar no LinkedIn.
  *
- * O token/authorUrn vêm de OAuth server-side (nunca de VITE_ env — PLR §4).
- * Sem token, o diálogo mostra o modo demo e não publica nada.
+ * A publicação é server-side (Edge Function `linkedin-publish`): o diálogo só
+ * passa o JWT da sessão; o token LinkedIn nunca chega ao cliente (PLR §4).
+ * Sem sessão, mostra o modo demo e não publica nada.
  */
 export function PublishDialog({
   item,
-  token,
+  accessToken,
   authorUrn,
   onClose,
   onPublished,
 }: {
   item: ContentItem;
-  /** Token OAuth LinkedIn (server-side); omisso = modo demo. */
-  token?: string;
-  /** URN do autor (urn:li:person:...); omisso, obtido do /userinfo. */
+  /** JWT da sessão Supabase; omisso = modo demo (sem sessão). O token LinkedIn nunca chega aqui. */
+  accessToken?: string;
+  /** URN do autor (urn:li:person:...); omisso, resolvido server-side via /userinfo. */
   authorUrn?: string;
   onClose: () => void;
   onPublished: (id: string) => void;
@@ -32,13 +33,13 @@ export function PublishDialog({
   const [result, setResult] = useState<{ kind: "success" | "demo"; message: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const demo = !token;
+  const demo = !accessToken;
 
   const handlePublish = async () => {
     setPublishing(true);
     setError(null);
     try {
-      const res = await publishToLinkedIn(item, true, token, authorUrn);
+      const res = await publishToLinkedIn(item, true, accessToken, authorUrn);
       if (res.success && res.demo) {
         // Demo: simula localmente para permitir testar o fluxo (v0.3).
         onPublished(item.id);

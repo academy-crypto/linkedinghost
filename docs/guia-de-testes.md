@@ -9,8 +9,8 @@
 | Item | Valor |
 |---|---|
 | URL local | `http://localhost:1420` |
-| Supabase URL | `https://grpxjyubijnueirmoinp.supabase.co` |
-| Credenciais de login | `teste.e2e@example.com` / `Teste123!` |
+| Supabase URL | no teu `.env` (`VITE_SUPABASE_URL`) — não escrever o valor real na doc |
+| Credenciais de login | conta de teste local via `.env` (`TEST_EMAIL` / `TEST_PASSWORD`) — nunca valores reais na doc |
 | Conta | Criada no Dashboard → **Authentication → Users** (Active) |
 | `.env` | `VITE_SUPABASE_URL` e `VITE_SUPABASE_ANON_KEY` preenchidos |
 
@@ -25,8 +25,8 @@
 **Inputs:**
 | Campo | Valor de teste | Notas |
 |---|---|---|
-| Email | `teste.e2e@example.com` | `type="email"`, validado no frontend |
-| Password | `Teste123!` | `type="password"`, mínimo 6 caracteres |
+| Email | `${TEST_EMAIL}` (do `.env`) | `type="email"`, validado no frontend |
+| Password | `${TEST_PASSWORD}` (do `.env`) | `type="password"`, mínimo 6 caracteres |
 
 **Ações:**
 - ✅ **Entrar**: clicar "Entrar" → autentica via `POST /auth/v1/token?grant_type=password` → redireciona para o Onboarding (ou Dashboard se já tiver workspace)
@@ -429,7 +429,7 @@ Se ≥3 palavras começam por maiúscula → aviso "Título em title case".
 ## 14. Cenários de teste recomendados
 
 ### 14.1. Fluxo feliz (smoke test)
-1. Login com `teste.e2e@example.com` / `Teste123!` ✅
+1. Login com a conta de teste do `.env` (`TEST_EMAIL` / `TEST_PASSWORD`) ✅
 2. Onboarding completo (3 passos) → rascunho gerado ✅
 3. Dashboard → ver auditoria e rascunho ✅
 4. Editar rascunho → verificar validação de escrita ✅

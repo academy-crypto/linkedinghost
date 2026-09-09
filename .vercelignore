@@ -1,0 +1,15 @@
+_lixo_modulos/
+node_modules/
+**/node_modules/
+**/dist/
+**/dist-ssr/
+**/src-tauri/target/
+**/src-tauri/gen/
+.github/
+supabase.zip
+relatorio de problema.md
+*.7z
+**/*.md
+!README.md
+security-reports/
+docs/

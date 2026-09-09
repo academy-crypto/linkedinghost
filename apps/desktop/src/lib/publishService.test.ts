@@ -1,5 +1,16 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { publishToLinkedIn } from "./publishService";
+
+/**
+ * PUB-01 — fronteira server-side de publicação.
+ *
+ * O renderer é um cliente fino da Edge Function `linkedin-publish`, autorizada
+ * pelo JWT da sessão. O token LinkedIn NUNCA aparece no cliente nem em `fetch`.
+ * Ambiente de teste sem rede: todo o `fetch` é simulado com `vi.stubGlobal`.
+ */
+
+const SUPABASE_URL = "https://proj.supabase.co";
+const SESSION_JWT = "eyJhbGciOiJIUzI1NiJ9.fake-session-token";
 
 const item = {
   id: "11111111-1111-4111-8111-111111111111",
@@ -20,19 +31,89 @@ const item = {
   updatedAt: new Date().toISOString(),
 };
 
-describe("publishToLinkedIn (v0.3 — demo simula localmente)", () => {
-  it("sem token: simula publicação local, não fabrica chamada à API e devolve id demo", async () => {
+function okResponse(body: unknown): Response {
+  return { ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body) } as unknown as Response;
+}
+function errorResponse(status: number, body: unknown): Response {
+  return { ok: false, status, json: async () => body, text: async () => JSON.stringify(body) } as unknown as Response;
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
+
+describe("publishToLinkedIn — demo (sem sessão)", () => {
+  it("sem token de sessão: simula localmente, não fabrica chamada à API e devolve id demo", async () => {
+    vi.stubEnv("VITE_SUPABASE_URL", SUPABASE_URL);
+    const fetchSpy = vi.fn();
+    vi.stubGlobal("fetch", fetchSpy);
+
     const res = await publishToLinkedIn(item, true);
     expect(res.success).toBe(true);
     expect(res.demo).toBe(true);
     expect(res.id).toBe(`demo-${item.id}`);
-    // Nunca apresenta sucesso real de API — fica assinalado como demo.
     expect(res.error).toContain("demonstração");
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 
   it("sem confirmação devolve erro mesmo em demo (RF-05)", async () => {
     const res = await publishToLinkedIn(item, false);
     expect(res.success).toBe(false);
     expect(res.error).toContain("RF-05");
+  });
+});
+
+describe("publishToLinkedIn — fronteira server-side (PUB-01)", () => {
+  it("com sessão chama a Edge Function `linkedin-publish` (URL, headers, body)", async () => {
+    vi.stubEnv("VITE_SUPABASE_URL", SUPABASE_URL);
+    const fetchSpy = vi.fn().mockResolvedValue(okResponse({ success: true, id: "li-999" }));
+    vi.stubGlobal("fetch", fetchSpy);
+
+    const res = await publishToLinkedIn(item, true, SESSION_JWT);
+
+    expect(res).toEqual({ success: true, id: "li-999" });
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe(`${SUPABASE_URL}/functions/v1/linkedin-publish`);
+    expect(init.method).toBe("POST");
+    expect((init.headers as Record<string, string>).Authorization).toBe(`Bearer ${SESSION_JWT}`);
+    expect(JSON.parse(init.body as string)).toEqual({
+      workspaceId: item.workspaceId,
+      text: item.body,
+      authorUrn: undefined,
+    });
+  });
+
+  it("guarda PUB-01: o renderer nunca contacta api.linkedin.com nem envia token LinkedIn", async () => {
+    vi.stubEnv("VITE_SUPABASE_URL", SUPABASE_URL);
+    const fetchSpy = vi.fn().mockResolvedValue(okResponse({ success: true, id: "li-1" }));
+    vi.stubGlobal("fetch", fetchSpy);
+
+    await publishToLinkedIn(item, true, SESSION_JWT);
+
+    for (const call of fetchSpy.mock.calls) {
+      expect(String(call[0])).not.toMatch(/linkedin\.com/i);
+    }
+    const body = (fetchSpy.mock.calls[0] as [string, RequestInit])[1].body as string;
+    expect(body).not.toMatch(/access_token|linkedin_token/i);
+  });
+
+  it("falha lógica da Edge Function (sem ligação) é devolvida como erro", async () => {
+    vi.stubEnv("VITE_SUPABASE_URL", SUPABASE_URL);
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(okResponse({ success: false, error: "sem ligação LinkedIn ativa" })));
+
+    const res = await publishToLinkedIn(item, true, SESSION_JWT);
+    expect(res.success).toBe(false);
+    expect(res.error).toContain("sem ligação LinkedIn ativa");
+  });
+
+  it("HTTP não-OK da Edge Function é devolvido como erro", async () => {
+    vi.stubEnv("VITE_SUPABASE_URL", SUPABASE_URL);
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(errorResponse(401, { error: "token inválido" })));
+
+    const res = await publishToLinkedIn(item, true, SESSION_JWT);
+    expect(res.success).toBe(false);
+    expect(res.error).toContain("401");
   });
 });

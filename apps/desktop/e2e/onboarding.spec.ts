@@ -7,8 +7,10 @@ import { test, expect } from "@playwright/test";
 test("fluxo completo: login, onboarding, gate aprovado, sync, navegação", async ({ page }) => {
   await page.goto("/");
 
-  // RF-01: login antes de ver dados
-  await expect(page.getByText("Inicia sessão para ver os teus dados")).toBeVisible();
+  // RF-01: ecrã de login antes de ver dados (a app não mostra conteúdo sem sessão).
+  // Locator real: o <h1> "Ghost Profile" do LoginPage (não existia o texto
+  // fantasma "Inicia sessão para ver os teus dados" — E2E-01).
+  await expect(page.getByRole("heading", { name: "Ghost Profile" })).toBeVisible();
   await page.getByTestId("login-email").fill("teste@exemplo.com");
   await page.getByTestId("login-password").fill("123456");
   await page.getByRole("button", { name: "Entrar" }).click();

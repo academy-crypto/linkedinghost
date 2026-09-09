@@ -48,6 +48,16 @@ export const VoiceConfigSchema = z.object({
 });
 
 /**
+ * Quota mensal padrão de tokens de IA para workspaces NOVOS — fonte única de
+ * verdade (DATA-01). Unificada em **100.000** para não reduzir a quota de quem
+ * já corria com esse valor em MemoryStore/authService/quotaLoader (evitar
+ * regressão silenciosa). O enforcement real lê `workspaces.ai_quota_monthly_tokens`
+ * da DB (ai-gateway); esta constante é só o valor inicial/fallback.
+ * "Quota por plano" (não constante) é trabalho futuro — TASK-06.
+ */
+export const DEFAULT_AI_QUOTA_MONTHLY_TOKENS = 100_000;
+
+/**
  * Uma conta (workspace) do Ghost Profile.
  * Todas as entidades de dados do utilizador estão isoladas por workspace_id
  * (RF-02) e protegidas por RLS com teste positivo e negativo.
@@ -57,8 +67,8 @@ export const WorkspaceSchema = z.object({
   name: z.string().min(1).max(120),
   persona: PersonaTypeSchema,
   voice: VoiceConfigSchema,
-  /** Quota mensal de tokens de IA (usada pelo ai-gateway — PLR secção 4; default Plano Free = 50.000 tokens). */
-  aiQuotaMonthlyTokens: z.number().int().nonnegative().default(50_000),
+  /** Quota mensal de tokens de IA (usada pelo ai-gateway — PLR secção 4; default unificado — ver DEFAULT_AI_QUOTA_MONTHLY_TOKENS). */
+  aiQuotaMonthlyTokens: z.number().int().nonnegative().default(DEFAULT_AI_QUOTA_MONTHLY_TOKENS),
   aiQuotaUsedTokens: z.number().int().nonnegative().default(0),
   createdAt: z.string().datetime(),
   updatedAt: z.string().datetime(),
@@ -66,6 +76,21 @@ export const WorkspaceSchema = z.object({
 
 export type VoiceConfig = z.infer<typeof VoiceConfigSchema>;
 export type Workspace = z.infer<typeof WorkspaceSchema>;
+
+/**
+ * Config de voz neutra usada como fallback por MemoryStore e pela reconstrução
+ * cloud (CLEAN-02: elimina o literal duplicado entre `store.ts` e `authService.ts`).
+ * Não passa pelo parse do schema (o `audience` pode arrancar vazio); é só o ponto
+ * de partida editável pelo utilizador no onboarding.
+ */
+export const DEFAULT_VOICE_CONFIG: VoiceConfig = {
+  tone: "neutro",
+  audience: "",
+  language: "pt-PT",
+  volume: "medium",
+  preferredHook: null,
+  offLimitsTopics: [],
+};
 
 /**
  * Papéis de utilizadores dentro de um workspace (RBAC).

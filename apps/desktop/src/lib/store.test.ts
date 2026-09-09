@@ -21,6 +21,106 @@ describe("MemoryStore", () => {
     expect(kw?.priorityKeywords).toEqual(["liderança", "gestão de equipa", "decisão"]);
   });
 
+  it("createWorkspace regista o workspace no outbox com owner_id (SYNC-01)", async () => {
+    const store = new MemoryStore();
+    const ws = await store.createWorkspace({ name: "Conta Sync", persona: "P2", ownerId: "user-abc" });
+    const entry = store.pendingOutbox.find((o) => o.entity === "workspace" && o.entityId === ws.id);
+    expect(entry).toBeDefined();
+    expect(entry!.operation).toBe("upsert");
+    // DATA-02: payload com as colunas reais de `workspaces` — a quota passou a
+    // ser incluída (as colunas existem desde 20260908000000); voice continua local.
+    expect(entry!.payload).toEqual({
+      id: ws.id,
+      name: "Conta Sync",
+      persona: "P2",
+      ownerId: "user-abc",
+      aiQuotaMonthlyTokens: ws.aiQuotaMonthlyTokens,
+      aiQuotaUsedTokens: ws.aiQuotaUsedTokens,
+      createdAt: ws.createdAt,
+      updatedAt: ws.updatedAt,
+    });
+  });
+
+  it("createWorkspace sem ownerId não inventa owner_id no payload (SYNC-01)", async () => {
+    const store = new MemoryStore();
+    const ws = await store.createWorkspace({ name: "Conta Demo", persona: "P1" });
+    const entry = store.pendingOutbox.find((o) => o.entity === "workspace" && o.entityId === ws.id);
+    expect(entry).toBeDefined();
+    expect(entry!.payload.ownerId).toBeUndefined();
+  });
+
+  it("updateWorkspace faz push projetado (só colunas reais de workspaces) (SYNC-02)", async () => {
+    const store = new MemoryStore();
+    const ws = await store.createWorkspace({ name: "Conta S2", persona: "P2", ownerId: "u1" });
+    await store.updateWorkspace(ws.id, { name: "Renomeada" });
+    const pushes = store.pendingOutbox.filter((o) => o.entity === "workspace");
+    const upd = pushes[pushes.length - 1]!;
+    expect(upd.operation).toBe("update");
+    expect(Object.keys(upd.payload).sort()).toEqual(["id", "name", "persona", "updatedAt"]);
+    expect(upd.payload.name).toBe("Renomeada");
+  });
+
+  it("upsertCalendarEntry e markCalendarPublished fazem push de calendar_entry (SYNC-02)", async () => {
+    const store = new MemoryStore();
+    const ws = await store.createWorkspace({ name: "Conta Cal", persona: "P2" });
+    const entry = await store.upsertCalendarEntry({
+      id: crypto.randomUUID(),
+      workspaceId: ws.id,
+      scheduledFor: "2025-01-02T09:00:00.000Z",
+      weekKey: "2025-01-01",
+      topic: "Tema",
+      status: "scheduled",
+      contentItemId: null,
+      publishedAt: null,
+      publishError: null,
+    });
+    const upsert = store.pendingOutbox.find(
+      (o) => o.entity === "calendar_entry" && o.entityId === entry.id && o.operation === "upsert",
+    );
+    expect(upsert).toBeDefined();
+    expect((upsert!.payload as { workspaceId: string }).workspaceId).toBe(ws.id);
+    await store.markCalendarPublished(entry.id, "2025-01-02T09:05:00.000Z", null);
+    const upd = store.pendingOutbox
+      .filter((o) => o.entity === "calendar_entry" && o.operation === "update")
+      .pop();
+    expect(upd).toBeDefined();
+    expect((upd!.payload as { status: string }).status).toBe("published");
+  });
+
+  it("createLead/updateLead/removeLead fazem push de lead (SYNC-02)", async () => {
+    const store = new MemoryStore();
+    const ws = await store.createWorkspace({ name: "Conta Lead", persona: "P2" });
+    const lead = await store.createLead({ workspaceId: ws.id, name: "Ana" });
+    expect(
+      store.pendingOutbox.some((o) => o.entity === "lead" && o.entityId === lead.id && o.operation === "insert"),
+    ).toBe(true);
+    await store.updateLead(lead.id, { status: "contacted" });
+    expect(
+      store.pendingOutbox.some((o) => o.entity === "lead" && o.entityId === lead.id && o.operation === "update"),
+    ).toBe(true);
+    await store.removeLead(lead.id);
+    expect(
+      store.pendingOutbox.some((o) => o.entity === "lead" && o.entityId === lead.id && o.operation === "delete"),
+    ).toBe(true);
+  });
+
+  it("computeMaturity guarda prefs e faz push do snapshot com colunas snake_case (SSI-01)", async () => {
+    const store = new MemoryStore();
+    const ws = await store.createWorkspace({ name: "Conta SSI", persona: "P2" });
+    expect(await store.getMaturityPrefs(ws.id)).toEqual({ selfReportedSSI: null, selfNominationSubmitted: false });
+    await store.computeMaturity(ws.id, { selfReportedSSI: 42, selfNominationSubmitted: true });
+    expect(await store.getMaturityPrefs(ws.id)).toEqual({ selfReportedSSI: 42, selfNominationSubmitted: true });
+    const snap = store.pendingOutbox.find((o) => o.entity === "maturity_snapshot");
+    expect(snap).toBeDefined();
+    // Chaves snake_case EXPLÍCITAS: o acrónimo SSI não converte via camelToSnake.
+    expect(snap!.payload.self_reported_ssi).toBe(42);
+    expect(snap!.payload.self_nomination_submitted).toBe(true);
+    expect(snap!.payload).toHaveProperty("checks_json");
+    expect(snap!.payload).toHaveProperty("workspace_id");
+    expect(snap!.payload).not.toHaveProperty("self_reported_s_s_i");
+    expect(snap!.payload).not.toHaveProperty("checks");
+  });
+
   it("guarda rascunho e associa gate apenas quando aprovado (RF-03)", async () => {
     const store = new MemoryStore();
     const ws = await store.createWorkspace({ name: "Conta B", persona: "P1" });

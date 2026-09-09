@@ -219,6 +219,7 @@ export default function CalendarPage() {
       {publishingEntry && (
         <PublishDialog
           item={publishingEntry.item}
+          accessToken={appState.user?.accessToken}
           onClose={() => setPublishingEntry(null)}
           onPublished={async () => {
             const now = new Date().toISOString();

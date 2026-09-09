@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { AlertTriangle, ArrowRight, CheckCircle2, Loader2, Sparkles } from "lucide-react";
 import { useOnboardingStore } from "./stores/onboarding";
 import { useAppStore } from "./lib/appState";
+import { parseSsi } from "./lib/ssi";
 import { generateFirstDraft } from "@ghost/content-engine";
 import { GateResult } from "./components/GateResult";
 import { SourceBadge } from "./components/SourceBadge";
@@ -31,13 +32,13 @@ export default function OnboardingPage() {
     setGenerating(true);
     setError(null);
     try {
-      // Validar SSI se preenchido
+      // Validar SSI se preenchido (inteiro 0-100; rejeita decimais — SSI-01).
       const ssiRaw = onboarding.ssi.trim();
+      let ssiValue: number | null = null;
       if (ssiRaw !== "") {
-        const n = Number(ssiRaw);
-        if (Number.isNaN(n) || n < 0 || n > 100) {
-          throw new Error("O SSI autorreportado deve ser um número entre 0 e 100.");
-        }
+        const parsed = parseSsi(ssiRaw);
+        if (!parsed.ok) throw new Error(parsed.error);
+        ssiValue = parsed.value;
       }
       const store = appState.store;
       const ws = await store.createWorkspace({
@@ -51,7 +52,8 @@ export default function OnboardingPage() {
           preferredHook: null,
           offLimitsTopics: [],
         },
-        selfReportedSSI: onboarding.ssi.trim() === "" ? null : Number(onboarding.ssi),
+        selfReportedSSI: ssiValue,
+        ownerId: appState.user?.id,
       });      appState.setWorkspace(ws);
 
       const rule = await store.createRedactionRule({
@@ -107,11 +109,14 @@ export default function OnboardingPage() {
       const audit = await store.auditProfile(stubProfile);
       appState.setAudit(audit);
 
-      // Conexão LinkedIn automática se o login foi feito via LinkedIn
+      // Conexão LinkedIn registada se o login foi feito via LinkedIn.
+      // NOTA (PUB-01): NÃO escrever um tokenRef falso — o token real de
+      // publicação só existe após o fluxo OAuth (linkedin-oauth-callback),
+      // que grava o Vault e preenche token_ref. Um placeholder corromperia o
+      // guard CSRF/replay do callback e fingiria uma ligação autorizada.
       if (appState.user?.provider === "linkedin") {
         await store.upsertLinkedInConnection(ws.id, {
           scopes: ["w_member_social", "openid", "profile", "email"],
-          tokenRef: appState.user.linkedinId,
         });
       }
 
@@ -194,20 +199,20 @@ export default function OnboardingPage() {
           }
         >
           {appState.user?.provider === "linkedin" && (
-            <div className="mb-4 flex items-center gap-3 border border-[#0077b5]/30 bg-[#0077b5]/10 p-3 text-xs text-on-surface">
+            <div className="mb-4 flex items-center gap-3 border border-outline-variant bg-surface-container p-3 text-xs text-on-surface">
               {appState.user.avatarUrl ? (
                 <img
                   src={appState.user.avatarUrl}
                   alt={appState.user.name || "LinkedIn"}
-                  className="h-9 w-9 rounded-full object-cover border border-[#0077b5]/50"
+                  className="h-9 w-9 object-cover border border-outline-variant"
                 />
               ) : (
-                <div className="flex h-9 w-9 items-center justify-center rounded-full bg-[#0077b5] text-white font-bold text-xs">
+                <div className="flex h-9 w-9 items-center justify-center bg-primary text-primary-foreground font-bold text-xs">
                   in
                 </div>
               )}
               <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-1.5 font-medium text-[#70b5f9]">
+                <div className="flex items-center gap-1.5 font-medium text-on-surface">
                   <span>Perfil LinkedIn Conectado</span>
                 </div>
                 <p className="truncate text-on-surface font-semibold">{appState.user.name ?? "Utilizador LinkedIn"}</p>

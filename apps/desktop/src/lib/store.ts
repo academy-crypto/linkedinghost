@@ -31,7 +31,7 @@ import type {
   WorkspaceMember,
   WorkspaceRole,
 } from "@ghost/domain";
-import { getPersonaPreset, computeMaturity, MATURITY_VERSION, type MaturityInput } from "@ghost/domain";
+import { getPersonaPreset, computeMaturity, MATURITY_VERSION, DEFAULT_AI_QUOTA_MONTHLY_TOKENS, DEFAULT_VOICE_CONFIG, type MaturityInput } from "@ghost/domain";
 import { auditProfile, type GeneratedDraft } from "@ghost/content-engine";
 import { computeWorkspaceAnalytics, type WorkspaceAnalytics } from "@ghost/analytics";
 
@@ -43,7 +43,7 @@ import { computeWorkspaceAnalytics, type WorkspaceAnalytics } from "@ghost/analy
  */
 export interface AppStore {
   // Workspaces
-  createWorkspace(input: { name: string; persona: PersonaType; voice?: Partial<VoiceConfig>; selfReportedSSI?: number | null }): Promise<Workspace>;
+  createWorkspace(input: { name: string; persona: PersonaType; voice?: Partial<VoiceConfig>; selfReportedSSI?: number | null; ownerId?: string }): Promise<Workspace>;
   getWorkspace(id: string): Promise<Workspace | null>;
   /** Atualiza nome, persona e voz da conta (ecrã Definições — T6.2.1). */
   updateWorkspace(id: string, patch: { name?: string; persona?: PersonaType; voice?: Partial<VoiceConfig> }): Promise<Workspace>;
@@ -200,6 +200,8 @@ export interface AppStore {
   ): Promise<MaturityResult>;
   /** Histórico de snapshots (ordenado do mais recente para o mais antigo). */
   listMaturitySnapshots(workspaceId: string): Promise<MaturitySnapshot[]>;
+  /** Estado atual das preferências de maturidade (SSI/nomeação autorreportados) — para pré-fill (SSI-01). */
+  getMaturityPrefs(workspaceId: string): Promise<{ selfReportedSSI: number | null; selfNominationSubmitted: boolean }>;
   /** Estado da ligação a uma API autorizada (LinkedIn — informação à parte no Progresso, não bloqueia níveis). */
   getLinkedInConnection(workspaceId: string): Promise<IntegrationConnection | null>;
   /** Regista ou atualiza a ligação ao LinkedIn (ex: pós LinkedIn Auth). */
@@ -267,22 +269,55 @@ export class MemoryStore implements AppStore {
     return this.outbox.filter((o) => !this.outboxSent.has(o.id)).length;
   }
 
-  async createWorkspace(input: { name: string; persona: PersonaType; voice?: Partial<VoiceConfig>; selfReportedSSI?: number | null }): Promise<Workspace> {
-    const defaults: VoiceConfig = { tone: "neutro", audience: "", language: "pt-PT", volume: "medium", preferredHook: null, offLimitsTopics: [] };
-    const voice: VoiceConfig = { ...defaults, ...input.voice };
+  /**
+   * Enfileira uma operação de sincronização no outbox (SYNC-02). Centraliza o
+   * `id`/shape para que cada mutação só declare operação, entidade, id e payload.
+   */
+  private enqueue(
+    operation: PendingOperation["operation"],
+    entity: string,
+    entityId: string,
+    payload: Record<string, unknown>,
+  ): void {
+    this.outbox.push({ id: crypto.randomUUID(), operation, entity, entityId, payload });
+  }
+
+  async createWorkspace(input: { name: string; persona: PersonaType; voice?: Partial<VoiceConfig>; selfReportedSSI?: number | null; ownerId?: string }): Promise<Workspace> {
+    const voice: VoiceConfig = { ...DEFAULT_VOICE_CONFIG, ...input.voice };
     const ws: Workspace = {
       id: crypto.randomUUID(),
       name: input.name,
       persona: input.persona,
       voice,
-      // Quota mensal padrão por conta (demo). O quotaLoader devolve o mesmo
-      // valor em load(); os campos do Workspace espelham-no para o gateway.
-      aiQuotaMonthlyTokens: 100_000,
+      // Quota mensal padrão por conta (Plano Free). O quotaLoader devolve o
+      // mesmo valor (DEFAULT_AI_QUOTA_MONTHLY_TOKENS) em load().
+      aiQuotaMonthlyTokens: DEFAULT_AI_QUOTA_MONTHLY_TOKENS,
       aiQuotaUsedTokens: 0,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
     this.workspaces.set(ws.id, ws);
+    // SYNC-01: registar no outbox para o workspace sincronizar na cloud.
+    // Payload projetado nas colunas reais de `workspaces`. DATA-02: a quota
+    // passa a ser incluída (as colunas existem desde 20260908000000); voice
+    // continua local (sem coluna). toDbRow faz camelCase→snake_case
+    // (aiQuotaMonthlyTokens → ai_quota_monthly_tokens).
+    this.outbox.push({
+      id: crypto.randomUUID(),
+      operation: "upsert",
+      entity: "workspace",
+      entityId: ws.id,
+      payload: {
+        id: ws.id,
+        name: ws.name,
+        persona: ws.persona,
+        ownerId: input.ownerId,
+        aiQuotaMonthlyTokens: ws.aiQuotaMonthlyTokens,
+        aiQuotaUsedTokens: ws.aiQuotaUsedTokens,
+        createdAt: ws.createdAt,
+        updatedAt: ws.updatedAt,
+      },
+    });
     // SSI autorreportado pedido logo no início (decisão v0.2): persiste nas
     // preferências de maturidade para o computeMaturity o reutilizar.
     if (input.selfReportedSSI !== undefined) {
@@ -326,6 +361,14 @@ export class MemoryStore implements AppStore {
       updatedAt: new Date().toISOString(),
     };
     this.workspaces.set(id, updated);
+    // SYNC-02: sincronizar alterações de nome/persona (payload projetado nas
+    // colunas reais de `workspaces`; owner_id não muda, voice/quota são locais).
+    this.enqueue("update", "workspace", id, {
+      id,
+      name: updated.name,
+      persona: updated.persona,
+      updatedAt: updated.updatedAt,
+    });
     return updated;
   }
 
@@ -520,6 +563,8 @@ export class MemoryStore implements AppStore {
     const now = new Date().toISOString();
     const full: CalendarEntry = { ...entry, createdAt: now, updatedAt: now };
     this.calendar.set(full.id, full);
+    // SYNC-02: calendar_entry sincroniza (domínio ↔ colunas verificados, enums alinhados).
+    this.enqueue("upsert", "calendar_entry", full.id, full as unknown as Record<string, unknown>);
     return full;
   }
 
@@ -548,6 +593,8 @@ export class MemoryStore implements AppStore {
       updatedAt: now,
     };
     this.calendar.set(id, updated);
+    // SYNC-02: propaga estado de publicação da entrada.
+    this.enqueue("update", "calendar_entry", id, updated as unknown as Record<string, unknown>);
     return updated;
   }
 
@@ -624,6 +671,8 @@ export class MemoryStore implements AppStore {
       updatedAt: now,
     };
     this.leads.set(full.id, full);
+    // SYNC-02: lead sincroniza (domínio ↔ colunas verificados, enums alinhados).
+    this.enqueue("insert", "lead", full.id, full as unknown as Record<string, unknown>);
     return full;
   }
 
@@ -644,11 +693,15 @@ export class MemoryStore implements AppStore {
       updatedAt: new Date().toISOString(),
     };
     this.leads.set(id, updated);
+    // SYNC-02: propaga alterações de estado/tier/notas do lead.
+    this.enqueue("update", "lead", id, updated as unknown as Record<string, unknown>);
     return updated;
   }
 
   async removeLead(id: string): Promise<void> {
     this.leads.delete(id);
+    // SYNC-02: remoção propaga delete à cloud (payload não é usado no delete).
+    this.enqueue("delete", "lead", id, {});
   }
 
   leadStats(workspaceId: string): { total: number; byStatus: Record<Lead["status"], number>; conversionRate: number } {
@@ -957,7 +1010,7 @@ export class MemoryStore implements AppStore {
   async load(workspaceId: string): Promise<{ monthlyTokens: number; usedTokens: number }> {
     return (
       this.quotas.get(workspaceId) ?? {
-        monthlyTokens: 100_000, // quota demo padrão por conta
+        monthlyTokens: DEFAULT_AI_QUOTA_MONTHLY_TOKENS, // quota demo padrão por conta
         usedTokens: 0,
       }
     );
@@ -1016,8 +1069,8 @@ export class MemoryStore implements AppStore {
       )
       .map((s) => ({ id: s.id, lastUsedAt: s.lastUsedAt as string }));
 
-    // Contactos de prioridade alta/critical (interação nos últimos 60 dias é
-    // avaliada dentro do computeMaturity).
+    // Contactos de prioridade "high" (a interação nos últimos 60 dias é
+    // avaliada dentro do computeMaturity). Enum do domínio: high|medium|low.
     const activeHighPriorityContacts = [...this.contacts.values()]
       .filter(
         (c) =>
@@ -1068,8 +1121,28 @@ export class MemoryStore implements AppStore {
         updatedAt: now,
       };
       this.maturitySnapshots.set(snap.id, snap);
+      // SSI-01: sincronizar o snapshot (histórico de SSI). Payload em snake_case
+      // EXPLÍCITO porque o camelToSnake genérico não trata o acrónimo:
+      // `selfReportedSSI`→"self_reported_s_s_i" (coluna é `self_reported_ssi`) e
+      // `checks`→"checks" (coluna é `checks_json`). Chaves já snake passam intactas.
+      this.enqueue("insert", "maturity_snapshot", snap.id, {
+        id: snap.id,
+        workspace_id: snap.workspaceId,
+        level: snap.level,
+        checks_json: snap.checks,
+        maturity_version: snap.maturityVersion,
+        self_reported_ssi: snap.selfReportedSSI,
+        self_nomination_submitted: snap.selfNominationSubmitted,
+        computed_at: snap.computedAt,
+        created_at: snap.createdAt,
+        updated_at: snap.updatedAt,
+      });
     }
     return result;
+  }
+
+  async getMaturityPrefs(workspaceId: string): Promise<{ selfReportedSSI: number | null; selfNominationSubmitted: boolean }> {
+    return this.maturityPrefs.get(workspaceId) ?? { selfReportedSSI: null, selfNominationSubmitted: false };
   }
 
   async getLinkedInConnection(workspaceId: string): Promise<IntegrationConnection | null> {

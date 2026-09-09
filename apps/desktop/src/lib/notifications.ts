@@ -1,10 +1,13 @@
 /**
- * Notificações — evento disparado pelo scheduler (publicação) e potencialmente
- * por outros ciclos. Em modo demo (sem Resend API key) loga para o console.
- * Com Resend configurado, envia email transacional.
+ * Notificações — evento disparado pelo ciclo de publicação.
  *
- * A chave Resend NUNCA está no bundle (só via Vault/env server-side). Em
- * desktop, o utilizador pode configurar na Settings para ativar o envio real.
+ * SEC-02 (fronteira server-side): o renderer NUNCA guarda nem usa a chave Resend.
+ * - Sem `VITE_SUPABASE_URL` ou sem token de sessão → modo demo (log no console).
+ * - Com sessão → chama a Edge Function `notify` com o JWT do utilizador; é a
+ *   função, server-side, que lê a chave (env/Vault) e contacta o Resend.
+ *
+ * O padrão é idêntico ao `aiBridge` (IA): nenhum segredo no bundle; o token de
+ * sessão autoriza a chamada. Ver supabase/functions/notify/index.ts.
  */
 
 export type NotificationEvent =
@@ -13,71 +16,63 @@ export type NotificationEvent =
 
 export interface NotificationResult {
   sent: boolean;
-  channel: "console" | "resend" | "none";
+  /** "console" = demo local; "email" = enviado pela Edge Function; "none" = não configurado/erro. */
+  channel: "console" | "email" | "none";
   error?: string;
 }
 
-let _resendKey: string | null = null;
-
-/** Configura a chave da API Resend (chamado das Settings quando o utilizador insere). */
-export function setResendApiKey(key: string | null): void {
-  _resendKey = key;
+function supabaseUrl(): string | undefined {
+  return import.meta.env?.VITE_SUPABASE_URL as string | undefined;
 }
 
-export function getResendApiKey(): string | null {
-  return _resendKey;
+/** Loga o evento no console (modo demo, sem cloud/token). */
+function logToConsole(event: NotificationEvent): void {
+  const log = `[notifications] ${event.type}: ${event.topic} (${event.entryId.slice(0, 8)})`;
+  if (event.type === "publish_failure") {
+    console.warn(log, event.error);
+  } else {
+    console.info(log, event.contentId);
+  }
 }
 
 /**
- * Dispara uma notificação com base no evento.
- * Em modo demo (sem Resend key) loga para o console.
+ * Dispara uma notificação.
+ * @param event evento de publicação.
+ * @param accessToken JWT da sessão Supabase. Ausente/sem env → modo demo (console).
  */
-export async function sendNotification(event: NotificationEvent): Promise<NotificationResult> {
-  if (!_resendKey) {
-    // Demo mode: loga para o console e devolve sent=false.
-    const log = `[notifications] ${event.type}: ${event.topic} (${event.entryId.slice(0, 8)})`;
-    if (event.type === "publish_failure") {
-      console.warn(log, event.error);
-    } else {
-      console.info(log, event.contentId);
-    }
+export async function sendNotification(
+  event: NotificationEvent,
+  accessToken?: string,
+): Promise<NotificationResult> {
+  const url = supabaseUrl();
+  if (!url || !accessToken) {
+    logToConsole(event);
     return { sent: false, channel: "console" };
   }
 
-  // Modo real: envia via Resend API.
   try {
-    const subject =
-      event.type === "publish_success"
-        ? `✅ Publicado: ${event.topic}`
-        : `❌ Falha na publicação: ${event.topic}`;
-
-    const text =
-      event.type === "publish_success"
-        ? `O seu conteúdo "${event.topic}" foi publicado com sucesso no LinkedIn.\n\nID: ${event.contentId}`
-        : `O conteúdo "${event.topic}" falhou ao publicar.\n\nErro: ${event.error}`;
-
-    const res = await fetch("https://api.resend.com/emails", {
+    const res = await fetch(`${url.replace(/\/+$/, "")}/functions/v1/notify`, {
       method: "POST",
       headers: {
-        Authorization: `Bearer ${_resendKey}`,
         "Content-Type": "application/json",
+        Authorization: `Bearer ${accessToken}`,
       },
-      body: JSON.stringify({
-        from: "Ghost Profile <noreply@ghostprofile.app>", // ToDo: configurável
-        to: [], // ToDo: email do utilizador (vem do auth)
-        subject,
-        text,
-      }),
+      body: JSON.stringify({ event }),
     });
 
     if (!res.ok) {
       const body = await res.text().catch(() => "sem corpo");
-      return { sent: false, channel: "resend", error: `Resend API error ${res.status}: ${body}` };
+      return { sent: false, channel: "none", error: `notify ${res.status}: ${body}` };
     }
 
-    return { sent: true, channel: "resend" };
+    const data = (await res.json()) as Partial<NotificationResult>;
+    return {
+      sent: data.sent === true,
+      channel: data.channel === "email" ? "email" : "none",
+      error: data.error,
+    };
   } catch (e) {
-    return { sent: false, channel: "resend", error: (e as Error).message };
+    return { sent: false, channel: "none", error: (e as Error).message };
   }
 }
 
@@ -85,9 +80,13 @@ export async function sendNotification(event: NotificationEvent): Promise<Notifi
  * Notifica o resultado de um ciclo de publicação.
  * Chamado pelo scheduler após `runPublishCycle`.
  */
-export function notifyPublishCycle(result: { published: number; errors: number }, events: NotificationEvent[]): void {
+export function notifyPublishCycle(
+  result: { published: number; errors: number },
+  events: NotificationEvent[],
+  accessToken?: string,
+): void {
   for (const event of events) {
-    void sendNotification(event);
+    void sendNotification(event, accessToken);
   }
   if (events.length === 0) {
     console.debug("[notifications] ciclo sem eventos para notificar");
