@@ -352,6 +352,20 @@ server-side para LinkedIn/Resend; design system GHOST.
 
 ---
 
+### Ciclo 2026-09-09-2320 — RLS-01 (upsert/returning de `workspaces` sempre 42501 — dono invisível antes do trigger) — **resolvido** (verificado em produção real)
+- **Descoberta (origem: validação E2E do DEPLOY-01):** INSERT em `workspaces` via PostgREST com o token do utilizador devolvia **42501** mesmo cumprindo `owner_id = auth.uid()`. Isto **quebraria o onboarding/sync real da app**: o `SupabaseGateway.upsert()` (`packages/sync/src/gateway.ts:42`) usa `Prefer: resolution=merge-duplicates` → `INSERT ... ON CONFLICT DO UPDATE`, e qualquer `insert(...).select()` (ex.: criação de workspace) usa `return=representation`.
+- **Hipóteses excluídas com evidência (não eram a causa):** env vars partidas na Vercel (já corrigidas; bundle limpo); **JWT signing keys assimétricas** (red herring — header do token `ES256/kid` vs anon `HS256` levou por um caminho errado; provado que o PostgREST ACEITA o token: token-lixo → 401 PGRST301, token do user → 200; RPC de diagnóstico revelou `current_user=authenticated` e `auth.uid()` a resolver o sub correto; `auth.uid()` já é a versão canónica que lê ambos os GUCs; **o dashboard NÃO oferece rollback** — a key `in_use` não pode ir para standby; nada foi revogado). Drift de policies também excluído: `pg_policies` em produção = repo (`workspace_owner_insert` com `with_check (owner_id = auth.uid())` presente e a PASSAR — insert simples via REST → 201).
+- **Causa raiz (provada server-side em produção, mesmo session/claims):** a policy de SELECT `workspace_members_select` = `using (is_workspace_member(id))` depende da linha em `workspace_members` criada pelo trigger **AFTER INSERT** (`trg_workspace_add_owner`). Comandos que verificam visibilidade da própria linha (`ON CONFLICT DO UPDATE`; `RETURNING`/`return=representation`) avaliam a policy **antes** de a membership existir → galinha-e-ovo → 42501. A/B exato: INSERT simples → 201 ✓; UPSERT/RETURNING com os mesmos dados → 42501 ✗ (tanto via PostgREST como `set local role authenticated` + claims no `psql` remoto).
+- **Correção (migração nova, aditiva, não reescreve aplicadas):** `20260909000000_workspace_select_owner.sql` — drop+create da policy SELECT com `using (public.is_workspace_member(id) or owner_id = auth.uid())`. O dono passa a ver SEMPRE o próprio workspace (todo o dono é membro via trigger; a diferença só abre a janela pré-trigger e os casos de visibilidade na inserção). **Zero alterações de código na app** (gateway mantém-se).
+- **Deploy:** `supabase db push --linked` aplicado em produção (24/24 migrations) **com aprovação explícita do operador**.
+- **Verificação REAL pós-fix (via PostgREST com token do user de teste):** upsert linha nova → **201** ✓; upsert da mesma linha (ramo conflito → DO UPDATE) → **200** ✓; `insert` com `return=representation` → **201 + linha completa** ✓ (quota 100000/0 visível); leitura autenticada devolve os workspaces do dono ✓. Dados de probe apagados em seguida (`delete` admin; contagem final 0 workspaces, `auth.uid`/policies inalteradas; função de diagnóstico `debug_jwt_claims` removida do `public`).
+- **Fecho cruzado:** a **verificação pendente do SYNC-01** ("o sync real contra Postgres, upsert on-conflict, não é exercitável aqui") fica **feita** — e encontrou um bug real que os testes unitários não podiam ver.
+- **Commits:** `eba91c7 fix(RLS-01): policy select de workspaces inclui owner direto (desbloqueia upsert e returning no gateway)` e docs (este ficheiro, só este ID).
+- **Estado:** **resolvido**.
+- **Próximo passo:** DEPLOY-01 — validação UI pelo operador + aprovação de merge do PR.
+
+---
+
 ## Tabela de estado
 
 | ID | Problema | Prioridade | Estado |
@@ -361,7 +375,7 @@ server-side para LinkedIn/Resend; design system GHOST.
 | SEC-02 | Resend no renderer | P0 | **resolvido** (Edge Function `notify`; deploy+Vault pendentes humanos) |
 | SEC-03 | Detritos `.dsh` e scripts one-off | P0 | **resolvido** (desindexado + gitignore; working tree preservado) |
 | PUB-01 | Token LinkedIn não chega à publicação | P0 | **corrigido** (plumbing server-side; verificação pendente: deploy+OAuth real+refresh) |
-| SYNC-01 | `createWorkspace` sem outbox | P1 | **corrigido** (push projetado + owner_id; verificação pendente: sync real Postgres) |
+| SYNC-01 | `createWorkspace` sem outbox | P1 | **corrigido** (push projetado + owner_id; verificação de sync real Postgres **concluída via RLS-01** — revelou e corrigiu o 42501 no upsert) |
 | SYNC-02 | Outbox incompleto para entidades | P1 | **corrigido** (workspace-update/calendar/lead; contact→CRM-01, media→MEDIA-01, connection→server-managed, snapshot→SSI-01) |
 | SSI-01 | SSI diário ausente/incompleto | P1 | **parcial** (validação+pré-fill+outbox feitos; R20 "SSI nas Definições" + sync real pendentes) |
 | E2E-01 | Texto fantasma no onboarding E2E | P1 | **resolvido** (locator real; E2E executado e verde 17s) |
@@ -371,6 +385,7 @@ server-side para LinkedIn/Resend; design system GHOST.
 | DATA-02 | Quota real ignorada na reconstrução cloud | P1 | **corrigido (só leitura no cliente)**; migração = **no-op provável em produção** (colunas já existiam desde ~28/08 via `quota_and_oauth_fields`, nunca versionada no repo); incidente 429 **não confirmado**; revelou **drift schema produção↔repo** por reconciliar |
 | SCHEMA-01 | Drift schema produção↔repo (migration não versionada) | P1 | **resolvido** (renomeação `50d2c71` + reset incidente recuperado + **23/23 migrations aplicadas** e verificadas via `gen types`; pgTAP na CI ao abrir PR) |
 | DEPLOY-01 | Deploy Vercel falhava (TS2307: build sem pacotes internos) | P1 | **resolvido no preview** (`vercel.json` `17b7275` + `.vercelignore` `c08bc87` + guard env vars `4134745`; Root Directory corrigido; env vars recriadas por API; **22/22 tabelas OK via anon/PostgREST**; deploys automáticos GitHub→preview Ready ~45s). Falta: login+UI nos módulos (user de teste — rate-limiter Supabase bloqueou signUp; criar no dashboard c/ Auto Confirm) e **aprovação de merge** para produção. Incidente separado: deploy produção `r7dfaifko` (redeploy c/ env snapshot antiga) serve app velha c/ login quebrado em `*.vercel.app` — zero exposição de dados (URL inválida = sem ligação à BD); merge substitui |
+| RLS-01 | SELECT de `workspaces` só por membership → upsert/`RETURNING` sempre 42501 (onboarding quebrado em produção) | P1 | **resolvido** (policy com `or owner_id = auth.uid()` em `20260909000000`, aplicada em produção; upsert/DO UPDATE/representation verificados 201/200/201+linha via PostgREST real) |
 | MEDIA-01 | Media sem outbox e `localPath` truncado | P2 | **bloqueado** (arquitetura: upload p/ Supabase Storage → `remoteUrl`; truncamento é sintoma) |
 | RBAC-01 | Papel `owner` hardcoded | P2 | **resolvido** (papel real derivado, fail-closed; enforcement real = RLS) |
 | DATA-01 | Quotas 50k/100k divergentes | P2 | **resolvido** (constante única `DEFAULT_AI_QUOTA_MONTHLY_TOKENS`=**100k**, corrigido em `0a274d8`) |
