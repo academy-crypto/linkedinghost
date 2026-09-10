@@ -113,11 +113,16 @@ const CONTRACT: Record<string, string[]> = {
 };
 
 /**
- * Dívida medida a 2026-09-10: campos do domínio sem coluna na tabela da
- * entidade. Não é erro de mapeamento nosso — é a forma do domínio que não cabe
- * no schema. `checks_json`/`categories`/`fact`+`context` mostram que parte
- * destes vive empacotado noutro lado; enquanto não houver mapa explícito, a
- * leitura cloud-first não os pode devolver. Registado como SYNC-05.
+ * ⚠ **ESTA LISTA FOI DIGITADA DE MEMÓRIA e não é fiável.** Registrado em
+ * `docs/issue-tracker.md` como `SYNC-06`. Confirmado contra `packages/domain`
+ * na mesma sessão: `story` e `outcome` não existem no domínio (linhas ficcionadas
+ * abaixo), `score` idem, e `keywordsUsed`/`offLimitsTopics` pertencem a
+ * `content.ts:55`/`workspace.ts:47` — não a `story_bank_items`. Faltam aqui
+ * lacunas reais que a lista não previa: `workspace.voice`, `workspace.offLimitsTopics`.
+ * O mecanismo (ler `supabase/migrations`) é o correcto; o `CONTRACT` tem de passar
+ * a derivar de `Schema.shape` de `@ghost/domain`, e só depois esta lista volta a
+ * ser uma dívida de nomes em que se pode confiar. Enquanto aqui estiver, o verde
+ * deste ficheiro prova coerência interna, não correspondência com o domínio.
  */
 const GAP_CONHECIDO = [
   "calendar_entry.conclusion", "calendar_entry.context", "calendar_entry.cta",
