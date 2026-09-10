@@ -95,7 +95,7 @@ Functions (CORS + validação de JWT copiados 4×).
 | `docs/deploy.md` | **criado** — web vs desktop, env vars reais por superfície, secrets por função, sequência de deploy, assimetria `verify_jwt`, checklist pós-deploy |
 | `docs/supabase-setup.md` | **reescrito** — 24 migrações, 4 funções, 30 asserções pgTAP, caminho certo, aviso dos bugs abertos |
 | `docs/governance.md` | **actualizado** — URL público Vercel, tipo da app, ações de segurança vencidas, data da revisão |
-| `docs/issue-tracker.md` | **actualizado** — 4 linhas com literal de credencial redigidas, SEC-01 reaberto como SEC-04, nova secção com 24 issues da auditoria, correções DATA-02/SCHEMA-01/DEPLOY-01 e re-verificação por execução (423/423) |
+| `docs/issue-tracker.md` | **actualizado** — 4 linhas com literal de credencial redigidas, SEC-01 reaberto como SEC-04, nova secção com 24 issues da auditoria (+1 `SYNC-06` aberto na execução do D-01: 14 campos do domínio sem coluna, medido contra as migrações), correções DATA-02/SCHEMA-01/DEPLOY-01 e re-verificação por execução (baseline actual **431/431**) |
 | `docs/auditoria-2026-09-10-relatorio.md` | **criado** — relatório completo por especialidade, com evidência |
 | `SECURITY.md`, `docs/SECURITY.md`, `docs/README.md`, PRD/PLR duplicados | **por decidir** — escolha do canónico (ver eixo Documentação, item 8) |
 | `docs/threat-model.md`, `security-reports/*`, `docs/progress-log.md`, `docs/frontend-modules.md` | **por rever** — não auditados linha a linha nesta sessão |

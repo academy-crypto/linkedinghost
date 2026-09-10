@@ -484,6 +484,7 @@ auditoria teve autorização apenas para alterar documentação.
 | **SYNC-04** | O outbox do `local-store` enfileira *stubs* (`{id}`, `{id, action:"register_use"}`) enquanto o `SyncEngine` trata o payload como linha completa → quando o `local-store` for ligado (SYNC-03), cada sync falha com coluna inexistente/NOT NULL. Os testes do motor usam payloads completos e nunca apanham isto. | `packages/local-store/src/repositories.ts:195,224,870-873` · `packages/sync/src/sync.ts:73-76` | **aberto** (depende de SYNC-03) |
 | **DOC-02** | `docs/supabase-setup.md` estava parado na Fase 2 (7 migrações, 2 Edge Functions, 12 testes pgTAP, caminho `C:\Users\malj\App\...`, `project_id` descrito como placeholder quando já é o ref real). | — | **corrigido nesta sessão** |
 | **E2E-02** | **O único E2E do repo não toca na cloud.** `playwright.config.ts:30-36` força `VITE_DEMO_MODE=true` (comentário no próprio ficheiro: "a app não vê cloud configurada — login demo determinístico") e o spec faz login com `teste@exemplo.com`/`123456` (`onboarding.spec.ts:14-15`). Consequência: o "Sincronizar" que abre o spec (`:54-56`) é respondido pelo `DemoGateway` (`syncService.ts:9-17`), que **marca tudo como enviado sem enviar nada**. Logo, nem o `test:e2e` local nem o job E2E da CI jamais exercitaram Auth real, PostgREST, `SyncEngine` ou `ai-gateway`. Isto não invalida o spec (prova jornada de UI + gate local, que é o que `E2E-01` pedia); invalida lê-lo como prova de sincronização. | `apps/desktop/playwright.config.ts:30-36` · `apps/desktop/e2e/onboarding.spec.ts:14-15,54-56` · `apps/desktop/src/lib/syncService.ts:9-17` · `authService.ts:61-63` | **aberto** |
+| **SYNC-06** | **Aberto pelo gate do `SYNC-03` (2026-09-10):** 14 campos do domínio sem coluna na tabela da entidade, medido contra as migrações — `story_bank_items` não tem `story`/`outcome`/`keywords_used`/`off_limits_topics` (tem `context`/`fact`/`number`/`categories`); `calendar_entries` não tem `position`/`context`/`hook`/`conclusion`/`cta`/`cta_href`; `maturity_snapshots` não tem `score`/`maturity_version` (tem `checks_json`); `content_items` não tem `version_number`; `workspaces` não tem `comment_activity_started_at` (é coluna de `contacts`). Não é engano de mapeamento nosso: a forma do domínio não cabe no schema. Bloqueia a leitura cloud-first (D-01) página a página, porque cada um destes campos volta `undefined` do `select()` sem que nada grite — exatamente a classe do campo fantasma já visto em `DATA-01`/`linkedinSsiRelevance`. | `packages/sync/test/columns.test.ts` (`GAP_CONHECIDO`, fonte: `20260102000000:7-21`, `20260105000000`, `20260106000000`, `20260107000000`, `20260109000000:20`, `20260831000002`) | **aberto** — exige decisão por campo: coluna nova, mapa para a representação real (`checks_json`, `fact`+`context`), ou retirada do domínio |
 
 **Confirmações do operador (2026-09-10, contra o Postgres de produção — não a partir de ficheiros):**
 - Migrações **24/24** com Local = Remote, zero pendentes (inclui `20260909000000` do RLS-01).
@@ -507,7 +508,7 @@ auditoria teve autorização apenas para alterar documentação.
 `RBAC-02` (select do RLS-01 alargado ao dono mas update não → dono pode ficar só com leitura se a membership for removida; `20260909000000:30-35` vs `20260101000000:98-102,124-134`) ·
 `SYNC-05` (starvation: `runOnce(limit=100)` relê sempre as 100 entradas mais antigas sem cap de tentativas → uma entrada "poison" bloqueia a fila para sempre; `packages/sync/src/sync.ts:45-46`) ·
 `CONTENT-01` (gate nunca é enfileirado, mas o trigger RF-03 exige gate aprovado na cloud para estados `ready+` → esses estados nunca sincronizam; `packages/sync/src/map.ts:13` vs `20260106000000:81-88`) ·
-`DATA-03` (campos do domínio sem coluna: `workspace_members.id/updated_at`, `billing receiptUrl/receiptStoragePath`; `camelToSnake` produz `last_d_m_at` para `lastDMAt` — armadilha adormecida; `contact.tier` 1..3 vs DB 1..5) ·
+`DATA-03` (campos do domínio sem coluna: `workspace_members.id/updated_at`, `billing receiptUrl/receiptStoragePath`; `contact.tier` 1..3 vs DB 1..5. **Medido a 2026-09-10:** as duas divergências de acrónimo são `lastDMAt` → gera `last_d_m_at` contra coluna real `last_dm_at`, e `selfReportedSSI` → gera `self_reported_s_s_i` contra `self_reported_ssi`; ambas cobertas por `COLUMN_OVERRIDES` (`packages/sync/src/map.ts`), e a lista completa dos campos sem coluna está em `SYNC-06`) ·
 `DEPLOY-02` (`lib/syncService.ts:26-30` duplica `supabaseConfig()` sem a validação adicionada ao `authService.ts` no DEPLOY-01; a URL inválida passa silenciosa no caminho de sync) ·
 `DEPLOY-03` (`supabase/config.toml` sem `[functions.*]` → local corre com `verify_jwt` por omissão e produção com `--no-verify-jwt`; o OAuth callback não é testável em `supabase start`) ·
 `DEPLOY-04` (`site_url`/`additional_redirect_urls` em `supabase/config.toml:158,162` apontam para `127.0.0.1:3080`, porta que **não é** a da app — dev = `1420` (`vite.config.ts:16`), e2e = `4173` (`playwright.config.ts:25-26`) → redirect de Auth local cai num URL que nada serve) ·
@@ -556,6 +557,35 @@ Consequências que este registo deixa atadas (são trabalho, não opcional):
 | d | `QUOTA-01` fica **mais simples de fechar** como efeito colateral: se o `workspaces` upsert do outbox desaparece, o cliente deixa de ter por onde escrever a quota. A defesa em profundidade (`revoke update` das colunas) continua a ser feita | ver `QUOTA-01` |
 | e | Os textos "local-first" do README e os comentários "a persistência é feita pelo lado Rust/Tauri" (`store.ts:41,218`) passam a ser falsos por decisão, e foram corrigidos nesta mesma sessão | `README.md`, `store.ts:41,218` |
 | f | Estados de loading/erro/vazio passam a ser obrigatórios em cada página (deixa de haver dados síncronos em memória) — é o `2.6`/`2.2` do relatório Front-end, que era cosmético e passa a ser estrutural | relatório §2 |
+
+**Execução — incremento 1 (2026-09-10, ciclo `SYNC-03`)**
+
+Antes de tocar nas páginas, mediu-se o pavimento. O `@ghost/sync` passa a ter os
+dois sentidos do mapeamento com contrato verificado contra as migrações
+(`packages/sync/src/map.ts` + `packages/sync/test/columns.test.ts`):
+
+- `columnFor` / `fieldForColumn` + `COLUMN_OVERRIDES` para os **2** campos cujo
+  nome de coluna real **não** é o `camelToSnake` do campo: `lastDMAt` →
+  `last_dm_at` (`20260831000002_contacts_linkedin_ssi.sql`, tabela `contacts`) e
+  `selfReportedSSI` → `self_reported_ssi` (`20260109000000_maturity_snapshots.sql:20`).
+  Sem isto o `toDbRow` mira colunas que não existem; hoje só não rebenta porque o
+  `store.ts:1126-1134` escreve essas chaves à mão.
+- `fromDbRow` / `fromDbRows`: linha PostgREST → domínio, preservando `null`
+  ("sem valor") distinto de chave ausente ("não sincronizado").
+- Gate de regresso: o teste lê `supabase/migrations/*.sql` e afirma que a dívida de
+  nomes é **exactamente** `GAP_CONHECIDO` — 14 campos do domínio sem coluna na
+  tabela da entidade, registado como `SYNC-06`. Se um campo novo entrar sem coluna,
+  falha; se um dos 14 passar a existir, também falha, e obriga a encolher a lista.
+
+Honestidade de método: a primeira versão deste incremento assentava numa hipótese
+minha **falsa** — que `camelToSnake` não era invertível e que a leitura precisava de
+aliases. O teste rebateu-a: `last_d_m_at` volta a `lastDMAt` correctamente, e o que
+não é invertível é o *nome humano* da coluna (`self_reported_ssi`), que o genérico
+escreveria `self_reported_s_s_i`. O override ficou portanto do lado da **escrita**.
+Ficheiros descartados no processo: `src/rows.ts` e `test/rows.test.ts`.
+
+Baseline re-medida depois do incremento: **431/431** (`@ghost/sync` de 7 → 15),
+`build` e `typecheck` dos 8 pacotes com 0 erros, lint limpo, `desktop` typecheck 0.
 
 ### D-02 · `LINK-01` → **reaproveitar `expires_at`**, sem coluna nova.
 

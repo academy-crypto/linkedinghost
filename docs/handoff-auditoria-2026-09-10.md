@@ -45,6 +45,8 @@ hoje alarga a exposição do segredo.
    grave (o falso crítico `AI-01`).
 3. `docs/issue-tracker.md`, secção final "Ciclos abertos pela auditoria de 2026-09-10" —
    as 24 issues com ID, severidade e `ficheiro:linhas` (4 Críticos, 8 Altos, 12 Médios/Baixos).
+   **+1 na execução do D-01** (`SYNC-06`, 2026-09-10): 14 campos do domínio sem coluna na
+   tabela da entidade, medido pelo gate `packages/sync/test/columns.test.ts` → 25 ciclos.
 4. `docs/deploy.md` — env vars reais por superfície, sequência de deploy, `DEPLOY-03`/`DEPLOY-04`.
 5. `docs/governance.md` — ações de segurança **vencidas** (rotação de credencial).
 
@@ -154,3 +156,9 @@ Mais: `SEC-05` OAuth callback sem validar sessão; `AI-02` quota não mensal/nã
 de dados das 15 páginas por acesso directo ao Supabase com *pull* de entidades e estados de
 loading/erro/vazio. É o maior item da lista e deve abrir com TDD no contrato `Store`, não com
 uma reescrita big-bang.
+
+**Feito na sessão seguinte ao handoff (incremento 1 de `SYNC-03`):** contrato de mapeamento
+nos dois sentidos + gate que lê as migrações (`packages/sync/{src/map.ts,test/columns.test.ts}`).
+Mediu-se ali que **14 campos do domínio não têm coluna** na tabela da entidade → novo ciclo
+`SYNC-06` (Alto), com a lista pinned em `GAP_CONHECIDO`. Isto é o pavimento do D-01: antes
+deste número, "ligar as páginas ao Supabase" parecia mecânico e não é.
