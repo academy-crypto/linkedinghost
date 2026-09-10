@@ -280,6 +280,9 @@ importers:
         specifier: ^2.47.0
         version: 2.112.4
     devDependencies:
+      '@ghost/domain':
+        specifier: workspace:*
+        version: link:../domain
       '@types/node':
         specifier: ^22.10.0
         version: 22.20.1

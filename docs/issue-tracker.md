@@ -484,7 +484,7 @@ auditoria teve autorização apenas para alterar documentação.
 | **SYNC-04** | O outbox do `local-store` enfileira *stubs* (`{id}`, `{id, action:"register_use"}`) enquanto o `SyncEngine` trata o payload como linha completa → quando o `local-store` for ligado (SYNC-03), cada sync falha com coluna inexistente/NOT NULL. Os testes do motor usam payloads completos e nunca apanham isto. | `packages/local-store/src/repositories.ts:195,224,870-873` · `packages/sync/src/sync.ts:73-76` | **aberto** (depende de SYNC-03) |
 | **DOC-02** | `docs/supabase-setup.md` estava parado na Fase 2 (7 migrações, 2 Edge Functions, 12 testes pgTAP, caminho `C:\Users\malj\App\...`, `project_id` descrito como placeholder quando já é o ref real). | — | **corrigido nesta sessão** |
 | **E2E-02** | **O único E2E do repo não toca na cloud.** `playwright.config.ts:30-36` força `VITE_DEMO_MODE=true` (comentário no próprio ficheiro: "a app não vê cloud configurada — login demo determinístico") e o spec faz login com `teste@exemplo.com`/`123456` (`onboarding.spec.ts:14-15`). Consequência: o "Sincronizar" que abre o spec (`:54-56`) é respondido pelo `DemoGateway` (`syncService.ts:9-17`), que **marca tudo como enviado sem enviar nada**. Logo, nem o `test:e2e` local nem o job E2E da CI jamais exercitaram Auth real, PostgREST, `SyncEngine` ou `ai-gateway`. Isto não invalida o spec (prova jornada de UI + gate local, que é o que `E2E-01` pedia); invalida lê-lo como prova de sincronização. | `apps/desktop/playwright.config.ts:30-36` · `apps/desktop/e2e/onboarding.spec.ts:14-15,54-56` · `apps/desktop/src/lib/syncService.ts:9-17` · `authService.ts:61-63` | **aberto** |
-| **SYNC-06** | ⚠ **A contagem abaixo não é fiável e vai ser re-feita.** Os 14 "campos do domínio sem coluna" saíram de uma lista que **eu digitei de memória**, não dos schemas de `packages/domain`. Confirmação imediata depois do commit: `story` e `outcome` **não existem** no domínio (logo `story_bank_item.story`/`.outcome` são ficção), `maturity_snapshot.score` idem (`score` só aparece em comentários de `engagement.ts:18-21`), e `keywordsUsed` (`content.ts:55`) e `offLimitsTopics` (`workspace.ts:47`) estão **atribuídos à entidade errada**. Ao contrário, ficaram de fora lacunas verdadeiras que a lista não continha: `workspace.voice` e `workspace.offLimitsTopics` (a tabela `workspaces` tem 8 colunas: `id,name,persona,owner_id,created_at,updated_at,ai_quota_monthly_tokens,ai_quota_used_tokens`). O mecanismo do gate (ler as migrações) é correcto; a lista de campos é que tem de passar a derivar de `Schema.shape`. É o mesmo erro de método do falso crítico `AI-01`, apanhado da mesma maneira: contra o artefacto, não contra a memória. | `packages/domain/src/entities/{content,maturity,workspace,engagement}.ts` · `packages/local-store/src/schema.ts:28-40` · `packages/sync/test/columns.test.ts` | **aberto** — re-derivar dos schemas antes de qualquer decisão por campo |
+| **SYNC-06** | ⚠ **A contagem abaixo não é fiável e vai ser re-feita.** Os 14 "campos do domínio sem coluna" saíram de uma lista que **eu digitei de memória**, não dos schemas de `packages/domain`. Confirmação imediata depois do commit: `story` e `outcome` **não existem** no domínio (logo `story_bank_item.story`/`.outcome` são ficção), `maturity_snapshot.score` idem (`score` só aparece em comentários de `engagement.ts:18-21`), e `keywordsUsed` (`content.ts:55`) e `offLimitsTopics` (`workspace.ts:47`) estão **atribuídos à entidade errada**. Ao contrário, ficaram de fora lacunas verdadeiras que a lista não continha: `workspace.voice` e `workspace.offLimitsTopics` (a tabela `workspaces` tem 8 colunas: `id,name,persona,owner_id,created_at,updated_at,ai_quota_monthly_tokens,ai_quota_used_tokens`). O mecanismo do gate (ler as migrações) é correcto; a lista de campos é que tem de passar a derivar de `Schema.shape`. É o mesmo erro de método do falso crítico `AI-01`, apanhado da mesma maneira: contra o artefacto, não contra a memória. | ~~`packages/domain/src/entities/{content,maturity,workspace,engagement}.ts`~~ (lista inválida) · `packages/sync/test/columns.test.ts` | **aberto, mas agora medido** — o incremento 2 derivou o contrato dos `Schema.shape`: a dívida real é **3 campos** (`workspace.voice`, `content_item.structure`, `maturity_snapshot.maturityVersion`) sobre 195 derivados, mais **4 entidades com schema e tabela fora do `ENTITY_TABLES`**. Falta a decisão por campo (mapa / migração / retirar do domínio); `workspace.voice` é o único com perda de dados confirmada ao mudar de dispositivo. |
 | ~~**SYNC-06**~~ | ~~14 campos~~ — versão original desta linha, mantida por honestidade de registo (a lista que o gate pinou): `story_bank_items` não tem `story`/`outcome`/`keywords_used`/`off_limits_topics` (tem `context`/`fact`/`number`/`categories`); `calendar_entries` não tem `position`/`context`/`hook`/`conclusion`/`cta`/`cta_href`; `maturity_snapshots` não tem `score`/`maturity_version` (tem `checks_json`); `content_items` não tem `version_number`; `workspaces` não tem `comment_activity_started_at` (é coluna de `contacts`). Não é engano de mapeamento nosso: a forma do domínio não cabe no schema. Bloqueia a leitura cloud-first (D-01) página a página, porque cada um destes campos volta `undefined` do `select()` sem que nada grite — exatamente a classe do campo fantasma já visto em `DATA-01`/`linkedinSsiRelevance`. | `packages/sync/test/columns.test.ts` (`GAP_CONHECIDO`, fonte: `20260102000000:7-21`, `20260105000000`, `20260106000000`, `20260107000000`, `20260109000000:20`, `20260831000002`) | **aberto** — exige decisão por campo: coluna nova, mapa para a representação real (`checks_json`, `fact`+`context`), ou retirada do domínio |
 
 **Confirmações do operador (2026-09-10, contra o Postgres de produção — não a partir de ficheiros):**
@@ -587,6 +587,40 @@ Ficheiros descartados no processo: `src/rows.ts` e `test/rows.test.ts`.
 
 Baseline re-medida depois do incremento: **431/431** (`@ghost/sync` de 7 → 15),
 `build` e `typecheck` dos 8 pacotes com 0 erros, lint limpo, `desktop` typecheck 0.
+
+**Execução — incremento 2 (2026-09-10, `SYNC-03`/`SYNC-06`): o contrato passou a derivar dos schemas.**
+
+`packages/sync/test/columns.test.ts` foi reescrito: já não há um único nome de campo
+escrito à mão. Os campos vêm de `Schema.shape` dos Zod schemas reais (`@ghost/domain`,
+ligado como devDependency do `@ghost/sync`) e as colunas vêm de
+`supabase/migrations/*.sql`. Dois achados de método:
+
+- `ContentItemSchema` é um **`ZodEffects`** (tem refinamento): `.shape` é `undefined`
+  até `innerType()`. Uma leitura ingénua do schema devolve **0 campos** e o gate fica
+  verde sem verificar nada. Há um teste explícito contra isso
+  ("nenhum schema se esconde como shape vazio").
+- A dívida derivada é **3 campos**, sobre 195 derivados (177 escalares + 15 compostos
+  OK por coluna própria ou `<col>_json`):
+  - `workspace.voice` (`VoiceConfig`, `ZodObject`) — **confirmado com consequência de
+    produto**: `SettingsPage.tsx:97` edita tom/audiência, o push do workspace é
+    projetado à mão para as colunas que existem (`store.ts:305-319`, com o comentário
+    "voice continua local (sem coluna)") e a leitura da linha da cloud repõe defaults
+    (`authService.ts:337`). Logo a configuração de voz **não chega nunca à cloud** e
+    perde-se ao mudar de dispositivo — que é exactamente o caso de uso em aberto.
+  - `content_item.structure` (`ZodObject`) — existe `content_versions.structure`; o
+    mapa correcto é *vir da versão corrente*, não criar coluna no item.
+  - `maturity_snapshot.maturityVersion` (`ZodString`) — o `store.ts:1133` já escreve
+    `maturity_version` no payload projectado à mão; a coluna não existe em
+    `maturity_snapshots` (que tem `checks_json`). Este é candidato a migração.
+- E **4 entidades com schema no domínio e tabela nas migrações que não estão no
+  `ENTITY_TABLES`** do sync: `workspace_members`, `reference_documents`,
+  `post_engagements`, `credit_transactions`. Não é dívida de schema — é o mapa do
+  `@ghost/sync` incompleto; nenhuma delas pode ser enfileirada nem lida.
+
+Baseline depois do incremento 2: **433/433** (`@ghost/sync` 15 → 17), typecheck dos 8
+pacotes 0 erros, lint limpo. *Os números deste incremento substituem a lista digitada
+de memória que o incremento 1 pinou — ver a linha `SYNC-06` abaixo, que ficou
+entretanto riscada por essa razão.*
 
 ### D-02 · `LINK-01` → **reaproveitar `expires_at`**, sem coluna nova.
 
