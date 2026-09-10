@@ -53,9 +53,17 @@ editorial, geração de conteúdo com gate de validação e gestão de contactos
 | T-02 | ContentItem "ready" sem gate | **Alto** | Invariante `content_gate_guard` ao nível da BD (trigger); schema Zod com superRefine; testes. |
 | T-03 | Publicação não autorizada | **Alto** | Não existe publicar automático nesta fase; requer confirmação explícita (RF-05). Integração LinkedIn só na Fase 4 com aprovação. |
 | T-04 | Endpoint IA sem auth/quota | **Alto** | Exigência do PLR secção 4: nenhum endpoint de IA sem autenticação e quota; `AiRun` persiste tokens por conta; quota na `workspaces`. |
-| T-05 | Sensíveis em repouso | **Médio** | SQLite local com cifra em repouso (Fase 1); chaves de IA só server-side. |
-| T-06 | Idempotência só em memória | **Médio** | Guardas (ex.: "história já sugerida hoje") persistidas em BD (`story_suggestions` com chave única). |
+| T-05 | Sensíveis em repouso | **Médio** | ⚠ **Reavaliado a 2026-09-10 (decisão D-01, cloud-first):** não há cache local cifrado — `@ghost/local-store` nunca foi dependência da app e **deixa de estar nos planos**. O "repouso" dos dados sensíveis é o Postgres do Supabase (cifrado pela plataforma) + `localStorage` **em claro** para sessão/workspace (`appState.ts:56,67,86,101`). Mitigação real: RLS + chaves de IA só server-side. Registo em `docs/issue-tracker.md` (`SYNC-03`, eixo Segurança 4.6). |
+| T-06 | Idempotência só em memória | **Médio** | Guardas (ex.: "história já sugerida hoje") persistidas em BD (`story_suggestions` com chave única). ⚠ O índice de `ai_runs.idempotency_key` **não é único** (`20260107000000:108-109`) → ver `AI-02`. |
 | T-07 | Scraping/automação de browser | **Médio** | ADR-004: só API autorizada. Sem scraping. |
+
+- **`MemoryStore` (browser dev/E2E)**: em memória, sem persistência — não guarda
+  dados entre sessões, pelo que não há dados sensíveis em repouso no browser.
+  ⚠ **Correcção 2026-09-10:** a frase anterior a esta prometia que "a persistência real é
+  SQLite cifrado no lado Rust/Tauri (Fase 2/3)". **Isso não existe nem vai existir**: o
+  renderer não importa `@tauri-apps/api` e a decisão D-01 (`docs/issue-tracker.md`) é
+  **cloud-first** — a persistência passa a ser o Supabase, lido e escrito pelas páginas.
+  O `@ghost/local-store` fica como biblioteca não usada até haver caso de offline.
 
 ## 4. Novos riscos introduzidos pela arquitetura
 
@@ -106,12 +114,16 @@ editorial, geração de conteúdo com gate de validação e gestão de contactos
 
 ## 5. Checklist de segurança (a rever antes de fechar cada tarefa — PLR secção 4)
 
-- [x] Nenhum endpoint de IA sem autenticação e quota testadas (AiGateway +
-  Edge Function com JWT e quota antes do token; testes de bloqueio).
-- [x] Toda a guarda de idempotência persiste em BD (sugestão de história
-  idempotente; upsert com `onConflict: "id"` no sync; `idempotency_key` no AiRun).
-- [x] Cifra em repouso no SQLite local (histórias, rascunhos e contactos CRM) —
-  `@ghost/local-store`.
+- [ ] ⚠ Nenhum endpoint de IA sem autenticação e quota **verificados em execução** — o
+  enquadramento existe (AiGateway + Edge Function com JWT e quota antes do token), mas a
+  função nunca foi deployada nem testada contra Postgres (`SEC-02`), a quota é **escrita pelo
+  próprio cliente** (`QUOTA-01`) e `operation` não é validada contra o enum (`AI-01`).
+- [ ] Toda a guarda de idempotência persiste em BD e é **única**: a chave está persistida,
+  mas o índice de `ai_runs.idempotency_key` não é único (`AI-02`); e o `onConflict: "id"` do
+  sync que aqui se apontava como prova de idempotência é exatamente o vetor do `QUOTA-01`.
+- [ ] Cifra em repouso no SQLite local — **não implementado e fora dos planos** (decisão
+  D-01, cloud-first): `@ghost/local-store` não é dependência da app. Este ponto estava
+  marcado como concluído até 2026-09-10; a caixa estava mal assinalada.
 - [x] Sem scraping/automação de browser no LinkedIn (só API autorizada — ADR-004;
   OAuth com PKCE e state persistido).
 - [x] Chaves de IA e de integração só server-side (secret `AI_PROVIDER_API_KEY`;

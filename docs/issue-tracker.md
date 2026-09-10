@@ -45,16 +45,28 @@ server-side para LinkedIn/Resend; design system GHOST.
 ---
 
 ### Ciclo 2026-09-05-1324 — SEC-01
-- **Problema:** credenciais de teste (`Teste123!` + emails `teste.e2e@*`) e URL do projeto Supabase hardcoded em ficheiros commitados.
-- **Causa confirmada:** `.dsh/check-signin.mjs:13`, `.dsh/probe-auth.mjs:25-26,33-34`, `.dsh/validate-login.mjs:17` e `docs/guia-de-testes.md:12-13,28-29,432` continham literalmente password, email de teste e URL `https://grpxjyubijnueirmoinp.supabase.co`. Confirmado por leitura direta antes de editar.
+- **Problema:** credenciais de teste (palavra-passe de teste + padrão de emails de teste) e URL do projeto Supabase hardcoded em ficheiros commitados. *(Valores redigidos a 2026-09-10: ver SEC-01/SEC-04 mais abaixo — a política em `docs/governance.md` §3 proíbe segredos literalmente também em docs.)*
+- **Causa confirmada:** `.dsh/check-signin.mjs:13`, `.dsh/probe-auth.mjs:25-26,33-34`, `.dsh/validate-login.mjs:17` e `docs/guia-de-testes.md:12-13,28-29,432` continham literalmente a palavra-passe, o email de teste e o URL do projeto. Confirmado por leitura direta antes de editar.
 - **Ficheiros alterados:** `.dsh/check-signin.mjs`, `.dsh/probe-auth.mjs`, `.dsh/validate-login.mjs`, `docs/guia-de-testes.md`.
 - **Alteração realizada:** scripts passam a ler `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `TEST_EMAIL`, `TEST_PASSWORD` (e `TEST_EMAIL_ALT` opcional) do `.env`/`process.env` via helper `env()`, com guarda `MISSING_ENV` + `process.exit(2)`; nenhum literal de segredo permanece. Doc: valores literais substituídos por referências a `.env`.
 - **Commit:** `bc88b87 fix(SEC-01): remover credenciais de teste e URLs hardcoded dos scripts .dsh e guia-de-testes` (só este ID).
 - **Testes adicionados/atualizados:** nenhum teste TS é relevante (ficheiros fora do scope de typecheck/lint/vitest). Verificação aplicável: `node --check` nos 3 scripts (exit 0) + secret-scan por grep.
-- **Comandos executados:** `node --check` ×3; `grep Teste123|teste.e2e|grpxjyubijnueirmoinp`; `pnpm typecheck` (0), `pnpm lint` (0), `pnpm test` (0, 408/408).
-- **Resultado:** `Teste123!`/`teste.e2e@` **ausentes de todos os ficheiros tracked**. Ocorrências restantes de `grpxjyubijnueirmoinp` são só o `project_id` legítimo em `supabase/config.toml` e referências de ambiente em `docs/governance.md`, `docs/handoff-login-onboarding-ssi.md`, `security-reports/*` — fora do scope declarado de SEC-01 (`.dsh/*.mjs` + `docs/guia-de-testes.md`) e não-credencial (URL público por design, vai no bundle).
+- **Comandos executados:** `node --check` ×3; grep pelos padrões de credencial e do project ref; `pnpm typecheck` (0), `pnpm lint` (0), `pnpm test` (0, 408/408).
+- **Resultado:** os dois literais de credencial ficaram **ausentes dos scripts e do guia de testes**. Ocorrências restantes do project ref são só o `project_id` legítimo em `supabase/config.toml` e referências de ambiente em `docs/governance.md`, `docs/handoff-login-onboarding-ssi.md`, `security-reports/*` — fora do scope declarado de SEC-01 (`.dsh/*.mjs` + `docs/guia-de-testes.md`) e não-credencial (URL público por design, vai no bundle).
 - **Riscos/regressões avaliados:** diff revisto — só os 4 ficheiros, sem alterações fora de scope, sem segredos novos, sem tocar design system. Suite verde após alteração.
-- **Bloqueios / ESCALADA HUMANA (crítico):** o segredo **já está publicado no histórico de `origin/master`** (Passo 0). Remover do working tree **não** o remove do histórico. Ações que **exigem aprovação humana explícita** e **não** foram executadas: (1) **rotação/revogação** da password e da conta de teste `teste.e2e@*` (governance.md:34 — obrigatória); (2) **purge de histórico** (`git filter-repo`/BFG) + force-push; (3) confirmar se o repo foi público e auditar acessos. Este agente não roda push nem rotação.
+- **Bloqueios / ESCALADA HUMANA (crítico):** o segredo **já está publicado no histórico de `origin/master`** (Passo 0). Remover do working tree **não** o remove do histórico. Ações que **exigem aprovação humana explícita** e **não** foram executadas: (1) **rotação/revogação** da palavra-passe e da conta de teste (governance.md:34 — obrigatória); (2) **purge de histórico** (`git filter-repo`/BFG) + force-push; (3) confirmar se o repo foi público e auditar acessos. Este agente não roda push nem rotação.
+- **REABERTURA (SEC-04, auditoria 2026-09-10):** o registo deste próprio ciclo voltou a conter a
+  palavra-passe em claro (`docs/issue-tracker.md:48,54,55,57`) — violação direta da regra 3 de
+  `docs/governance.md`. Os quatro passos desta secção foram redigidos nesse dia.
+- **ROTAÇÃO CONCLUÍDA (2026-09-10, pelo operador):** a credencial de teste foi **revogada no
+  painel do Supabase** — a obrigação do `governance.md` §3 está cumprida; `SEC-01`/`SEC-04`
+  deixam de estar "vencidos". **Continua por fazer:** (a) decidir purge do histórico git (o
+  valor morto persiste em `ceb2f92`, `4406966`, `e5397c1` e em `relatorio de problema.md:13`,
+  não versionado) — destrutivo, aprovação humana explícita; (b) confirmar se o repo foi
+  público e auditar acessos no período; (c) criar conta de teste nova **fora** da árvore de
+  trabalho, se voltar a ser precisa. Nota verificada: o E2E **não** dependia desta conta —
+  corre em modo demo (`playwright.config.ts:30-36`; login `teste@exemplo.com` em
+  `onboarding.spec.ts:14-15`), o que é um achado em si mesmo → `E2E-02`.
 - **Próximo passo:** `SEC-02` (Resend no renderer) — P0 seguinte na fila.
 
 ---
@@ -395,9 +407,9 @@ server-side para LinkedIn/Resend; design system GHOST.
 | UI-01 | Azul LinkedIn proibido | P1 | **resolvido** (`#0077b5`/`#70b5f9` → tokens GHOST; zero ocorrências) |
 | UI-02 | Sombras proibidas | P1 | **resolvido** (`shadow-*` removidos; elevação por borda) |
 | UI-03 | `rounded-full` em avatares | P1 | **resolvido** (4 avatares quadrados; spinner/badge não-avatars preservados) |
-| DATA-02 | Quota real ignorada na reconstrução cloud | P1 | **corrigido (só leitura no cliente)**; migração = **no-op provável em produção** (colunas já existiam desde ~28/08 via `quota_and_oauth_fields`, nunca versionada no repo); incidente 429 **não confirmado**; revelou **drift schema produção↔repo** por reconciliar |
-| SCHEMA-01 | Drift schema produção↔repo (migration não versionada) | P1 | **resolvido** (renomeação `50d2c71` + reset incidente recuperado + **23/23 migrations aplicadas** e verificadas via `gen types`; pgTAP na CI ao abrir PR) |
-| DEPLOY-01 | Deploy Vercel falhava (TS2307: build sem pacotes internos) | P1 | **resolvido no preview** (`vercel.json` `17b7275` + `.vercelignore` `c08bc87` + guard env vars `4134745`; Root Directory corrigido; env vars recriadas por API; **22/22 tabelas OK via anon/PostgREST**; deploys automáticos GitHub→preview Ready ~45s). Falta: login+UI nos módulos (user de teste — rate-limiter Supabase bloqueou signUp; criar no dashboard c/ Auto Confirm) e **aprovação de merge** para produção. Incidente separado: deploy produção `r7dfaifko` (redeploy c/ env snapshot antiga) serve app velha c/ login quebrado em `*.vercel.app` — zero exposição de dados (URL inválida = sem ligação à BD); merge substitui |
+| DATA-02 | Quota real ignorada na reconstrução cloud | P1 | **corrigido e verificado por execução em 2026-09-10** (`authService.cloud.test.ts` + suite 423/423). A nota "migração = no-op provável em produção" e o "drift por reconciliar" foram **ultrapassados pelo SCHEMA-01**: depois do reset/push, as colunas existem *porque* a `20260908000000` as criou. ⚠ A correção cobre só a **leitura**; a mesma quota passou a ser **escrita pelo cliente** → `QUOTA-01`. |
+| SCHEMA-01 | Drift schema produção↔repo (migration não versionada) | P1 | **resolvido** (renomeação `50d2c71` + reset incidente recuperado + **23/23 na data**; total actual **24/24** com `20260909000000`, e pgTAP da CI sobre as 24). Ver nota de contagem no fim deste ficheiro. |
+| DEPLOY-01 | Deploy Vercel falhava (TS2307: build sem pacotes internos) | P1 | **resolvido** — PR #1 **fundido** em `origin/master` (`2c197bd`), preview e produção pelo fluxo GitHub (`vercel.json` `17b7275` + `.vercelignore` `c08bc87` + guard de env `4134745`; 22/22 tabelas via anon/PostgREST). Falta validar UI com login real (rate-limiter do signUp → criar conta no dashboard com Auto Confirm) e os itens `LINK-01`/`AI-01`/`DEPLOY-02`. Incidente separado do deploy `r7dfaifko` (env snapshot antiga) substituído pelo merge. |
 | RLS-01 | SELECT de `workspaces` só por membership → upsert/`RETURNING` sempre 42501 (onboarding quebrado em produção) | P1 | **resolvido** (policy com `or owner_id = auth.uid()` em `20260909000000`, aplicada em produção; upsert/DO UPDATE/representation verificados 201/200/201+linha via PostgREST real) |
 | CI-01 | Job E2E da CI sem build dos packages internos → Vite não resolve `@ghost/*` (passava local por `dist/` residuais) | P2 | **corrigido** (passo de build igual ao do typecheck no job e2e; verde por confirmar na re-execução do PR #1; pgTAP verde na 1.ª execução) |
 | MEDIA-01 | Media sem outbox e `localPath` truncado | P2 | **bloqueado** (arquitetura: upload p/ Supabase Storage → `remoteUrl`; truncamento é sintoma) |
@@ -426,10 +438,177 @@ server-side para LinkedIn/Resend; design system GHOST.
 - **P3** (DOC-01, CLEAN-01/02/03): resolvido.
 
 **Pendências de ação humana (não executáveis neste ambiente):**
-1. **SEC-01**: rotação da password exposta + purge do histórico remoto (`e95ae72` está em `origin/master`).
-2. **SEC-02 / PUB-01**: `supabase functions deploy notify|linkedin-publish --no-verify-jwt` + secrets no Vault + OAuth LinkedIn real + publicação numa conta real.
-3. **CRM-01 / SYNC / SSI**: aplicar migrações num Postgres real, correr `rls.test.sql` (pgTAP) e validar o outbox contra a cloud.
+1. **SEC-01 / SEC-04**: rotação da credencial de teste exposta + purge do histórico remoto (`e95ae72` está em `origin/master`).
+2. **SEC-02 / PUB-01**: `supabase functions deploy notify|linkedin-publish --no-verify-jwt` + secrets no Vault + OAuth LinkedIn real + publicação numa conta real. ⚠ Hoje este deploy **não deve** ser feito sem antes fechar `LINK-01` e `AI-01`.
+3. **CRM-01 / SYNC / SSI**: aplicar migrações num Postgres real, correr `rls.test.sql` (pgTAP) e validar o outbox contra a cloud. *(pgTAP verde na CI desde a 1.ª execução do PR #1 — `CI-01`; falta o segundo dispositivo.)*
 4. **MEDIA-01 / IDEM-01 / METRICS-01**: decisões de arquitetura (upload/storage, lock persistente, ingestão de métricas) — fora do escopo local.
-5. **Bug adjacente (por abrir, a pedido do operador):** `authService.ts:326` reconstrói Workspace cloud com o default em vez de ler `row.ai_quota_monthly_tokens`.
+5. ~~**Bug adjacente (por abrir):** `authService.ts:326` reconstrói Workspace cloud com o default.~~ → **aberto e corrigido como DATA-02** (`35b2f04`); leitura verificada por execução em 2026-09-10.
 
 **Commits da sessão:** 44 (todos locais; **nada foi feito push**).
+
+**Correcção por re-execução independente (2026-09-10):** a linha acima de verificação cumulativa
+estava datada de antes do ciclo DATA-02. Re-executado nesta data: `pnpm --filter "./packages/**" -r
+build` (0) · `pnpm typecheck` (0) · `pnpm lint` (0 erros, 9 warnings pré-existentes) ·
+`pnpm test` → **423/423** por execução real do Vitest (domain 143 · local-store 58 · content-engine 21
+· ai-gateway 46 · analytics 10 · concierge 4 · sync 7 · linkedin 17 · desktop 117). Nenhum valor do
+tracker estava *inflado*; os ciclos posteriores a 420 não tinham actualizado este resumo (420 → 423).
+
+---
+
+## Ciclos abertos pela auditoria de 2026-09-10 (5 especialidades)
+
+Origem: revisão híbrida (repo inteiro + diff `master...HEAD` do ciclo
+DATA-02/SCHEMA-01/DEPLOY-01/RLS-01/CI-01). Metodologia, evidência completa e severidades em
+`docs/auditoria-2026-09-10-relatorio.md`; ordem de execução proposta em
+`docs/auditoria-2026-09-10-recomendacoes.md`. **Nenhum destes itens foi implementado** — a sessão de
+auditoria teve autorização apenas para alterar documentação.
+
+### Críticos (bloqueiam o que o tracker dá como feito)
+
+| ID | Problema | Evidência lida | Estado |
+|---|---|---|---|
+| **SYNC-03** | A app não persiste nada e o sync não traz dados de volta: `MemoryStore` vive em memória, `packages/local-store` (SQLite cifrado + outbox) **não é dependência** de `apps/desktop`, e não existe um único `.from(...).select()` de entidades no cliente → refresh limpa histórias, contactos, leads, calendário e rascunhos. O único "pull" é a linha do workspace. | `apps/desktop/src/lib/store.ts:218` (persistence "feita pelo lado Rust/Tauri") + `@tauri-apps/api` com 0 imports + `apps/desktop/package.json` sem `@ghost/local-store` + `packages/sync/src/sync.ts:65-77` (só push) | **aberto — decisão D-01 tomada (cloud-first); implementação pendente** |
+| **QUOTA-01** | O cliente escreve a própria quota de IA, que é o valor que o `ai-gateway` usa para negar serviço. `createWorkspace` inclui `aiQuotaMonthlyTokens`/`aiQuotaUsedTokens` no payload do outbox; o gateway faz `upsert(..., onConflict:"id", ignoreDuplicates:false)` com o JWT do utilizador e a policy `workspace_owner_update` não restringe colunas → um cliente adulterado infla o tecto e zera o contador que o `service_role` incrementa; um replay da entrada de outbox zera o contador legítimo. | `apps/desktop/src/lib/store.ts:315-316` · `packages/sync/src/gateway.ts:39-44` · `supabase/migrations/20260908000000_workspace_quota.sql:26-27` ("as colunas novas ficam cobertas pelas políticas existentes de select/update") · `supabase/functions/ai-gateway/index.ts:154-163,247-251` · PRD:103 | **aberto** — a decisão D-01 remove o vetor ao apagar o outbox; manter o `revoke update` das colunas como defesa em profundidade |
+| **LINK-01** | O fluxo OAuth→publish não pode completar-se contra um schema fiel ao repo: o callback grava `token_expires_at`, coluna que **não existe em nenhuma migração** (a base tem `expires_at`; `20260831000000:8-10` acrescenta `oauth_state`/`code_verifier`, nunca `token_expires_at`); e nenhum código no repo faz `insert` em `integration_connections`, pelo que o lookup do callback (`:61-69`) não tem com que casar → 403/500 **depois** de o token já ter ido para o Vault. Consequência dupla: `expires_at` nunca é escrito, logo a "falha fechada" de token expirado do `linkedin-publish:83` é inerte, e `packages/linkedin/src/client.ts:53` assume token válido quando não há data. | `supabase/functions/linkedin-oauth-callback/index.ts:105` vs `20260107000000_remaining_entities.sql:138` e `20260831000000:8-10` · `:61-69` · `git grep -c oauth_state` = 1 função + 1 migração | **aberto — decisão D-02 tomada: reaproveitar `expires_at`** (`expires_at` só existe em `integration_connections`, sem semântica concorrente) |
+| **SEC-04** | A regra "segredos nunca em docs" foi violada pelo próprio registo do SEC-01: a palavra-passe de teste estava em claro em 4 linhas deste ficheiro (tracked e publicado). **Documentação redigida nesta sessão**; a rotação da conta de teste continua por fazer e passa a ser obrigatória também por esta via. ⚠ O mesmo literal continua em `relatorio de problema.md:13` (**não versionado**) — ver `HYG-01`: não versionar esse ficheiro antes da rotação + redacção. | `docs/issue-tracker.md:48,54,55,57` (antes da redacção) · `docs/governance.md` §3 · `relatorio de problema.md:13` | **doc corrigida; rotação humana pendente** |
+
+### Altos
+
+| ID | Problema | Evidência | Estado |
+|---|---|---|---|
+| **AI-01** | **Reclassificado de Crítico para Alto após refutação.** A formulação inicial ("as 3 operações do Architect não constam do `CHECK`") era **falsa**: `20260906000000:99-109` repôs a constraint com as 14 operações do domínio (`:108`), sendo posterior às duas de 11 valores (`20260831000001:11-18`, `20260901000000:33-40`). O bug que sobra: `body.operation` é `string` com validação de **presença apenas** (`:136`) → um valor fora do conjunto chama o provedor (`:211`, custo real), o `insert` de `ai_runs` viola o CHECK (`:227-239`) e o `return` de 500 (`:240-242`) ocorre **antes** do incremento de quota (`:247-251`). Repetível até ao rate-limit de 10/min; e vale para qualquer operação futura adicionada ao domínio sem migração. | `supabase/functions/ai-gateway/index.ts:130,136,205-254` · `20260906000000:99-109` · `packages/domain/src/entities/ai.ts:3-20` | **aberto** (allow-list, não migração) |
+| **AI-03** | **Teste de contrato sobre código morto.** `OPERATION_PROMPT_VERSIONS` (`ai-gateway/index.ts:40-54`) é lido apenas pelo teste `packages/ai-gateway/test/edge-function-contract.test.ts:49-58`; o pedido grava sempre a versão base (`prompt_version: PROMPT_VERSION`, `:232`) e monta o prompt com um `if` por operação (`:205-207`). O teste dá garantia de versionamento por operação que o runtime não cumpre; o nome do 1.º caso diz ainda "11 operações" quando o schema tem 14. | `supabase/functions/ai-gateway/index.ts:40-54,205-207,232` · `packages/ai-gateway/test/edge-function-contract.test.ts:50` | **aberto** |
+| **AI-02** | A quota não é mensal (não existe reset de período nem `quota_period` em lado nenhum) e o incremento é read-modify-write (`used = lido + tokens`) → pedidos concorrentes perdem contagem; o índice de idempotência em `ai_runs` não é único, logo o check-then-insert não impede duplicados concorrentes. | `supabase/functions/ai-gateway/index.ts:160,247-251` · `supabase/migrations/20260107000000_remaining_entities.sql:108-109` | **aberto** |
+| **SEC-05** | O `linkedin-oauth-callback` corre 100% com `SUPABASE_SERVICE_ROLE_KEY` e não valida a sessão de quem o chama — o invariante que o próprio ficheiro declara ("RF-01: o state é por utilizador autenticado", linha 13) não está implementado; a única guarda é o `oauth_state` (`:67`). | `supabase/functions/linkedin-oauth-callback/index.ts:13,18,23,61-69` | **aberto** |
+| **TEST-02** | As 4 Edge Functions não estão nos portões de **tipos e lint**: nenhum `tsconfig` as inclui, não há `deno check`/`deno lint` na CI, e `docs/issue-tracker.md:53` admite-o. Existe um portão parcial por parse de texto (`edge-function-contract.test.ts`) que compara domínio ↔ função mas **nunca ↔ BD** — e que abona sobre código morto (`AI-03`). É por não haver portão contra a constraint efetiva que a própria auditoria produziu um falso crítico (`AI-01`). Além disso, dos 423 testes **nenhum** exerce componente: 15 páginas sem teste, 1 único spec e2e. | `apps/desktop/tsconfig.json:11` (`include: ["src", "vite.config.ts"]`) · `.github/workflows/ci.yml` (sem job deno) · `packages/ai-gateway/test/edge-function-contract.test.ts:49-58` · `apps/desktop/e2e/` (1 ficheiro) | **aberto** |
+| **SYNC-04** | O outbox do `local-store` enfileira *stubs* (`{id}`, `{id, action:"register_use"}`) enquanto o `SyncEngine` trata o payload como linha completa → quando o `local-store` for ligado (SYNC-03), cada sync falha com coluna inexistente/NOT NULL. Os testes do motor usam payloads completos e nunca apanham isto. | `packages/local-store/src/repositories.ts:195,224,870-873` · `packages/sync/src/sync.ts:73-76` | **aberto** (depende de SYNC-03) |
+| **DOC-02** | `docs/supabase-setup.md` estava parado na Fase 2 (7 migrações, 2 Edge Functions, 12 testes pgTAP, caminho `C:\Users\malj\App\...`, `project_id` descrito como placeholder quando já é o ref real). | — | **corrigido nesta sessão** |
+| **E2E-02** | **O único E2E do repo não toca na cloud.** `playwright.config.ts:30-36` força `VITE_DEMO_MODE=true` (comentário no próprio ficheiro: "a app não vê cloud configurada — login demo determinístico") e o spec faz login com `teste@exemplo.com`/`123456` (`onboarding.spec.ts:14-15`). Consequência: o "Sincronizar" que abre o spec (`:54-56`) é respondido pelo `DemoGateway` (`syncService.ts:9-17`), que **marca tudo como enviado sem enviar nada**. Logo, nem o `test:e2e` local nem o job E2E da CI jamais exercitaram Auth real, PostgREST, `SyncEngine` ou `ai-gateway`. Isto não invalida o spec (prova jornada de UI + gate local, que é o que `E2E-01` pedia); invalida lê-lo como prova de sincronização. | `apps/desktop/playwright.config.ts:30-36` · `apps/desktop/e2e/onboarding.spec.ts:14-15,54-56` · `apps/desktop/src/lib/syncService.ts:9-17` · `authService.ts:61-63` | **aberto** |
+
+**Confirmações do operador (2026-09-10, contra o Postgres de produção — não a partir de ficheiros):**
+- Migrações **24/24** com Local = Remote, zero pendentes (inclui `20260909000000` do RLS-01).
+- A constraint **efetiva** de `ai_runs.operation`, lida via `pg_get_constraintdef`, tem as **14**
+  operações do domínio — exatamente as que a `20260906000000:99-109` repôs. O falso crítico
+  original desta auditoria (`CHECK` com 11) está **definitivamente refutado** contra a BD real.
+  ⇒ `AI-01` é **só código, zero migração**, em duas partes que são decisões diferentes:
+  **(a)** allow-list de `operation` antes do `callProvider` (`:136` só valida presença) → 400;
+  **(b)** ordem registo↔gasto: mesmo com allow-list, um `insert` que falhe por outro motivo
+  deixa custo do provedor sem cobrança (incremento só em `:247-251`) — escolher *cobrar antes
+  de gastar* ou *gastar e registar com compensação*. **Latente hoje:** a função não está
+  deployada (`SEC-02`/`PUB-01` seguram o deploy), logo não há USD a gastar-se, e a exposição é
+  limitada pelo rate-limit de 10/min. O guard de longo prazo (domínio crescer sem migração) é o
+  teste de paridade `pg_get_constraintdef` ↔ `AiOperationSchema.options` no job `db-tests`
+  (`TEST-02`), item separado.
+- Credencial de teste **revogada** no painel do Supabase → `SEC-01`/`SEC-04` cumpridos.
+  Ficam por decidir o purge de histórico e a auditoria de acessos.
+
+### Médios e baixos
+
+`RBAC-02` (select do RLS-01 alargado ao dono mas update não → dono pode ficar só com leitura se a membership for removida; `20260909000000:30-35` vs `20260101000000:98-102,124-134`) ·
+`SYNC-05` (starvation: `runOnce(limit=100)` relê sempre as 100 entradas mais antigas sem cap de tentativas → uma entrada "poison" bloqueia a fila para sempre; `packages/sync/src/sync.ts:45-46`) ·
+`CONTENT-01` (gate nunca é enfileirado, mas o trigger RF-03 exige gate aprovado na cloud para estados `ready+` → esses estados nunca sincronizam; `packages/sync/src/map.ts:13` vs `20260106000000:81-88`) ·
+`DATA-03` (campos do domínio sem coluna: `workspace_members.id/updated_at`, `billing receiptUrl/receiptStoragePath`; `camelToSnake` produz `last_d_m_at` para `lastDMAt` — armadilha adormecida; `contact.tier` 1..3 vs DB 1..5) ·
+`DEPLOY-02` (`lib/syncService.ts:26-30` duplica `supabaseConfig()` sem a validação adicionada ao `authService.ts` no DEPLOY-01; a URL inválida passa silenciosa no caminho de sync) ·
+`DEPLOY-03` (`supabase/config.toml` sem `[functions.*]` → local corre com `verify_jwt` por omissão e produção com `--no-verify-jwt`; o OAuth callback não é testável em `supabase start`) ·
+`DEPLOY-04` (`site_url`/`additional_redirect_urls` em `supabase/config.toml:158,162` apontam para `127.0.0.1:3080`, porta que **não é** a da app — dev = `1420` (`vite.config.ts:16`), e2e = `4173` (`playwright.config.ts:25-26`) → redirect de Auth local cai num URL que nada serve) ·
+`LINK-02` (`store.ts:1181` fabrica um `expiresAt` de 60 dias no cliente — `Date.now() + 60*24*3600*1000` — e passa-o como data de expiração real do token LinkedIn; aberto ao confirmar a decisão D-02, e com cloud-first o cliente passa a ler o `expires_at` escrito pelo callback em vez de o inventar) ·
+`NAV-01` (SPA sem router: sem deep-link, sem voltar, o URL não representa o estado; `@tanstack/react-router` e `@tanstack/react-query` declarados sem uso) ·
+`HYG-01` (higiene da árvore: `_lixo_modulos/` não está no `.gitignore`; `relatorio de problema.md` é a fonte declarada do loop mas não está versionada — ⚠ **e contém o literal de credencial na linha 13**: rotação + redacção **antes** de qualquer `git add`, ver `SEC-04`; a linha `.env*` por commitar sobrepõe-se ao `!.env.example` do `:19` e ignora futuros exemplos; `supabase.zip`/`$USERPROFILE\supabase\` por apagar) ·
+`UI-04` (2 `rounded-full` fora de avatares — `AdminPage.tsx:168` badge, `LoginPage.tsx:134` spinner — mantidos de propósito em UI-03 mas sem decisão registada no design system) ·
+`DOC-03` (`.env.example` lista `VITE_SUPABASE_PUBLISHABLE_KEY` que ninguém lê e omite `VITE_LINKEDIN_CLIENT_ID` que a app lê).
+
+### Correções ao estado declarado nesta tabela (feitas por esta auditoria)
+
+- **`SCHEMA-01` "23/23"**: não é um erro — é o registo histórico de 2026-09-06. O total actual é
+  **24/24** (o ciclo RLS-01 aplicou `20260909000000`), e a CI confirmou pgTAP sobre as 24.
+- **`DEPLOY-01`/`CI-01`**: o PR #1 foi **fundido** em `origin/master` (`2c197bd`); as linhas que
+  pediam "aprovação de merge" estão cumpridas. A re-execução do job E2E não é verificável daqui.
+- **`PUB-01` "corrigido"**: mantém-se **em código**, mas `LINK-01` prova que o caminho não pode
+  funcionar contra o schema versionado — não deve ser dado como validável em produção antes de
+  `LINK-01`+`SEC-05`.
+- **`20260909000000_workspace_select_owner.sql:23`** afirma que a policy nova "é igual ou mais
+  estrita" — é **mais permissiva** (adiciona um `or`). Sem fuga entre workspaces (a cláusula está
+  acoplada a `owner_id = auth.uid()`), mas a alegação da migração deve ser lida como
+  "estritamente maior", não "equivalente".
+
+---
+
+## Decisões registadas (2026-09-10, operador) — fecham perguntas que a auditoria abriu
+
+Estas são escolhas de produto/arquitetura feitas pelo responsável, não descobertas técnicas.
+Registadas aqui porque vinculam os ciclos que se seguem.
+
+### D-01 · `SYNC-03` → **cloud-first**. O `MemoryStore` sai de cena.
+
+Escolha: **ligar a app diretamente ao Supabase e apagar o `MemoryStore`**; o
+`packages/local-store` **não** é ligado nesta fase. Justificação do operador: uma camada de
+sincronização local/cloud resolve conflitos de estado que ainda não existem e não traz valor
+agora; o custo de debug é desproporcionado. Modo offline só se re-abre com um motivo concreto
+e na mesa — não antecipado.
+
+Consequências que este registo deixa atadas (são trabalho, não opcional):
+
+| # | Consequência | Ficheiros afetados |
+|---|---|---|
+| a | Toda a camada de dados da app muda: as 15 páginas consomem o store através da interface `Store`; há que lhe dar uma implementação Supabase com **leitura** de entidades (hoje não existe um único `select` de `story_bank_items`/`contacts`/`calendar_entries`/`content_items`/`leads`) | `apps/desktop/src/lib/store.ts` (~1150 linhas), `apps/desktop/src/*.tsx` (15 páginas) |
+| b | O outbox passa a desnecessário no caminho crítico → `@ghost/sync` (`SyncEngine`/`MemoryStore`/`SupabaseGateway`) e `packages/sync` (7 testes) deixam de ter função; decidir remover ou reduzir a um `push` explícito | `packages/sync/*`, `apps/desktop/src/lib/syncService.ts` |
+| c | `SYNC-04` (stubs do outbox) passa a **won't-fix por decisão**, não por falta de prova: o `local-store` fica desligado. O pacote (58 testes) passa a código morto *intencional* até haver caso de offline | `packages/local-store/*` |
+| d | `QUOTA-01` fica **mais simples de fechar** como efeito colateral: se o `workspaces` upsert do outbox desaparece, o cliente deixa de ter por onde escrever a quota. A defesa em profundidade (`revoke update` das colunas) continua a ser feita | ver `QUOTA-01` |
+| e | Os textos "local-first" do README e os comentários "a persistência é feita pelo lado Rust/Tauri" (`store.ts:41,218`) passam a ser falsos por decisão, e foram corrigidos nesta mesma sessão | `README.md`, `store.ts:41,218` |
+| f | Estados de loading/erro/vazio passam a ser obrigatórios em cada página (deixa de haver dados síncronos em memória) — é o `2.6`/`2.2` do relatório Front-end, que era cosmético e passa a ser estrutural | relatório §2 |
+
+### D-02 · `LINK-01` → **reaproveitar `expires_at`**, sem coluna nova.
+
+A condição do operador era criar coluna nova só se `expires_at` tivesse semântica diferente
+noutro sítio do schema. **Verificado: não tem.** `expires_at` existe em um único sítio de todo
+o schema — `integration_connections` (`20260107000000_remaining_entities.sql:138`) — e todos os
+consumidores são a mesma semântica (acesso ao LinkedIn): `linkedin-publish:76,83`,
+`packages/domain/src/entities/integration.ts:28`, `packages/linkedin/src/client.ts:52`.
+Logo o callback passa a escrever `expires_at` e `token_expires_at` desaparece do código.
+
+Duas coisas que este achado traz atrás e que entram no ciclo:
+- `packages/linkedin/src/client.ts:53` assume token válido quando não há data (`if
+  (!config.expiresAt) return false`) — combinado com "ninguém escreve `expires_at`", nem o
+  cliente deteta expiração. Passa a haver valor real escrito, logo a gate passa a funcionar.
+- **Mentira descoberta ao confirmar esta decisão:** `store.ts:1181` fabrica um `expiresAt`
+  de 60 dias no cliente (`new Date(Date.now() + 60*24*3600*1000)`) — um valor inventado a
+  passar por data real de expiração do token LinkedIn (que é ~60 dias na vida real mas nunca
+  confirmado pelo provedor). Regista-se como `LINK-02` (Baixo/Médio): com cloud-first e o
+  callback a escrever `expires_at`, o cliente passa a poder lê-lo em vez de o inventar.
+
+### D-03 · `AI-01(b)` → **cobrar antes de gastar**.
+
+Ordem no `ai-gateway`: validar `operation` pela allow-list → verificar/reservar quota → só
+depois chamar o provedor → registar `ai_runs`. Rejeita-se "gastar e compensar depois" porque
+transfere o prejuízo para o operador, e com custo de IA isso escala depressa. Nota de
+execução: com reserva prévia, o registo de `ai_runs` que falhe tem de **libertar** a reserva
+(compensação no sentido inverso), ou passa a haver quota cobrada sem run — decidir no ciclo.
+Confirma o `AI-01(a)` (allow-list antes do `callProvider`) e não exige migração.
+
+### D-04 · `SEC-01`/`SEC-04` → **não purgar o histórico** (regra do operador aplicada ao caso concreto)
+
+A instrução foi condicional ao tipo de valor: anon key não justifica o transtorno; chave com
+privilégio de escrita sem RLS justifica. **Apurado no histórico completo (106 commits, só
+nomes de padrão, nunca conteúdo):**
+- nenhum `service_role` **valor** em commit algum — as ocorrências de `SERVICE_ROLE_KEY` são
+  referências a `env.get(...)` nas funções e nomes de coluna/RPC em migrações e testes;
+- nenhuma chave de provedor com formato de valor real (`gsk_…`/`sk-proj…`); as ocorrências em
+  `security-reports/secrets-audit.md` são ilustrações/redacções, não chaves;
+- nenhum JWT de 3 partes real; o único token em código é o fixture sintético de
+  `apps/desktop/src/lib/aiBridge.test.ts:52` (sem project ref, sem validade);
+- o valor do `SEC-01` é uma **palavra-passe de conta de teste** — acesso `authenticated`,
+  limitado por RLS ao workspace dessa conta. Foi **revogada** a 2026-09-10.
+
+Aplicada a regra, o purge fica **sem fazer**: não há privilégio vivo a remover, a rotação já
+retirou o valor, e `git filter-repo` reescreveria **todos** os SHA — o que parte as
+referências do próprio registo de governança (`e95ae72`, `bc88b87`, `ceb2f92`, `2c197bd` e mais
+~40 citadas em `docs/issue-tracker.md`, `docs/governance.md` e `security-reports/`) e os
+deploys Vercel que apontam para commits. **Purga sem rotação é teatro; rotação sem purge é o
+que já está feito aqui.** Se ainda assim se quiser avançar, o comando é:
+`git filter-repo --invert-paths --path docs/progress-log.md --path docs/guia-de-testes.md --path .dsh/probe-auth.mjs --force`
+seguido de `git push --force --atomic`, com aprovação humana explícita — e sabendo que os SHA
+citados na doc passam todos a ser re-escritos nesse mesmo commit.
+
+Residual por tratar (não é histórico): `relatorio de problema.md:13` ainda contém a palavra-passe
+morta, e o ficheiro **não** está versionado. Manter fora do git ou redigir antes de versionar
+(`HYG-01`).

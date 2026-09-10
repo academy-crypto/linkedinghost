@@ -1,38 +1,52 @@
 # Setup Supabase — instruções para o agente do IDE (Antigravity)
 
 > Cola o bloco da secção **"PROMPT PARA O AGENTE"** no agente do Antigravity.
-> O agente tem o **MCP do Supabase já instalado e ligado à conta** — deve usar
-> as ferramentas `mcp__supabase__*` para executar cada passo e confirmar o
-> resultado antes de avançar (nunca assumir sucesso).
+> O agente tem de usar a CLI `supabase` (o MCP é opcional) e **confirmar cada passo
+> com output real** — nunca assumir sucesso (regra do PLR §4 e `docs/governance.md`).
+>
+> **Revisado a 2026-09-10 (auditoria de 5 especialidades, `DOC-02`).** As versões
+> anteriores deste ficheiro descreviam o backend da Fase 2 (7 migrações, 2 Edge
+> Functions, 12 testes pgTAP) como se fosse o estado actual: **são 24 migrações, 4 Edge
+> Functions e 30 asserções pgTAP**, e uma parte do trabalho deixou de ser "aplicar o que
+> está escrito" — há bugs abertos no próprio SQL/contrato (`LINK-01`, `AI-01`, `QUOTA-01`).
 
 ---
 
 ## Contexto do projeto (o agente deve ler estes ficheiros)
 
-Repositório: `C:\Users\malj\App\ghost-profile-linkedin_v1`
+Repositório: `C:\Dev\ghost-profile-linkedin_v1`
+Remote: `https://github.com/academy-crypto/linkedinghost.git` · Projeto Supabase: `grpxjyubijnueirmoinp` (identificador público, versionado em `supabase/config.toml:5`)
 
-O lado Supabase já está **100% escrito e testado** no repositório — falta apenas
-aplicá-lo ao projeto cloud da conta. Ficheiros de origem:
+Estado real do lado Supabase (medido, não declarado): o schema está **aplicado em
+produção e alinhado com a linhagem do repositório** desde o ciclo SCHEMA-01 (24/24
+migrações, `docs/issue-tracker.md`). O que **não** está feito: deploy das 4 Edge
+Functions (SEC-02/PUB-01), segredos no painel, e validação de fluxo real (login cloud,
+OAuth LinkedIn). Existem bugs funcionais versionados que este documento **não** resolve:
+ver `docs/auditoria-2026-09-10-recomendacoes.md`.
 
-| Ficheiro | O que contém |
+### Origem, por grupo (não por ficheiro individual — são 24)
+
+| Ficheiro / grupo | O que contém |
 |---|---|
-| `supabase/migrations/20260101000000_base_workspaces.sql` | `workspaces`, `workspace_members`, helper `is_workspace_member`, RLS |
-| `supabase/migrations/20260102000000_story_bank_items.sql` | `story_bank_items`, `story_suggestions` (idempotência persistida) |
-| `supabase/migrations/20260103000000_redaction_rules.sql` | `redaction_rules` |
-| `supabase/migrations/20260104000000_keyword_profiles.sql` | `keyword_profiles` |
-| `supabase/migrations/20260105000000_reference_documents.sql` | `reference_documents` |
-| `supabase/migrations/20260106000000_content_and_gate.sql` | `content_items`, `content_versions`, `content_gate_results` + **trigger RF-03** (ContentItem só `ready` com gate aprovado) |
-| `supabase/migrations/20260107000000_remaining_entities.sql` | `calendar_entries`, `contacts`, `ai_runs`, `integration_connections`, `subscriptions`, `audit_events` — todas com RLS |
-| `supabase/seed.sql` | Sem dados (o onboarding cria os dados) |
-| `supabase/tests/database/rls.test.sql` | 12 testes pgTAP (isolamento positivo/negativo de RLS + RF-03) |
-| `supabase/functions/ai-gateway/index.ts` | Edge Function IA (auth JWT + quota antes do 1.º token) |
-| `supabase/functions/linkedin-oauth-callback/index.ts` | Edge Function OAuth LinkedIn (state CSRF + token no Vault) |
-| `supabase/config.toml` | `project_id = "ghost-profile-linkedin_v1"` — precisa de ser ajustado ao project ref real |
+| `supabase/migrations/20260101000000_base_workspaces.sql` | `workspaces`, `workspace_members`, helper `is_workspace_member` (security definer, `search_path` fixo), trigger que cria o membro owner, RLS base |
+| `20260102000000` … `20260107000000` | `story_bank_items`, `story_suggestions`, `redaction_rules`, `keyword_profiles`, `reference_documents`, `content_items`/`content_versions`/`content_gate_results` + **trigger RF-03**, `calendar_entries`, `contacts`, `ai_runs`, `integration_connections`, `subscriptions`, `audit_events` |
+| `20260109000000`, `20260111000000` | `maturity_snapshots`, `post_engagements` |
+| `20260830*`, `20260831*` (4 ficheiros) | contact tier/phase, engagement quality, campos OAuth em `integration_connections` (`oauth_state`, `code_verifier`), operações extras em `ai_runs`, LinkedIn/SSI em contactos |
+| `20260901000000_security_hardening.sql` | CHECK de `ai_runs.operation` com 11 valores (**substituído** 5 dias depois pela `20260906000000`), RPCs do Vault com `execute` revogado, endurecimento vários |
+| `20260902000000` … `20260906000000` | `leads`, billing, `scheduled_publish` (`published_at`/`publish_error` em `calendar_entries`), `media_items`, billing RBAC + `credit_transactions` + `is_workspace_approver` |
+| `20260906500000_contacts_priority.sql` | **renomeado** de `20260108000000` (ver SCHEMA-01). Não é idempotente (`add column` sem `if not exists`) — depende de nunca ter sido aplicado com o nome antigo no mesmo ambiente |
+| `20260907000000_contacts_priority_align_domain.sql` | alinha `contacts.priority` da DB ao domínio `{high,medium,low}` (mapeia `standard`→`medium`, `critical`→`high`) — CRM-01 |
+| `20260908000000_workspace_quota.sql` | `ai_quota_monthly_tokens` / `ai_quota_used_tokens` em `workspaces` — DATA-02 |
+| `20260909000000_workspace_select_owner.sql` | policy de SELECT de `workspaces` passa a incluir `or owner_id = auth.uid()` — RLS-01 |
+| `supabase/seed.sql` | sem dados (o onboarding cria os dados) |
+| `supabase/tests/database/00_test_helpers.sql` + `rls.test.sql` | pgTAP: **30 asserções** (isolamento RLS + RF-03). **Não** cobre: quota, select-owner (RLS-01), `ai_runs.operation`, nem as renomeações |
+| `supabase/functions/{ai-gateway,linkedin-oauth-callback,notify,linkedin-publish}/index.ts` | 4 Edge Functions Deno. ⚠ **nenhum tsconfig do workspace as inclui e não há job `deno check` na CI** → não são verificadas por tipo (TEST-02) |
+| `supabase/config.toml` | projeto ligado; ⚠ **sem** secção `[functions.*]` → ver `docs/deploy.md` §4 (assimetria `verify_jwt` dev/prod, DEPLOY-03) |
 
-Regras de segurança que NÃO podem ser quebradas (PLR secção 4):
-1. Toda tabela tem RLS com teste positivo E negativo.
-2. Nenhum ContentItem `ready` sem `ContentGateResult` aprovado (RF-03).
-3. Chaves de IA/integração só server-side (secrets do projeto, nunca no cliente).
+Regras de segurança que NÃO podem ser quebradas (PLR §4, `docs/governance.md`):
+1. Toda a tabela tem RLS com teste positivo **e** negativo.
+2. Nenhum `ContentItem` `ready` sem `ContentGateResult` aprovado (RF-03).
+3. Chaves de IA/integração só server-side (secrets do projeto; nunca no cliente/bundle/docs/logs).
 4. OAuth LinkedIn com `state` persistido (CSRF) e token no Supabase Vault.
 
 ---
@@ -40,98 +54,85 @@ Regras de segurança que NÃO podem ser quebradas (PLR secção 4):
 ## PROMPT PARA O AGENTE (cola tudo isto)
 
 ```
-Estás a preparar o backend Supabase do projeto "Ghost Profile LinkedIn" no
-repositório C:\Users\malj\App\ghost-profile-linkedin_v1. Usa OBRIGATORIAMENTE
-as ferramentas do MCP do Supabase (mcp__supabase__*) para cada passo. Lê os
-ficheiros listados em "Contexto do projeto" (acima) antes de agir. Confirma o
-sucesso de cada passo com a ferramenta MCP antes de avançar para o seguinte.
+Estás a preparar/validar o backend Supabase do projeto "Ghost Profile LinkedIn" no
+repositório C:\Dev\ghost-profile-linkedin_v1. Usa a CLI `supabase` (login + link) e
+confirma cada passo com o output real antes de avançar. Se um passo falhar e não
+souberes resolver, PARA e reporta o erro exacto em vez de contornar.
 
 ## Ordem de execução
 
 ### 1. Ligar o projeto
-1.1. Usa o MCP para listar os teus projetos Supabase e escolher/confirmar qual
-     vai receber este backend (ou criar um novo projeto dedicado, ex:
-     "ghost-profile-linkedin").
-1.2. Lê supabase/config.toml e atualiza `project_id` para o project ref real
-     (o formato atual "ghost-profile-linkedin_v1" é um placeholder local).
-1.3. Liga o repositório ao projeto escolhido.
+1.1. `supabase login`, depois `supabase link` DENTRO do repositório (o estado fica em
+     supabase/.temp/, que é gitignored). Confirma com `supabase migration list --linked`.
+1.2. Não alteres project_id: já é o ref real (supabase/config.toml:5).
 
-### 2. Aplicar as migrações (7 ficheiros, por ordem)
-Aplica cada ficheiro de supabase/migrations/ por ordem numérica:
-  20260101000000 → 20260102000000 → 20260103000000 → 20260104000000 →
-  20260105000000 → 20260106000000 → 20260107000000
-Depois de aplicar, verifica com o MCP:
-- Que as tabelas existem no schema public (workspaces, workspace_members,
-  story_bank_items, story_suggestions, redaction_rules, keyword_profiles,
-  reference_documents, content_items, content_versions, content_gate_results,
-  calendar_entries, contacts, ai_runs, integration_connections, subscriptions,
-  audit_events).
-- Que TODAS as tabelas têm RLS ativo (alter table ... enable row level security)
-  e pelo menos uma política.
-- Que a função public.is_workspace_member(workspace_id) existe.
-- Que o trigger que bloqueia ContentItem "ready" sem gate aprovado existe.
+### 2. Aplicar as migrações (24 ficheiros, por ordem lexicográfica)
+2.1. `supabase db push --linked` (a partir do repo, NUNCA da pasta home — foi a causa
+     do incidente de reset registado em SCHEMA-01).
+2.2. Confirma com `supabase migration list --linked` que Local = Remote para os 24.
+2.3. Verifica: 22 tabelas em public, todas com RLS activo; função
+     public.is_workspace_member existe; trigger RF-03 (content_items "ready" sem gate
+     aprovado) existe; workspaces tem ai_quota_monthly_tokens/ai_quota_used_tokens.
+2.4. Gera tipos para comparação com o domínio: `supabase gen types typescript --linked`
+     (sem Docker isto funciona; guarda a saída para diff — não a comites sem revisão).
 
-### 3. Rodar os testes de RLS (pgTAP)
-3.1. Executa supabase/tests/database/rls.test.sql contra a base de dados.
-3.2. Os 12 testes devem passar (inclui isolamento positivo/negativo de RLS
-     para contactos, calendar_entries, ai_runs e RF-03). Se algum falhar,
-     corrige e volta a correr até estarem verdes.
+### 3. Testes de base de dados (pgTAP)
+3.1. `supabase test db` — EXIGE Docker. Sem Docker, corre na CI (job db-tests).
+3.2. São 30 asserções. Se alguma falhar, corrige e volta a correr. Não declares
+     "testes aprovados" sem o output.
 
-### 4. Configurar Auth (Supabase Auth, RF-01)
-4.1. Ativa o provider Email/Password (sign-up e sign-in).
-4.2. Define site_url / redirect URLs em supabase/config.toml para:
-     - http://127.0.0.1:3080 (dev/E2E da app)
-     - http://localhost:3080
-     - o URL do build desktop/web quando aplicável
-4.3. Confirma que as políticas RLS existentes usam auth.uid() /
-     is_workspace_member — ou seja, que um utilizador autenticado só vê os
-     dados dos workspaces de que é membro.
+### 4. Auth (RF-01)
+4.1. Provider Email/Password activo.
+4.2. Auth → URL Configuration: as portas da app são 1420 (dev, vite.config.ts:16) e
+     4173 (e2e, playwright.config.ts:25). O config.toml local tem 127.0.0.1:3080 em
+     site_url e additional_redirect_urls — está errado (ver docs/deploy.md §5, DEPLOY-04):
+     corrige para http://127.0.0.1:1420 e http://localhost:1420 e adiciona os domínios
+     Vercel (preview e produção) que vão servir a SPA.
+4.3. Para contas de teste, criar no dashboard com Auto Confirm (o signUp é bloqueado
+     pelo rate-limiter — ver DEPLOY-01).
 
-### 5. Deploy das Edge Functions
-5.1. supabase/functions/ai-gateway:
-     - Faz deploy (supabase functions deploy ai-gateway --no-verify-jwt, pois a
-       verificação de JWT é feita dentro da função).
-     - Define os secrets do projeto: AI_PROVIDER_API_KEY (chave do provedor de
-       IA, ex: OpenAI) e AI_MODEL (ex: gpt-4o-mini).
-5.2. supabase/functions/linkedin-oauth-callback:
-     - Faz deploy.
-     - Define os secrets: LINKEDIN_CLIENT_ID e LINKEDIN_CLIENT_SECRET (da app
-       LinkedIn Developer). O callback URI é
-       <SUPABASE_URL>/functions/v1/linkedin-oauth-callback.
-5.3. Confirma com o MCP que ambas as funções estão deployed e que os secrets
-     ficaram definidos (nunca imprimir os valores em claro).
+### 5. Deploy das 4 Edge Functions + secrets
+5.1. ai-gateway --no-verify-jwt; secrets AI_PROVIDER_API_KEY, AI_MODEL, AI_BASE_URL.
+5.2. notify --no-verify-jwt; secrets RESEND_API_KEY, RESEND_FROM.
+5.3. linkedin-publish --no-verify-jwt.
+5.4. linkedin-oauth-callback --no-verify-jwt; secrets LINKEDIN_CLIENT_ID,
+     LINKEDIN_CLIENT_SECRET. Redirect URI no app LinkedIn:
+     <SUPABASE_URL>/functions/v1/linkedin-oauth-callback.
+5.5. Antes de fazer deploy, LER docs/auditoria-2026-09-10-recomendacoes.md: as issues
+     LINK-01 (coluna token_expires_at inexistente / ninguém cria a linha de
+     integration_connections), AI-01 (operation fora do enum consome o provedor sem cobrar
+     quota — o CHECK das 14 operações JÁ está alinhado pela 20260906000000:99-109, a
+     alegação contrária foi refutada), AI-03 (versões de prompt por operação não são usadas
+     no runtime) e QUOTA-01 (o cliente escreve a própria quota) afectam o que estas funções
+     vão fazer em produção. Não "valides" um fluxo sabidamente partido.
 
-### 6. Verificação final e credenciais para o .env
-6.1. Cria o ficheiro .env na raiz do repositório (respeitando .gitignore, que
-     já ignora .env) com:
-     VITE_SUPABASE_URL=<url do projeto>
-     VITE_SUPABASE_ANON_KEY=<anon key pública>
-     (opcional) SUPABASE_SERVICE_ROLE_KEY=<só para tooling local, nunca no
-     bundle do cliente>
-6.2. Confirma o estado final com um resumo: projeto ligado, 7 migrações
-     aplicadas, 12 testes RLS verdes, Auth ativo, 2 Edge Functions deployed,
-     secrets definidos, .env criado.
+### 6. Verificação final
+6.1. Resumo com output real: migrações 24/24 local=remote, pgTAP X/X, RLS por tabela,
+     4 funções deployed, secrets definidos (sem imprimir valores).
+6.2. Criar/preencher .env.local a partir de docs/deploy.md §2 (VITE_SUPABASE_URL,
+     VITE_SUPABASE_ANON_KEY; opcional VITE_LINKEDIN_CLIENT_ID, VITE_DEMO_MODE).
 
 ## Regras absolutas
-- NÃO desativas RLS em nenhuma tabela.
-- NÃO removes o trigger RF-03.
-- NÃO imprimes chaves/secrets em claro na resposta.
+- NÃO desactivas RLS em nenhuma tabela. NÃO removes o trigger RF-03.
+- NÃO reescreves migrações já aplicadas (crias novas).
+- NÃO imprimis chaves/secrets em claro na resposta nem em ficheiros.
+- NÃO corres `supabase db reset --linked` sem aprovação humana explícita (destrutivo;
+  não há backup — ver SCHEMA-01).
 - NÃO usas scraping/automação de browser para o LinkedIn (ADR-004).
-- Se qualquer passo falhar e não souberes resolver, para e reporta o erro
-  exato em vez de contornar.
 ```
 
 ---
 
 ## Notas para o utilizador
 
-1. **O que este prompt faz**: cria/liga o projeto, aplica as 7 migrações, corre
-   os 12 testes de RLS, ativa o Auth (email/password), faz deploy das 2 Edge
-   Functions, define os secrets e gera o `.env`.
-2. **Antes de correr**: tens de ter as chaves à mão — `AI_PROVIDER_API_KEY`
-   (provedor de IA) e `LINKEDIN_CLIENT_ID`/`LINKEDIN_CLIENT_SECRET` (app
-   LinkedIn Developer). Sem elas, o agente pode fazer tudo menos os secrets.
-3. **Depois de correr**: avisa-me e eu verifico a integração com a app
-   (login real, sync, testes E2E contra a cloud).
-4. Se preferires **primeiro sem IA/LinkedIn** (só Auth + BD + RLS + sync),
-   diz ao agente para saltar o passo 5 (Edge Functions) — tudo o resto fica.
+1. **O que este prompt faz**: liga o projeto, aplica/confirma as 24 migrações, corre o
+   pgTAP (30 asserções, exige Docker ou CI), configura Auth para os domínios web, faz
+   deploy das 4 Edge Functions com os respetivos secrets e produz o `.env.local`.
+2. **Antes de correr**: precisas de `AI_PROVIDER_API_KEY`, `AI_MODEL`,
+   `LINKEDIN_CLIENT_ID`/`LINKEDIN_CLIENT_SECRET` e `RESEND_API_KEY`. Sem eles, tudo o
+   resto pode avançar.
+3. **Depois de correr**: valida os itens da checklist de `docs/deploy.md` §6 (login com
+   conta do dashboard, segundo dispositivo, módulo Architect, ligação LinkedIn).
+4. Se quiseres **primeiro sem IA/LinkedIn/Resend** (só Auth + BD + RLS + sync), salta o
+   passo 5 — o resto fica funcional, mas o modo demo da app continua a não precisar de
+   cloud nenhuma (`VITE_DEMO_MODE=true`).
