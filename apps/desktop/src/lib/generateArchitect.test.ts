@@ -1,9 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { MemoryStore } from "./store";
 import {
   aboutVariables,
   extractHashtags,
   hashtagsVariables,
   headlineVariables,
+  runArchitectGenerator,
   splitLines,
 } from "./generateArchitect";
 
@@ -52,3 +54,75 @@ describe("generateArchitect — parsing da resposta", () => {
     expect(extractHashtags("sem hashtags aqui")).toEqual([]);
   });
 });
+
+describe("runArchitectGenerator (Fase 4)", () => {
+  it("chama a Edge Function quando accessToken é fornecido e retorna source ai", async () => {
+    vi.stubEnv("VITE_SUPABASE_URL", "https://proj.supabase.co");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          text: "Headline 1\nHeadline 2\nHeadline 3",
+          runId: "run-arch-123",
+          promptVersion: "arch-v1",
+          tokensUsed: 40,
+        }),
+      }),
+    );
+
+    const store = new MemoryStore();
+    const ws = await store.createWorkspace({ name: "Conta Arch", persona: "P2" });
+
+    const out = await runArchitectGenerator(
+      store,
+      ws,
+      {
+        workspaceId: ws.id,
+        operation: "generate_headline",
+        variables: { niche: "Tech", result: "Escala" },
+      },
+      undefined,
+      "fake-jwt-token",
+    );
+
+    expect(out.source).toBe("ai");
+    expect(out.text).toContain("Headline 1");
+    expect(out.runId).toBe("run-arch-123");
+
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  it("gera conteúdo determinístico transparente quando a Edge Function falha", async () => {
+    vi.stubEnv("VITE_SUPABASE_URL", "https://proj.supabase.co");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockRejectedValue(new Error("Sem conexão de rede")),
+    );
+
+    const store = new MemoryStore();
+    const ws = await store.createWorkspace({ name: "Conta Arch Offline", persona: "P2" });
+
+    const out = await runArchitectGenerator(
+      store,
+      ws,
+      {
+        workspaceId: ws.id,
+        operation: "generate_headline",
+        variables: { niche: "Fintech", result: "Crescer 10x" },
+      },
+      undefined,
+      "fake-jwt-token",
+    );
+
+    expect(out.source).toBe("deterministic");
+    expect(out.text).toContain("Fintech");
+    expect(out.fallbackReason).toBeDefined();
+
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+});
+

@@ -1,17 +1,17 @@
 import { AiGateway, MockProvider, providerFromEnv, type ProviderFactory } from "@ghost/ai-gateway";
 import type { MaturityCriterionKey, MaturityRecommendation, MaturityResult, Workspace } from "@ghost/domain";
 import { deriveRecommendations, MaturityCriterionKeySchema } from "@ghost/domain";
+import { generateWithAiBridge } from "./aiBridge";
+import { refreshWorkspaceQuota } from "./authService";
 import type { AppStore } from "./store";
 
 /**
- * Coaching por IA da maturidade (v0.3, spec v0.2 secção "O que fica de fora").
+ * Coaching por IA da maturidade (Fase 4).
  *
- * O ai-gateway ganhou um provedor OpenAI-compatible genérico (modelos free):
- *   AI_PROVIDER_API_KEY / AI_BASE_URL / AI_MODEL (server-side, nunca VITE_*).
- * O prompt `maturity_coaching` pede uma linha por critério em falta:
- *   <criterionKey>| <ação acionável>
- * Se não houver chave configurada (demo/offline) OU a operação falhar, cai
- * para a recomendação determinística `deriveRecommendations` (V1 da spec).
+ * Utiliza o aiBridge para chamar a Edge Function real `ai-gateway` quando
+ * houver `accessToken` (sessão Supabase ativa).
+ * Se não houver chave/sessão ou se a chamada falhar (offline, quota),
+ * cai de forma determinística e transparente para `deriveRecommendations(result)`.
  */
 
 /** Parseia a resposta do LLM no formato "<key>| <ação>" — uma por linha. */
@@ -32,40 +32,76 @@ export function parseCoachingText(text: string): Array<{ key: MaturityCriterionK
 }
 
 /**
- * Devolve recomendações de coaching: IA quando há provedor real configurado,
- * determinísticas em demo/offline. A quota é verificada ANTES do primeiro
- * token pelo AiGateway (PLR secção 4).
+ * Devolve recomendações de coaching: IA quando há provedor/token real,
+ * determinísticas em demo/offline.
  */
 export async function coachMaturityWithAI(
   store: AppStore,
   workspace: Workspace,
   result: MaturityResult,
   providerFactory: ProviderFactory = providerFromEnv(),
-): Promise<{ recommendations: MaturityRecommendation[]; source: "ai" | "deterministic" }> {
-  const fallback = () => ({
+  accessToken?: string,
+): Promise<{ recommendations: MaturityRecommendation[]; source: "ai" | "deterministic"; fallbackReason?: string }> {
+  const fallback = (reason?: string) => ({
     recommendations: deriveRecommendations(result),
     source: "deterministic" as const,
+    fallbackReason: reason,
   });
 
-  // Sem chave server-side → demo/offline (MockProvider). Não gastamos tokens.
+  const variables = {
+    level: result.level,
+    criteriaMet: result.criteriaMet.join(", "),
+    criteriaMissing: result.criteriaMissing.join(", "),
+    checks: result.checks.map((c) => `${c.key}: ${c.passed ? "ok" : "falta"}`).join("\n"),
+  };
+
+  // 1. Caminho Principal: Chamada à Edge Function real via aiBridge
+  if (accessToken) {
+    const bridgeRes = await generateWithAiBridge({
+      accessToken,
+      workspaceId: workspace.id,
+      operation: "maturity_coaching",
+      variables,
+    });
+
+    if (bridgeRes.status === "ok") {
+      const parsed = parseCoachingText(bridgeRes.text);
+      if (parsed.length > 0) {
+        void refreshWorkspaceQuota(workspace.id);
+        return {
+          recommendations: parsed.map((p) => ({
+            criterionKey: p.key,
+            action: p.action,
+            ctaHref: undefined,
+          })),
+          source: "ai",
+        };
+      }
+    }
+
+    return fallback(
+      bridgeRes.status === "error"
+        ? bridgeRes.message
+        : bridgeRes.status === "offline"
+          ? `Servidor de IA offline (${bridgeRes.reason})`
+          : "Resposta da IA sem formato reconhecido",
+    );
+  }
+
+  // 2. Caminho de Teste Local com providerFactory customizado
   const provider = providerFactory("maturity_coaching");
-  if (provider instanceof MockProvider) return fallback();
+  if (provider instanceof MockProvider) return fallback("Modo demonstração/offline");
 
   try {
     const gateway = new AiGateway(providerFactory, store, store);
     const out = await gateway.run(workspace, {
       operation: "maturity_coaching",
-      variables: {
-        level: result.level,
-        criteriaMet: result.criteriaMet.join(", "),
-        criteriaMissing: result.criteriaMissing.join(", "),
-        checks: result.checks.map((c) => `${c.key}: ${c.passed ? "ok" : "falta"}`).join("\n"),
-      },
+      variables,
       idempotencyKey: `coach-${workspace.id}-${result.level}-${result.criteriaMissing.length}`,
     });
 
     const parsed = parseCoachingText(out.text);
-    if (parsed.length === 0) return fallback();
+    if (parsed.length === 0) return fallback("Resposta do provedor sem recomendações");
     return {
       recommendations: parsed.map((p) => ({
         criterionKey: p.key,
@@ -74,8 +110,8 @@ export async function coachMaturityWithAI(
       })),
       source: "ai",
     };
-  } catch {
-    // Provedor falhou (rede, quota, 401...) → nunca bloqueia o ecrã.
-    return fallback();
+  } catch (err) {
+    return fallback(err instanceof Error ? err.message : String(err));
   }
 }
+

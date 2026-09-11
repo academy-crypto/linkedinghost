@@ -96,4 +96,70 @@ describe("coachMaturityWithAI", () => {
     expect(out.source).toBe("deterministic");
     expect(out.recommendations.length).toBe(1);
   });
+
+  it("chama a Edge Function quando accessToken é fornecido e retorna recomendações via IA", async () => {
+    vi.stubEnv("VITE_SUPABASE_URL", "https://proj.supabase.co");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          text: "voice_configured| Personaliza o teu tom no ecrã de Definições.\naudit_completeness_70| Realiza a tua primeira auditoria executiva.",
+          runId: "run-coach-real",
+          promptVersion: "coach-v1",
+          tokensUsed: 55,
+        }),
+      }),
+    );
+
+    const store = new MemoryStore();
+    const ws = await store.createWorkspace({ name: "Conta Coach Real", persona: "P2" });
+
+    const out = await coachMaturityWithAI(
+      store,
+      ws,
+      result(["voice_configured", "audit_completeness_70"]),
+      undefined,
+      "fake-jwt-token",
+    );
+
+    expect(out.source).toBe("ai");
+    expect(out.recommendations.length).toBe(2);
+    expect(out.recommendations[0]?.action).toContain("Personaliza o teu tom");
+
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  it("faz fallback determinístico transparente quando a Edge Function falha por quota ou rede", async () => {
+    vi.stubEnv("VITE_SUPABASE_URL", "https://proj.supabase.co");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: false,
+        status: 429,
+        json: async () => ({ error: "Quota de IA esgotada" }),
+      }),
+    );
+
+    const store = new MemoryStore();
+    const ws = await store.createWorkspace({ name: "Conta Coach Fallback", persona: "P2" });
+
+    const out = await coachMaturityWithAI(
+      store,
+      ws,
+      result(["voice_configured"]),
+      undefined,
+      "fake-jwt-token",
+    );
+
+    expect(out.source).toBe("deterministic");
+    expect(out.recommendations.length).toBe(1);
+    expect(out.fallbackReason).toBeDefined();
+
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
 });
+

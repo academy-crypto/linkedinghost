@@ -60,4 +60,83 @@ describe("generateDraftWithAI (T6.4.1)", () => {
     expect(result.item.status).toBe("draft");
     expect(result.gateResult).toBeDefined();
   });
+
+  it("chama a Edge Function quando accessToken é fornecido e retorna source ai", async () => {
+    vi.stubEnv("VITE_SUPABASE_URL", "https://proj.supabase.co");
+    const fakeBody = {
+      text: "Liderar não é comandar, é capacitar a equipa a tomar decisões com clareza e autonomia.",
+      runId: "run-real-ai-123",
+      promptVersion: "content-v1",
+      tokensUsed: 120,
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => fakeBody,
+      }),
+    );
+
+    const store = new MemoryStore();
+    const ws = await store.createWorkspace({ name: "Conta Pro", persona: "P2" });
+
+    const result = await generateDraftWithAI(
+      store,
+      ws,
+      {
+        workspaceId: ws.id,
+        topic: "Liderança Real",
+        keywords: ["autonomia", "liderança"],
+        voice: ws.voice,
+      },
+      undefined,
+      "fake-jwt-token",
+    );
+
+    expect(result.source).toBe("ai");
+    expect(result.item.body).toBe(fakeBody.text);
+    expect(result.item.aiRunId).toBe("run-real-ai-123");
+    expect(result.item.body).not.toContain("[resposta mock]");
+
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  it("faz fallback determinístico transparente quando a Edge Function devolve erro de quota", async () => {
+    vi.stubEnv("VITE_SUPABASE_URL", "https://proj.supabase.co");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: false,
+        status: 429,
+        json: async () => ({ error: "Quota mensal esgotada." }),
+      }),
+    );
+
+    const store = new MemoryStore();
+    const ws = await store.createWorkspace({ name: "Conta Sem Quota", persona: "P2" });
+
+    const result = await generateDraftWithAI(
+      store,
+      ws,
+      {
+        workspaceId: ws.id,
+        topic: "Gestão Ágil",
+        keywords: ["agilidade"],
+        voice: ws.voice,
+      },
+      undefined,
+      "fake-jwt-token",
+    );
+
+    expect(result.source).toBe("deterministic");
+    expect(result.fallbackReason).toBeDefined();
+    expect(result.fallbackReason).toContain("quota");
+    expect(result.item.body).not.toContain("[resposta mock]");
+
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
 });
+
