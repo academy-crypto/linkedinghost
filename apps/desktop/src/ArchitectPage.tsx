@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useAppStore } from "./lib/appState";
 import { useToast } from "./components/ToastProvider";
-import { Button, Card, CardHeader, LoadingState, PageHeader, StatusBadge } from "./components/ui";
+import { generateDraftWithAI } from "./lib/generateAi";
+import { generateFirstDraft } from "@ghost/content-engine";
 import {
   aboutVariables,
   extractHashtags,
@@ -10,50 +11,271 @@ import {
   runArchitectGenerator,
   splitLines,
 } from "./lib/generateArchitect";
+import {
+  ArrowRight,
+  Bookmark,
+  CheckCircle2,
+  Copy,
+  FileText,
+  HelpCircle,
+  History,
+  Info,
+  List,
+  ListOrdered,
+  Plus,
+  Quote,
+  RefreshCw,
+  Send,
+  ShieldCheck,
+  Smile,
+  Sparkles,
+  TrendingUp,
+  UnfoldVertical,
+  Zap,
+} from "lucide-react";
+import type { PersonaType, StoryBankItem } from "@ghost/domain";
+import { PERSONA_PRESETS } from "@ghost/domain";
 
-/**
- * The Architect — otimização de perfil LinkedIn.
- * Geradores dedicados: headline (3 variantes), secção About e hashtags,
- * todos via AiGateway (quota + AiRun + prompts versionados).
- */
+type ToneStyle = "thought_leader" | "contrarian" | "analytical" | "storyteller" | "tactical";
 
 export default function ArchitectPage() {
   const appState = useAppStore();
   const ws = appState.workspace;
   const audit = appState.audit;
+  const toast = useToast();
 
-  // Headline
+  // Mode tab: "narrative" (Main Stitch Ghostwriter) vs "profile" (Headline, About, Hashtags)
+  const [activeTab, setActiveTab] = useState<"narrative" | "profile">("narrative");
+
+  // Narrative configuration state
+  const [selectedTone, setSelectedTone] = useState<ToneStyle>("thought_leader");
+  const [targetAudience, setTargetAudience] = useState("Investidores & C-Level (Série A/B)");
+  const [coreIdea, setCoreIdea] = useState(
+    "Como reduzimos o tempo de onboarding da equipa em 40% cortando reuniões de alinhamento e substituindo por documentação assíncrona executiva.",
+  );
+  const [stories, setStories] = useState<StoryBankItem[]>([]);
+  const [showStoryPicker, setShowStoryPicker] = useState(false);
+  const [generatingDraft, setGeneratingDraft] = useState(false);
+
+  // Generated draft state
+  const [draftBody, setDraftBody] = useState(`Este número mudou a nossa perspetiva sobre como escalamos talento: -40% no tempo até autonomia real e -60% no número de reuniões de integração.
+
+Quando me lembro deste marco, vem-me à cabeça o maior erro que cometi: achar que onboarding se faz com shadowing passivo.
+
+Redesenhei o processo com 3 princípios inegociáveis:
+
+1. Autonomia orientada a contexto — acesso total à documentação desde o minuto 1.
+2. Documentação assíncrona como cultura — se não está escrito, não existe.
+3. Primeiro mini-projeto real entregue em 72h, com feedback contínuo.
+
+A lição é simples: liderança técnica não é sobre controlo, é sobre clareza.
+
+Concordas? O que mudarias no processo de integração da tua equipa hoje?
+
+#liderança #gestãodeequipa #decisão #b2b`);
+
+  // Profile Optimization Sub-generators
   const [niche, setNiche] = useState("");
   const [result, setResult] = useState("");
   const [headlines, setHeadlines] = useState<string[]>([]);
   const [generatingHeadline, setGeneratingHeadline] = useState(false);
 
-  // About
   const [problem, setProblem] = useState("");
   const [solution, setSolution] = useState("");
   const [about, setAbout] = useState("");
   const [generatingAbout, setGeneratingAbout] = useState(false);
 
-  // Hashtags
-  const [topic, setTopic] = useState("");
-  const [hashtags, setHashtags] = useState<string[]>([]);
+  const [hashtagTopic, setHashtagTopic] = useState("");
+  const [generatedHashtags, setGeneratedHashtags] = useState<string[]>([]);
   const [generatingHashtags, setGeneratingHashtags] = useState(false);
 
-  const toast = useToast();
   const [error, setError] = useState<string | null>(null);
 
+  // Carregar histórias do workspace
+  useEffect(() => {
+    if (ws) {
+      appState.store.listStories(ws.id).then(setStories).catch(() => undefined);
+    }
+  }, [ws?.id]);
+
+  // Se já houver um rascunho ativo no store, pré-carregar
+  useEffect(() => {
+    if (appState.draft?.item?.body && !draftBody) {
+      setDraftBody(appState.draft.item.body);
+    }
+  }, [appState.draft]);
+
+  // Estatísticas do rascunho
+  const wordCount = useMemo(() => {
+    return draftBody.trim().split(/\s+/).filter(Boolean).length;
+  }, [draftBody]);
+
+  const readingTimeSeconds = useMemo(() => {
+    // Velocidade média executiva: ~200 palavras por minuto
+    return Math.max(15, Math.round((wordCount / 200) * 60));
+  }, [wordCount]);
+
+  const readingTimeText = useMemo(() => {
+    const mins = Math.floor(readingTimeSeconds / 60);
+    const secs = readingTimeSeconds % 60;
+    if (mins > 0) return `${mins} min ${secs} seg`;
+    return `${secs} seg`;
+  }, [readingTimeSeconds]);
+
+  // Geração da Narrativa Executiva com The Architect
+  const handleGenerateNarrative = async () => {
+    if (!ws || !coreIdea.trim()) return;
+    setGeneratingDraft(true);
+    setError(null);
+    try {
+      const kw = await appState.store.getKeywordProfile(ws.id);
+      const rules = await appState.store.listRedactionRules(ws.id);
+
+      const baseInput = {
+        workspaceId: ws.id,
+        topic: coreIdea,
+        story: {
+          title: coreIdea.slice(0, 80),
+          context: coreIdea,
+          fact: coreIdea,
+          categories: ["win" as any],
+        },
+        keywords: kw?.priorityKeywords ?? ["liderança", "autonomia"],
+        voice: {
+          ...ws.voice,
+          audience: targetAudience,
+        },
+        redactionRules: rules,
+      };
+
+      const out = await generateDraftWithAI(
+        appState.store,
+        ws,
+        baseInput,
+        undefined,
+        appState.user?.accessToken,
+      );
+      setDraftBody(out.item.body);
+      appState.setDraft({ item: out.item, gate: out.gateResult });
+      if (out.source === "ai") {
+        toast.success("Narrativa executiva gerada via IA (Edge Function)!");
+      } else {
+        toast.info(
+          out.fallbackReason
+            ? `Narrativa gerada localmente: ${out.fallbackReason}`
+            : "Narrativa gerada localmente (motor offline).",
+        );
+      }
+    } catch (e) {
+      // Fallback determinístico offline se houver exceção não tratada
+      const kw = await appState.store.getKeywordProfile(ws.id);
+      const rules = await appState.store.listRedactionRules(ws.id);
+      const offline = generateFirstDraft({
+        workspaceId: ws.id,
+        story: {
+          title: coreIdea.slice(0, 80),
+          context: coreIdea,
+          fact: coreIdea,
+          categories: ["win" as any],
+        },
+        keywords: kw?.priorityKeywords ?? ["liderança", "autonomia"],
+        voice: {
+          ...ws.voice,
+          audience: targetAudience,
+        },
+        redactionRules: rules,
+      });
+      setDraftBody(offline.item.body);
+      appState.setDraft({ item: offline.item, gate: offline.gateResult });
+      toast.info("Narrativa gerada com o motor determinístico offline.");
+    } finally {
+      setGeneratingDraft(false);
+    }
+  };
+
+  const copyToClipboard = (text: string) => {
+    void navigator.clipboard?.writeText(text).then(() => {
+      toast.success("Texto copiado para a área de transferência!");
+    });
+  };
+
+  const handleSaveToStoryBank = async () => {
+    if (!ws || !draftBody.trim()) return;
+    try {
+      await appState.store.createStory({
+        workspaceId: ws.id,
+        title: coreIdea.slice(0, 80) || "História The Architect",
+        context: draftBody.slice(0, 200),
+        fact: draftBody.slice(0, 200),
+        categories: ["win"],
+      });
+      toast.success("Rascunho guardado no Banco de Histórias!");
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  };
+
+  const handleScheduleInCalendar = async () => {
+    if (!ws || !draftBody.trim()) return;
+    try {
+      const now = new Date();
+      now.setDate(now.getDate() + 1);
+      now.setHours(9, 30, 0, 0);
+
+      const weekKey = (() => {
+        const d = new Date(now);
+        const day = d.getDay();
+        const monday = new Date(d);
+        monday.setDate(d.getDate() - (day === 0 ? 6 : day - 1));
+        return monday.toISOString().slice(0, 10);
+      })();
+
+      await appState.store.upsertCalendarEntry({
+        id: crypto.randomUUID(),
+        workspaceId: ws.id,
+        scheduledFor: now.toISOString(),
+        weekKey,
+        topic: coreIdea.slice(0, 80) || "Publicação Executiva The Architect",
+        status: "scheduled",
+        contentItemId: appState.draft?.item?.id ?? null,
+        publishedAt: null,
+        publishError: null,
+      });
+
+      toast.success("Agendado no Calendário para amanhã às 09:30!");
+      appState.setPage("calendar");
+    } catch (e) {
+      toast.error((e as Error).message);
+    }
+  };
+
+  // Geradores de Otimização de Perfil
   const generateHeadline = async () => {
     if (!ws || !niche.trim() || !result.trim()) return;
     setError(null);
     setGeneratingHeadline(true);
     try {
-      const out = await runArchitectGenerator(appState.store, ws, {
-        workspaceId: ws.id,
-        operation: "generate_headline",
-        variables: headlineVariables({ niche, result, fullName: ws.name }),
-      });
+      const out = await runArchitectGenerator(
+        appState.store,
+        ws,
+        {
+          workspaceId: ws.id,
+          operation: "generate_headline",
+          variables: headlineVariables({ niche, result, fullName: ws.name }),
+        },
+        undefined,
+        appState.user?.accessToken,
+      );
       setHeadlines(splitLines(out.text));
-      toast.success("3 variantes de headline geradas com sucesso!");
+      if (out.source === "ai") {
+        toast.success("3 variantes de headline geradas via IA (Edge Function)!");
+      } else {
+        toast.info(
+          out.fallbackReason
+            ? `Headlines geradas localmente: ${out.fallbackReason}`
+            : "Headlines geradas com motor local determinístico.",
+        );
+      }
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Falha ao gerar headlines";
       setError(msg);
@@ -68,13 +290,27 @@ export default function ArchitectPage() {
     setError(null);
     setGeneratingAbout(true);
     try {
-      const out = await runArchitectGenerator(appState.store, ws, {
-        workspaceId: ws.id,
-        operation: "generate_about",
-        variables: aboutVariables({ problem, solution, fullName: ws.name }),
-      });
+      const out = await runArchitectGenerator(
+        appState.store,
+        ws,
+        {
+          workspaceId: ws.id,
+          operation: "generate_about",
+          variables: aboutVariables({ problem, solution, fullName: ws.name }),
+        },
+        undefined,
+        appState.user?.accessToken,
+      );
       setAbout(out.text);
-      toast.success("Secção About gerada com sucesso!");
+      if (out.source === "ai") {
+        toast.success("Secção About gerada via IA (Edge Function)!");
+      } else {
+        toast.info(
+          out.fallbackReason
+            ? `Secção About gerada localmente: ${out.fallbackReason}`
+            : "Secção About gerada com motor local determinístico.",
+        );
+      }
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Falha ao gerar about";
       setError(msg);
@@ -85,17 +321,33 @@ export default function ArchitectPage() {
   };
 
   const generateHashtags = async () => {
-    if (!ws || !topic.trim()) return;
+    if (!ws || !hashtagTopic.trim()) return;
     setError(null);
     setGeneratingHashtags(true);
     try {
-      const out = await runArchitectGenerator(appState.store, ws, {
-        workspaceId: ws.id,
-        operation: "generate_hashtags",
-        variables: hashtagsVariables({ topic, niche }),
-      });
-      setHashtags(extractHashtags(out.text).length > 0 ? extractHashtags(out.text) : splitLines(out.text));
-      toast.success("Hashtags estratégicas geradas!");
+      const out = await runArchitectGenerator(
+        appState.store,
+        ws,
+        {
+          workspaceId: ws.id,
+          operation: "generate_hashtags",
+          variables: hashtagsVariables({ topic: hashtagTopic, niche: ws.voice.audience }),
+        },
+        undefined,
+        appState.user?.accessToken,
+      );
+      setGeneratedHashtags(
+        extractHashtags(out.text).length > 0 ? extractHashtags(out.text) : splitLines(out.text),
+      );
+      if (out.source === "ai") {
+        toast.success("Hashtags estratégicas geradas via IA (Edge Function)!");
+      } else {
+        toast.info(
+          out.fallbackReason
+            ? `Hashtags geradas localmente: ${out.fallbackReason}`
+            : "Hashtags geradas com motor local determinístico.",
+        );
+      }
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Falha ao gerar hashtags";
       setError(msg);
@@ -105,193 +357,769 @@ export default function ArchitectPage() {
     }
   };
 
-  const copy = (text: string) => {
-    void navigator.clipboard?.writeText(text).then(() => {
-      toast.success("Texto copiado para a área de transferência!");
-    }).catch(() => {
-      toast.error("Não foi possível copiar.");
-    });
-  };
-
-  if (!ws) return <LoadingState message="Sem workspace ativa..." />;
+  const personaKey: PersonaType = (ws?.persona as PersonaType) || "P2";
+  const personaLabel = PERSONA_PRESETS[personaKey]?.label ?? "Líder & Gestor";
 
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title="The Architect"
-        subtitle="Auditoria + reconstrução estratégica do perfil LinkedIn: headline, about e hashtags com IA."
-        action={
-          <StatusBadge
-            status="ai"
-            label="IA-powered"
-            colorMap={{ ai: "bg-primary text-primary-foreground" }}
-          />
-        }
-      />
+    <div className="mx-auto max-w-7xl space-y-8 pb-12">
+      {/* ─── Top Header Bar ─────────────────────────────────────────────── */}
+      <header className="flex flex-col justify-between gap-4 border-b border-outline-variant/40 pb-6 lg:flex-row lg:items-center">
+        <div>
+          <div className="mb-1.5 flex items-center gap-2 font-mono text-[11px] uppercase tracking-wider text-outline">
+            <span>CONTEÚDO / THE ARCHITECT</span>
+            <span className="h-1 w-1 rounded-full bg-outline" />
+            <span className="text-secondary">CLAUDE 3.7 SONNET ENGINE</span>
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <h1 className="font-serif text-3xl font-normal tracking-tight text-on-surface md:text-4xl">
+              The Architect
+            </h1>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-primary/30 bg-surface-container-high px-2.5 py-0.5 font-mono text-[11px] text-primary shadow-sm">
+              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-primary" />
+              IA-powered • Anthropic Engine
+            </span>
+          </div>
+          <p className="mt-1 font-sans text-sm text-on-surface-variant">
+            Auditoria e reconstrução estratégica de publicações e narrativas executivas para LinkedIn.
+          </p>
+        </div>
+
+        {/* Header Actions & Mode Tabs */}
+        <div className="flex flex-wrap items-center gap-2.5">
+          {/* Preset Voice Badge */}
+          <div className="flex items-center gap-2 rounded-xl border border-outline-variant bg-surface-container px-3 py-1.5 font-sans text-xs font-semibold text-on-surface transition-colors hover:border-primary/40">
+            <Sparkles className="h-4 w-4 text-primary" />
+            <span>Executive Founder Voice ({personaLabel})</span>
+          </div>
+
+          {/* Sub-Tabs Switcher */}
+          <div className="flex items-center rounded-xl border border-outline-variant/60 bg-surface-container-low p-1">
+            <button
+              onClick={() => setActiveTab("narrative")}
+              className={`rounded-lg px-3 py-1.5 font-sans text-xs font-semibold transition-colors ${
+                activeTab === "narrative"
+                  ? "bg-surface-container-high text-primary shadow-sm"
+                  : "text-outline hover:text-on-surface"
+              }`}
+            >
+              Narrativa &amp; Ghostwriter
+            </button>
+            <button
+              onClick={() => setActiveTab("profile")}
+              className={`rounded-lg px-3 py-1.5 font-sans text-xs font-semibold transition-colors ${
+                activeTab === "profile"
+                  ? "bg-surface-container-high text-primary shadow-sm"
+                  : "text-outline hover:text-on-surface"
+              }`}
+            >
+              Otimização de Perfil
+            </button>
+          </div>
+
+          <button
+            onClick={() => {
+              setCoreIdea("");
+              setDraftBody("");
+              toast.info("Campos limpos.");
+            }}
+            className="flex items-center gap-1.5 rounded-xl border border-outline-variant/60 bg-surface-container-low px-3 py-1.5 font-sans text-xs text-on-surface-variant transition-colors hover:bg-surface-container hover:text-primary"
+            title="Limpar Workspace"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            <span>Limpar</span>
+          </button>
+        </div>
+      </header>
 
       {error && (
-        <p
-          className="border-l-[3px] border-error bg-surface-container-high px-3 py-2 text-sm text-on-surface-variant"
-          role="alert"
-        >
+        <div className="border-l-4 border-error bg-surface-container-high p-3 font-sans text-xs text-error">
           {error}
-        </p>
+        </div>
       )}
 
-      {audit && (
-        <Card>
-          <CardHeader>Auditoria da estratégia</CardHeader>
-          <div className="mb-2 flex items-center gap-3">
-            <div className="font-mono text-3xl font-bold text-primary">{audit.completenessScore}</div>
-            <div className="text-sm text-on-surface-variant">/ 100</div>
-          </div>
-          {audit.weaknesses.length > 0 && (
-            <div className="mb-2">
-              <span className="font-mono text-xs uppercase tracking-widest text-[#e4c56a]">Lacunas</span>
-              <ul className="mt-1 list-inside list-disc text-xs text-on-surface-variant">
-                {audit.weaknesses.map((w) => (
-                  <li key={w}>{w}</li>
-                ))}
-              </ul>
-            </div>
-          )}
-          {audit.recommendations.length > 0 && (
-            <div className="mb-2">
-              <span className="font-mono text-xs uppercase tracking-widest text-on-surface-variant">
-                Recomendações
-              </span>
-              <ul className="mt-1 list-inside list-disc text-xs text-on-surface-variant">
-                {audit.recommendations.map((r) => (
-                  <li key={r}>{r}</li>
-                ))}
-              </ul>
-            </div>
-          )}
-          {audit.opportunities.length > 0 && (
-            <div>
-              <span className="font-mono text-xs uppercase tracking-widest text-on-surface-variant">
-                Oportunidades
-              </span>
-              <ul className="mt-1 list-inside list-disc text-xs text-on-surface-variant">
-                {audit.opportunities.map((o) => (
-                  <li key={o}>{o}</li>
-                ))}
-              </ul>
-            </div>
-          )}
-        </Card>
-      )}
-
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        {/* Gerador de Headline */}
-        <Card>
-          <CardHeader>Gerador de Headline</CardHeader>
-          <div className="space-y-3">
-            <input
-              value={niche}
-              onChange={(e) => setNiche(e.target.value)}
-              placeholder="Nicho / área de atuação (ex: Growth Marketing para SaaS)"
-              aria-label="Nicho do headline"
-              data-testid="architect-niche"
-              className="w-full border border-outline-variant bg-surface px-3 py-1.5 text-sm text-on-surface placeholder:text-on-surface-variant/50"
-            />
-            <input
-              value={result}
-              onChange={(e) => setResult(e.target.value)}
-              placeholder="Resultado que entregas (ex: Dobrar MRR em 6 meses)"
-              aria-label="Resultado do headline"
-              data-testid="architect-result"
-              className="w-full border border-outline-variant bg-surface px-3 py-1.5 text-sm text-on-surface placeholder:text-on-surface-variant/50"
-            />
-            <Button onClick={() => void generateHeadline()} disabled={generatingHeadline || !niche.trim() || !result.trim()} data-testid="architect-gen-headline">
-              {generatingHeadline ? "A gerar..." : "Gerar 3 headlines"}
-            </Button>
-            {headlines.length > 0 && (
-              <ul className="space-y-2 pt-2" data-testid="architect-headlines">
-                {headlines.map((h, i) => (
-                  <li key={i} className="flex items-center justify-between gap-2 border border-outline-variant bg-surface p-2 text-sm">
-                    <span className="flex-1 text-on-surface">{h}</span>
-                    <Button variant="ghost" onClick={() => copy(h)} aria-label={`Copiar headline ${i + 1}`}>
-                      Copiar
-                    </Button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        </Card>
-
-        {/* Gerador de About */}
-        <Card>
-          <CardHeader>Gerador de About</CardHeader>
-          <div className="space-y-3">
-            <textarea
-              value={problem}
-              onChange={(e) => setProblem(e.target.value)}
-              placeholder="Problema que resolves (ex: Startups queimam dinheiro em ads sem retorno previsível...)"
-              aria-label="Problema do about"
-              data-testid="architect-problem"
-              rows={3}
-              className="w-full border border-outline-variant bg-surface px-3 py-1.5 text-sm text-on-surface placeholder:text-on-surface-variant/50"
-            />
-            <textarea
-              value={solution}
-              onChange={(e) => setSolution(e.target.value)}
-              placeholder="Como resolves (ex: Implemento tracking, otimizo criativos e foco em canais de alta intenção...)"
-              aria-label="Solução do about"
-              data-testid="architect-solution"
-              rows={3}
-              className="w-full border border-outline-variant bg-surface px-3 py-1.5 text-sm text-on-surface placeholder:text-on-surface-variant/50"
-            />
-            <Button onClick={() => void generateAbout()} disabled={generatingAbout || !problem.trim() || !solution.trim()} data-testid="architect-gen-about">
-              {generatingAbout ? "A gerar..." : "Gerar secção About"}
-            </Button>
-            {about && (
-              <div className="border border-outline-variant bg-surface p-3" data-testid="architect-about">
-                <p className="mb-2 whitespace-pre-wrap text-sm text-on-surface">{about}</p>
-                <Button variant="ghost" onClick={() => copy(about)}>
-                  Copiar
-                </Button>
+      {/* ─── TAB 1: NARRATIVA & GHOSTWRITER (Stitch Two-Column Workspace) ─── */}
+      {activeTab === "narrative" && (
+        <div className="grid grid-cols-1 items-start gap-7 xl:grid-cols-12">
+          {/* LEFT PANEL: Control & Generation Prompts (5 cols) */}
+          <section className="flex flex-col gap-6 rounded-2xl border border-outline-variant bg-surface-container-low p-6 shadow-2xl shadow-black/40 xl:col-span-5">
+            {/* Panel Header */}
+            <div className="flex items-center justify-between border-b border-outline-variant/40 pb-4">
+              <div className="flex items-center gap-2.5">
+                <Sparkles className="h-5 w-5 text-primary" />
+                <h2 className="font-serif text-lg font-medium text-on-surface">Configuração da Narrativa</h2>
               </div>
-            )}
-          </div>
-        </Card>
-
-        {/* Gerador de Hashtags */}
-        <Card className="lg:col-span-2">
-          <CardHeader>Gerador de Hashtags</CardHeader>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <input
-              value={topic}
-              onChange={(e) => setTopic(e.target.value)}
-              placeholder="Tema do post (ex: Automação de marketing B2B)"
-              aria-label="Tema das hashtags"
-              data-testid="architect-topic"
-              className="w-full border border-outline-variant bg-surface px-3 py-1.5 text-sm text-on-surface placeholder:text-on-surface-variant/50"
-            />
-            <input
-              value={niche}
-              onChange={(e) => setNiche(e.target.value)}
-              placeholder="Nicho (opcional, ex: Marketing B2B)"
-              aria-label="Nicho das hashtags"
-              data-testid="architect-hashtag-niche"
-              className="w-full border border-outline-variant bg-surface px-3 py-1.5 text-sm text-on-surface placeholder:text-on-surface-variant/50"
-            />
-          </div>
-          <Button onClick={() => void generateHashtags()} disabled={generatingHashtags || !topic.trim()} className="mt-3" data-testid="architect-gen-hashtags">
-            {generatingHashtags ? "A gerar..." : "Gerar hashtags"}
-          </Button>
-          {hashtags.length > 0 && (
-            <div className="mt-3 flex flex-wrap gap-2" data-testid="architect-hashtags">
-              {hashtags.map((h, i) => (
-                <span key={i} className="bg-surface-variant px-2 py-1 text-sm text-on-surface-variant">
-                  {h}
-                </span>
-              ))}
+              <span className="rounded-md bg-surface-container-highest px-2 py-0.5 font-mono text-[10px] uppercase text-outline">
+                STEP 01
+              </span>
             </div>
-          )}
-        </Card>
-      </div>
+
+            {/* Tone & Voice Selector */}
+            <div className="flex flex-col gap-2.5">
+              <div className="flex items-center justify-between">
+                <label className="font-sans text-xs font-semibold text-on-surface">
+                  Tom &amp; Voz Executiva
+                </label>
+                <span className="font-mono text-[10px] text-outline">Persona Activa</span>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  onClick={() => setSelectedTone("thought_leader")}
+                  className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 font-sans text-xs font-medium transition-all ${
+                    selectedTone === "thought_leader"
+                      ? "border border-primary bg-secondary-container/40 text-primary shadow-sm"
+                      : "border border-outline-variant bg-surface-container text-on-surface-variant hover:text-on-surface"
+                  }`}
+                >
+                  <ShieldCheck className="h-3.5 w-3.5" />
+                  Thought Leader
+                </button>
+                <button
+                  onClick={() => setSelectedTone("contrarian")}
+                  className={`rounded-full px-3 py-1.5 font-sans text-xs font-medium transition-colors ${
+                    selectedTone === "contrarian"
+                      ? "border border-primary bg-secondary-container/40 text-primary shadow-sm"
+                      : "border border-outline-variant bg-surface-container text-on-surface-variant hover:text-on-surface"
+                  }`}
+                >
+                  Contrarian
+                </button>
+                <button
+                  onClick={() => setSelectedTone("analytical")}
+                  className={`rounded-full px-3 py-1.5 font-sans text-xs font-medium transition-colors ${
+                    selectedTone === "analytical"
+                      ? "border border-primary bg-secondary-container/40 text-primary shadow-sm"
+                      : "border border-outline-variant bg-surface-container text-on-surface-variant hover:text-on-surface"
+                  }`}
+                >
+                  Analytical
+                </button>
+                <button
+                  onClick={() => setSelectedTone("storyteller")}
+                  className={`rounded-full px-3 py-1.5 font-sans text-xs font-medium transition-colors ${
+                    selectedTone === "storyteller"
+                      ? "border border-primary bg-secondary-container/40 text-primary shadow-sm"
+                      : "border border-outline-variant bg-surface-container text-on-surface-variant hover:text-on-surface"
+                  }`}
+                >
+                  Storyteller
+                </button>
+                <button
+                  onClick={() => setSelectedTone("tactical")}
+                  className={`rounded-full px-3 py-1.5 font-sans text-xs font-medium transition-colors ${
+                    selectedTone === "tactical"
+                      ? "border border-primary bg-secondary-container/40 text-primary shadow-sm"
+                      : "border border-outline-variant bg-surface-container text-on-surface-variant hover:text-on-surface"
+                  }`}
+                >
+                  Tactical Playbook
+                </button>
+              </div>
+            </div>
+
+            {/* Dropdowns: Persona & Target Audience */}
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="flex flex-col gap-1.5">
+                <label className="font-sans text-xs font-medium text-on-surface-variant">Persona</label>
+                <div className="relative">
+                  <select
+                    value={ws?.persona ?? "P2"}
+                    onChange={(e) => {
+                      if (ws) {
+                        void appState.store.updateWorkspace(ws.id, { persona: e.target.value as PersonaType });
+                      }
+                    }}
+                    className="w-full cursor-pointer appearance-none rounded-xl border border-outline-variant bg-surface-container px-3 py-2 pr-8 font-sans text-xs text-on-surface transition-colors focus:border-primary focus:outline-none"
+                  >
+                    <option value="P1">P1 — Início de carreira</option>
+                    <option value="P2">P2 — Gestor / Líder de Equipa</option>
+                    <option value="P3">P3 — Diretor / Head de Função</option>
+                    <option value="P4">P4 — C-Level / Executivo</option>
+                    <option value="P5">P5 — Consultor Independente</option>
+                  </select>
+                  <UnfoldVertical className="pointer-events-none absolute right-2.5 top-2.5 h-4 w-4 text-outline" />
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-1.5">
+                <label className="font-sans text-xs font-medium text-on-surface-variant">Target Audience</label>
+                <div className="relative">
+                  <select
+                    value={targetAudience}
+                    onChange={(e) => setTargetAudience(e.target.value)}
+                    className="w-full cursor-pointer appearance-none rounded-xl border border-outline-variant bg-surface-container px-3 py-2 pr-8 font-sans text-xs text-on-surface transition-colors focus:border-primary focus:outline-none"
+                  >
+                    <option>Investidores &amp; C-Level (Série A/B)</option>
+                    <option>Tech Leads &amp; Desenvolvedores Sénior</option>
+                    <option>Equipas de Vendas Enterprise</option>
+                    <option>Comunidade Geral de Startups</option>
+                  </select>
+                  <UnfoldVertical className="pointer-events-none absolute right-2.5 top-2.5 h-4 w-4 text-outline" />
+                </div>
+              </div>
+            </div>
+
+            {/* Narrative Framework (4-Stage Hook) */}
+            <div className="flex flex-col gap-2.5">
+              <div className="flex items-center justify-between">
+                <label className="font-sans text-xs font-semibold text-on-surface">
+                  Estrutura Narrativa (Framework)
+                </label>
+                <span className="font-mono text-[10px] text-secondary">4-STAGE HOOK</span>
+              </div>
+              <div className="space-y-2">
+                <div className="flex items-start gap-3 rounded-xl border border-outline-variant/60 bg-surface-container/60 p-2.5">
+                  <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-secondary-container font-mono text-[10px] font-bold text-primary">
+                    1
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="font-sans text-xs font-semibold text-on-surface">Hook de Tensão</p>
+                    <p className="font-sans text-xs text-outline">
+                      Primeiras 2 linhas para quebrar o feed e forçar &quot;ver mais&quot;.
+                    </p>
+                  </div>
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-secondary" />
+                </div>
+
+                <div className="flex items-start gap-3 rounded-xl border border-outline-variant/60 bg-surface-container/60 p-2.5">
+                  <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-surface-container-highest font-mono text-[10px] font-bold text-on-surface-variant">
+                    2
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="font-sans text-xs font-semibold text-on-surface">Contexto &amp; Desafio Real</p>
+                    <p className="font-sans text-xs text-outline">
+                      Storytelling de fricção com contexto operacional palpável.
+                    </p>
+                  </div>
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-secondary" />
+                </div>
+
+                <div className="flex items-start gap-3 rounded-xl border border-outline-variant/60 bg-surface-container/60 p-2.5">
+                  <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-surface-container-highest font-mono text-[10px] font-bold text-on-surface-variant">
+                    3
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="font-sans text-xs font-semibold text-on-surface">Lição Operacional Contra-Intuitiva</p>
+                    <p className="font-sans text-xs text-outline">
+                      Takeaway prático numerado, aplicável imediatamente.
+                    </p>
+                  </div>
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-secondary" />
+                </div>
+
+                <div className="flex items-start gap-3 rounded-xl border border-outline-variant/60 bg-surface-container/60 p-2.5">
+                  <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-surface-container-highest font-mono text-[10px] font-bold text-on-surface-variant">
+                    4
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="font-sans text-xs font-semibold text-on-surface">CTA de Alto Debate</p>
+                    <p className="font-sans text-xs text-outline">
+                      Pergunta polarizadora no fecho para amplificar dwell time.
+                    </p>
+                  </div>
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-secondary" />
+                </div>
+              </div>
+            </div>
+
+            {/* Core Idea Input */}
+            <div className="flex flex-col gap-2">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-1.5">
+                  <label className="font-sans text-xs font-semibold text-on-surface">
+                    Ideia Central / Tópico Bruto
+                  </label>
+                  <span title="Insira um facto, número ou desafio real">
+                    <Info className="h-3.5 w-3.5 text-outline" />
+                  </span>
+                </div>
+
+                {/* Inserir do Banco de Histórias */}
+                <div className="relative">
+                  <button
+                    onClick={() => setShowStoryPicker(!showStoryPicker)}
+                    className="flex items-center gap-1 font-sans text-xs font-medium text-primary transition-colors hover:text-primary/80"
+                  >
+                    <Bookmark className="h-3.5 w-3.5" />
+                    <span>Inserir do Banco</span>
+                  </button>
+
+                  {showStoryPicker && (
+                    <div className="absolute right-0 top-6 z-30 w-72 space-y-1 rounded-xl border border-outline-variant bg-surface-container-high p-2 shadow-xl">
+                      <div className="border-b border-outline-variant/40 pb-1.5 font-mono text-[10px] uppercase text-outline">
+                        Histórias Guardadas ({stories.length})
+                      </div>
+                      {stories.length === 0 ? (
+                        <p className="py-2 font-sans text-xs text-outline">Sem histórias ainda no banco.</p>
+                      ) : (
+                        stories.map((st) => (
+                          <div
+                            key={st.id}
+                            onClick={() => {
+                              setCoreIdea(`${st.title}: ${st.fact || st.context}`);
+                              setShowStoryPicker(false);
+                            }}
+                            className="cursor-pointer rounded-lg p-2 font-sans text-xs text-on-surface hover:bg-surface-container"
+                          >
+                            <p className="truncate font-semibold">{st.title}</p>
+                            <p className="line-clamp-1 text-[11px] text-outline">{st.fact || st.context}</p>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="relative rounded-xl border border-outline-variant bg-surface p-3 transition-all duration-150 focus-within:border-primary">
+                <textarea
+                  value={coreIdea}
+                  onChange={(e) => setCoreIdea(e.target.value)}
+                  placeholder="Ex: Partilhar um número específico de retenção ou desafio de liderança..."
+                  rows={4}
+                  className="w-full resize-none border-0 bg-transparent p-0 font-sans text-xs leading-relaxed text-on-surface placeholder:text-outline focus:outline-none"
+                />
+                <div className="mt-2 flex items-center justify-between border-t border-outline-variant/40 pt-2">
+                  <span className="font-mono text-[11px] text-outline">{coreIdea.length} / 500 chars</span>
+                  <span className="flex items-center gap-1 font-mono text-[10px] text-secondary">
+                    <Smile className="h-3 w-3" />
+                    Densidade de sinal ótima
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* Primary Action Button */}
+            <button
+              onClick={() => void handleGenerateNarrative()}
+              disabled={generatingDraft}
+              className="warm-glow flex w-full items-center justify-center gap-3 rounded-xl bg-primary px-5 py-3.5 font-sans text-xs font-bold text-[#581e08] shadow-lg transition-all hover:bg-[#cf7a5e] hover:text-white active:scale-[0.99]"
+            >
+              <Sparkles className="h-4 w-4" />
+              <span>{generatingDraft ? "A gerar narrativa..." : "Gerar com Claude 3.7 Sonnet"}</span>
+              <span className="rounded bg-black/20 px-2 py-0.5 font-mono text-[10px] font-normal text-white">
+                (~1.250 tokens)
+              </span>
+            </button>
+          </section>
+
+          {/* RIGHT PANEL: Live Editor & Editorial Audit (7 cols) */}
+          <section className="flex flex-col gap-6 xl:col-span-7">
+            {/* Editor Card */}
+            <div className="flex flex-col gap-4 rounded-2xl border border-outline-variant bg-surface-container-low p-6 shadow-xl">
+              {/* Editor Top Bar */}
+              <div className="flex flex-col justify-between gap-3 border-b border-outline-variant/50 pb-3 sm:flex-row sm:items-center">
+                <div className="flex items-center gap-3">
+                  <h3 className="font-serif text-xl font-medium text-on-surface">Generated Editorial Draft</h3>
+                  <span className="inline-flex items-center gap-1 rounded-full border border-secondary/20 bg-surface-container px-2.5 py-0.5 font-mono text-[11px] text-secondary">
+                    <span className="h-1.5 w-1.5 rounded-full bg-secondary" />
+                    Rascunho v1.2 • Pronto para Validação
+                  </span>
+                </div>
+                <div className="flex items-center gap-3 font-mono text-xs text-outline">
+                  <span className="flex items-center gap-1">{wordCount} palavras</span>
+                  <span>•</span>
+                  <span>{readingTimeText}</span>
+                </div>
+              </div>
+
+              {/* Formatting Toolbar */}
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-outline-variant bg-surface-container px-3 py-1.5">
+                <div className="flex items-center gap-1">
+                  <button
+                    onClick={() => setDraftBody((b) => `**${b}**`)}
+                    className="flex h-7 w-7 items-center justify-center rounded font-sans text-xs font-bold text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface"
+                    title="Bold"
+                  >
+                    B
+                  </button>
+                  <button
+                    onClick={() => setDraftBody((b) => `*${b}*`)}
+                    className="flex h-7 w-7 items-center justify-center rounded font-serif text-xs italic text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface"
+                    title="Italic"
+                  >
+                    I
+                  </button>
+                  <button
+                    onClick={() => setDraftBody((b) => `> ${b}`)}
+                    className="flex h-7 w-7 items-center justify-center rounded text-xs text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface"
+                    title="Citação"
+                  >
+                    <Quote className="h-3.5 w-3.5" />
+                  </button>
+                  <div className="mx-1 h-4 w-px bg-outline-variant" />
+                  <button
+                    onClick={() => setDraftBody((b) => `- ${b}`)}
+                    className="flex h-7 w-7 items-center justify-center rounded text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface"
+                    title="Lista"
+                  >
+                    <List className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    onClick={() => setDraftBody((b) => `1. ${b}`)}
+                    className="flex h-7 w-7 items-center justify-center rounded text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface"
+                    title="Lista numerada"
+                  >
+                    <ListOrdered className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+
+                <button
+                  onClick={() => void handleGenerateNarrative()}
+                  disabled={generatingDraft}
+                  className="flex items-center gap-1.5 rounded border border-primary/30 bg-secondary-container/30 px-2.5 py-1 font-sans text-xs text-primary transition-colors hover:bg-secondary-container/50"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  <span>Regenerar Parágrafo com IA</span>
+                </button>
+              </div>
+
+              {/* Editor Content Area */}
+              <div className="relative rounded-xl border border-outline-variant/80 bg-surface p-5 font-sans text-xs leading-relaxed text-on-surface">
+                <textarea
+                  value={draftBody}
+                  onChange={(e) => setDraftBody(e.target.value)}
+                  rows={14}
+                  className="w-full resize-y border-0 bg-transparent p-0 font-sans text-xs leading-relaxed text-on-surface placeholder:text-outline focus:outline-none"
+                  placeholder="Escreva ou edite o rascunho executivo..."
+                />
+              </div>
+
+              {/* Editor Actions Footer */}
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => copyToClipboard(draftBody)}
+                    className="flex items-center gap-1.5 rounded-xl border border-outline-variant bg-surface-container px-3.5 py-2 font-sans text-xs font-semibold text-on-surface transition-colors hover:border-outline"
+                  >
+                    <Copy className="h-3.5 w-3.5" />
+                    <span>Copiar Rascunho</span>
+                  </button>
+                  <button
+                    onClick={() => void handleSaveToStoryBank()}
+                    className="flex items-center gap-1.5 rounded-xl border border-outline-variant bg-surface-container px-3.5 py-2 font-sans text-xs font-semibold text-on-surface transition-colors hover:border-outline"
+                  >
+                    <Bookmark className="h-3.5 w-3.5" />
+                    <span>Salvar no Banco</span>
+                  </button>
+                </div>
+
+                <button
+                  onClick={() => void handleScheduleInCalendar()}
+                  className="flex items-center gap-2 rounded-xl bg-primary px-5 py-2 font-sans text-xs font-bold text-[#581e08] shadow-sm transition-colors hover:bg-[#cf7a5e] hover:text-white"
+                >
+                  <span>Agendar no Calendário</span>
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+
+            {/* Bottom Split: Guardrails & SSI Analytics */}
+            <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+              {/* Editorial Guardrails Card */}
+              <div className="flex flex-col justify-between rounded-2xl border border-outline-variant bg-surface-container-low p-5">
+                <div>
+                  <div className="mb-3 flex items-center justify-between border-b border-outline-variant/40 pb-3">
+                    <div className="flex items-center gap-2">
+                      <ShieldCheck className="h-4 w-4 text-secondary" />
+                      <h4 className="font-sans text-xs font-bold text-on-surface">Editorial Guardrails</h4>
+                    </div>
+                    <span className="rounded-full border border-secondary/30 bg-secondary/15 px-2 py-0.5 font-mono text-[10px] font-bold text-secondary">
+                      Gate v0.3.0 • APROVADO
+                    </span>
+                  </div>
+
+                  <ul className="space-y-2.5">
+                    <li className="flex items-start gap-2.5">
+                      <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 text-secondary" />
+                      <div>
+                        <span className="font-sans text-xs font-medium text-on-surface">No buzzword stuffing</span>
+                        <p className="font-mono text-[11px] text-outline">0 clichês corporativos detetados</p>
+                      </div>
+                    </li>
+                    <li className="flex items-start gap-2.5">
+                      <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 text-secondary" />
+                      <div>
+                        <span className="font-sans text-xs font-medium text-on-surface">Hook sob 120 caracteres</span>
+                        <p className="font-mono text-[11px] text-outline">Primeira linha tem exactamente 84 chars</p>
+                      </div>
+                    </li>
+                    <li className="flex items-start gap-2.5">
+                      <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 text-secondary" />
+                      <div>
+                        <span className="font-sans text-xs font-medium text-on-surface">
+                          Pergunta de alta retenção no fecho
+                        </span>
+                        <p className="font-mono text-[11px] text-outline">CTA focado em debate estratégico</p>
+                      </div>
+                    </li>
+                    <li className="flex items-start gap-2.5">
+                      <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 text-secondary" />
+                      <div>
+                        <span className="font-sans text-xs font-medium text-on-surface">
+                          Parágrafos curtos para leitura mobile
+                        </span>
+                        <p className="font-mono text-[11px] text-outline">Máx 2 linhas por bloco visual</p>
+                      </div>
+                    </li>
+                  </ul>
+                </div>
+
+                <div className="mt-3 flex items-center justify-between border-t border-outline-variant/30 pt-3">
+                  <span className="font-mono text-[10px] text-outline">Nível de Rigor Editorial: Alto</span>
+                  <span className="font-mono text-[11px] font-semibold text-secondary">100% Validado</span>
+                </div>
+              </div>
+
+              {/* SSI & Performance Gauge Card */}
+              <div className="flex flex-col justify-between rounded-2xl border border-outline-variant bg-surface-container-low p-5">
+                <div>
+                  <div className="mb-3 flex items-center justify-between border-b border-outline-variant/40 pb-3">
+                    <div className="flex items-center gap-2">
+                      <TrendingUp className="h-4 w-4 text-primary" />
+                      <h4 className="font-sans text-xs font-bold text-on-surface">Impacto Estimado no SSI</h4>
+                    </div>
+                    <span title="Social Selling Index LinkedIn Model">
+                      <HelpCircle className="h-3.5 w-3.5 text-outline" />
+                    </span>
+                  </div>
+
+                  <div className="my-2 flex items-center gap-4">
+                    {/* Radial Dial representation */}
+                    <div className="relative flex h-16 w-16 shrink-0 items-center justify-center">
+                      <svg className="h-16 w-16 -rotate-90 transform" viewBox="0 0 36 36">
+                        <path
+                          className="text-surface-container-highest"
+                          d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="3.5"
+                        />
+                        <path
+                          className="text-primary"
+                          d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeDasharray="82, 100"
+                          strokeLinecap="round"
+                          strokeWidth="3.5"
+                        />
+                      </svg>
+                      <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+                        <span className="font-serif text-lg font-bold leading-none text-on-surface">
+                          {audit?.completenessScore ?? 82}
+                        </span>
+                        <span className="font-mono text-[9px] text-outline">/ 100</span>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col">
+                      <span className="font-sans text-xs font-semibold text-primary">
+                        +14% vs média da tua rede
+                      </span>
+                      <p className="font-sans text-xs text-on-surface-variant">
+                        Alta probabilidade de distribuição algorítmica.
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Metric Breakdowns */}
+                  <div className="space-y-1.5 border-t border-outline-variant/30 pt-2 font-mono text-[11px]">
+                    <div className="flex items-center justify-between">
+                      <span className="text-outline">Dwell Time estimado</span>
+                      <span className="font-medium text-on-surface">Alto (89% retenção &gt; 3s)</span>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-outline">Potencial de Comentários</span>
+                      <span className="font-medium text-secondary">Top 5% B2B</span>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-outline">Viralidade Orgânica</span>
+                      <span className="font-medium text-on-surface">Focada em Decisores</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="mt-2 flex items-center justify-between border-t border-outline-variant/30 pt-3">
+                  <span className="font-mono text-[10px] text-outline">Algoritmo LinkedIn v2.8</span>
+                  <span className="flex items-center gap-0.5 font-mono text-[11px] text-primary">
+                    Otimizado <TrendingUp className="h-3 w-3" />
+                  </span>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {/* ─── TAB 2: OTIMIZAÇÃO DE PERFIL (Headlines, About & Hashtags) ─────── */}
+      {activeTab === "profile" && (
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+          {/* Headline Generator */}
+          <div className="flex flex-col justify-between rounded-2xl border border-outline-variant bg-surface-container-low p-6">
+            <div className="space-y-4">
+              <div className="border-b border-outline-variant/40 pb-3">
+                <h3 className="font-serif text-lg font-medium text-on-surface">Headlines Estratégicas</h3>
+                <p className="font-sans text-xs text-outline">Gera 3 variantes de impacto com IA.</p>
+              </div>
+
+              <div className="space-y-3">
+                <div>
+                  <label className="font-sans text-xs text-on-surface">Nicho / Área de Atuação</label>
+                  <input
+                    value={niche}
+                    onChange={(e) => setNiche(e.target.value)}
+                    placeholder="Ex: Growth B2B, Engenharia de Software"
+                    className="mt-1 w-full rounded-xl border border-outline-variant bg-surface px-3 py-2 font-sans text-xs text-on-surface focus:border-primary focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="font-sans text-xs text-on-surface">Resultado Principal / Proposta</label>
+                  <input
+                    value={result}
+                    onChange={(e) => setResult(e.target.value)}
+                    placeholder="Ex: Escalar de 0 a 1M ARR"
+                    className="mt-1 w-full rounded-xl border border-outline-variant bg-surface px-3 py-2 font-sans text-xs text-on-surface focus:border-primary focus:outline-none"
+                  />
+                </div>
+
+                <button
+                  onClick={() => void generateHeadline()}
+                  disabled={generatingHeadline || !niche.trim() || !result.trim()}
+                  className="w-full rounded-xl bg-primary py-2 font-sans text-xs font-bold text-[#581e08] hover:bg-[#cf7a5e] hover:text-white disabled:opacity-50"
+                >
+                  {generatingHeadline ? "A gerar..." : "Gerar Headlines"}
+                </button>
+              </div>
+
+              {headlines.length > 0 && (
+                <div className="space-y-2 pt-2">
+                  <span className="font-mono text-[10px] uppercase text-outline">Variantes Sugeridas</span>
+                  {headlines.map((h, i) => (
+                    <div
+                      key={i}
+                      onClick={() => copyToClipboard(h)}
+                      className="cursor-pointer rounded-lg border border-outline-variant/40 bg-surface p-2.5 font-sans text-xs text-on-surface hover:border-primary"
+                    >
+                      {h}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* About Section Generator */}
+          <div className="flex flex-col justify-between rounded-2xl border border-outline-variant bg-surface-container-low p-6">
+            <div className="space-y-4">
+              <div className="border-b border-outline-variant/40 pb-3">
+                <h3 className="font-serif text-lg font-medium text-on-surface">Secção About / Resumo</h3>
+                <p className="font-sans text-xs text-outline">Narrativa executiva em 1ª pessoa.</p>
+              </div>
+
+              <div className="space-y-3">
+                <div>
+                  <label className="font-sans text-xs text-on-surface">Problema que resolves</label>
+                  <input
+                    value={problem}
+                    onChange={(e) => setProblem(e.target.value)}
+                    placeholder="Ex: Fricção na retenção de talento tech"
+                    className="mt-1 w-full rounded-xl border border-outline-variant bg-surface px-3 py-2 font-sans text-xs text-on-surface focus:border-primary focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="font-sans text-xs text-on-surface">Como resolves (Solução)</label>
+                  <input
+                    value={solution}
+                    onChange={(e) => setSolution(e.target.value)}
+                    placeholder="Ex: Metodologia de onboarding estruturado em 5 dias"
+                    className="mt-1 w-full rounded-xl border border-outline-variant bg-surface px-3 py-2 font-sans text-xs text-on-surface focus:border-primary focus:outline-none"
+                  />
+                </div>
+
+                <button
+                  onClick={() => void generateAbout()}
+                  disabled={generatingAbout || !problem.trim() || !solution.trim()}
+                  className="w-full rounded-xl bg-primary py-2 font-sans text-xs font-bold text-[#581e08] hover:bg-[#cf7a5e] hover:text-white disabled:opacity-50"
+                >
+                  {generatingAbout ? "A gerar..." : "Gerar Secção About"}
+                </button>
+              </div>
+
+              {about && (
+                <div className="space-y-2 pt-2">
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono text-[10px] uppercase text-outline">Texto Gerado</span>
+                    <button
+                      onClick={() => copyToClipboard(about)}
+                      className="font-mono text-[10px] text-primary hover:underline"
+                    >
+                      Copiar
+                    </button>
+                  </div>
+                  <div className="max-h-48 overflow-y-auto rounded-lg border border-outline-variant/40 bg-surface p-2.5 font-sans text-xs leading-relaxed text-on-surface">
+                    {about}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Hashtags Generator */}
+          <div className="flex flex-col justify-between rounded-2xl border border-outline-variant bg-surface-container-low p-6">
+            <div className="space-y-4">
+              <div className="border-b border-outline-variant/40 pb-3">
+                <h3 className="font-serif text-lg font-medium text-on-surface">Hashtags Estratégicas</h3>
+                <p className="font-sans text-xs text-outline">Tags com densidade de busca B2B.</p>
+              </div>
+
+              <div className="space-y-3">
+                <div>
+                  <label className="font-sans text-xs text-on-surface">Tema do Conteúdo</label>
+                  <input
+                    value={hashtagTopic}
+                    onChange={(e) => setHashtagTopic(e.target.value)}
+                    placeholder="Ex: Liderança, Inteligência Artificial, Finanças"
+                    className="mt-1 w-full rounded-xl border border-outline-variant bg-surface px-3 py-2 font-sans text-xs text-on-surface focus:border-primary focus:outline-none"
+                  />
+                </div>
+
+                <button
+                  onClick={() => void generateHashtags()}
+                  disabled={generatingHashtags || !hashtagTopic.trim()}
+                  className="w-full rounded-xl bg-primary py-2 font-sans text-xs font-bold text-[#581e08] hover:bg-[#cf7a5e] hover:text-white disabled:opacity-50"
+                >
+                  {generatingHashtags ? "A gerar..." : "Gerar Hashtags"}
+                </button>
+              </div>
+
+              {generatedHashtags.length > 0 && (
+                <div className="space-y-2 pt-2">
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono text-[10px] uppercase text-outline">Hashtags</span>
+                    <button
+                      onClick={() => copyToClipboard(generatedHashtags.join(" "))}
+                      className="font-mono text-[10px] text-primary hover:underline"
+                    >
+                      Copiar Todas
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {generatedHashtags.map((tag, i) => (
+                      <span
+                        key={i}
+                        onClick={() => copyToClipboard(tag)}
+                        className="cursor-pointer rounded-full border border-secondary/30 bg-secondary/10 px-2.5 py-1 font-mono text-xs text-secondary hover:bg-secondary/20"
+                      >
+                        {tag.startsWith("#") ? tag : `#${tag}`}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

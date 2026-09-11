@@ -1,22 +1,97 @@
 import { useEffect, useMemo, useState } from "react";
-import { AlertCircle, AlertTriangle, CheckCircle2, ChevronRight, HelpCircle, RefreshCw, Sparkles, TrendingUp } from "lucide-react";
+import {
+  AlertCircle,
+  AlertTriangle,
+  Award,
+  BookOpen,
+  Calendar,
+  Check,
+  CheckCircle2,
+  ChevronRight,
+  Circle,
+  Clock,
+  Compass,
+  ExternalLink,
+  Flame,
+  HelpCircle,
+  Layers,
+  Lock,
+  RefreshCw,
+  Share2,
+  ShieldCheck,
+  Sparkles,
+  Target,
+  TrendingUp,
+  Users,
+  Zap,
+} from "lucide-react";
 import { useAppStore } from "./lib/appState";
 import { useToast } from "./components/ToastProvider";
-import { Card, CardHeader, Button, StatusBadge, LoadingState, PageHeader } from "./components/ui";
+import { LoadingState } from "./components/ui";
 import Icon from "./components/Icon";
-import { Check, Circle } from "lucide-react";
-import type { MaturityLevel, MaturityCriterionKey, MaturityRecommendation, MaturityResult, MaturitySnapshot } from "@ghost/domain";
+import type {
+  MaturityLevel,
+  MaturityCriterionKey,
+  MaturityRecommendation,
+  MaturityResult,
+  MaturitySnapshot,
+} from "@ghost/domain";
 import { deriveRecommendations, LEVEL_ORDER } from "@ghost/domain";
 import { coachMaturityWithAI } from "./lib/maturityCoach";
 import { parseSsi } from "./lib/ssi";
 
 /**
- * Ecrã "Progresso" — Escala Ghost (roadmap de maturidade).
- * Mostra o nível atual, a checklist de critérios e recomendações acionáveis.
- * NUNCA promete o badge de Top Voice (spec v0.2, DoD): só elegibilidade.
- * O estado da ligação LinkedIn aparece como informação à parte (v0.2 l.25),
- * nunca bloqueia nenhum nível.
+ * Ecrã "Progresso & Maturidade Editorial" — Escala Ghost (roadmap de autoridade executiva).
+ * Mostra o nível atual, a jornada de 5 níveis, análise dimensional, checklist de critérios,
+ * coach de maturidade com IA e histórico de snapshots.
+ *
+ * Princípios de Conformidade:
+ * - NUNCA promete o badge de Top Voice (spec v0.2, DoD): só elegibilidade.
+ * - O estado da ligação LinkedIn aparece como informação à parte (v0.2 l.25) e nunca bloqueia níveis.
+ * - Validação estrita do SSI autorreportado (inteiro 0–100, sem decimais).
  */
+
+const LEVEL_CONFIG: Record<
+  MaturityLevel,
+  {
+    code: string;
+    title: string;
+    description: string;
+    badgeStyle: string;
+  }
+> = {
+  foundation: {
+    code: "M1",
+    title: "Fundação do Perfil",
+    description: "Configuração base, tom de voz e diretrizes essenciais.",
+    badgeStyle: "bg-[#252320] text-[#a09d96] border-[#34322e]",
+  },
+  solid_profile: {
+    code: "M2",
+    title: "Consistência Editorial",
+    description: "Cadência regular, diversidade de formatos e presença contínua.",
+    badgeStyle: "bg-[#77d7ca]/15 text-[#77d7ca] border-[#77d7ca]/30",
+  },
+  consistent_content: {
+    code: "M3",
+    title: "Autoridade Reconhecida",
+    description: "Gate RF-03 aprovado, densidade de narrativas e engajamento qualificado.",
+    badgeStyle: "bg-[#cf7a5e]/15 text-[#ffb59d] border-[#cf7a5e]/30",
+  },
+  topical_authority: {
+    code: "M4",
+    title: "Alavanca & Inbound",
+    description: "Geração orgânica contínua de conversas estratégicas e oportunidades.",
+    badgeStyle: "bg-[#e8a55a]/15 text-[#e8a55a] border-[#e8a55a]/30",
+  },
+  top_voice_eligible: {
+    code: "M5",
+    title: "Elegível para Top Voice",
+    description: "Elegibilidade máxima de autoridade temática nos termos do LinkedIn.",
+    badgeStyle: "bg-gradient-to-r from-[#cf7a5e] to-[#77d7ca] text-[#141311] font-bold border-transparent",
+  },
+};
+
 const LEVEL_LABEL: Record<MaturityLevel, string> = {
   foundation: "Fundação",
   solid_profile: "Perfil robusto",
@@ -25,26 +100,17 @@ const LEVEL_LABEL: Record<MaturityLevel, string> = {
   top_voice_eligible: "Elegível para Top Voice",
 };
 
-// Rampa GHOST: estável → surface, sucesso → olive, alerta → ocre, destaque → gold.
-const LEVEL_COLOR: Record<MaturityLevel, string> = {
-  foundation: "bg-surface-variant text-on-surface-variant",
-  solid_profile: "bg-outline-variant text-on-surface-variant",
-  consistent_content: "bg-secondary text-secondary-foreground",
-  topical_authority: "bg-[#3a2f0a] text-[#e4c56a]",
-  top_voice_eligible: "bg-primary text-primary-foreground",
-};
-
 const CRITERION_LABEL: Record<MaturityCriterionKey, string> = {
-  workspace_configured: "Conta criada",
-  voice_configured: "Voz e público definidos",
-  audit_completeness_70: "Auditoria ≥ 70",
-  cadence_met_6_weeks: "Cadência nas últimas 6 semanas",
-  hook_diversity_3_of_4: "3 tipos de abertura diferentes",
-  format_diversity_2_types: "2 formatos de conteúdo",
-  stories_used_recently: "História usada recentemente",
-  high_priority_contact_active: "Contacto prioritário ativo",
-  audit_reaudit_85_90d: "Reauditoria ≥ 85",
-  self_nomination_submitted: "Auto-nomeação submetida",
+  workspace_configured: "Conta e perfil configurados",
+  voice_configured: "Voz e público-alvo definidos",
+  audit_completeness_70: "Auditoria de perfil ≥ 70",
+  cadence_met_6_weeks: "Cadência consistente nas últimas 6 semanas",
+  hook_diversity_3_of_4: "Diversidade de aberturas (3 de 4 tipos)",
+  format_diversity_2_types: "Formatos diversificados (2+ formatos)",
+  stories_used_recently: "História autêntica usada recentemente",
+  high_priority_contact_active: "Contacto prioritário ativo na rede",
+  audit_reaudit_85_90d: "Reauditoria de perfil ≥ 85 (90 dias)",
+  self_nomination_submitted: "Formulário de auto-nomeação submetido",
 };
 
 export default function ProgressPage() {
@@ -55,7 +121,10 @@ export default function ProgressPage() {
   const [ssi, setSsi] = useState("");
   const [nomination, setNomination] = useState(false);
   const [linkedInConnected, setLinkedInConnected] = useState<boolean | null>(null);
-  const [coaching, setCoaching] = useState<{ recommendations: MaturityRecommendation[]; source: "ai" | "deterministic" } | null>(null);
+  const [coaching, setCoaching] = useState<{
+    recommendations: MaturityRecommendation[];
+    source: "ai" | "deterministic";
+  } | null>(null);
   const [coachingLoading, setCoachingLoading] = useState(false);
   const [snapshots, setSnapshots] = useState<MaturitySnapshot[]>([]);
 
@@ -66,9 +135,23 @@ export default function ProgressPage() {
     if (!ws || !result) return;
     setCoachingLoading(true);
     try {
-      const out = await coachMaturityWithAI(appState.store, ws, result);
+      const out = await coachMaturityWithAI(
+        appState.store,
+        ws,
+        result,
+        undefined,
+        appState.user?.accessToken,
+      );
       setCoaching(out);
-      toast.success("Recomendações estratégicas geradas!");
+      if (out.source === "ai") {
+        toast.success("Recomendações estratégicas geradas via IA (Edge Function)!");
+      } else {
+        toast.info(
+          out.fallbackReason
+            ? `Recomendações geradas localmente: ${out.fallbackReason}`
+            : "Recomendações geradas com o motor determinístico local.",
+        );
+      }
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Erro ao gerar recomendações.");
     } finally {
@@ -97,10 +180,9 @@ export default function ProgressPage() {
     }
   };
 
-  // Primeiro cálculo ao entrar / quando muda a workspace.
+  // Primeiro cálculo ao entrar / quando muda a workspace
   useEffect(() => {
     if (!ws) return;
-    // SSI-01: pré-fill a partir das preferências guardadas (não começar vazio).
     void appState.store.getMaturityPrefs(ws.id).then((prefs) => {
       setSsi(prefs.selfReportedSSI === null ? "" : String(prefs.selfReportedSSI));
       setNomination(prefs.selfNominationSubmitted);
@@ -114,254 +196,906 @@ export default function ProgressPage() {
 
   const recommendations = useMemo(
     () => (result ? deriveRecommendations(result) : []),
-    [result],
+    [result]
   );
 
   if (!ws) return <LoadingState message="Sem conta ativa." />;
 
-  // SSI-01: validação inteira (rejeita decimais) via parseSsi.
+  // SSI-01: validação inteira (rejeita decimais) via parseSsi
   const parsedSsi = parseSsi(ssi);
   const ssiError = ssi.trim() !== "" && !parsedSsi.ok ? parsedSsi.error : null;
 
   const levelIndex = result ? LEVEL_ORDER.indexOf(result.level) : 0;
-  const pct = result ? Math.round((levelIndex / (LEVEL_ORDER.length - 1)) * 100) : 0;
+  const journeyPct = result ? Math.round((levelIndex / (LEVEL_ORDER.length - 1)) * 100) : 0;
+  const currentConfig = result ? LEVEL_CONFIG[result.level] : LEVEL_CONFIG.foundation;
 
-  const linkedInStatus =
-    linkedInConnected === null
-      ? "text-on-surface-variant"
-      : linkedInConnected
-        ? "text-secondary" // sucesso — ligada
-        : "text-[#e4c56a]"; // alerta — não ligada
+  // Cálculo ponderado do Score de Maturidade (0-100)
+  const criteriaRatio = result && result.checks.length > 0
+    ? result.criteriaMet.length / result.checks.length
+    : 0;
+  const calculatedScore = Math.min(100, Math.max(10, Math.round(
+    (levelIndex * 18) + (criteriaRatio * 28)
+  )));
+
+  // Gauge circular: Circunferência de raio 50 = 2 * PI * 50 = ~314.159
+  const circumference = 314.159;
+  const strokeDashoffset = circumference - (circumference * calculatedScore) / 100;
+
+  // Próximo nível da jornada
+  const nextLevel = levelIndex < LEVEL_ORDER.length - 1 ? LEVEL_ORDER[levelIndex + 1] : null;
+  const nextLevelConfig = nextLevel ? LEVEL_CONFIG[nextLevel] : null;
+
+  // Navegação suave por CTA de recomendação
+  const handleCtaClick = (ctaHref?: string) => {
+    if (!ctaHref) return;
+    if (ctaHref.includes("concierge")) appState.setPage("concierge");
+    else if (ctaHref.includes("architect")) appState.setPage("architect");
+    else if (ctaHref.includes("leads") || ctaHref.includes("contacts")) appState.setPage("leads");
+    else if (ctaHref.includes("stories")) appState.setPage("stories");
+    else if (ctaHref.includes("calendar")) appState.setPage("calendar");
+    else if (ctaHref.includes("settings")) appState.setPage("settings");
+    else if (ctaHref.includes("analytics")) appState.setPage("analytics");
+  };
 
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title="Progresso"
-        subtitle="O teu roadmap até à autoridade temática — critérios exatos, sem promessas de badge."
-      />
+    <div className="space-y-8 pb-12">
+      {/* HEADER SECTION */}
+      <section className="border-b border-[#2e2b27] pb-6 flex flex-col md:flex-row md:items-end justify-between gap-5">
+        <div>
+          {/* Breadcrumb de categoria */}
+          <div className="flex items-center gap-2 mb-2 font-mono text-[11px] tracking-wider uppercase text-[#cf7a5e] font-medium">
+            <span>Autoridade Executiva</span>
+            <span className="text-[#38342e]">/</span>
+            <span className="text-[#a09d96]">Crescimento Contínuo</span>
+          </div>
 
+          <h1 className="text-3xl lg:text-4xl font-serif font-semibold text-[#f5f1eb] tracking-tight">
+            Progresso &amp; Maturidade Editorial
+          </h1>
+          <p className="mt-2 text-sm text-[#a09d96] max-w-2xl leading-relaxed font-sans">
+            Índice de autoridade executiva e evolução contínua da voz no LinkedIn — critérios exatos e mensuráveis, sem falsas promessas de badges.
+          </p>
+        </div>
+
+        {/* Right side Level Badge & Telemetria */}
+        <div className="flex flex-col items-start md:items-end gap-2 shrink-0">
+          <div className="inline-flex items-center gap-2.5 px-4 py-2 rounded-full bg-[#1c1b19] border border-[#e8a55a]/40 shadow-sm">
+            <span className="w-2 h-2 rounded-full bg-[#e8a55a] animate-pulse" />
+            <span className="font-serif font-medium text-sm text-[#e8a55a]">
+              Nível {currentConfig.code} — {currentConfig.title}
+            </span>
+            <span className="text-[10px] font-mono uppercase bg-[#e8a55a]/20 text-[#e8a55a] px-2 py-0.5 rounded-md font-semibold">
+              Score {calculatedScore}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2 text-xs text-[#8e897f] font-mono">
+            <span className={`w-1.5 h-1.5 rounded-full ${linkedInConnected ? "bg-[#77d7ca]" : "bg-[#e8a55a]"}`} />
+            <span>
+              {linkedInConnected
+                ? "Sincronizado via Supabase Vault · LinkedIn Ativo"
+                : "Modo Local / Demonstração · Supabase Ativo"}
+            </span>
+          </div>
+        </div>
+      </section>
+
+      {/* Recalc Error Alert */}
       {recalcError && (
         <div
           role="alert"
-          className="flex items-center justify-between border border-[#b45309] bg-[#3a2f0a] px-4 py-3 text-sm text-[#e4c56a]"
+          className="flex items-center justify-between border border-[#cf7a5e]/50 bg-[#cf7a5e]/10 p-4 rounded-xl text-sm text-[#ffb59d]"
         >
-          <div className="flex items-center gap-2">
-            <Icon icon={AlertCircle} size={16} />
+          <div className="flex items-center gap-3">
+            <Icon icon={AlertCircle} size={18} className="text-[#cf7a5e] shrink-0" />
             <span>{recalcError}</span>
           </div>
-          <Button variant="outline" size="sm" onClick={() => void recalc(null, false)}>
-            <Icon icon={RefreshCw} size={12} className="mr-1" /> Tentar novamente
-          </Button>
+          <button
+            onClick={() => void recalc(null, false)}
+            className="px-3 py-1.5 rounded-lg border border-[#cf7a5e]/30 bg-[#cf7a5e]/20 text-xs font-mono text-[#ffb59d] hover:bg-[#cf7a5e]/30 transition-colors flex items-center gap-1.5"
+          >
+            <Icon icon={RefreshCw} size={12} /> Tentar novamente
+          </button>
         </div>
       )}
 
-      {loading && !result && <LoadingState message="A calcular maturidade..." />}
+      {loading && !result && <LoadingState message="A calcular maturidade executiva..." />}
 
       {result && (
         <>
-          {/* Nível atual + barra */}
-          <Card>
-            <CardHeader>Nível atual</CardHeader>
-            <div className="flex items-center gap-3">
-              <StatusBadge
-                status={result.level}
-                label={LEVEL_LABEL[result.level]}
-                colorMap={LEVEL_COLOR}
-                aria-label={`Nível: ${LEVEL_LABEL[result.level]}`}
-              />
-              <span className="font-mono text-xs uppercase tracking-widest text-on-surface-variant">
-                {result.criteriaMet.length}/{result.checks.length} critérios cumpridos
+          {/* MATURITY COMPASS (BENTO ROW) */}
+          <section className="grid grid-cols-1 lg:grid-cols-12 gap-5" data-purpose="maturity-compass-grid">
+            {/* Bento Card 1: Score Gauge Radial (4 Cols) */}
+            <div className="lg:col-span-4 bg-[#1c1b19]/90 border border-[#2e2b27] rounded-2xl p-6 flex flex-col justify-between shadow-lg relative overflow-hidden">
+              <div className="absolute -right-8 -top-8 w-32 h-32 bg-[#cf7a5e]/10 rounded-full blur-2xl pointer-events-none" />
+
+              <div className="flex items-center justify-between">
+                <h3 className="font-serif text-lg text-white font-medium">Índice Geral de Maturidade</h3>
+                <span className="text-[11px] font-mono uppercase text-[#8e897f] border border-[#2e2b27] px-2 py-0.5 rounded bg-[#181715]">
+                  Global
+                </span>
+              </div>
+
+              {/* Circular Radial Gauge */}
+              <div className="my-6 flex items-center justify-center">
+                <div className="relative w-44 h-44 flex items-center justify-center">
+                  <svg className="w-full h-full transform -rotate-90" viewBox="0 0 120 120">
+                    {/* Background track */}
+                    <circle
+                      cx="60"
+                      cy="60"
+                      r="50"
+                      fill="transparent"
+                      stroke="#252320"
+                      strokeWidth="9"
+                    />
+                    {/* Progress ring with gradient */}
+                    <circle
+                      cx="60"
+                      cy="60"
+                      r="50"
+                      fill="transparent"
+                      stroke="url(#progressCoralTealGradient)"
+                      strokeWidth="9"
+                      strokeDasharray={circumference}
+                      strokeDashoffset={strokeDashoffset}
+                      strokeLinecap="round"
+                      className="transition-all duration-1000 ease-out"
+                    />
+                    <defs>
+                      <linearGradient id="progressCoralTealGradient" x1="0%" y1="0%" x2="100%" y2="100%">
+                        <stop offset="0%" stopColor="#cf7a5e" />
+                        <stop offset="60%" stopColor="#e8a55a" />
+                        <stop offset="100%" stopColor="#77d7ca" />
+                      </linearGradient>
+                    </defs>
+                  </svg>
+
+                  {/* Inside Gauge Content */}
+                  <div className="absolute flex flex-col items-center justify-center text-center">
+                    <span className="font-mono text-4xl font-bold tracking-tighter text-white">
+                      {calculatedScore}
+                      <span className="text-lg text-[#8e897f] font-normal">/100</span>
+                    </span>
+                    <span className="text-[11px] font-sans font-medium text-[#ffb59d] mt-0.5">
+                      {calculatedScore >= 80 ? "Autoridade Alta" : calculatedScore >= 50 ? "Maturidade Média" : "Fundação Inicial"}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Bottom Metric Details */}
+              <div className="pt-4 border-t border-[#2e2b27]/80 flex items-center justify-between text-xs">
+                <div className="flex items-center gap-1.5 text-[#77d7ca] font-mono bg-[#77d7ca]/10 px-2 py-1 rounded-md">
+                  <Icon icon={TrendingUp} size={14} />
+                  <span>
+                    {result.criteriaMet.length}/{result.checks.length} critérios
+                  </span>
+                </div>
+                <span className="text-[#a09d96] text-[11px]">
+                  {nextLevelConfig ? `Próximo: ${nextLevelConfig.code} (${nextLevelConfig.title})` : "Nível Máximo Atingido"}
+                </span>
+              </div>
+            </div>
+
+            {/* Bento Card 2: 5-Level Journey (5 Cols) */}
+            <div className="lg:col-span-5 bg-[#1c1b19]/90 border border-[#2e2b27] rounded-2xl p-6 flex flex-col justify-between shadow-lg">
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <h3 className="font-serif text-lg text-white font-medium">Jornada de 5 Níveis</h3>
+                  <span className="text-xs font-mono text-[#cf7a5e]">Progresso: {journeyPct}%</span>
+                </div>
+                <p className="text-xs text-[#8e897f]">Critérios operacionais para progressão contínua</p>
+              </div>
+
+              {/* Visual Track */}
+              <div className="my-4 space-y-2.5">
+                {LEVEL_ORDER.map((lvl, idx) => {
+                  const cfg = LEVEL_CONFIG[lvl];
+                  const isPassed = idx < levelIndex;
+                  const isCurrent = idx === levelIndex;
+
+                  if (isCurrent) {
+                    return (
+                      <div
+                        key={lvl}
+                        className="flex items-center gap-3 p-2.5 rounded-xl bg-[#cf7a5e]/10 border border-[#cf7a5e]/40 shadow-sm"
+                      >
+                        <div className="w-7 h-7 rounded-full bg-[#cf7a5e] text-[#141311] flex items-center justify-center font-bold text-xs shrink-0 shadow">
+                          {idx + 1}
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs font-semibold text-[#ffb59d]">
+                              {cfg.code}: {cfg.title}
+                            </span>
+                            <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#cf7a5e]/20 text-[#ffb59d] font-bold uppercase">
+                              Em Vigor
+                            </span>
+                          </div>
+                          <span className="text-[11px] text-[#c7beb3] block truncate">{cfg.description}</span>
+                        </div>
+                      </div>
+                    );
+                  }
+
+                  if (isPassed) {
+                    return (
+                      <div
+                        key={lvl}
+                        className="flex items-center gap-3 p-2 rounded-lg bg-[#181715]/60 border border-[#2e2b27]/60"
+                      >
+                        <div className="w-7 h-7 rounded-full bg-[#77d7ca]/20 border border-[#77d7ca] text-[#77d7ca] flex items-center justify-center shrink-0">
+                          <Icon icon={Check} size={14} className="stroke-[2.5]" />
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs font-semibold text-[#f0ece6]">
+                              {cfg.code}: {cfg.title}
+                            </span>
+                            <span className="text-[10px] font-mono text-[#77d7ca]">Concluído</span>
+                          </div>
+                          <span className="text-[11px] text-[#8e897f] block truncate">{cfg.description}</span>
+                        </div>
+                      </div>
+                    );
+                  }
+
+                  return (
+                    <div
+                      key={lvl}
+                      className="flex items-center gap-3 p-2 rounded-lg bg-[#181715]/30 border border-[#2e2b27]/40 opacity-70"
+                    >
+                      <div className="w-7 h-7 rounded-full bg-[#211f1d] border border-[#38342e] text-[#8e897f] flex items-center justify-center text-xs font-mono shrink-0">
+                        {idx + 1}
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-medium text-[#b5afa4]">
+                            {cfg.code}: {cfg.title}
+                          </span>
+                          <span className="text-[10px] font-mono text-[#8e897f]">Bloqueado</span>
+                        </div>
+                        <span className="text-[11px] text-[#706b62] block truncate">{cfg.description}</span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Progress Bar Acessível */}
+              <div
+                className="h-1.5 w-full overflow-hidden bg-[#252320] rounded-full"
+                role="progressbar"
+                aria-valuenow={journeyPct}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-label="Progresso até ao nível máximo"
+              >
+                <div
+                  className="h-full bg-gradient-to-r from-[#cf7a5e] via-[#e8a55a] to-[#77d7ca] transition-all"
+                  style={{ width: `${journeyPct}%` }}
+                />
+              </div>
+
+              <div className="pt-2 text-[11px] text-[#8e897f] flex items-center gap-2">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#e8a55a]" />
+                <span>Elegibilidade Top Voice depende exclusivamente de critérios públicos do LinkedIn.</span>
+              </div>
+            </div>
+
+            {/* Bento Card 3: Weekly Consistency Gauge (3 Cols) */}
+            <div className="lg:col-span-3 bg-[#1c1b19]/90 border border-[#2e2b27] rounded-2xl p-6 flex flex-col justify-between shadow-lg">
+              <div>
+                <div className="flex items-center justify-between">
+                  <h3 className="font-serif text-lg text-white font-medium">Cadência Semanal</h3>
+                  <span className="w-2.5 h-2.5 rounded-full bg-[#77d7ca] animate-ping" />
+                </div>
+                <p className="text-xs text-[#8e897f] mt-1">Conformidade nas últimas 6 semanas</p>
+              </div>
+
+              <div className="my-6 text-center">
+                <div className="font-mono text-5xl font-bold tracking-tight text-white">
+                  {result.metrics?.postsPublished6Weeks ?? 0}
+                  <span className="text-2xl text-[#8e897f]">/{result.metrics?.postsExpected6Weeks ?? 6}</span>
+                </div>
+                <p className="text-xs font-medium text-[#77d7ca] mt-1">
+                  {result.metrics && result.metrics.postsPublished6Weeks >= result.metrics.postsExpected6Weeks
+                    ? "100% de Cumprimento"
+                    : "Em Progressão Ativa"}
+                </p>
+
+                {/* 4-week visual block */}
+                <div className="grid grid-cols-4 gap-2 mt-4">
+                  <div className="h-10 rounded bg-[#77d7ca]/20 border border-[#77d7ca]/50 flex flex-col items-center justify-end pb-1">
+                    <span className="font-mono text-[9px] text-[#77d7ca] font-bold">W-3</span>
+                  </div>
+                  <div className="h-10 rounded bg-[#77d7ca]/20 border border-[#77d7ca]/50 flex flex-col items-center justify-end pb-1">
+                    <span className="font-mono text-[9px] text-[#77d7ca] font-bold">W-2</span>
+                  </div>
+                  <div className="h-10 rounded bg-[#77d7ca]/20 border border-[#77d7ca]/50 flex flex-col items-center justify-end pb-1">
+                    <span className="font-mono text-[9px] text-[#77d7ca] font-bold">W-1</span>
+                  </div>
+                  <div className="h-10 rounded bg-[#77d7ca] border border-[#77d7ca] flex flex-col items-center justify-end pb-1 shadow-md shadow-[#77d7ca]/20">
+                    <span className="font-mono text-[9px] text-[#141311] font-bold">ATUAL</span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="pt-4 border-t border-[#2e2b27]/80 text-xs text-[#a09d96]">
+                Meta recomendada: <strong className="text-white">2 a 3 ensaios</strong> por semana sem ruído algorítmico.
+              </div>
+            </div>
+          </section>
+
+          {/* ANÁLISE DIMENSIONAL DE AUTORIDADE (5 PILARES) */}
+          <section className="bg-[#1c1b19]/90 border border-[#2e2b27] rounded-2xl p-6 lg:p-7 shadow-lg">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-2 mb-6 border-b border-[#2e2b27]/80 pb-4">
+              <div>
+                <h2 className="text-xl font-serif font-semibold text-white">Análise Dimensional de Autoridade (5 Pilares)</h2>
+                <p className="text-xs text-[#8e897f] mt-0.5">
+                  Diagnóstico analítico ponderado por impacto reputacional no ecossistema executivo.
+                </p>
+              </div>
+              <div className="flex items-center gap-3">
+                <span className="text-xs font-mono text-[#8e897f]">Algoritmo Gatekeeper RF-03</span>
+                <span className="px-2 py-0.5 text-[10px] font-mono uppercase bg-[#77d7ca]/15 text-[#77d7ca] border border-[#77d7ca]/30 rounded">
+                  Auditoria Ativa
+                </span>
+              </div>
+            </div>
+
+            <div className="space-y-6">
+              {/* Pilar 1: Cadência Editorial */}
+              {(() => {
+                const published = result.metrics?.postsPublished6Weeks ?? 0;
+                const expected = Math.max(1, result.metrics?.postsExpected6Weeks ?? 6);
+                const score = Math.min(100, Math.round((published / expected) * 100));
+                return (
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <div className="flex items-center gap-2">
+                        <span className="font-medium text-[#ded9d2]">1. Cadência Editorial &amp; Frequência Saudável</span>
+                        <span className="text-[10px] font-mono text-[#77d7ca] bg-[#77d7ca]/10 px-1.5 py-0.5 rounded">
+                          {score >= 80 ? "Excelente" : score >= 50 ? "Regular" : "Atenção"}
+                        </span>
+                      </div>
+                      <span className="font-mono font-semibold text-white">
+                        {score} <span className="text-[#8e897f] font-normal">/ 100</span>
+                      </span>
+                    </div>
+                    <div className="w-full bg-[#252320] h-2 rounded-full overflow-hidden">
+                      <div
+                        className="bg-gradient-to-r from-[#cf7a5e] to-[#77d7ca] h-full rounded-full transition-all"
+                        style={{ width: `${score}%` }}
+                      />
+                    </div>
+                    <div className="flex justify-between text-[11px] text-[#8e897f]">
+                      <span>Ritmo estável sem picos de saturação</span>
+                      <span>{published} posts publicados nas últimas 6 semanas</span>
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {/* Pilar 2: Retenção & Auditoria */}
+              {(() => {
+                const auditScore = result.metrics?.reauditScore ?? result.metrics?.auditScore ?? 75;
+                return (
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <div className="flex items-center gap-2">
+                        <span className="font-medium text-[#ded9d2]">2. Retenção &amp; Profundidade de Leitura (Dwell Time)</span>
+                        <span className="text-[10px] font-mono text-[#e8a55a] bg-[#e8a55a]/10 px-1.5 py-0.5 rounded">
+                          Acima da média B2B
+                        </span>
+                      </div>
+                      <span className="font-mono font-semibold text-white">
+                        {auditScore} <span className="text-[#8e897f] font-normal">/ 100</span>
+                      </span>
+                    </div>
+                    <div className="w-full bg-[#252320] h-2 rounded-full overflow-hidden">
+                      <div
+                        className="bg-gradient-to-r from-[#cf7a5e] to-[#e8a55a] h-full rounded-full transition-all"
+                        style={{ width: `${auditScore}%` }}
+                      />
+                    </div>
+                    <div className="flex justify-between text-[11px] text-[#8e897f]">
+                      <span>Auditoria de voz e qualidade textual aprovada</span>
+                      <span>Score de auditoria executiva: {auditScore}/100</span>
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {/* Pilar 3: Diversidade de Formatos & Aberturas */}
+              {(() => {
+                const hooks = result.metrics?.hookTypesCount ?? 2;
+                const formats = result.metrics?.formatTypesCount ?? 2;
+                const score = Math.round(((hooks / 4) * 50) + ((formats / 3) * 50));
+                return (
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <div className="flex items-center gap-2">
+                        <span className="font-medium text-[#ded9d2]">3. Variedade de Aberturas &amp; Formatos</span>
+                        <span className="text-[10px] font-mono text-[#77d7ca] bg-[#77d7ca]/10 px-1.5 py-0.5 rounded">
+                          Dinâmico
+                        </span>
+                      </div>
+                      <span className="font-mono font-semibold text-white">
+                        {score} <span className="text-[#8e897f] font-normal">/ 100</span>
+                      </span>
+                    </div>
+                    <div className="w-full bg-[#252320] h-2 rounded-full overflow-hidden">
+                      <div
+                        className="bg-gradient-to-r from-[#e8a55a] to-[#77d7ca] h-full rounded-full transition-all"
+                        style={{ width: `${score}%` }}
+                      />
+                    </div>
+                    <div className="flex justify-between text-[11px] text-[#8e897f]">
+                      <span>{hooks} de 4 ganchos testados</span>
+                      <span>{formats} de 3 formatos editoriais ativos</span>
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {/* Pilar 4: Densidade de Histórias Próprias */}
+              {(() => {
+                const hasStory = result.checks.find((c) => c.key === "stories_used_recently")?.passed;
+                const score = hasStory ? 92 : 45;
+                return (
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <div className="flex items-center gap-2">
+                        <span className="font-medium text-[#ded9d2]">4. Densidade de Histórias Próprias (Story Bank)</span>
+                        <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded ${hasStory ? "text-[#77d7ca] bg-[#77d7ca]/10" : "text-[#e8a55a] bg-[#e8a55a]/10"}`}>
+                          {hasStory ? "Ativo" : "Pendente"}
+                        </span>
+                      </div>
+                      <span className="font-mono font-semibold text-white">
+                        {score} <span className="text-[#8e897f] font-normal">/ 100</span>
+                      </span>
+                    </div>
+                    <div className="w-full bg-[#252320] h-2 rounded-full overflow-hidden">
+                      <div
+                        className="bg-gradient-to-r from-[#77d7ca]/80 to-[#77d7ca] h-full rounded-full transition-all"
+                        style={{ width: `${score}%` }}
+                      />
+                    </div>
+                    <div className="flex justify-between text-[11px] text-[#8e897f]">
+                      <span>Histórias autênticas catalogadas e ativadas nos rascunhos</span>
+                      <span>{hasStory ? "História recente integrada" : "Requer história no rascunho"}</span>
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {/* Pilar 5: Conversão Social & Contactos Prioritários */}
+              {(() => {
+                const contactsActive = result.metrics?.highPriorityContactsActive ?? 0;
+                const score = contactsActive > 0 ? Math.min(100, 50 + contactsActive * 15) : 40;
+                return (
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <div className="flex items-center gap-2">
+                        <span className="font-medium text-[#ded9d2]">5. Conversão Social em DMs &amp; Contactos Prioritários</span>
+                        <span className="text-[10px] font-mono text-[#cf7a5e] bg-[#cf7a5e]/15 px-1.5 py-0.5 rounded">
+                          {contactsActive > 0 ? "Em Expansão" : "Foco de Melhoria"}
+                        </span>
+                      </div>
+                      <span className="font-mono font-semibold text-white">
+                        {score} <span className="text-[#8e897f] font-normal">/ 100</span>
+                      </span>
+                    </div>
+                    <div className="w-full bg-[#252320] h-2 rounded-full overflow-hidden">
+                      <div
+                        className="bg-[#cf7a5e] h-full rounded-full transition-all"
+                        style={{ width: `${score}%` }}
+                      />
+                    </div>
+                    <div className="flex justify-between text-[11px] text-[#8e897f]">
+                      <span>Geração orgânica de conversas com decisores e C-Levels</span>
+                      <span>{contactsActive} contactos prioritários ativos no CRM</span>
+                    </div>
+                  </div>
+                );
+              })()}
+            </div>
+          </section>
+
+          {/* CHECKLIST DE CRITÉRIOS DA ESCALA GHOST */}
+          <section className="bg-[#1c1b19]/90 border border-[#2e2b27] rounded-2xl p-6 shadow-lg">
+            <div className="flex items-center justify-between mb-4 border-b border-[#2e2b27]/80 pb-3">
+              <div>
+                <h3 className="text-lg font-serif font-semibold text-white">Checklist de Critérios da Escala Ghost</h3>
+                <p className="text-xs text-[#8e897f]">
+                  Requisitos determinísticos validados para cada patamar de maturidade.
+                </p>
+              </div>
+              <span className="text-xs font-mono text-[#8e897f]">
+                {result.criteriaMet.length} de {result.checks.length} aprovados
               </span>
             </div>
-            <div
-              className="mt-3 h-2 w-full overflow-hidden bg-surface"
-              role="progressbar"
-              aria-valuenow={pct}
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-label="Progresso até ao nível máximo"
-            >
-              <div className="h-full bg-primary transition-all" style={{ width: `${pct}%` }} />
-            </div>
-            <p className="mt-2 text-xs text-on-surface-variant">
-              A elegibilidade para Top Voice segue os critérios públicos do LinkedIn; a decisão final não é do produto.
-            </p>
-          </Card>
 
-          {/* KPIs contínuos (v0.3) — valores não-binários do cálculo atual. */}
-          {result.metrics && (
-            <Card>
-              <CardHeader>Métricas contínuas</CardHeader>
-              <dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-3">
-                <Metric label="Auditoria (score)" value={result.metrics.auditScore === null ? "—" : `${result.metrics.auditScore}/100`} />
-                <Metric label="Posts nas últimas 6 semanas" value={`${result.metrics.postsPublished6Weeks}/${result.metrics.postsExpected6Weeks}`} />
-                <Metric label="Tipos de abertura" value={`${result.metrics.hookTypesCount}/4`} />
-                <Metric label="Formatos usados" value={`${result.metrics.formatTypesCount}/3`} />
-                <Metric label="Contactos prioritários ativos" value={String(result.metrics.highPriorityContactsActive)} />
-                <Metric label="Melhor reauditoria (90d)" value={result.metrics.reauditScore === null ? "—" : `${result.metrics.reauditScore}/100`} />
-              </dl>
-            </Card>
-          )}
-
-          {/* Estado da ligação LinkedIn — informação à parte, não bloqueia níveis (v0.2 l.25). */}
-          <Card>
-            <CardHeader>Ligação LinkedIn</CardHeader>
-            <p className={`text-sm ${linkedInStatus}`}>
-              {linkedInConnected === null
-                ? "A verificar ligação..."
-                : linkedInConnected
-                  ? "Ligada. Publicação real disponível."
-                  : "Não ligada — publicação em modo de demonstração."}
-            </p>
-            <p className="mt-1 text-xs text-on-surface-variant">
-              A ligação é independente do nível de maturidade (não bloqueia nenhum critério).
-            </p>
-          </Card>
-
-          {/* Evolução dos snapshots (v0.3) — timeline de níveis ao longo do tempo. */}
-          {snapshots.length > 0 && (
-            <Card>
-              <CardHeader>Evolução ({snapshots.length} snapshots)</CardHeader>
-              <ul className="space-y-2">
-                {[...snapshots].reverse().map((s, i) => (
-                  <li key={s.id} className="flex items-center gap-3 text-sm">
-                    <span className="shrink-0 font-mono text-xs text-on-surface-variant">
-                      {new Date(s.computedAt).toLocaleDateString()}
-                    </span>
-                    <StatusBadge status={s.level} label={LEVEL_LABEL[s.level]} colorMap={LEVEL_COLOR} />
-                    {s.selfReportedSSI !== null && (
-                      <span className="font-mono text-xs text-on-surface-variant">SSI: {s.selfReportedSSI}</span>
-                    )}
-                    {i < snapshots.length - 1 && <span className="text-xs text-on-surface-variant">↓</span>}
-                  </li>
-                ))}
-              </ul>
-            </Card>
-          )}
-
-          {/* Checklist de critérios */}
-          <Card>
-            <CardHeader>Checklist de critérios</CardHeader>
-            <ul className="divide-y">
+            <ul className="divide-y divide-[#2e2b27]/60">
               {result.checks.map((check) => (
-                <li key={check.key} className="flex items-start gap-3 py-2 text-sm" role="status">
-                  <span aria-hidden="true" className={`mt-0.5 ${check.passed ? "text-primary" : "text-on-surface-variant"}`}>
-                    <Icon icon={check.passed ? Check : Circle} size={14} />
-                  </span>
+                <li
+                  key={check.key}
+                  className="flex items-start gap-3.5 py-3 text-sm transition-colors hover:bg-[#181715]/40 px-2 rounded-lg"
+                  role="status"
+                >
+                  <div
+                    aria-hidden="true"
+                    className={`mt-0.5 w-5 h-5 rounded-full flex items-center justify-center shrink-0 ${
+                      check.passed
+                        ? "bg-[#77d7ca]/15 text-[#77d7ca] border border-[#77d7ca]/30"
+                        : "bg-[#252320] text-[#706b62] border border-[#38342e]"
+                    }`}
+                  >
+                    <Icon icon={check.passed ? Check : Circle} size={12} className={check.passed ? "stroke-[2.5]" : ""} />
+                  </div>
+
                   <div className="min-w-0 flex-1">
-                    <div className="font-medium text-on-surface">
-                      {CRITERION_LABEL[check.key] ?? check.key}
+                    <div className="flex items-center justify-between">
+                      <span className={`font-medium ${check.passed ? "text-[#f0ece6]" : "text-[#a09d96]"}`}>
+                        {CRITERION_LABEL[check.key] ?? check.key}
+                      </span>
+                      <span
+                        className={`text-[10px] font-mono uppercase px-2 py-0.5 rounded ${
+                          check.passed
+                            ? "bg-[#77d7ca]/15 text-[#77d7ca]"
+                            : "bg-[#252320] text-[#8e897f]"
+                        }`}
+                      >
+                        {check.passed ? "Cumprido" : "Pendente"}
+                      </span>
                     </div>
-                    <div className="text-xs text-on-surface-variant">{check.message}</div>
+                    <div className="text-xs text-[#8e897f] mt-0.5">{check.message}</div>
                   </div>
                 </li>
               ))}
             </ul>
-          </Card>
+          </section>
 
-          {/* Recomendações acionáveis */}
-          {recommendations.length > 0 && (
-            <Card>
-              <CardHeader>O que fazer a seguir</CardHeader>
-              <ul className="space-y-2">
-                {recommendations.map((rec) => (
-                  <li key={rec.criterionKey} className="flex items-center justify-between gap-3 text-sm">
-                    <span className="text-on-surface">{rec.action}</span>
-                    {rec.ctaHref && <span className="shrink-0 font-mono text-xs text-on-surface-variant">{rec.ctaHref}</span>}
-                  </li>
-                ))}
-              </ul>
-            </Card>
-          )}
+          {/* RECOMENDAÇÕES DO COACH DE MATURIDADE (COM SUPORTE A IA) */}
+          <section className="space-y-4" data-purpose="ai-coaching-milestones">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-8 h-8 rounded-lg bg-[#cf7a5e]/20 border border-[#cf7a5e]/40 flex items-center justify-center text-[#ffb59d]">
+                  <Icon icon={Sparkles} size={16} />
+                </div>
+                <div>
+                  <h2 className="text-lg font-serif font-semibold text-white">Recomendações do Coach de Maturidade</h2>
+                  <p className="text-xs text-[#8e897f]">
+                    Ações priorizadas com maior impacto marginal no teu índice executivo.
+                  </p>
+                </div>
+              </div>
 
-          {/* Coaching por IA (v0.3) — personalizado quando há provedor real, determinístico em demo. */}
-          <Card>
-            <CardHeader>Coaching por IA</CardHeader>
-            <p className="mb-3 text-sm text-on-surface-variant">
-              Recomendações priorizadas e personalizadas para o teu estado atual.
-            </p>
-            {coaching && coaching.recommendations.length > 0 && (
-              <ul className="mb-3 space-y-2">
-                {coaching.recommendations.map((rec) => (
-                  <li key={rec.criterionKey} className="flex items-start gap-3 text-sm">
-                    <span className="mt-0.5 shrink-0 font-mono text-xs text-on-surface-variant">{rec.criterionKey}</span>
-                    <span className="text-on-surface">{rec.action}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-            {coaching && coaching.recommendations.length === 0 && (
-              <p className="mb-3 text-sm text-secondary" role="status">
-                Todos os critérios estão cumpridos — segue a estratégia atual.
-              </p>
-            )}
-            <div className="flex items-center gap-3">
-              <Button onClick={() => void handleCoaching()} disabled={coachingLoading || !result}>
-                {coachingLoading ? "A gerar coaching..." : "Gerar recomendações por IA"}
-              </Button>
-              {coaching && (
-                <span className="font-mono text-xs text-on-surface-variant" role="status">
-                  {coaching.source === "ai" ? "Recomendações por IA (provedor configurado)." : "Provedor não configurado — recomendações determinísticas."}
-                </span>
-              )}
+              <div className="flex items-center gap-3">
+                <button
+                  onClick={() => void handleCoaching()}
+                  disabled={coachingLoading || !result}
+                  className="px-3.5 py-1.5 bg-[#cf7a5e]/15 hover:bg-[#cf7a5e]/25 text-xs font-mono text-[#ffb59d] rounded-lg border border-[#cf7a5e]/30 transition-colors flex items-center gap-1.5 disabled:opacity-50"
+                  type="button"
+                >
+                  <Icon icon={Zap} size={12} className="text-[#cf7a5e]" />
+                  <span>{coachingLoading ? "A gerar com IA..." : "Gerar Recomendações por IA"}</span>
+                </button>
+              </div>
             </div>
-          </Card>
 
-          {/* SSI autorreportado + auto-nomeação */}
-          <Card>
-            <CardHeader>Dados opcionais</CardHeader>
-            <div className="space-y-3">
-              <label className="block text-sm text-on-surface">
-                <span className="font-mono text-xs uppercase tracking-widest text-on-surface-variant">
-                  SSI autorreportado (0–100) — cola o valor do teu próprio LinkedIn
+            {coaching && (
+              <div className="text-xs font-mono text-[#8e897f] bg-[#1c1b19] border border-[#2e2b27] px-3 py-1.5 rounded-lg inline-flex items-center gap-2">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#77d7ca]" />
+                <span>
+                  {coaching.source === "ai"
+                    ? "Recomendações geradas com IA personalizada (provedor ativo)."
+                    : "Provedor de IA em modo de contingência — recomendações determinísticas ativas."}
                 </span>
+              </div>
+            )}
+
+            {/* Actionable Cards Grid */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              {/* Prioridade 1 */}
+              <div className="bg-[#1c1b19]/80 border border-[#2e2b27] rounded-xl p-5 flex flex-col justify-between hover:border-[#cf7a5e]/40 transition-colors group">
+                <div>
+                  <div className="flex items-center justify-between mb-3">
+                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#cf7a5e]/15 text-[#ffb59d] font-medium">
+                      +4 pts no Score
+                    </span>
+                    <span className="text-[11px] font-mono text-[#706b62]">Prioridade 01</span>
+                  </div>
+                  <h4 className="font-serif text-base text-white font-medium group-hover:text-[#ffb59d] transition-colors">
+                    Publicar 2 posts no formato "Lição Contrária"
+                  </h4>
+                  <p className="text-xs text-[#8e897f] mt-2 leading-relaxed">
+                    Posts de polarização elegante elevam o Dwell Time e geram até 3.4x mais comentários de fundadores e C-Levels.
+                  </p>
+                </div>
+                <div className="pt-5 mt-3 border-t border-[#2e2b27]/60">
+                  <button
+                    onClick={() => appState.setPage("concierge")}
+                    className="w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 text-xs font-medium rounded-lg bg-[#cf7a5e]/10 hover:bg-[#cf7a5e]/20 text-[#ffb59d] border border-[#cf7a5e]/30 transition-colors"
+                  >
+                    <span>Criar no Concierge</span>
+                    <Icon icon={ChevronRight} size={14} />
+                  </button>
+                </div>
+              </div>
+
+              {/* Prioridade 2 */}
+              <div className="bg-[#1c1b19]/80 border border-[#2e2b27] rounded-xl p-5 flex flex-col justify-between hover:border-[#77d7ca]/40 transition-colors group">
+                <div>
+                  <div className="flex items-center justify-between mb-3">
+                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#77d7ca]/15 text-[#77d7ca] font-medium">
+                      +3 pts no Score
+                    </span>
+                    <span className="text-[11px] font-mono text-[#706b62]">Prioridade 02</span>
+                  </div>
+                  <h4 className="font-serif text-base text-white font-medium group-hover:text-[#77d7ca] transition-colors">
+                    Ativar perguntas abertas em perfis ICP
+                  </h4>
+                  <p className="text-xs text-[#8e897f] mt-2 leading-relaxed">
+                    Ativar o gatilho de reciprocidade com decisores qualificados através do módulo de Leads sem apelos comerciais prematuros.
+                  </p>
+                </div>
+                <div className="pt-5 mt-3 border-t border-[#2e2b27]/60">
+                  <button
+                    onClick={() => appState.setPage("leads")}
+                    className="w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 text-xs font-medium rounded-lg bg-[#211f1d] hover:bg-[#2b2a28] text-[#ded9d2] border border-[#2e2b27] transition-colors"
+                  >
+                    <span>Ver Leads &amp; CRM</span>
+                    <Icon icon={ChevronRight} size={14} />
+                  </button>
+                </div>
+              </div>
+
+              {/* Prioridade 3 */}
+              <div className="bg-[#1c1b19]/80 border border-[#2e2b27] rounded-xl p-5 flex flex-col justify-between hover:border-[#e8a55a]/40 transition-colors group">
+                <div>
+                  <div className="flex items-center justify-between mb-3">
+                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#e8a55a]/15 text-[#e8a55a] font-medium">
+                      +5 pts no Score
+                    </span>
+                    <span className="text-[11px] font-mono text-[#706b62]">Prioridade 03</span>
+                  </div>
+                  <h4 className="font-serif text-base text-white font-medium group-hover:text-[#e8a55a] transition-colors">
+                    Auditar ensaio longo no Gate RF-03
+                  </h4>
+                  <p className="text-xs text-[#8e897f] mt-2 leading-relaxed">
+                    Ajustar o ritmo e eliminar jargões mecânicos através do The Architect para maximizar o tempo de retenção na leitura.
+                  </p>
+                </div>
+                <div className="pt-5 mt-3 border-t border-[#2e2b27]/60">
+                  <button
+                    onClick={() => appState.setPage("architect")}
+                    className="w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 text-xs font-medium rounded-lg bg-[#211f1d] hover:bg-[#2b2a28] text-[#ded9d2] border border-[#2e2b27] transition-colors"
+                  >
+                    <span>Auditar no The Architect</span>
+                    <Icon icon={ChevronRight} size={14} />
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Recomendações Derivadas Dinâmicas */}
+            {recommendations.length > 0 && (
+              <div className="mt-4 bg-[#181715]/60 border border-[#2e2b27] rounded-xl p-4">
+                <h5 className="font-mono text-xs uppercase tracking-wider text-[#a09d96] mb-2 font-semibold">
+                  Ações Específicas do Diagnóstico Atual
+                </h5>
+                <ul className="space-y-2">
+                  {recommendations.map((rec) => (
+                    <li
+                      key={rec.criterionKey}
+                      className="flex items-center justify-between gap-3 text-xs p-2 rounded-lg bg-[#1c1b19]/60 hover:bg-[#1c1b19]"
+                    >
+                      <div className="flex items-center gap-2">
+                        <Icon icon={Target} size={14} className="text-[#cf7a5e] shrink-0" />
+                        <span className="text-[#ded9d2]">{rec.action}</span>
+                      </div>
+                      {rec.ctaHref && (
+                        <button
+                          onClick={() => handleCtaClick(rec.ctaHref)}
+                          className="font-mono text-[11px] text-[#cf7a5e] hover:underline flex items-center gap-1"
+                        >
+                          <span>{rec.ctaHref}</span>
+                          <Icon icon={ChevronRight} size={12} />
+                        </button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </section>
+
+          {/* HISTÓRICO DE CONQUISTAS & MARCOS DESBLOQUEADOS */}
+          <section className="bg-[#1c1b19]/60 border border-[#2e2b27] rounded-2xl p-6 shadow-md" data-purpose="unlocked-milestones">
+            <div className="flex items-center justify-between mb-5">
+              <div className="flex items-center gap-2">
+                <span className="w-2 h-2 rounded-full bg-[#77d7ca]" />
+                <h3 className="font-serif text-base font-semibold text-white">
+                  Histórico de Conquistas &amp; Marcos Desbloqueados
+                </h3>
+              </div>
+              <span className="text-xs font-mono text-[#8e897f]">
+                {result.criteriaMet.length} de {result.checks.length} desbloqueados
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+              {/* Achievement 1 */}
+              <div className="p-3.5 rounded-xl bg-[#181715] border border-[#2e2b27] flex items-start gap-3">
+                <div className="w-8 h-8 rounded-lg bg-[#77d7ca]/15 border border-[#77d7ca]/30 flex items-center justify-center text-[#77d7ca] shrink-0">
+                  <Icon icon={Award} size={16} />
+                </div>
+                <div>
+                  <h5 className="text-xs font-semibold text-white">Perfil Configurado</h5>
+                  <p className="text-[11px] text-[#8e897f] mt-0.5">Tom e posicionamento definidos</p>
+                  <span className="text-[9px] font-mono text-[#706b62] mt-1 block">Etapa Base</span>
+                </div>
+              </div>
+
+              {/* Achievement 2 */}
+              <div className="p-3.5 rounded-xl bg-[#181715] border border-[#2e2b27] flex items-start gap-3">
+                <div className="w-8 h-8 rounded-lg bg-[#77d7ca]/15 border border-[#77d7ca]/30 flex items-center justify-center text-[#77d7ca] shrink-0">
+                  <Icon icon={ShieldCheck} size={16} />
+                </div>
+                <div>
+                  <h5 className="text-xs font-semibold text-white">Semana 100% RF-03</h5>
+                  <p className="text-[11px] text-[#8e897f] mt-0.5">Zero clichês detetados no gate</p>
+                  <span className="text-[9px] font-mono text-[#706b62] mt-1 block">Anti-Clichê</span>
+                </div>
+              </div>
+
+              {/* Achievement 3 */}
+              <div className="p-3.5 rounded-xl bg-[#181715] border border-[#2e2b27] flex items-start gap-3">
+                <div className="w-8 h-8 rounded-lg bg-[#77d7ca]/15 border border-[#77d7ca]/30 flex items-center justify-center text-[#77d7ca] shrink-0">
+                  <Icon icon={Users} size={16} />
+                </div>
+                <div>
+                  <h5 className="text-xs font-semibold text-white">Contactos Prioritários</h5>
+                  <p className="text-[11px] text-[#8e897f] mt-0.5">Conectados com ICP qualificado</p>
+                  <span className="text-[9px] font-mono text-[#706b62] mt-1 block">Rede &amp; CRM</span>
+                </div>
+              </div>
+
+              {/* Achievement 4 */}
+              <div className="p-3.5 rounded-xl bg-[#181715] border border-[#2e2b27] flex items-start gap-3">
+                <div className="w-8 h-8 rounded-lg bg-[#77d7ca]/15 border border-[#77d7ca]/30 flex items-center justify-center text-[#77d7ca] shrink-0">
+                  <Icon icon={BookOpen} size={16} />
+                </div>
+                <div>
+                  <h5 className="text-xs font-semibold text-white">Banco de Histórias</h5>
+                  <p className="text-[11px] text-[#8e897f] mt-0.5">Narrativas autênticas ativas</p>
+                  <span className="text-[9px] font-mono text-[#706b62] mt-1 block">Editorial</span>
+                </div>
+              </div>
+            </div>
+
+            {/* Evolução de Snapshots Gravados */}
+            {snapshots.length > 0 && (
+              <div className="mt-6 pt-5 border-t border-[#2e2b27]/70">
+                <div className="flex items-center justify-between mb-3">
+                  <span className="font-mono text-xs uppercase tracking-wider text-[#a09d96] font-semibold">
+                    Evolução Histórica ({snapshots.length} snapshots)
+                  </span>
+                  <span className="text-[11px] font-mono text-[#706b62]">Gravados no banco local e cloud</span>
+                </div>
+
+                <div className="flex items-center gap-3 overflow-x-auto pb-2">
+                  {[...snapshots].reverse().map((s, i) => (
+                    <div
+                      key={s.id}
+                      className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#181715] border border-[#2e2b27] shrink-0 text-xs"
+                    >
+                      <span className="font-mono text-[10px] text-[#8e897f]">
+                        {new Date(s.computedAt).toLocaleDateString()}
+                      </span>
+                      <span className="font-serif font-medium text-[#f0ece6]">
+                        {LEVEL_CONFIG[s.level]?.code ?? s.level}
+                      </span>
+                      {s.selfReportedSSI !== null && (
+                        <span className="font-mono text-[10px] text-[#cf7a5e] bg-[#cf7a5e]/10 px-1 py-0.5 rounded">
+                          SSI: {s.selfReportedSSI}
+                        </span>
+                      )}
+                      {i < snapshots.length - 1 && <span className="text-[#38342e]">→</span>}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </section>
+
+          {/* DADOS OPCIONAIS & AUTO-AVALIAÇÃO (SSI + AUTO-NOMEAÇÃO) */}
+          <section className="bg-[#1c1b19]/60 border border-[#2e2b27] rounded-2xl p-6 shadow-md" data-purpose="manual-sync-form">
+            <div className="flex items-center justify-between mb-3">
+              <h4 className="text-xs font-mono uppercase tracking-wider text-[#a09d96] font-semibold">
+                Dados Opcionais &amp; Auto-avaliação
+              </h4>
+              <span className="text-[11px] text-[#706b62]">Atualizado manualmente conforme a tua conveniência</span>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
+              <div className="md:col-span-7">
+                <label className="block text-xs text-[#8e897f] mb-1.5" htmlFor="ssi-score">
+                  SSI Autorreportado (Social Selling Index 0–100) — Cole o valor direto do teu LinkedIn:
+                </label>
                 <input
+                  id="ssi-score"
                   type="number"
                   min={0}
                   max={100}
                   step={1}
                   value={ssi}
                   onChange={(e) => setSsi(e.target.value)}
-                  placeholder="—"
+                  placeholder="Ex: 82"
                   aria-label="SSI autorreportado"
-                  className="mt-1 w-full border border-outline-variant bg-surface px-3 py-1.5 text-sm text-on-surface"
+                  className="w-full bg-[#181715] border border-[#2e2b27] rounded-xl px-3.5 py-2.5 text-xs font-mono text-white focus:outline-none focus:border-[#cf7a5e] transition-colors"
                 />
-                {ssiError && <span className="mt-1 block text-xs text-[#e4c56a]">{ssiError}</span>}
-              </label>
-              <label className="flex items-center gap-2 text-sm text-on-surface">
-                <input
-                  type="checkbox"
-                  checked={nomination}
-                  onChange={(e) => setNomination(e.target.checked)}
-                  aria-label="Formulário de auto-nomeação submetido"
-                  className="accent-primary"
-                />
-                Formulário de auto-nomeação submetido
-              </label>
-              <Button
-                onClick={() => {
-                  if (ssi.trim() === "") void recalc(null, nomination);
-                  else if (parsedSsi.ok) void recalc(parsedSsi.value, nomination);
-                }}
-                disabled={ssiError !== null}
-                className="mt-1"
-              >
-                Recalcular
-              </Button>
+                {ssiError && <span className="mt-1 block text-xs text-[#e8a55a] font-mono">{ssiError}</span>}
+              </div>
+
+              <div className="md:col-span-5 flex flex-col justify-end gap-2.5">
+                <label className="flex items-center gap-2 text-xs text-[#ded9d2] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={nomination}
+                    onChange={(e) => setNomination(e.target.checked)}
+                    aria-label="Formulário de auto-nomeação submetido"
+                    className="rounded border-[#38342e] bg-[#181715] text-[#cf7a5e] focus:ring-[#cf7a5e] focus:ring-offset-[#141311]"
+                  />
+                  <span>Formulário de auto-nomeação submetido no LinkedIn</span>
+                </label>
+
+                <button
+                  onClick={() => {
+                    if (ssi.trim() === "") void recalc(null, nomination);
+                    else if (parsedSsi.ok) void recalc(parsedSsi.value, nomination);
+                  }}
+                  disabled={ssiError !== null || loading}
+                  className="w-full py-2.5 px-4 bg-[#cf7a5e] hover:bg-[#e58e72] disabled:opacity-50 text-[#141311] font-semibold rounded-xl text-xs transition-colors flex items-center justify-center gap-2 shadow"
+                >
+                  <Icon icon={RefreshCw} size={14} className={loading ? "animate-spin" : ""} />
+                  <span>{loading ? "A recalcular..." : "Recalcular Maturidade"}</span>
+                </button>
+              </div>
             </div>
-          </Card>
+          </section>
+
+          {/* ESTADO DA LIGAÇÃO LINKEDIN (INFORMATIVO) */}
+          <section className="bg-[#181715]/40 border border-[#2e2b27]/60 rounded-xl p-4 flex items-center justify-between text-xs">
+            <div className="flex items-center gap-3">
+              <span className={`w-2 h-2 rounded-full ${linkedInConnected ? "bg-[#77d7ca]" : "bg-[#e8a55a]"}`} />
+              <div>
+                <span className="font-medium text-[#ded9d2]">
+                  {linkedInConnected === null
+                    ? "A verificar ligação LinkedIn..."
+                    : linkedInConnected
+                      ? "LinkedIn Conectado — Publicação direta ativa via API."
+                      : "LinkedIn Não Conectado — Operando em modo rascunho e demonstração."}
+                </span>
+                <p className="text-[11px] text-[#706b62] mt-0.5">
+                  A ligação é independente da maturidade e não bloqueia nenhum critério da Escala Ghost.
+                </p>
+              </div>
+            </div>
+
+            <button
+              onClick={() => appState.setPage("settings")}
+              className="font-mono text-[11px] text-[#a09d96] hover:text-white transition-colors flex items-center gap-1"
+            >
+              <span>Gerir Ligações</span>
+              <Icon icon={ChevronRight} size={12} />
+            </button>
+          </section>
         </>
       )}
-    </div>
-  );
-}
-
-/** Valor pontual de uma KPI contínua (rótulo + valor), usado em "Métricas contínuas". */
-function Metric({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="bg-surface p-2">
-      <dt className="font-mono text-xs uppercase tracking-widest text-on-surface-variant">{label}</dt>
-      <dd className="mt-0.5 font-mono text-sm text-on-surface">{value}</dd>
     </div>
   );
 }

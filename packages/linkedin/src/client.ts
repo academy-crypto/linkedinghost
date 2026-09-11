@@ -83,6 +83,18 @@ export async function getMe(config: LinkedInConfig): Promise<LinkedInUser> {
 }
 
 /**
+ * Normaliza o URN do autor para o formato exigido pela API do LinkedIn (`urn:li:person:<sub>`).
+ *
+ * Elimina a armadilha de formato: se o chamador enviar apenas o sub (ex: "abc")
+ * ou já enviar prefixado (ex: "urn:li:person:abc") ou até acidentalmente duplicado
+ * (ex: "urn:li:person:urn:li:person:abc"), garante rigorosamente um único prefixo `urn:li:person:`.
+ */
+export function normalizeAuthorUrn(raw: string): string {
+  const clean = raw.trim().replace(/^(urn:li:person:)+/, "");
+  return `urn:li:person:${clean}`;
+}
+
+/**
  * Cria/publica um post no LinkedIn.
  * @throws {TokenExpiredError} se o token estiver expirado ou a API devolver 401/403.
  * @throws se `confirmed` não for true (RF-05).
@@ -96,7 +108,7 @@ export async function createPost(config: LinkedInConfig, input: CreatePostInput)
   if (isTokenExpired(config)) throw new TokenExpiredError();
 
   const payload = {
-    author: `urn:li:person:${input.authorUrn}`,
+    author: normalizeAuthorUrn(input.authorUrn),
     commentary: input.text,
     visibility: input.visibility ?? "PUBLIC",
     distribution: { feedDistribution: "MAIN_FEED", targetEntities: [], thirdPartyDistributionChannels: [] },

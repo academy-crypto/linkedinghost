@@ -5,65 +5,69 @@ export default {
   theme: {
     extend: {
       colors: {
-        // ─── Base grafite (GHOST design system — Bloco 6.3) ───────────────
-        surface: "#111417",
-        "surface-container": "#1d2024",
-        "surface-container-low": "#191c20",
-        "surface-container-lowest": "#0b0e12",
-        "surface-container-high": "#272a2e",
-        "surface-container-highest": "#323539",
-        "surface-bright": "#36393e",
-        "surface-variant": "#323539",
-        outline: "#8f9094",
-        "outline-variant": "#45474a",
-        "on-surface": "#e1e2e8",
-        "on-surface-variant": "#c6c6ca",
+        // ─── Base Obsidian Quente (Claude / Anthropic Design System) ───────
+        surface: "#181715",
+        "surface-container": "#1f1e1b",
+        "surface-container-low": "#1a1917",
+        "surface-container-lowest": "#141311",
+        "surface-container-high": "#252320",
+        "surface-container-highest": "#2d2a26",
+        "surface-bright": "#36332e",
+        "surface-variant": "#252320",
+        outline: "#6c6a64",
+        "outline-variant": "#34322e",
+        "on-surface": "#faf9f5",
+        "on-surface-variant": "#a09d96",
 
         // ─── Neutros semânticos (shadcn-like) ─────────────────────────────
-        background: "#111417", // = surface
-        foreground: "#e1e2e8", // = on-surface
-        muted: "#191c20", // = surface-container-low
-        "muted-foreground": "#c6c6ca", // = on-surface-variant
-        border: "#45474a", // = outline-variant
+        background: "#181715", // = surface dark
+        foreground: "#faf9f5", // = on-surface
+        muted: "#1f1e1b", // = surface-container
+        "muted-foreground": "#a09d96", // = on-surface-variant
+        border: "#34322e", // = outline-variant
 
-        // ─── Acentos ──────────────────────────────────────────────────────
-        primary: "#dac76a", // Aged Gold
-        "primary-foreground": "#393000",
-        secondary: "#c1cab3", // oliva
-        "secondary-foreground": "#2b3323",
-        accent: "#bdac52", // container gold
+        // ─── Acentos Claude (Anthropic Terracotta / Coral) ────────────────
+        primary: "#cc785c", // Claude Signature Warm Terracotta/Coral
+        "primary-active": "#a9583e",
+        "primary-foreground": "#ffffff",
+        secondary: "#5db8a6", // Claude accent teal
+        "secondary-foreground": "#141413",
+        accent: "#e8a55a", // Claude accent amber
 
-        // ─── Estado de erro (Material 3 — dashboard_principal_1/code.html) ───
-        error: "#ffb4ab",
+        // ─── Estados Semânticos ───────────────────────────────────────────
+        success: "#5db872",
+        warning: "#d4a017",
+        error: "#c64545",
 
-        // ─── Aliases de marca (resíduo Fase 1 — ainda usados em BillingPage/UI) ───
-        // TODO Fase 3: remover aliases brand
-        brand: "#dac76a", // alias de primary (gold)
-        "brand-accent": "#c1cab3", // alias de secondary (oliva)
+        // ─── Compatibilidade e Aliases ────────────────────────────────────
+        brand: "#cc785c",
+        "brand-accent": "#5db8a6",
       },
       fontFamily: {
-        sans: ["Hanken Grotesk", "system-ui", "sans-serif"],
-        serif: ["Libre Caslon Text", "serif"],
+        sans: ["Hanken Grotesk", "Inter", "system-ui", "sans-serif"],
+        serif: ["Libre Caslon Text", "Copernicus", "serif"],
         mono: ["JetBrains Mono", "monospace"],
       },
       borderRadius: {
-        DEFAULT: "0",
+        DEFAULT: "8px",
         none: "0",
-        sm: "0",
-        md: "0",
-        lg: "0",
-        xl: "0",
-        "2xl": "0",
-        "3xl": "0",
-        full: "0",
+        xs: "4px",
+        sm: "6px",
+        md: "8px",
+        lg: "12px",
+        xl: "16px",
+        "2xl": "20px",
+        "3xl": "24px",
+        pill: "9999px",
+        full: "9999px",
       },
       boxShadow: {
-        DEFAULT: "none",
-        sm: "none",
-        md: "none",
-        lg: "none",
-        xl: "none",
-        "2xl": "none",
+        DEFAULT: "0 1px 3px 0 rgba(0, 0, 0, 0.3), 0 1px 2px -1px rgba(0, 0, 0, 0.3)",
+        sm: "0 1px 2px 0 rgba(0, 0, 0, 0.25)",
+        md: "0 4px 6px -1px rgba(0, 0, 0, 0.35), 0 2px 4px -2px rgba(0, 0, 0, 0.35)",
+        lg: "0 10px 15px -3px rgba(0, 0, 0, 0.4), 0 4px 6px -4px rgba(0, 0, 0, 0.4)",
+        xl: "0 20px 25px -5px rgba(0, 0, 0, 0.5), 0 8px 10px -6px rgba(0, 0, 0, 0.5)",
+        glow: "0 0 20px -2px rgba(204, 120, 92, 0.35)",
       },
       maxWidth: {
         page: "72rem", // 1152px

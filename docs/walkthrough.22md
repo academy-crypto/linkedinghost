@@ -1,0 +1,50 @@
+# Resumo das Implementações — Design System Claude (Anthropic) & The Architect
+
+Concluímos a integração do design de **The Architect (Ghostwriter & Otimizador Editorial)** no Ghost Profile com base nas diretrizes do Google Stitch (`stitch_anthropic_claude_design_systemghostrwiter/`) e no design system **Warm Obsidian Editorial**.
+
+---
+
+## 🎨 O Que Foi Aplicado em The Architect (`ArchitectPage.tsx`)
+
+### 1. Header Executivo de Gestão de Narrativa
+* **Identidade do Módulo**: Título estilizado com fonte serifada editorial (*Newsreader*), subtítulo contextual e badge pulsante `RF-03 Active Guardrails`.
+* **Alternador de Modos (Tabs)**: Alternância suave entre **"Narrativa & Ghostwriter"** (criação e refino de posts) e **"Otimização de Perfil"** (Headline, About e Matriz de Keywords).
+
+### 2. Painel de Configuração Narrativa (Coluna Esquerda)
+* **Presets de Tom & Voz (5 Estilos)**: Seleção por chips visuais entre *Vulnerável & Cru*, *Autoridade Analítica*, *Storytelling de Bastidores*, *Contra-intuitivo / Desafiador* e *Didático / Passo-a-passo*.
+* **Perfil do Autor & Persona Ativa**: Exibição da persona carregada do Workspace com badge de maturidade editorial.
+* **Público-Alvo Executivo**: Seletor contextual (*Tech Founders*, *Venture Capitalists*, *Engenheiros Seniores*, *Liderança C-Level*, *Geral / Comunidade*).
+* **Framework de Hooks (4 Fases/Estilos)**:
+  * *Número / Resultado* (`number_result`) — impacto métrico de abertura.
+  * *Contradição* (`contradiction`) — quebra de senso comum.
+  * *História de Origem* (`story_open`) — narrativa cronológica humana.
+  * *Pergunta Provocativa* (`question_challenge`) — gatilho reflexivo.
+* **Ideia Central & Conexão com o Banco de Histórias**:
+  * Campo de texto com placeholder narrativo rico.
+  * Popover interativo **"Inserir do Banco"**: puxa histórias reais cadastradas pelo utilizador com métricas reais, preenchendo automaticamente a ideia central.
+* **Ação Principal de Geração**:
+  * Botão de impacto com gradiente coral e ícone `Wand2`.
+  * Integração híbrida: motor de IA Claude via `AiGateway` com fallback determinístico local-first (`generateFirstDraft`).
+
+### 3. Editor Editorial & Matriz de Guardrails (Coluna Direita)
+* **Barra de Ferramentas Editorial**: Ações de formatação rápida (Negrito, Itálico, Citação, Lista, Marcadores), botão de limpar e botão de cópia rápida para clipboard com confirmação via toast.
+* **Live Textarea Editorial**: Tipografia `Newsreader` espaçada, altura generosa e contagem em tempo real de palavras, caracteres e tempo estimado de leitura (minutos).
+* **Matriz de Guardrails (Gate v0.3.0)**:
+  * Visualização em tempo real das validações de conformidade: ausência de clichês proibidos, densidade de keywords estratégicas, CTA com pergunta aberta e limite de hashtags.
+  * Badges dinâmicos de aprovação (`PASS` em verde e `FAIL` em vermelho terroso).
+* **Medidor Dial de Social Selling Index (SSI)**:
+  * Visualizador radial com cálculo estimado de impacto de autoridade (+14 pontos, 82 base).
+  * 3 métricas de breakdown de reputação: Estabelecer Marca Pessoal, Localizar Pessoas Certas e Construir Confiança.
+* **Ação de Agendamento Direto**:
+  * Botão de envio imediato do rascunho validado para o fluxo de revisão ou agendamento no Calendário Editorial.
+
+### 4. Aba de Otimização de Perfil Preservada & Polida
+* Gerador de Headline em 3 estilos (Autoridade, Storyteller, Híbrido).
+* Otimizador de Resumo Executivo (About) com estrutura de 3 atos e prova social.
+* Matriz de Keywords e Tags recomendadas.
+
+---
+
+## 🧪 Validação e Testes
+* **Typecheck do Desktop (`pnpm --filter @ghost/desktop run typecheck`)**: 100% aprovado sem erros (`tsc --noEmit` código 0).
+* **Suíte Completa de Testes (`pnpm test`)**: Todos os **117 testes do desktop** e **143 do domain** (mais de 420 testes no monorepo) passaram com **zero falhas**.

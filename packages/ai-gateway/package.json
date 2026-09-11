@@ -7,7 +7,8 @@
   "scripts": {
     "build": "tsup",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "publish:jsr": "npx jsr publish --dry-run --allow-slow-types"
   },
   "main": "./dist/index.js",
   "module": "./dist/index.js",
@@ -26,6 +27,7 @@
     "zod": "3.24.1"
   },
   "devDependencies": {
+    "@ghost/linkedin": "workspace:*",
     "@types/node": "^22.10.0",
     "rimraf": "^6.0.1",
     "tsup": "^8.3.5",

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { generatePkcePair, buildAuthorizeUrl, validateCallbackState, exchangeCodeForToken } from "../src/oauth.js";
-import { createPost, getMe, isTokenExpired, TokenExpiredError } from "../src/client.js";
+import { createPost, getMe, isTokenExpired, normalizeAuthorUrn, TokenExpiredError } from "../src/client.js";
 
 const CLIENT_ID = "test-client-id";
 const REDIRECT_URI = "http://localhost:3080/callback";
@@ -173,5 +173,48 @@ describe("LinkedIn client", () => {
     await expect(
       createPost(expiredConfig, { text: "Post", authorUrn: "urn:li:person:abc", confirmed: true }),
     ).rejects.toThrow(TokenExpiredError);
+  });
+
+  it("createPost normaliza authorUrn sem prefixo e com prefixo sem duplicar", async () => {
+    let capturedPayload: any;
+    vi.stubGlobal("fetch", vi.fn().mockImplementation((_url, init) => {
+      capturedPayload = JSON.parse(init.body);
+      return Promise.resolve({
+        ok: true,
+        headers: { get: () => "post-123" },
+      });
+    }));
+
+    // Caso 1: Chamador passa apenas o sub sem prefixo
+    await createPost(config, { text: "Post 1", authorUrn: "user_sub_999", confirmed: true });
+    expect(capturedPayload.author).toBe("urn:li:person:user_sub_999");
+
+    // Caso 2: Chamador passa já com prefixo urn:li:person:
+    await createPost(config, { text: "Post 2", authorUrn: "urn:li:person:user_sub_999", confirmed: true });
+    expect(capturedPayload.author).toBe("urn:li:person:user_sub_999");
+
+    // Caso 3: Armadilha de formato com prefixo duplicado
+    await createPost(config, { text: "Post 3", authorUrn: "urn:li:person:urn:li:person:user_sub_999", confirmed: true });
+    expect(capturedPayload.author).toBe("urn:li:person:user_sub_999");
+  });
+});
+
+describe("normalizeAuthorUrn", () => {
+  it("adiciona prefixo a sub cru", () => {
+    expect(normalizeAuthorUrn("abc123xyz")).toBe("urn:li:person:abc123xyz");
+  });
+
+  it("mantém intacto quando já prefixado", () => {
+    expect(normalizeAuthorUrn("urn:li:person:abc123xyz")).toBe("urn:li:person:abc123xyz");
+  });
+
+  it("remove espaços em branco nos extremos", () => {
+    expect(normalizeAuthorUrn("  urn:li:person:abc123xyz  ")).toBe("urn:li:person:abc123xyz");
+    expect(normalizeAuthorUrn("  abc123xyz  ")).toBe("urn:li:person:abc123xyz");
+  });
+
+  it("evita duplicação se receber prefixo duplicado (armadilha de formato)", () => {
+    expect(normalizeAuthorUrn("urn:li:person:urn:li:person:abc123xyz")).toBe("urn:li:person:abc123xyz");
+    expect(normalizeAuthorUrn("urn:li:person:urn:li:person:urn:li:person:abc123xyz")).toBe("urn:li:person:abc123xyz");
   });
 });

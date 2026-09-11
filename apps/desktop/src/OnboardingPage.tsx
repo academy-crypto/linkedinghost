@@ -1,5 +1,21 @@
-import { useEffect, useState } from "react";
-import { AlertTriangle, ArrowRight, CheckCircle2, Loader2, Sparkles } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import {
+  AlertTriangle,
+  ArrowLeft,
+  ArrowRight,
+  Award,
+  Brain,
+  Check,
+  CheckCircle2,
+  HelpCircle,
+  Loader2,
+  PieChart,
+  ShieldCheck,
+  Sparkles,
+  Terminal,
+  TrendingUp,
+  Users,
+} from "lucide-react";
 import { useOnboardingStore } from "./stores/onboarding";
 import { useAppStore } from "./lib/appState";
 import { parseSsi } from "./lib/ssi";
@@ -9,10 +25,92 @@ import { SourceBadge } from "./components/SourceBadge";
 import Icon from "./components/Icon";
 import type { ContentItem, ContentGateResult, PersonaType, Profile, StoryCategory } from "@ghost/domain";
 
-const FIELD_CLASS =
-  "w-full border-0 border-b border-outline-variant bg-transparent pb-2 text-on-surface placeholder:text-on-surface-variant/50 focus:border-primary focus:outline-none";
-const LABEL_CLASS =
-  "mb-2 block font-mono text-xs uppercase tracking-widest text-on-surface-variant";
+// Tipos de arquétipos alinhados ao design system Warm Obsidian
+interface ArchetypeOption {
+  id: string;
+  persona: PersonaType;
+  categoryTag: string;
+  title: string;
+  description: string;
+  cadence: string;
+  icon: React.ComponentType<{ className?: string }>;
+  isRecommended?: boolean;
+}
+
+const ARCHETYPES: ArchetypeOption[] = [
+  {
+    id: "tech_founder",
+    persona: "P4",
+    categoryTag: "Visionário & Operacional",
+    title: "Tech Founder / C-Level",
+    description: "Foco em lições de escala, cultura de produto, engenharia e decisões executivas de alto risco.",
+    cadence: "3 posts/sem",
+    icon: Terminal,
+    isRecommended: true,
+  },
+  {
+    id: "growth_gtm",
+    persona: "P3",
+    categoryTag: "Estratégico",
+    title: "Growth & Go-To-Market",
+    description: "Narrativas sobre aquisição, métricas de retenção, playbooks de receita e tração B2B escalável.",
+    cadence: "Playbooks & Dados",
+    icon: TrendingUp,
+  },
+  {
+    id: "vc_investor",
+    persona: "P4",
+    categoryTag: "Mercado & Tese",
+    title: "Venture Capital & Investor",
+    description: "Análises macroeconómicas, teses de investimento, memos de due diligence e tendências de ecossistema.",
+    cadence: "Teses Long-form",
+    icon: PieChart,
+  },
+  {
+    id: "domain_expert",
+    persona: "P3",
+    categoryTag: "Autoridade Técnica",
+    title: "Domain Expert & Specialist",
+    description: "Desmistificação de problemas complexos, artigos aprofundados e takeaways táticos sem buzzwords.",
+    cadence: "Tutoriais & Análise",
+    icon: Award,
+  },
+  {
+    id: "contrarian",
+    persona: "P2",
+    categoryTag: "Desafio ao Status Quo",
+    title: "Contrarian Thinker",
+    description: "Provocação intelectual, desmontagem de dogmas corporativos e debates polarizadores de alto dwell time.",
+    cadence: "Opinião & Debate",
+    icon: Brain,
+  },
+  {
+    id: "culture_builder",
+    persona: "P2",
+    categoryTag: "Pessoas & Execução",
+    title: "Operator & Culture Builder",
+    description: "Liderança empática, hiring, frameworks de autonomia de equipas e gestão sem microgestão.",
+    cadence: "Frameworks de Gestão",
+    icon: Users,
+  },
+];
+
+const TONE_PRESETS = [
+  { label: "Neutro & Equilibrado", value: "neutro e ponderado" },
+  { label: "Afirmativo & Confiante", value: "afirmativo e confiante" },
+  { label: "Analítico & Rigoroso", value: "analítico e com dados" },
+  { label: "Narrativo & Introspectivo", value: "vulnerável e de bastidores" },
+];
+
+const STORY_CATEGORIES: { value: StoryCategory; label: string }[] = [
+  { value: "win", label: "Resultado / Vitória" },
+  { value: "learning", label: "Aprendizagem" },
+  { value: "decision", label: "Decisão Estratégica" },
+  { value: "team", label: "Equipa & Cultura" },
+  { value: "failure", label: "Erro & Lição" },
+  { value: "vision", label: "Visão de Futuro" },
+  { value: "brand", label: "Marca & Valores" },
+];
 
 export default function OnboardingPage() {
   const onboarding = useOnboardingStore();
@@ -41,20 +139,38 @@ export default function OnboardingPage() {
         ssiValue = parsed.value;
       }
       const store = appState.store;
-      const ws = await store.createWorkspace({
-        name: onboarding.name,
-        persona: onboarding.persona,
-        voice: {
-          tone: onboarding.tone,
-          audience: onboarding.goals,
-          language: "pt-PT",
-          volume: "medium",
-          preferredHook: null,
-          offLimitsTopics: [],
-        },
-        selfReportedSSI: ssiValue,
-        ownerId: appState.user?.id,
-      });      appState.setWorkspace(ws);
+      let ws = appState.workspace;
+
+      if (onboarding.isRecalibrating && ws) {
+        // Recalibração de workspace existente
+        ws = await store.updateWorkspace(ws.id, {
+          name: onboarding.name.trim() || ws.name,
+          persona: onboarding.persona,
+          voice: {
+            ...ws.voice,
+            tone: onboarding.tone.trim() || ws.voice.tone,
+            audience: onboarding.goals.trim() || ws.voice.audience,
+          },
+        });
+        appState.setWorkspace(ws);
+      } else {
+        // Novo workspace
+        ws = await store.createWorkspace({
+          name: onboarding.name || "A Minha Marca",
+          persona: onboarding.persona,
+          voice: {
+            tone: onboarding.tone || "afirmativo e confiante",
+            audience: onboarding.goals || "Líderes de tecnologia e inovação",
+            language: "pt-PT",
+            volume: "medium",
+            preferredHook: null,
+            offLimitsTopics: [],
+          },
+          selfReportedSSI: ssiValue,
+          ownerId: appState.user?.id,
+        });
+        appState.setWorkspace(ws);
+      }
 
       const rule = await store.createRedactionRule({
         workspaceId: ws.id,
@@ -81,7 +197,7 @@ export default function OnboardingPage() {
           number: story.number,
           categories: story.categories,
         },
-        keywords: kwProfile?.priorityKeywords ?? [],
+        keywords: kwProfile?.priorityKeywords ?? ["liderança", "estratégia"],
         voice: ws.voice,
         redactionRules: [rule],
       });
@@ -90,7 +206,7 @@ export default function OnboardingPage() {
       setDraft(saved);
       appState.setDraft(saved);
 
-      // Auditoria básica (perfil com dados extraídos do LinkedIn quando disponíveis)
+      // Auditoria básica de perfil
       const now = new Date().toISOString();
       const stubProfile: Profile = {
         id: crypto.randomUUID(),
@@ -109,17 +225,6 @@ export default function OnboardingPage() {
       const audit = await store.auditProfile(stubProfile);
       appState.setAudit(audit);
 
-      // Conexão LinkedIn registada se o login foi feito via LinkedIn.
-      // NOTA (PUB-01): NÃO escrever um tokenRef falso — o token real de
-      // publicação só existe após o fluxo OAuth (linkedin-oauth-callback),
-      // que grava o Vault e preenche token_ref. Um placeholder corromperia o
-      // guard CSRF/replay do callback e fingiria uma ligação autorizada.
-      if (appState.user?.provider === "linkedin") {
-        await store.upsertLinkedInConnection(ws.id, {
-          scopes: ["w_member_social", "openid", "profile", "email"],
-        });
-      }
-
       onboarding.markDone();
     } catch (e) {
       setError((e as Error).message);
@@ -128,257 +233,791 @@ export default function OnboardingPage() {
     }
   };
 
+  // Determinar passo numérico ativo (1, 2 ou 3)
+  const currentStepNumber =
+    onboarding.step === "conta" ? 1 : onboarding.step === "redacao" ? 2 : 3;
+
+  // Renderização do rascunho gerado (conclusão do onboarding)
   if (draft) {
     return (
-      <div className="mx-auto max-w-lg space-y-4">
-        <div className="flex items-center gap-3">
-          <Icon icon={CheckCircle2} size={22} className="text-primary" />
-          <h2 className="font-serif text-xl font-bold text-on-surface">
-            Primeiro rascunho gerado
-          </h2>
+      <div className="relative min-h-screen bg-background text-on-background">
+        <div className="fixed inset-0 pointer-events-none overflow-hidden z-0">
+          <div className="absolute -top-[20%] left-1/2 -translate-x-1/2 w-[900px] h-[500px] bg-primary/10 blur-[130px] rounded-full" />
         </div>
-        <p className="text-sm text-on-surface-variant" role="status" aria-live="polite">
-          Gate: {draft.gate.status.toUpperCase()} —{" "}
-          {draft.gate.failedReasons.length === 0
-            ? "passou em todos os checks"
-            : `${draft.gate.failedReasons.length} falha(s)`}
-        </p>
-        <div className="flex items-center gap-2">
-          <SourceBadge source={draft.item.source} />
-        </div>
-        <div className="border border-outline-variant bg-surface-container p-4 text-sm whitespace-pre-wrap">
-          {draft.item.body}
-        </div>
-        <GateResult gate={draft.gate} />
-        <button
-          onClick={() => useAppStore.getState().setPage("dashboard")}
-          className="flex items-center gap-2 bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
-        >
-          Ir para o dashboard
-          <Icon icon={ArrowRight} size={16} />
-        </button>
+
+        <main className="relative z-10 mx-auto max-w-3xl px-4 sm:px-6 pt-12 pb-24">
+          <div className="rounded-2xl border border-outline-variant/40 bg-surface-container-low p-8 shadow-2xl backdrop-blur-md">
+            <div className="flex items-center gap-3 border-b border-outline-variant/30 pb-6 mb-6">
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary/15 text-primary border border-primary/30">
+                <Icon icon={CheckCircle2} size={22} className="text-primary" />
+              </div>
+              <div>
+                <h2 className="font-serif text-2xl font-bold text-on-surface">
+                  Primeiro Rascunho Editorial Gerado
+                </h2>
+                <p className="text-xs text-on-surface-variant">
+                  Validado com os 11 critérios de integridade do Gate Editorial RF-03
+                </p>
+              </div>
+            </div>
+
+            <div className="mb-6 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-medium text-on-surface-variant">Status do Gate:</span>
+                <span
+                  className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-mono font-semibold ${
+                    draft.gate.status === "approved"
+                      ? "bg-secondary-container/30 text-tertiary border border-tertiary/40"
+                      : "bg-error-container/30 text-error border border-error/40"
+                  }`}
+                  role="status"
+                  aria-live="polite"
+                >
+                  {draft.gate.status.toUpperCase()}
+                </span>
+                <span className="text-xs text-on-surface-variant">
+                  ({draft.gate.failedReasons.length === 0
+                    ? "100% dos checks aprovados"
+                    : `${draft.gate.failedReasons.length} critério(s) pendente(s)`})
+                </span>
+              </div>
+              <SourceBadge source={draft.item.source} />
+            </div>
+
+            {/* Visualizador Editorial do Post */}
+            <div className="mb-6 rounded-xl border border-outline-variant/40 bg-surface-container p-6 shadow-inner">
+              <div className="mb-3 flex items-center justify-between border-b border-outline-variant/20 pb-3">
+                <span className="font-mono text-xs uppercase tracking-widest text-primary">
+                  Prévia Executiva
+                </span>
+                <span className="font-mono text-xs text-outline">LinkedIn Format</span>
+              </div>
+              <p className="font-serif text-base leading-relaxed text-on-surface whitespace-pre-wrap">
+                {draft.item.body}
+              </p>
+            </div>
+
+            <div className="mb-8">
+              <GateResult gate={draft.gate} />
+            </div>
+
+            <div className="flex justify-end pt-4 border-t border-outline-variant/30">
+              <button
+                onClick={() => useAppStore.getState().setPage("dashboard")}
+                className="inline-flex items-center gap-2 rounded-xl bg-primary-container px-6 py-3 font-sans text-sm font-semibold text-on-primary-container shadow-lg transition-all hover:bg-primary/90 active:scale-[0.98]"
+              >
+                <span>Aceder ao Dashboard Editorial</span>
+                <Icon icon={ArrowRight} size={16} />
+              </button>
+            </div>
+          </div>
+        </main>
       </div>
     );
   }
 
   return (
-    <div className="mx-auto max-w-lg space-y-6">
-      <header>
-        <h1 className="font-serif text-3xl font-bold tracking-tight text-on-surface">
-          Bem-vindo ao Ghost Profile
-        </h1>
-        <p className="mt-2 text-sm text-on-surface-variant">
-          Em três passos vais ter o teu primeiro rascunho pronto.
-        </p>
+    <div className="relative min-h-screen bg-background text-on-background flex flex-col antialiased">
+      {/* Background Warm Subtle Radial Ambient */}
+      <div className="fixed inset-0 pointer-events-none overflow-hidden z-0">
+        <div className="absolute -top-[20%] left-1/2 -translate-x-1/2 w-[900px] h-[500px] bg-primary/10 blur-[130px] rounded-full" />
+      </div>
+
+      {/* Top Navigation Bar */}
+      <header className="sticky top-0 z-30 w-full border-b border-outline-variant/30 bg-surface-container-low/95 backdrop-blur-md">
+        <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-4">
+          <div className="flex items-center gap-4">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-outline-variant bg-surface-container font-serif text-base font-bold text-primary">
+                G
+              </div>
+              <span className="font-serif text-xl font-bold tracking-tight text-primary">
+                Ghost Profile
+              </span>
+            </div>
+            <div className="hidden sm:block h-4 w-px bg-outline-variant/40" />
+            <span className="hidden sm:inline-flex items-center px-2.5 py-0.5 rounded-full bg-surface-container border border-outline-variant/50 font-mono text-[11px] text-outline uppercase tracking-wider">
+              {onboarding.isRecalibrating ? "Recalibração" : `Passo ${currentStepNumber} de 3`}
+            </span>
+          </div>
+
+          <nav className="hidden md:flex items-center gap-8">
+            <button
+              onClick={() => useOnboardingStore.setState({ step: "conta" })}
+              className={`flex items-center gap-1.5 text-xs font-medium transition-colors ${
+                currentStepNumber === 1
+                  ? "border-b-2 border-primary pb-1 text-primary"
+                  : currentStepNumber > 1
+                    ? "text-tertiary hover:text-on-surface"
+                    : "text-on-surface-variant hover:text-on-surface"
+              }`}
+            >
+              {currentStepNumber > 1 ? (
+                <Check className="h-3.5 w-3.5 text-tertiary" />
+              ) : (
+                <span className="h-1.5 w-1.5 rounded-full bg-primary animate-pulse" />
+              )}
+              <span>1. Conta & Persona</span>
+            </button>
+
+            <button
+              onClick={() => {
+                if (onboarding.name.trim() && onboarding.goals.trim()) {
+                  useOnboardingStore.setState({ step: "redacao" });
+                }
+              }}
+              className={`flex items-center gap-1.5 text-xs font-medium transition-colors ${
+                currentStepNumber === 2
+                  ? "border-b-2 border-primary pb-1 text-primary"
+                  : currentStepNumber > 2
+                    ? "text-tertiary hover:text-on-surface"
+                    : "text-on-surface-variant hover:text-on-surface"
+              }`}
+            >
+              {currentStepNumber > 2 ? (
+                <Check className="h-3.5 w-3.5 text-tertiary" />
+              ) : currentStepNumber === 2 ? (
+                <span className="h-1.5 w-1.5 rounded-full bg-primary animate-pulse" />
+              ) : (
+                <span className="h-1.5 w-1.5 rounded-full bg-outline-variant" />
+              )}
+              <span>2. Proteção & Redação</span>
+            </button>
+
+            <button
+              onClick={() => {
+                if (onboarding.name.trim() && onboarding.goals.trim() && onboarding.redactionForbidden.trim()) {
+                  useOnboardingStore.setState({ step: "historia" });
+                }
+              }}
+              className={`flex items-center gap-1.5 text-xs font-medium transition-colors ${
+                currentStepNumber === 3
+                  ? "border-b-2 border-primary pb-1 text-primary"
+                  : "text-on-surface-variant hover:text-on-surface"
+              }`}
+            >
+              {currentStepNumber === 3 ? (
+                <span className="h-1.5 w-1.5 rounded-full bg-primary animate-pulse" />
+              ) : (
+                <span className="h-1.5 w-1.5 rounded-full bg-outline-variant" />
+              )}
+              <span>3. História & Rascunho</span>
+            </button>
+          </nav>
+
+          <div className="flex items-center gap-3">
+            {onboarding.isRecalibrating ? (
+              <button
+                type="button"
+                onClick={() => useAppStore.getState().setPage("dashboard")}
+                className="rounded-xl border border-outline-variant/40 px-3.5 py-1.5 text-xs font-medium text-on-surface-variant transition-colors hover:bg-surface-container hover:text-on-surface"
+              >
+                Voltar ao Dashboard
+              </button>
+            ) : (
+              <span className="text-xs text-outline font-mono hidden sm:inline">
+                Local-First & Offline
+              </span>
+            )}
+          </div>
+        </div>
       </header>
 
-      {error && (
-        <div
-          role="alert"
-          className="flex items-start gap-2 border-l-[3px] border-error bg-surface-container-high px-3 py-3 text-sm text-on-surface-variant"
-        >
-          <Icon icon={AlertTriangle} size={16} className="mt-0.5 shrink-0 text-error" />
-          <span>{error}</span>
-        </div>
-      )}
+      {/* Main Content Area */}
+      <main className="relative z-10 flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 pt-8 pb-24">
+        {/* Stepper Horizontal Node Bar */}
+        <div className="mx-auto mb-8 w-full max-w-2xl">
+          <div className="relative flex items-center justify-between">
+            {/* Connecting Base Line */}
+            <div className="absolute left-0 top-1/2 -translate-y-1/2 w-full h-[1px] bg-outline-variant/40 -z-0" />
+            {/* Progress Fill Line */}
+            <div
+              className="absolute left-0 top-1/2 -translate-y-1/2 h-[2px] bg-primary -z-0 transition-all duration-300"
+              style={{
+                width: currentStepNumber === 1 ? "0%" : currentStepNumber === 2 ? "50%" : "100%",
+              }}
+            />
 
-      {/* Passo 1: Conta */}
-      {onboarding.step === "conta" && (
-        <StepForm
-          title="1. Define a tua conta"
-          onSubmit={() => {
-            if (onboarding.name.trim() && onboarding.goals.trim()) {
-              onboarding.setAccount(onboarding.name, onboarding.persona, onboarding.goals, onboarding.tone);
-            }
-          }}
-          disabled={!onboarding.name.trim() || !onboarding.goals.trim()}
-          disabledHint={
-            !onboarding.name.trim() || !onboarding.goals.trim()
-              ? "Preenche o nome da conta e os objetivos (público-alvo) para continuares."
-              : undefined
-          }
-        >
-          {appState.user?.provider === "linkedin" && (
-            <div className="mb-4 flex items-center gap-3 border border-outline-variant bg-surface-container p-3 text-xs text-on-surface">
-              {appState.user.avatarUrl ? (
-                <img
-                  src={appState.user.avatarUrl}
-                  alt={appState.user.name || "LinkedIn"}
-                  className="h-9 w-9 object-cover border border-outline-variant"
+            {/* Step 1 Node */}
+            <div className="relative z-10 flex flex-col items-center bg-background px-3">
+              <div
+                className={`flex h-8 w-8 items-center justify-center rounded-full transition-all ${
+                  currentStepNumber > 1
+                    ? "bg-primary/20 border border-primary text-primary"
+                    : currentStepNumber === 1
+                      ? "bg-primary-container text-on-primary-container shadow-[0_0_16px_rgba(207,122,94,0.35)] ring-2 ring-primary/40 font-bold"
+                      : "bg-surface-container border border-outline-variant text-outline"
+                }`}
+              >
+                {currentStepNumber > 1 ? <Check className="h-4 w-4" /> : <span className="text-xs">1</span>}
+              </div>
+              <span
+                className={`mt-1.5 font-mono text-[11px] ${
+                  currentStepNumber === 1 ? "text-primary font-medium" : "text-outline"
+                }`}
+              >
+                1. Conta
+              </span>
+            </div>
+
+            {/* Step 2 Node */}
+            <div className="relative z-10 flex flex-col items-center bg-background px-3">
+              <div
+                className={`flex h-8 w-8 items-center justify-center rounded-full transition-all ${
+                  currentStepNumber > 2
+                    ? "bg-primary/20 border border-primary text-primary"
+                    : currentStepNumber === 2
+                      ? "bg-primary-container text-on-primary-container shadow-[0_0_16px_rgba(207,122,94,0.35)] ring-2 ring-primary/40 font-bold"
+                      : "bg-surface-container border border-outline-variant text-outline"
+                }`}
+              >
+                {currentStepNumber > 2 ? <Check className="h-4 w-4" /> : <span className="text-xs">2</span>}
+              </div>
+              <span
+                className={`mt-1.5 font-mono text-[11px] ${
+                  currentStepNumber === 2 ? "text-primary font-medium" : "text-outline"
+                }`}
+              >
+                2. Proteção
+              </span>
+            </div>
+
+            {/* Step 3 Node */}
+            <div className="relative z-10 flex flex-col items-center bg-background px-3">
+              <div
+                className={`flex h-8 w-8 items-center justify-center rounded-full transition-all ${
+                  currentStepNumber === 3
+                    ? "bg-primary-container text-on-primary-container shadow-[0_0_16px_rgba(207,122,94,0.35)] ring-2 ring-primary/40 font-bold"
+                    : "bg-surface-container border border-outline-variant text-outline"
+                }`}
+              >
+                <span className="text-xs">3</span>
+              </div>
+              <span
+                className={`mt-1.5 font-mono text-[11px] ${
+                  currentStepNumber === 3 ? "text-primary font-medium" : "text-outline"
+                }`}
+              >
+                3. História
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Global Error Banner if any */}
+        {error && (
+          <div
+            role="alert"
+            className="mb-6 flex items-start gap-3 rounded-xl border border-error/30 bg-surface-container p-4 text-sm text-error shadow-md"
+          >
+            <Icon icon={AlertTriangle} size={18} className="mt-0.5 shrink-0 text-error" />
+            <span>{error}</span>
+          </div>
+        )}
+
+        {/* Main Editorial Card Container */}
+        <section className="relative overflow-hidden rounded-2xl border border-outline-variant/40 bg-surface-container-low p-6 sm:p-10 shadow-2xl backdrop-blur-md">
+          <div className="pointer-events-none absolute right-0 top-0 h-96 w-96 rounded-full bg-primary/5 blur-3xl" />
+
+          {/* ========================================================================= */}
+          {/* PASSO 1: CONTA, ARQUÉTIPOS E VOZ EXECUTIVA                                */}
+          {/* ========================================================================= */}
+          {onboarding.step === "conta" && (
+            <div className="space-y-8">
+              {/* Header com Perfil Conectado */}
+              <div className="flex flex-col md:flex-row md:items-start justify-between gap-6 border-b border-outline-variant/30 pb-8">
+                <div className="max-w-xl">
+                  <h1 className="font-serif text-3xl font-bold tracking-tight text-on-surface sm:text-4xl">
+                    {onboarding.isRecalibrating ? "Recalibra a tua Persona" : "Define a tua Voz Executiva"}
+                  </h1>
+                  <p className="mt-2 text-sm text-on-surface-variant">
+                    Escolhe o arquétipo e os pilares de pensamento que irão ancorar a tua autoridade e audiência no LinkedIn.
+                  </p>
+                </div>
+
+                {/* Pill do Perfil Conectado (LinkedIn ou Local) */}
+                <div className="flex items-center gap-3 self-start rounded-xl border border-outline-variant/40 bg-surface-container px-4 py-2.5">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-outline-variant/50 bg-surface-container-high">
+                    {appState.user?.avatarUrl ? (
+                      <img
+                        src={appState.user.avatarUrl}
+                        alt={appState.user.name || "LinkedIn"}
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      <div className="flex h-full w-full items-center justify-center bg-primary/20 font-bold text-primary">
+                        in
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex flex-col text-left">
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-sans text-xs font-semibold text-on-surface">
+                        {appState.user?.name || onboarding.name || "Utilizador Executivo"}
+                      </span>
+                      <span className="flex h-3.5 w-3.5 items-center justify-center rounded-sm bg-[#0077b5] text-[9px] font-bold text-white">
+                        in
+                      </span>
+                    </div>
+                    <span className="font-mono text-[11px] text-outline">
+                      {appState.user?.email || "Workspace Local-First"}
+                    </span>
+                  </div>
+                  <span title="Perfil Sincronizado">
+                    <CheckCircle2 className="ml-1 h-4 w-4 text-tertiary" />
+                  </span>
+                </div>
+              </div>
+
+              {/* Informações Básicas de Identidade */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div>
+                  <label className="mb-2 block font-mono text-xs uppercase tracking-widest text-on-surface-variant">
+                    Nome da Conta / Marca Pessoal
+                  </label>
+                  <input
+                    type="text"
+                    value={onboarding.name}
+                    onChange={(e) => useOnboardingStore.setState({ name: e.target.value })}
+                    placeholder="Ex: A minha marca pessoal ou Luciano Amós"
+                    className="w-full rounded-xl border border-outline-variant/50 bg-surface-container px-4 py-2.5 text-sm text-on-surface placeholder:text-on-surface-variant/40 focus:border-primary focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-2 block font-mono text-xs uppercase tracking-widest text-on-surface-variant">
+                    SSI Autorreportado (0–100, Opcional)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={onboarding.ssi}
+                    onChange={(e) => useOnboardingStore.setState({ ssi: e.target.value })}
+                    placeholder="Ex: 82 — consulta no teu LinkedIn Social Selling Index"
+                    aria-label="SSI autorreportado (0 a 100)"
+                    className="w-full rounded-xl border border-outline-variant/50 bg-surface-container px-4 py-2.5 text-sm text-on-surface placeholder:text-on-surface-variant/40 focus:border-primary focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              {/* Grid Bento de 6 Arquétipos Editoriais */}
+              <div className="pt-4">
+                <div className="mb-4 flex items-center justify-between">
+                  <div>
+                    <span className="font-mono text-[11px] uppercase tracking-wider text-outline">
+                      Arquétipo Central
+                    </span>
+                    <h2 className="font-serif text-lg font-semibold text-on-surface">
+                      Qual é a tua lente editorial primária?
+                    </h2>
+                  </div>
+                  <span className="hidden font-mono text-[11px] text-primary sm:block">
+                    Persona: {onboarding.persona} Ativa
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {ARCHETYPES.map((arch) => {
+                    const isSelected = onboarding.persona === arch.persona;
+                    const ArchIcon = arch.icon;
+                    return (
+                      <div
+                        key={arch.id}
+                        onClick={() => useOnboardingStore.setState({ persona: arch.persona })}
+                        className={`group relative flex cursor-pointer flex-col justify-between rounded-xl p-5 transition-all duration-200 ${
+                          isSelected
+                            ? "border-2 border-primary bg-surface-container shadow-[0_0_20px_rgba(204,120,92,0.18)]"
+                            : "border border-outline-variant/40 bg-surface-container hover:border-primary/40 hover:bg-surface-container-high"
+                        }`}
+                      >
+                        <div>
+                          <div className="mb-3 flex items-start justify-between">
+                            <div
+                              className={`flex h-10 w-10 items-center justify-center rounded-lg border ${
+                                isSelected
+                                  ? "border-primary/30 bg-primary/10 text-primary"
+                                  : "border-outline-variant/40 bg-surface-container-highest text-on-surface-variant group-hover:text-primary"
+                              }`}
+                            >
+                              <ArchIcon className="h-5 w-5" />
+                            </div>
+                            {isSelected ? (
+                              <div className="flex h-5 w-5 items-center justify-center rounded-full bg-primary text-on-primary shadow-sm">
+                                <Check className="h-3 w-3 font-bold" />
+                              </div>
+                            ) : (
+                              <div className="h-5 w-5 rounded-full border border-outline-variant/60" />
+                            )}
+                          </div>
+
+                          <div className="mb-1">
+                            <span
+                              className={`font-mono text-[10px] uppercase tracking-wider ${
+                                isSelected ? "text-primary" : "text-outline"
+                              }`}
+                            >
+                              {arch.categoryTag}
+                            </span>
+                            <h3 className="mt-0.5 font-sans text-sm font-semibold text-on-surface">
+                              {arch.title}
+                            </h3>
+                          </div>
+
+                          <p className="font-sans text-xs leading-relaxed text-on-surface-variant">
+                            {arch.description}
+                          </p>
+                        </div>
+
+                        <div className="mt-4 flex items-center justify-between border-t border-outline-variant/30 pt-3">
+                          <span className="font-mono text-[10px] text-outline">{arch.cadence}</span>
+                          {arch.isRecommended && (
+                            <span className="font-mono text-[10px] text-primary">Recomendado</span>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Intensidade & Presets de Tom de Voz */}
+              <div className="border-t border-outline-variant/30 pt-6">
+                <div className="mb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                  <div>
+                    <span className="font-mono text-[11px] uppercase tracking-wider text-outline">
+                      Intensidade & Frequência do Tom
+                    </span>
+                    <p className="text-xs text-on-surface-variant">
+                      Como a IA deve modular a assertividade e o calor literário dos teus rascunhos?
+                    </p>
+                  </div>
+                  <span className="font-mono text-[11px] text-primary">
+                    Tom: {onboarding.tone || "afirmativo e confiante"}
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap gap-2.5">
+                  {TONE_PRESETS.map((t) => {
+                    const isSelected = onboarding.tone === t.value;
+                    return (
+                      <button
+                        key={t.value}
+                        type="button"
+                        onClick={() => useOnboardingStore.setState({ tone: t.value })}
+                        className={`flex items-center gap-2 rounded-xl px-4 py-2 font-sans text-xs font-medium transition-all ${
+                          isSelected
+                            ? "border border-primary bg-primary/15 text-primary shadow-[0_0_12px_rgba(207,122,94,0.15)]"
+                            : "border border-outline-variant/40 bg-surface-container text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface"
+                        }`}
+                      >
+                        <span
+                          className={`h-2 w-2 rounded-full ${
+                            isSelected ? "bg-primary" : "bg-outline"
+                          }`}
+                        />
+                        <span>{t.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Objetivos & Público-Alvo */}
+              <div className="border-t border-outline-variant/30 pt-6">
+                <label className="mb-2 block font-mono text-xs uppercase tracking-widest text-on-surface-variant">
+                  Público-Alvo & Objetivos Editoriais
+                </label>
+                <textarea
+                  rows={2}
+                  value={onboarding.goals}
+                  onChange={(e) => useOnboardingStore.setState({ goals: e.target.value })}
+                  placeholder="Ex: Gestores de equipa técnica, Founders de startups B2B e Investidores seed..."
+                  className="w-full rounded-xl border border-outline-variant/50 bg-surface-container px-4 py-2.5 text-sm text-on-surface placeholder:text-on-surface-variant/40 focus:border-primary focus:outline-none"
                 />
-              ) : (
-                <div className="flex h-9 w-9 items-center justify-center bg-primary text-primary-foreground font-bold text-xs">
-                  in
-                </div>
-              )}
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-1.5 font-medium text-on-surface">
-                  <span>Perfil LinkedIn Conectado</span>
-                </div>
-                <p className="truncate text-on-surface font-semibold">{appState.user.name ?? "Utilizador LinkedIn"}</p>
-                <p className="truncate text-[11px] text-on-surface-variant">{appState.user.email}</p>
+              </div>
+
+              {/* Rodapé de Ação do Passo 1 */}
+              <div className="flex flex-col sm:flex-row items-center justify-between gap-4 border-t border-outline-variant/30 pt-6">
+                <p className="font-mono text-[11px] text-outline/70 text-center sm:text-left">
+                  Podes recalibrar a tua persona e tom de voz a qualquer momento nas definições do workspace.
+                </p>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (onboarding.name.trim() && onboarding.goals.trim()) {
+                      onboarding.setAccount(
+                        onboarding.name,
+                        onboarding.persona,
+                        onboarding.goals,
+                        onboarding.tone,
+                      );
+                    }
+                  }}
+                  disabled={!onboarding.name.trim() || !onboarding.goals.trim()}
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl bg-primary-container px-6 py-3 font-sans text-sm font-semibold text-on-primary-container shadow-lg transition-all duration-150 hover:bg-primary/90 active:scale-[0.98] disabled:opacity-50"
+                >
+                  <span>Continuar para Proteção (Passo 2)</span>
+                  <ArrowRight className="h-4 w-4" />
+                </button>
               </div>
             </div>
           )}
 
-          <label className={LABEL_CLASS}>Nome da conta</label>
-          <input className={FIELD_CLASS} value={onboarding.name} onChange={(e) => useOnboardingStore.setState({ name: e.target.value })} placeholder="Ex: A minha marca" />
+          {/* ========================================================================= */}
+          {/* PASSO 2: PROTEÇÃO DE DADOS & ANONIMIZAÇÃO                                 */}
+          {/* ========================================================================= */}
+          {onboarding.step === "redacao" && (
+            <div className="space-y-8">
+              <div className="border-b border-outline-variant/30 pb-6">
+                <h1 className="font-serif text-3xl font-bold tracking-tight text-on-surface sm:text-4xl">
+                  Regras de Proteção & Anonimização
+                </h1>
+                <p className="mt-2 text-sm text-on-surface-variant">
+                  Garante que nomes de clientes sigilosos, segredos industriais ou termos confidenciais são substituídos antes de qualquer post ir a público.
+                </p>
+              </div>
 
-          <label className={LABEL_CLASS}>Persona</label>
-          <select className={FIELD_CLASS} value={onboarding.persona} onChange={(e) => useOnboardingStore.setState({ persona: e.target.value as PersonaType })}>
-            <option value="P1">P1 — Início de carreira</option>
-            <option value="P2">P2 — Gestor de nível médio</option>
-            <option value="P3">P3 — Diretor / especialista</option>
-            <option value="P4">P4 — C-level / fundador</option>
-            <option value="P5">P5 — Porta-voz institucional</option>
-          </select>
+              {/* Callout Visual de Segurança */}
+              <div className="flex items-start gap-3.5 rounded-xl border border-outline-variant/40 bg-surface-container p-5">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 border border-primary/30 text-primary">
+                  <ShieldCheck className="h-5 w-5" />
+                </div>
+                <div className="text-left">
+                  <span className="font-sans text-sm font-semibold text-on-surface">
+                    Blindagem Ativa contra Vazamento de NDA
+                  </span>
+                  <p className="mt-1 font-sans text-xs leading-relaxed text-on-surface-variant">
+                    O Ghost Profile aplica filtragem determinística de termos sensíveis localmente no seu computador. Os termos proibidos são higienizados antes do processamento pela IA.
+                  </p>
+                </div>
+              </div>
 
-          <label className={LABEL_CLASS}>Objetivos (público-alvo)</label>
-          <textarea className={FIELD_CLASS} value={onboarding.goals} onChange={(e) => useOnboardingStore.setState({ goals: e.target.value })} rows={2} placeholder="Ex: Gestores de equipa em scale-ups" />
+              {/* Campos da Regra de Redação */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div>
+                  <div className="mb-2 flex items-center justify-between">
+                    <label className="font-mono text-xs uppercase tracking-widest text-on-surface-variant">
+                      Termo Proibido / Confidencial
+                    </label>
+                    <span className="font-mono text-[10px] text-error">Obrigatório</span>
+                  </div>
+                  <input
+                    type="text"
+                    value={onboarding.redactionForbidden}
+                    onChange={(e) => useOnboardingStore.setState({ redactionForbidden: e.target.value })}
+                    placeholder="Ex: Nome da Empresa Secreta ou Cliente X"
+                    className="w-full rounded-xl border border-outline-variant/50 bg-surface-container px-4 py-2.5 text-sm text-on-surface placeholder:text-on-surface-variant/40 focus:border-primary focus:outline-none"
+                  />
+                  <p className="mt-1.5 font-mono text-[11px] text-outline">
+                    Qualquer menção a este termo será censurada automaticamente.
+                  </p>
+                </div>
 
-          <label className={LABEL_CLASS}>SSI autorreportado (0–100, opcional)</label>
-          <input
-            type="number"
-            min={0}
-            max={100}
-            className={FIELD_CLASS}
-            value={onboarding.ssi}
-            onChange={(e) => useOnboardingStore.setState({ ssi: e.target.value })}
-            placeholder="Ex: 45 — cola o valor do teu próprio LinkedIn"
-            aria-label="SSI autorreportado (0 a 100)"
-          />
+                <div>
+                  <div className="mb-2 flex items-center justify-between">
+                    <label className="font-mono text-xs uppercase tracking-widest text-on-surface-variant">
+                      Termo Substituto Amigável
+                    </label>
+                    <span className="font-mono text-[10px] text-outline">Opcional</span>
+                  </div>
+                  <input
+                    type="text"
+                    value={onboarding.redactionSubstitute}
+                    onChange={(e) => useOnboardingStore.setState({ redactionSubstitute: e.target.value })}
+                    placeholder="Ex: uma scale-up europeia de fintech"
+                    className="w-full rounded-xl border border-outline-variant/50 bg-surface-container px-4 py-2.5 text-sm text-on-surface placeholder:text-on-surface-variant/40 focus:border-primary focus:outline-none"
+                  />
+                  <p className="mt-1.5 font-mono text-[11px] text-outline">
+                    Texto que será exibido no lugar do termo proibido.
+                  </p>
+                </div>
+              </div>
 
-          <label className={LABEL_CLASS}>Tom de voz</label>
-          <input className={FIELD_CLASS} value={onboarding.tone} onChange={(e) => useOnboardingStore.setState({ tone: e.target.value })} placeholder="Ex: prático e direto" />
-        </StepForm>
-      )}
+              {/* Rodapé de Ação do Passo 2 */}
+              <div className="flex flex-col sm:flex-row items-center justify-between gap-4 border-t border-outline-variant/30 pt-6">
+                <button
+                  type="button"
+                  onClick={() => useOnboardingStore.setState({ step: "conta" })}
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl border border-outline-variant/40 px-5 py-2.5 font-sans text-xs font-medium text-on-surface-variant transition-colors hover:bg-surface-container hover:text-on-surface"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                  <span>Voltar para Passo 1</span>
+                </button>
 
-      {/* Passo 2: Redação */}
-      {onboarding.step === "redacao" && (
-        <StepForm
-          title="2. Regra de redação (dados sensíveis)"
-          onSubmit={() => {
-            if (onboarding.redactionForbidden.trim()) {
-              onboarding.setRedaction(onboarding.redactionForbidden, onboarding.redactionSubstitute);
-            }
-          }}
-          disabled={!onboarding.redactionForbidden.trim()}
-          disabledHint={!onboarding.redactionForbidden.trim() ? "Indica o termo proibido para continuares (o substituto é opcional)." : undefined}
-        >
-          <label className={LABEL_CLASS}>Termo proibido</label>
-          <input className={FIELD_CLASS} value={onboarding.redactionForbidden} onChange={(e) => useOnboardingStore.setState({ redactionForbidden: e.target.value })} placeholder="Ex: nome do cliente X" />
-
-          <label className={LABEL_CLASS}>Substituto</label>
-          <input className={FIELD_CLASS} value={onboarding.redactionSubstitute} onChange={(e) => useOnboardingStore.setState({ redactionSubstitute: e.target.value })} placeholder="Ex: um cliente do setor" />
-        </StepForm>
-      )}
-
-      {/* Passo 3: História */}
-      {onboarding.step === "historia" && (
-        <StepForm
-          title="3. Conta uma história"
-          onSubmit={() => {
-            if (onboarding.storyTitle.trim() && onboarding.storyContext.trim() && onboarding.storyFact.trim()) {
-              // Não avança de step automaticamente — o botão "Gerar" aparece.
-            }
-          }}
-          disabled={false}
-          showGenerate
-        >
-          <label className={LABEL_CLASS}>Título (o tema)</label>
-          <input className={FIELD_CLASS} value={onboarding.storyTitle} onChange={(e) => onboarding.setStory({ storyTitle: e.target.value })} placeholder="Ex: Como reduzimos o onboarding" />
-
-          <label className={LABEL_CLASS}>Contexto (situação)</label>
-          <textarea className={FIELD_CLASS} value={onboarding.storyContext} onChange={(e) => onboarding.setStory({ storyContext: e.target.value })} rows={2} placeholder="O que estava a acontecer antes?" />
-
-          <label className={LABEL_CLASS}>Facto (o que aconteceu)</label>
-          <textarea className={FIELD_CLASS} value={onboarding.storyFact} onChange={(e) => onboarding.setStory({ storyFact: e.target.value })} rows={2} placeholder="Qual foi o resultado ou ação?" />
-
-          <label className={LABEL_CLASS}>Número (opcional, ex: +32%)</label>
-          <input className={FIELD_CLASS} value={onboarding.storyNumber} onChange={(e) => onboarding.setStory({ storyNumber: e.target.value })} placeholder="Ex: +40% de retenção" />
-
-          <label className={LABEL_CLASS}>Categoria</label>
-          <select className={FIELD_CLASS} value={onboarding.storyCategory} onChange={(e) => onboarding.setStory({ storyCategory: e.target.value as StoryCategory })}>
-            <option value="learning">Aprendizagem</option>
-            <option value="win">Resultado / Win</option>
-            <option value="decision">Decisão</option>
-            <option value="team">Equipa</option>
-            <option value="failure">Erro / Lição</option>
-            <option value="vision">Visão</option>
-            <option value="brand">Marca</option>
-          </select>
-        </StepForm>
-      )}
-
-      {/* Botão de gerar (aparece no passo 3 quando canGenerate) */}
-      {onboarding.step === "historia" && (
-        <>
-          {!onboarding.canGenerate && (
-            <p className="flex items-center gap-2 text-xs text-[#e4c56a]" role="status">
-              Preenche o título, o contexto e o facto da história para gerares o rascunho.
-            </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (onboarding.redactionForbidden.trim()) {
+                      onboarding.setRedaction(
+                        onboarding.redactionForbidden,
+                        onboarding.redactionSubstitute,
+                      );
+                    }
+                  }}
+                  disabled={!onboarding.redactionForbidden.trim()}
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl bg-primary-container px-6 py-3 font-sans text-sm font-semibold text-on-primary-container shadow-lg transition-all duration-150 hover:bg-primary/90 active:scale-[0.98] disabled:opacity-50"
+                >
+                  <span>Continuar para História (Passo 3)</span>
+                  <ArrowRight className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
           )}
-          {onboarding.canGenerate && (
-            <button
-              onClick={handleGenerate}
-              disabled={generating}
-              className="flex w-full items-center justify-center gap-2 bg-primary px-4 py-3 font-mono text-xs uppercase tracking-widest text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50"
-            >
-              {generating ? (
-                <>
-                  <Icon icon={Loader2} size={16} className="animate-spin" />
-                  <span>A gerar...</span>
-                </>
-              ) : (
-                <>
-                  <span>Gerar primeiro rascunho</span>
-                  <Icon icon={Sparkles} size={16} />
-                </>
-              )}
-            </button>
-          )}
-        </>
-      )}
-    </div>
-  );
-}
 
-function StepForm({
-  title,
-  children,
-  onSubmit,
-  disabled,
-  showGenerate,
-  disabledHint,
-}: {
-  title: string;
-  children: React.ReactNode;
-  onSubmit: () => void;
-  disabled: boolean;
-  showGenerate?: boolean;
-  disabledHint?: string;
-}) {
-  return (
-    <div className="border border-outline-variant bg-surface-container p-6">
-      <h2 className="mb-4 font-serif text-lg font-semibold text-on-surface">{title}</h2>
-      <div className="space-y-5">{children}</div>
-      {!showGenerate && (
-        <>
-          <button
-            onClick={onSubmit}
-            disabled={disabled}
-            className="mt-6 flex items-center gap-2 bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50"
-          >
-            Continuar
-            <Icon icon={ArrowRight} size={16} />
-          </button>
-          {disabled && disabledHint && (
-            <p className="mt-3 text-xs text-[#e4c56a]" role="status">
-              {disabledHint}
-            </p>
+          {/* ========================================================================= */}
+          {/* PASSO 3: HISTÓRIA ÂNCORA & GERAÇÃO DO PRIMEIRO RASCUNHO                    */}
+          {/* ========================================================================= */}
+          {onboarding.step === "historia" && (
+            <div className="space-y-8">
+              <div className="border-b border-outline-variant/30 pb-6">
+                <h1 className="font-serif text-3xl font-bold tracking-tight text-on-surface sm:text-4xl">
+                  Conta uma História de Impacto
+                </h1>
+                <p className="mt-2 text-sm text-on-surface-variant">
+                  A nossa inteligência editorial transforma um acontecimento real numa narrativa com a estrutura de 3 atos (Gancho, Desenvolvimento, Conclusão) validada pelo Gate.
+                </p>
+              </div>
+
+              {/* Formulário de 3 Atos */}
+              <div className="space-y-6">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  <div className="md:col-span-2">
+                    <label className="mb-2 block font-mono text-xs uppercase tracking-widest text-on-surface-variant">
+                      Título ou Tema Central
+                    </label>
+                    <input
+                      type="text"
+                      value={onboarding.storyTitle}
+                      onChange={(e) => onboarding.setStory({ storyTitle: e.target.value })}
+                      placeholder="Ex: Como reduzimos em 60% as reuniões na equipa"
+                      className="w-full rounded-xl border border-outline-variant/50 bg-surface-container px-4 py-2.5 text-sm text-on-surface placeholder:text-on-surface-variant/40 focus:border-primary focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="mb-2 block font-mono text-xs uppercase tracking-widest text-on-surface-variant">
+                      Categoria Narrativa
+                    </label>
+                    <select
+                      value={onboarding.storyCategory}
+                      onChange={(e) =>
+                        onboarding.setStory({ storyCategory: e.target.value as StoryCategory })
+                      }
+                      className="w-full rounded-xl border border-outline-variant/50 bg-surface-container px-4 py-2.5 text-sm text-on-surface focus:border-primary focus:outline-none"
+                    >
+                      {STORY_CATEGORIES.map((c) => (
+                        <option key={c.value} value={c.value}>
+                          {c.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                  <div>
+                    <label className="mb-2 block font-mono text-xs uppercase tracking-widest text-on-surface-variant">
+                      Contexto (O Cenário Inicial)
+                    </label>
+                    <textarea
+                      rows={3}
+                      value={onboarding.storyContext}
+                      onChange={(e) => onboarding.setStory({ storyContext: e.target.value })}
+                      placeholder="O que estava a acontecer antes? Qual era a dor, bloqueio ou rotina antiga?"
+                      className="w-full rounded-xl border border-outline-variant/50 bg-surface-container px-4 py-2.5 text-sm text-on-surface placeholder:text-on-surface-variant/40 focus:border-primary focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="mb-2 block font-mono text-xs uppercase tracking-widest text-on-surface-variant">
+                      Facto ou Ponto de Viragem (A Ação)
+                    </label>
+                    <textarea
+                      rows={3}
+                      value={onboarding.storyFact}
+                      onChange={(e) => onboarding.setStory({ storyFact: e.target.value })}
+                      placeholder="Qual foi a decisão tomada, mudança implementada ou resultado alcançado?"
+                      className="w-full rounded-xl border border-outline-variant/50 bg-surface-container px-4 py-2.5 text-sm text-on-surface placeholder:text-on-surface-variant/40 focus:border-primary focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <div className="mb-2 flex items-center justify-between">
+                    <label className="font-mono text-xs uppercase tracking-widest text-on-surface-variant">
+                      Número / Métrica Quantitativa (Opcional mas Fortalece o Hook)
+                    </label>
+                    <span className="font-mono text-[10px] text-primary">Recomendado para Hook</span>
+                  </div>
+                  <input
+                    type="text"
+                    value={onboarding.storyNumber}
+                    onChange={(e) => onboarding.setStory({ storyNumber: e.target.value })}
+                    placeholder="Ex: -40% no tempo até autonomia real ou +120k ARR"
+                    className="w-full max-w-md rounded-xl border border-outline-variant/50 bg-surface-container px-4 py-2.5 text-sm text-on-surface placeholder:text-on-surface-variant/40 focus:border-primary focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              {/* Rodapé de Ação do Passo 3 */}
+              <div className="flex flex-col sm:flex-row items-center justify-between gap-4 border-t border-outline-variant/30 pt-6">
+                <button
+                  type="button"
+                  onClick={() => useOnboardingStore.setState({ step: "redacao" })}
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl border border-outline-variant/40 px-5 py-2.5 font-sans text-xs font-medium text-on-surface-variant transition-colors hover:bg-surface-container hover:text-on-surface"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                  <span>Voltar para Passo 2</span>
+                </button>
+
+                <div className="flex flex-col sm:flex-row items-center gap-3 w-full sm:w-auto">
+                  {!onboarding.canGenerate && (
+                    <p className="font-mono text-[11px] text-[#e8a55a] text-center" role="status">
+                      Preenche o título, contexto e facto para ativar a geração.
+                    </p>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={handleGenerate}
+                    disabled={!onboarding.canGenerate || generating}
+                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2.5 rounded-xl bg-primary-container px-7 py-3 font-sans text-sm font-semibold text-on-primary-container shadow-lg transition-all duration-150 hover:bg-primary/90 active:scale-[0.98] disabled:opacity-50"
+                  >
+                    {generating ? (
+                      <>
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                        <span>A compor narrativa executiva...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Sparkles className="h-4 w-4" />
+                        <span>Gerar Primeiro Rascunho Executivo</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+            </div>
           )}
-        </>
-      )}
+        </section>
+      </main>
+
+      {/* Footer Executivo Fixo Discreto */}
+      <footer className="w-full border-t border-outline-variant/30 bg-surface-container-low/90 py-3.5 backdrop-blur-md">
+        <div className="mx-auto flex max-w-6xl items-center justify-between px-6">
+          <div className="flex items-center gap-2.5">
+            <span className="h-2 w-2 rounded-full bg-tertiary animate-pulse" />
+            <span className="font-mono text-[11px] text-on-surface-variant">
+              Ghost Profile Executive Onboarding & Architecture Sync
+            </span>
+          </div>
+          <span className="font-mono text-[11px] text-outline hidden sm:inline">
+            Invariante RF-01 & RF-03
+          </span>
+        </div>
+      </footer>
     </div>
   );
 }

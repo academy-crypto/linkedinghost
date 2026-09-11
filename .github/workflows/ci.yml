@@ -49,6 +49,15 @@ jobs:
       - name: Typecheck
         run: pnpm run typecheck
 
+      - name: Typecheck Edge Functions
+        run: npx tsc -p supabase/functions/tsconfig.json
+
+      - name: Validar pacotes JSR para Edge Functions
+        run: pnpm run publish:jsr
+
+      - name: Checklist de Deploy Automatizado (Fase 8 / Anti-regressão)
+        run: pnpm run check:deploy
+
       - name: Lint
         run: pnpm run lint
 

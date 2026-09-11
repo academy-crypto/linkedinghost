@@ -1,82 +1,182 @@
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
+import { readFileSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { AiOperationSchema, type AiOperation } from "@ghost/domain";
-import { PROMPT_VERSION, listPromptVersions } from "../src/prompts.js";
+import { buildMessages, listPromptVersions, promptFor } from "../src/prompts.js";
+import { normalizeAuthorUrn, createPost } from "@ghost/linkedin";
 
-// Contrato R24/A2 — reconciliar a divergência de prompts entre o cliente
-// (packages/ai-gateway) e a Edge Function (supabase/functions/ai-gateway).
+// Contrato Fase 7 (P2) — Fonte única de verdade servidor/pacotes.
 //
-// A Edge Function deploya de forma independente em Supabase (Deno), por isso NÃO
-// importa o pacote pnpm: as operações e as versões são o invariante partilhado e
-// são verificadas aqui, lendo o ficheiro da Edge Function como texto.
-//
-// Divergência intencional (não testada aqui): a Edge Function usa um SYSTEM_PROMPT
-// genérico + userPrompt genérico em vez dos templates por operação do cliente —
-// está documentado em supabase/functions/ai-gateway/index.ts.
+// As Edge Functions Supabase (Deno) importam a lógica real via pacotes JSR
+// (@ghost/ai-gateway e @ghost/linkedin), eliminando duplicações paralelas,
+// códigos mortos (OPERATION_PROMPT_VERSIONS) e divergências de prompts.
 
-const EDGE_FUNCTION_PATH = fileURLToPath(
+const AI_GATEWAY_FUNCTION_PATH = fileURLToPath(
   new URL("../../../supabase/functions/ai-gateway/index.ts", import.meta.url),
+);
+
+const LINKEDIN_PUBLISH_FUNCTION_PATH = fileURLToPath(
+  new URL("../../../supabase/functions/linkedin-publish/index.ts", import.meta.url),
+);
+
+const AI_GATEWAY_JSR_PATH = fileURLToPath(
+  new URL("../jsr.json", import.meta.url),
+);
+
+const LINKEDIN_JSR_PATH = fileURLToPath(
+  new URL("../../linkedin/jsr.json", import.meta.url),
 );
 
 const EXPECTED_OPERATIONS: readonly AiOperation[] = AiOperationSchema.options;
 
-function readEdgeFunctionSource(): string {
-  return readFileSync(EDGE_FUNCTION_PATH, "utf-8");
+function readAiGatewaySource(): string {
+  return readFileSync(AI_GATEWAY_FUNCTION_PATH, "utf-8");
 }
 
-/** Extrai as versões por operação declaradas na Edge Function (OPERATION_PROMPT_VERSIONS). */
-function extractOperationVersions(source: string): Record<string, string> {
-  const block = source.match(
-    /const OPERATION_PROMPT_VERSIONS: Record<string, string> = \{([\s\S]*?)\r?\n\};/,
-  );
-  expect(block, "Edge Function deve declarar OPERATION_PROMPT_VERSIONS").not.toBeNull();
-  const versions: Record<string, string> = {};
-  for (const line of (block![1] ?? "").split("\n")) {
-    const entry = line.match(/^\s*([a-z_][a-z0-9_]*):\s*"([^"]+)",?\s*$/);
-    if (entry) versions[entry[1]!] = entry[2]!;
-  }
-  return versions;
+function readLinkedinPublishSource(): string {
+  return readFileSync(LINKEDIN_PUBLISH_FUNCTION_PATH, "utf-8");
 }
 
-/** Extrai a versão base PROMPT_VERSION declarada na Edge Function. */
-function extractBasePromptVersion(source: string): string {
-  const match = source.match(/const PROMPT_VERSION = "([^"]+)";/);
-  expect(match, "Edge Function deve declarar PROMPT_VERSION").not.toBeNull();
-  return match![1]!;
-}
+describe("contrato Edge Function ↔ pacotes do monorepo (Fase 7 / P2)", () => {
+  describe("ai-gateway Edge Function", () => {
+    it("importa buildMessages de @ghost/ai-gateway (via JSR)", () => {
+      const source = readAiGatewaySource();
+      expect(source).toMatch(/import\s*\{[^}]*buildMessages[^}]*\}\s*from\s*["'](?:jsr:)?@ghost\/ai-gateway["']/);
+    });
 
-describe("contrato Edge Function ↔ cliente (R24/A2)", () => {
-  it("o cliente cobre exatamente as 11 operações de AiOperationSchema", () => {
-    const clientOps = Object.keys(listPromptVersions()).sort();
-    expect(clientOps).toEqual([...EXPECTED_OPERATIONS].sort());
+    it("eliminou OPERATION_PROMPT_VERSIONS (código morto removido)", () => {
+      const source = readAiGatewaySource();
+      expect(source).not.toMatch(/const OPERATION_PROMPT_VERSIONS/);
+    });
+
+    it("eliminou a divergência intencional e o SYSTEM_PROMPT genérico", () => {
+      const source = readAiGatewaySource();
+      expect(source).not.toMatch(/Divergência intencional/);
+      expect(source).not.toMatch(/const SYSTEM_PROMPT =/);
+    });
+
+    it("usa buildMessages do pacote para montar as mensagens de cada operação", () => {
+      const source = readAiGatewaySource();
+      expect(source).toMatch(/buildMessages\(body\.operation/);
+    });
+
+    it("o código real do pacote cobre 100% das operações de AiOperationSchema com system e user versionados", () => {
+      const versions = listPromptVersions();
+      const coveredOps = Object.keys(versions).sort();
+      expect(coveredOps).toEqual([...EXPECTED_OPERATIONS].sort());
+
+      for (const op of EXPECTED_OPERATIONS) {
+        const template = promptFor(op);
+        expect(template.system.trim().length, `prompt de sistema para ${op}`).toBeGreaterThan(10);
+        const msg = buildMessages(op, { topic: "test", story: "test", contact: "test" });
+        expect(msg.system).toBe(template.system);
+        expect(msg.user.length, `prompt de user para ${op}`).toBeGreaterThan(0);
+        expect(msg.version).toBe(template.version);
+      }
+    });
+
+    it("maturity_coaching tem versão 1.1.0 no código real", () => {
+      expect(listPromptVersions().maturity_coaching).toBe("1.1.0");
+      const msg = buildMessages("maturity_coaching", { level: "1" });
+      expect(msg.version).toBe("1.1.0");
+    });
   });
 
-  it("a Edge Function espelha exatamente as mesmas operações do schema", () => {
-    const edgeOps = Object.keys(extractOperationVersions(readEdgeFunctionSource())).sort();
-    expect(edgeOps).toEqual([...EXPECTED_OPERATIONS].sort());
+  describe("linkedin-publish Edge Function", () => {
+    it("importa createPost e normalizeAuthorUrn de @ghost/linkedin (via JSR)", () => {
+      const source = readLinkedinPublishSource();
+      expect(source).toMatch(/import\s*\{[^}]*createPost[^}]*\}\s*from\s*["'](?:jsr:)?@ghost\/linkedin["']/);
+      expect(source).toMatch(/import\s*\{[^}]*normalizeAuthorUrn[^}]*\}\s*from\s*["'](?:jsr:)?@ghost\/linkedin["']/);
+    });
+
+    it("não reimplementa normalizeAuthorUrn localmente", () => {
+      const source = readLinkedinPublishSource();
+      expect(source).not.toMatch(/function normalizeAuthorUrn\s*\(/);
+    });
+
+    it("não reimplementa fetch manual de POSTS_URL / ME_URL nem payload clonado", () => {
+      const source = readLinkedinPublishSource();
+      expect(source).not.toMatch(/const POSTS_URL =/);
+      expect(source).not.toMatch(/const ME_URL =/);
+      expect(source).toMatch(/await createPost\(/);
+    });
+
+    it("o código real de @ghost/linkedin normaliza authorUrn com e sem prefixo", () => {
+      expect(normalizeAuthorUrn("12345")).toBe("urn:li:person:12345");
+      expect(normalizeAuthorUrn("urn:li:person:12345")).toBe("urn:li:person:12345");
+      expect(normalizeAuthorUrn("urn:li:person:urn:li:person:12345")).toBe("urn:li:person:12345");
+    });
+
+    it("o código real de @ghost/linkedin exige confirmação explícita no createPost", async () => {
+      await expect(
+        createPost({ accessToken: "fake" }, { text: "ola", authorUrn: "123", confirmed: false }),
+      ).rejects.toThrow(/confirmação explícita/);
+    });
   });
 
-  it("as versões da Edge Function batem com as do cliente para todas as operações", () => {
-    const client = listPromptVersions();
-    const edge = extractOperationVersions(readEdgeFunctionSource());
-    for (const op of EXPECTED_OPERATIONS) {
-      expect(edge[op], `versão de "${op}" na Edge Function`).toBe(client[op]);
-    }
+  describe("manifestos JSR dos pacotes", () => {
+    it("packages/ai-gateway tem jsr.json válido", () => {
+      expect(existsSync(AI_GATEWAY_JSR_PATH)).toBe(true);
+      const manifest = JSON.parse(readFileSync(AI_GATEWAY_JSR_PATH, "utf-8"));
+      expect(manifest.name).toBe("@ghost/ai-gateway");
+      expect(manifest.exports).toBe("./src/index.ts");
+    });
+
+    it("packages/linkedin tem jsr.json válido", () => {
+      expect(existsSync(LINKEDIN_JSR_PATH)).toBe(true);
+      const manifest = JSON.parse(readFileSync(LINKEDIN_JSR_PATH, "utf-8"));
+      expect(manifest.name).toBe("@ghost/linkedin");
+      expect(manifest.exports).toBe("./src/index.ts");
+    });
   });
 
-  it("a versão base PROMPT_VERSION coincide entre os dois lados", () => {
-    expect(extractBasePromptVersion(readEdgeFunctionSource())).toBe(PROMPT_VERSION);
-  });
+  describe("Fase 1 (v2) — CHECK constraint de ai_runs e ordem de persistência", () => {
+    it("todas as 14 operações do domínio estão cobertas no CHECK constraint mais recente", async () => {
+      const { readdirSync } = await import("node:fs");
+      const migrationsDir = fileURLToPath(new URL("../../../supabase/migrations", import.meta.url));
+      const files = readdirSync(migrationsDir)
+        .filter((f) => f.endsWith(".sql"))
+        .sort();
 
-  it("maturity_coaching está em 1.1.0 nos dois lados", () => {
-    expect(listPromptVersions().maturity_coaching).toBe("1.1.0");
-    expect(extractOperationVersions(readEdgeFunctionSource()).maturity_coaching).toBe("1.1.0");
-  });
+      // Encontrar a última migração que define ai_runs_operation_check
+      let latestConstraintSql = "";
+      for (const file of files) {
+        const sql = readFileSync(fileURLToPath(new URL(`../../../supabase/migrations/${file}`, import.meta.url)), "utf-8");
+        if (sql.includes("ai_runs_operation_check")) {
+          latestConstraintSql = sql;
+        }
+      }
 
-  it("a divergência intencional (prompts genéricos na Edge Function) está documentada", () => {
-    const source = readEdgeFunctionSource();
-    expect(source).toMatch(/Divergência intencional/);
-    expect(source).toMatch(/edge-function-contract\.test\.ts/);
+      expect(latestConstraintSql, "Deve existir migração definindo ai_runs_operation_check").toBeTruthy();
+
+      // Extrai operações da constraint mais recente
+      const match = latestConstraintSql.match(/check\s*\(\s*operation\s+in\s*\(([\s\S]*?)\)\s*\)/i);
+      expect(match, "Constraint check(operation in (...)) deve existir").not.toBeNull();
+      const operationsInCheck = (match![1] ?? "")
+        .split(",")
+        .map((op) => op.replace(/['"\s]/g, ""))
+        .filter(Boolean);
+
+      for (const op of EXPECTED_OPERATIONS) {
+        expect(
+          operationsInCheck,
+          `Operação "${op}" de AiOperationSchema deve estar no CHECK constraint de ai_runs`,
+        ).toContain(op);
+      }
+    });
+
+    it("ai-gateway inicia o AiRun com status 'running' antes de contactar o provedor LLM", () => {
+      const source = readAiGatewaySource();
+      const insertIndex = source.indexOf('.from("ai_runs").insert(');
+      const providerIndex = source.indexOf("callProvider(");
+
+      expect(insertIndex, "ai-gateway deve fazer insert em ai_runs").toBeGreaterThan(-1);
+      expect(providerIndex, "ai-gateway deve chamar callProvider").toBeGreaterThan(-1);
+      expect(insertIndex, "insert inicial de ai_runs deve ocorrer ANTES de callProvider").toBeLessThan(providerIndex);
+      expect(source).toMatch(/status:\s*["']running["']/);
+      expect(source).toMatch(/\.from\(["']ai_runs["']\)\s*\.update\(\s*\{\s*status:\s*["']succeeded["']/);
+      expect(source).toMatch(/\.from\(["']ai_runs["']\)\s*\.update\(\s*\{\s*status:\s*["']failed["']/);
+    });
   });
 });
+

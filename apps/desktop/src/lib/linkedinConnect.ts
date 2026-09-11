@@ -4,9 +4,11 @@
  * O client_id vem do VITE_LINKEDIN_CLIENT_ID (env).
  */
 
+import { getSupabaseClient } from "./authService";
+
 export interface LinkedInConfig {
   clientId?: string;
-  redirectUri: string;
+  redirectUri?: string;
 }
 
 export interface AuthorizeRedirectSuccess {
@@ -36,7 +38,14 @@ export async function buildAuthorizeRedirect(
 
   const state = crypto.randomUUID();
   const { verifier, challenge } = await generatePkcePair();
-  const redirectUri = config?.redirectUri ?? `${window.location.origin}/oauth/linkedin/callback`;
+  
+  const origin = typeof window !== "undefined" && window.location?.origin
+    ? window.location.origin
+    : "http://localhost:1420";
+  const defaultRedirectUri = import.meta.env.VITE_SUPABASE_URL
+    ? `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/linkedin-oauth-callback`
+    : `${origin}/functions/v1/linkedin-oauth-callback`;
+  const redirectUri = config?.redirectUri ?? defaultRedirectUri;
 
   const url = buildAuthorizeUrl({
     clientId,
@@ -47,4 +56,91 @@ export async function buildAuthorizeRedirect(
   });
 
   return { ok: true, url, state, verifier };
+}
+
+export interface PersistOAuthStateInput {
+  workspaceId: string;
+  state: string;
+  verifier: string;
+  scopes?: string[];
+}
+
+export interface PersistOAuthStateResult {
+  ok: boolean;
+  error?: string;
+}
+
+/**
+ * Grava em integration_connections (via chamada autenticada com o JWT do utilizador,
+ * respeitando RLS) o oauth_state e o code_verifier gerados, com status 'pending',
+ * antes do redirecionamento para o LinkedIn (RF-01 / Fase 2.2).
+ */
+export async function persistOAuthStateBeforeRedirect(
+  input: PersistOAuthStateInput,
+): Promise<PersistOAuthStateResult> {
+  const supabase = getSupabaseClient();
+  // Se não houver cliente Supabase configurado (modo demo offline/E2E),
+  // a persistência cloud é ignorada e fica a cargo do store local.
+  if (!supabase) {
+    return { ok: true };
+  }
+
+  const scopes = input.scopes ?? ["w_member_social", "openid", "profile", "email"];
+  const now = new Date().toISOString();
+
+  try {
+    const { data: existing, error: selectErr } = await supabase
+      .from("integration_connections")
+      .select("id")
+      .eq("workspace_id", input.workspaceId)
+      .eq("provider", "linkedin")
+      .maybeSingle();
+
+    if (selectErr) {
+      return { ok: false, error: `Erro ao verificar ligação LinkedIn: ${selectErr.message}` };
+    }
+
+    if (existing?.id) {
+      const { error: updateErr } = await supabase
+        .from("integration_connections")
+        .update({
+          status: "pending",
+          oauth_state: input.state,
+          code_verifier: input.verifier,
+          scopes,
+          token_ref: null,
+          updated_at: now,
+        })
+        .eq("id", existing.id);
+
+      if (updateErr) {
+        return { ok: false, error: `Erro ao gravar estado OAuth: ${updateErr.message}` };
+      }
+    } else {
+      const { error: insertErr } = await supabase
+        .from("integration_connections")
+        .insert({
+          workspace_id: input.workspaceId,
+          provider: "linkedin",
+          status: "pending",
+          scopes,
+          oauth_state: input.state,
+          code_verifier: input.verifier,
+          token_ref: null,
+          created_at: now,
+          updated_at: now,
+        });
+
+      if (insertErr) {
+        return { ok: false, error: `Erro ao registar estado OAuth: ${insertErr.message}` };
+      }
+    }
+
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      error: (err as Error).message || "Falha inesperada ao comunicar com o Supabase.",
+    };
+  }
 }

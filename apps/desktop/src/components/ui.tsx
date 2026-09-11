@@ -6,23 +6,26 @@ import { type ReactNode } from "react";
  * Paleta dark-only grafite/ouro/oliva, cantos retos (radius 0), flat sem sombra.
  */
 
-// ─── Variants de marca (alinhados com tailwind.config.js) ────────────────
+// ─── Variants de marca (Claude / Anthropic Design System) ────────────────
 export const BRAND = {
-  primary: "bg-primary text-primary-foreground hover:bg-primary/90",
-  cta: "bg-secondary text-secondary-foreground hover:bg-secondary/90",
-  outline: "border border-outline-variant text-on-surface hover:bg-surface-container",
-  ghost: "text-on-surface hover:bg-surface-container-high",
-  // Ocre saturado — NUNCA vermelho puro. Borda esquerda sólida de 3px.
-  danger: "bg-[#3a2f0a] text-[#e4c56a] hover:bg-[#4a3c10] border-l-[3px] border-l-[#b45309]",
+  primary: "bg-primary text-white hover:bg-primary-active shadow-sm hover:shadow-glow transition-all",
+  cta: "bg-secondary text-[#141413] hover:bg-secondary/90 font-medium shadow-sm transition-all",
+  outline: "border border-outline-variant text-on-surface hover:bg-surface-container-high hover:border-outline transition-all",
+  ghost: "text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors",
+  danger: "bg-error/15 text-error border border-error/30 hover:bg-error/25 transition-colors",
 } as const;
 
 // ─── Card ───────────────────────────────────────────────────────────────
 export function Card({ children, className = "" }: { children: ReactNode; className?: string }) {
-  return <div className={`border border-outline-variant bg-surface-container p-4 ${className}`}>{children}</div>;
+  return (
+    <div className={`rounded-xl border border-outline-variant/80 bg-surface-container p-5 shadow-sm transition-all hover:border-outline-variant ${className}`}>
+      {children}
+    </div>
+  );
 }
 
 export function CardHeader({ children, className = "" }: { children: ReactNode; className?: string }) {
-  return <h2 className={`mb-3 font-serif text-lg font-semibold text-on-surface ${className}`}>{children}</h2>;
+  return <h2 className={`mb-3.5 font-serif text-lg font-semibold text-on-surface tracking-tight ${className}`}>{children}</h2>;
 }
 
 // ─── Button ─────────────────────────────────────────────────────────────
@@ -41,7 +44,7 @@ interface ButtonProps {
 export function Button({
   children, onClick, disabled, variant = "primary", size = "sm", className = "", "aria-label": ariaLabel, "data-testid": testId, type = "button",
 }: ButtonProps) {
-  const sizeClass = size === "lg" ? "px-4 py-3 text-sm" : size === "sm" ? "px-3 py-1.5 text-xs" : "px-3 py-1.5 text-sm";
+  const sizeClass = size === "lg" ? "px-4 py-2.5 text-sm rounded-xl" : size === "sm" ? "px-3 py-1.5 text-xs rounded-lg" : "px-3.5 py-2 text-sm rounded-lg";
   return (
     <button
       type={type}
@@ -50,7 +53,7 @@ export function Button({
       aria-label={ariaLabel}
       data-testid={testId}
       aria-disabled={disabled}
-      className={`${sizeClass} font-medium ${BRAND[variant]} disabled:opacity-50 ${className}`}
+      className={`${sizeClass} font-medium ${BRAND[variant]} disabled:opacity-50 disabled:shadow-none active:scale-[0.98] ${className}`}
     >
       {children}
     </button>
@@ -74,16 +77,15 @@ export function EmptyState({
 interface StatusBadgeProps {
   status: string;
   label?: string;
-  /** Mapa de status → cor Tailwind (paleta GHOST). Ex: { ready: "bg-[#3a2f0a] text-[#e4c56a]" } */
+  /** Mapa de status → cor Tailwind */
   colorMap: Record<string, string>;
   "aria-label"?: string;
 }
 
 export function StatusBadge({ status, label, colorMap, "aria-label": ariaLabel }: StatusBadgeProps) {
-  // Fallback ocre/oliva — NUNCA vermelho puro por defeito.
-  const color = colorMap[status] ?? "bg-[#3a2f0a] text-[#e4c56a]";
+  const color = colorMap[status] ?? "bg-surface-container-high text-on-surface-variant";
   return (
-    <span className={`px-2 py-0.5 text-xs font-medium ${color}`} role="status" aria-label={ariaLabel ?? `${label ?? status}: ${status}`}>
+    <span className={`rounded-md px-2.5 py-0.5 text-xs font-medium border border-transparent ${color}`} role="status" aria-label={ariaLabel ?? `${label ?? status}: ${status}`}>
       {label ?? status}
     </span>
   );
@@ -94,7 +96,7 @@ export function LoadingState({ message = "A carregar..." }: { message?: string }
   return (
     <p className="flex items-center gap-2 text-sm text-on-surface-variant" role="status" aria-busy="true">
       <span
-        className="inline-block h-3 w-3 animate-spin rounded-none border-2 border-outline-variant border-t-on-surface"
+        className="inline-block h-3.5 w-3.5 animate-spin rounded-full border-2 border-outline-variant border-t-primary"
         aria-hidden="true"
       />
       {message}

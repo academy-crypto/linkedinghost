@@ -7,7 +7,8 @@
   "scripts": {
     "build": "tsup",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "publish:jsr": "npx jsr publish --dry-run --allow-slow-types"
   },
   "main": "./dist/index.js",
   "module": "./dist/index.js",

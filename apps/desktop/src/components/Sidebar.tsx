@@ -19,19 +19,17 @@ import {
   Sparkles,
   TrendingUp,
   UserPlus,
-  Users,
 } from "lucide-react";
 import Icon from "./Icon";
 import type { Page } from "../lib/appState";
 
-/**
- * Árvore FIXA de navegação (dark-only GHOST).
- * Cada item assenta numa page-key do store (useAppStore.page).
- */
 interface NavItem {
   key: Page;
   label: string;
   icon: LucideIcon;
+  badge?: string;
+  badgeColor?: "primary" | "tertiary" | "outline";
+  pulse?: boolean;
 }
 
 interface NavCategory {
@@ -45,8 +43,8 @@ export const NAV: NavCategory[] = [
     id: "overview",
     title: "Visão Geral",
     items: [
-      { key: "dashboard", label: "Dashboard", icon: LayoutDashboard },
-      { key: "progress", label: "Progresso", icon: TrendingUp },
+      { key: "dashboard", label: "Dashboard", icon: LayoutDashboard, badge: "Live", badgeColor: "primary" },
+      { key: "progress", label: "Progresso", icon: TrendingUp, badge: "M3", badgeColor: "tertiary" },
     ],
   },
   {
@@ -55,27 +53,26 @@ export const NAV: NavCategory[] = [
     items: [
       { key: "calendar", label: "Calendário editorial", icon: CalendarDays },
       { key: "stories", label: "Banco de Histórias", icon: Library },
-      { key: "architect", label: "The Architect", icon: HardHat },
-      { key: "concierge", label: "Concierge", icon: Sparkles },
+      { key: "architect", label: "The Architect", icon: HardHat, badge: "IA", badgeColor: "outline" },
+      { key: "concierge", label: "Concierge", icon: Sparkles, badge: "ON", badgeColor: "tertiary", pulse: true },
     ],
   },
   {
     id: "network",
     title: "Rede & Growth",
     items: [
-      { key: "contacts", label: "Contactos", icon: Users },
-      { key: "leads", label: "Leads", icon: UserPlus },
-      { key: "analytics", label: "Analytics", icon: BarChart3 },
+      { key: "leads", label: "Leads & CRM Social", icon: UserPlus },
+      { key: "analytics", label: "Analytics", icon: BarChart3, badge: "SSI 82", badgeColor: "tertiary" },
     ],
   },
   {
     id: "account",
-    title: "Conta",
+    title: "Conta & Governança",
     items: [
-      { key: "media", label: "Media", icon: Image },
-      { key: "billing", label: "Billing & Upgrade", icon: CreditCard },
+      { key: "media", label: "Media Library", icon: Image },
+      { key: "billing", label: "Planos & Upgrade", icon: CreditCard },
       { key: "settings", label: "Definições", icon: Settings },
-      { key: "admin", label: "Admin", icon: ShieldCheck },
+      { key: "admin", label: "Admin Console", icon: ShieldCheck },
     ],
   },
 ];
@@ -91,11 +88,6 @@ interface SidebarProps {
   onSignOut: () => void;
 }
 
-/**
- * Sidebar 280px colapsável para 68px, com 4 categorias expansíveis.
- * Dark-only: usa apenas tokens do design system GHOST (surface/on-surface/primary)
- * e cantos retos/flat, sem variantes de cor claras nem sombras.
- */
 export default function Sidebar({
   page,
   onNavigate,
@@ -116,171 +108,188 @@ export default function Sidebar({
 
   return (
     <aside
-      aria-label="Navegação principal"
-      className={`flex h-full flex-col border-r border-outline-variant bg-surface-container-low transition-[width] duration-200 ${
-        collapsed ? "w-[68px]" : "w-[280px]"
+      aria-label="Navegação Global Ghost Profile"
+      className={`h-screen flex flex-col justify-between shrink-0 bg-surface-container-lowest border-r border-outline-variant select-none transition-all duration-300 z-40 sticky top-0 ${
+        collapsed ? "w-[68px]" : "w-64"
       }`}
     >
-      {/* Marca + alternar colapso */}
-      <div
-        className={`flex h-14 items-center gap-2 border-b border-outline-variant ${
-          collapsed ? "justify-center px-2" : "justify-between px-4"
-        }`}
-      >
-        {!collapsed && (
-          <span className="truncate font-serif text-base font-bold text-primary">Ghost Profile</span>
-        )}
-        <button
-          type="button"
-          onClick={() => setCollapsed((c) => !c)}
-          aria-label={collapsed ? "Expandir menu" : "Recolher menu"}
-          className="flex h-8 w-8 items-center justify-center text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface"
-        >
-          <Icon icon={collapsed ? PanelLeftOpen : PanelLeftClose} size={18} />
-        </button>
-      </div>
+      {/* Top Section: Brand + Acordeões de Navegação */}
+      <div className="flex flex-col h-[calc(100vh-148px)]">
+        {/* Brand & Collapse Trigger Header */}
+        <div className="p-4 pb-3 border-b border-surface-container flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            {/* Monograma GP Shield */}
+            <div className="w-9 h-9 rounded-xl bg-secondary-container/60 border border-primary-container/40 flex items-center justify-center shadow-[0_0_16px_rgba(204,120,92,0.18)] shrink-0">
+              <span className="font-serif font-bold text-primary text-base tracking-tight">GP</span>
+            </div>
+            {!collapsed && (
+              <div className="flex flex-col min-w-0">
+                <span className="font-serif font-bold text-primary tracking-tight text-base leading-tight truncate">
+                  Ghost Profile
+                </span>
+                <span className="font-mono text-outline uppercase tracking-widest text-[10px]">
+                  Executive OS
+                </span>
+              </div>
+            )}
+          </div>
 
-      {/* Navegação */}
-      <nav className="flex-1 overflow-y-auto py-3">
-        {collapsed ? (
-          <ul className="flex flex-col items-center gap-1">
-            {NAV.map((cat, index) => (
-              <li key={cat.id} className="flex w-full flex-col items-center gap-1">
-                {index > 0 && <div aria-hidden="true" className="my-1 h-px w-8 bg-outline-variant" />}
-                {cat.items.map((item) => (
-                  <NavItemButton
-                    key={item.key}
-                    item={item}
-                    active={page === item.key}
-                    collapsed
-                    onClick={() => onNavigate(item.key)}
-                  />
-                ))}
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <ul className="flex flex-col gap-1 px-2">
-            {NAV.map((cat) => {
-              const isOpen = open[cat.id] ?? true;
-              return (
-                <li key={cat.id}>
+          <button
+            type="button"
+            onClick={() => setCollapsed((c) => !c)}
+            aria-label={collapsed ? "Expandir barra lateral" : "Recolher barra lateral"}
+            className="p-1.5 rounded-lg text-outline hover:text-on-surface hover:bg-surface-container-high transition-colors relative group shrink-0"
+            title={collapsed ? "Expandir barra lateral" : "Recolher barra lateral"}
+          >
+            <Icon icon={collapsed ? PanelLeftOpen : PanelLeftClose} size={18} />
+          </button>
+        </div>
+
+        {/* Scrollable Navigation Items */}
+        <nav className="flex-1 overflow-y-auto px-3 py-3 space-y-4 text-xs">
+          {NAV.map((cat) => {
+            const isOpen = open[cat.id] ?? true;
+            return (
+              <div key={cat.id} className="space-y-1">
+                {!collapsed && (
                   <button
                     type="button"
                     onClick={() => toggleCategory(cat.id)}
-                    aria-expanded={isOpen}
-                    className="flex h-9 w-full items-center gap-2 px-3 text-left text-xs font-semibold uppercase tracking-wider text-on-surface-variant hover:text-on-surface"
+                    className="flex w-full items-center justify-between px-2 py-1 text-outline cursor-pointer hover:text-on-surface transition-colors"
                   >
-                    <span className="flex-1">{cat.title}</span>
-                    <Icon icon={isOpen ? ChevronDown : ChevronRight} size={16} />
+                    <span className="font-mono text-[10px] uppercase tracking-widest text-outline">
+                      {cat.title}
+                    </span>
+                    <Icon icon={isOpen ? ChevronDown : ChevronRight} size={13} />
                   </button>
-                  {isOpen && (
-                    <ul className="flex flex-col gap-1 pb-2">
-                      {cat.items.map((item) => (
-                        <NavItemButton
-                          key={item.key}
-                          item={item}
-                          active={page === item.key}
-                          indent
-                          onClick={() => onNavigate(item.key)}
-                        />
-                      ))}
-                    </ul>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </nav>
+                )}
 
-      {/* Rodapé: perfil + conta + terminar sessão */}
-      <div className="border-t border-outline-variant p-3">
-        {!collapsed && (
-          <div className="mb-3 flex items-center gap-2.5">
-            {userAvatar ? (
-              <img
-                src={userAvatar}
-                alt={userName ?? userEmail}
-                className="h-8 w-8 shrink-0 object-cover border border-outline-variant"
-              />
-            ) : (
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center bg-surface-container-highest font-mono text-xs font-bold text-on-surface">
-                {(userName || userEmail).slice(0, 2).toUpperCase()}
-              </div>
-            )}
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-1">
-                <p className="truncate text-xs font-semibold text-on-surface">
-                  {userName || userEmail.split("@")[0]}
-                </p>
-                {userProvider === "linkedin" && (
-                  <span
-                    className="shrink-0 rounded bg-primary/15 px-1 py-0.5 text-[9px] font-mono text-primary"
-                    title="Autenticado via LinkedIn"
-                  >
-                    in
-                  </span>
+                {isOpen && (
+                  <div className="flex flex-col gap-0.5">
+                    {cat.items.map((item) => {
+                      const isActive = page === item.key;
+                      return (
+                        <button
+                          key={item.key}
+                          type="button"
+                          onClick={() => onNavigate(item.key)}
+                          aria-current={isActive ? "page" : undefined}
+                          title={item.label}
+                          className={`flex items-center gap-3 px-3 py-2 rounded-xl transition-all duration-150 cursor-pointer ${
+                            collapsed ? "justify-center px-0 h-10 w-10 mx-auto" : "w-full"
+                          } ${
+                            isActive
+                              ? "bg-secondary-container/40 text-primary font-medium border border-primary/20 shadow-[0_0_12px_rgba(204,120,92,0.1)]"
+                              : "text-on-surface-variant font-normal hover:bg-surface-container-high hover:text-on-surface"
+                          }`}
+                        >
+                          <Icon
+                            icon={item.icon}
+                            size={18}
+                            className={isActive ? "text-primary shrink-0" : "text-outline shrink-0"}
+                          />
+                          {!collapsed && (
+                            <div className="flex items-center justify-between flex-1 min-w-0">
+                              <span className="truncate text-xs font-sans text-left font-medium">
+                                {item.label}
+                              </span>
+
+                              <div className="flex items-center gap-1.5 ml-2 shrink-0">
+                                {item.pulse && (
+                                  <span className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse" />
+                                )}
+
+                                {item.badge && (
+                                  <span
+                                    className={`px-1.5 py-0.2 rounded font-mono text-[9px] uppercase tracking-wider font-semibold ${
+                                      item.badgeColor === "primary"
+                                        ? "bg-secondary-container text-primary border border-primary/30"
+                                        : item.badgeColor === "tertiary"
+                                          ? "bg-tertiary/15 text-tertiary border border-tertiary/30"
+                                          : "bg-surface-container-high text-outline border border-outline-variant/50"
+                                    }`}
+                                  >
+                                    {item.badge}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
                 )}
               </div>
-              <p className="truncate text-[10px] text-on-surface-variant font-mono">
-                {userEmail}
-              </p>
+            );
+          })}
+        </nav>
+      </div>
+
+      {/* Footer Anchor: Executive Identity & Session */}
+      <div className="p-3 border-t border-surface-container bg-surface-container-lowest/80 backdrop-blur-sm">
+        {!collapsed && (
+          <div className="p-2.5 rounded-xl bg-surface-container-low border border-outline-variant/60 flex items-center justify-between hover:border-outline transition-colors duration-150">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="relative shrink-0">
+                {userAvatar ? (
+                  <img
+                    src={userAvatar}
+                    alt={userName ?? userEmail}
+                    className="w-8 h-8 rounded-full object-cover border border-outline-variant"
+                  />
+                ) : (
+                  <div className="w-8 h-8 rounded-full bg-surface-container-high border border-outline-variant flex items-center justify-center text-primary font-serif font-bold text-xs">
+                    {(userName || userEmail).slice(0, 2).toUpperCase()}
+                  </div>
+                )}
+                <span
+                  className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 bg-tertiary border-2 border-surface-container-low rounded-full"
+                  title="Sessão Ativa"
+                />
+              </div>
+
+              <div className="flex flex-col min-w-0">
+                <div className="flex items-center gap-1">
+                  <span className="font-sans text-xs font-semibold text-on-surface truncate">
+                    {userName || userEmail.split("@")[0]}
+                  </span>
+                  {userProvider === "linkedin" && (
+                    <span className="px-1 rounded bg-[#0077b5]/20 text-[#70b5f9] text-[9px] font-mono font-bold leading-none py-0.5">
+                      in
+                    </span>
+                  )}
+                </div>
+                <span className="font-mono text-[10px] text-outline truncate">
+                  {userEmail}
+                </span>
+              </div>
             </div>
           </div>
         )}
 
-        {workspace && (
-          <p className={`mb-2 text-[11px] leading-snug text-on-surface-variant ${collapsed ? "hidden" : ""}`}>
-            {workspace.name} · {workspace.persona}
-          </p>
-        )}
-        <button
-          type="button"
-          onClick={onSignOut}
-          aria-label="Terminar sessão"
-          className={`flex w-full items-center gap-2 py-1.5 text-xs font-medium text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface ${
-            collapsed ? "justify-center" : "px-1"
-          }`}
-        >
-          <Icon icon={LogOut} size={16} />
-          {!collapsed && <span>Sair</span>}
-        </button>
+        {/* Identity Meta & Sair */}
+        <div className={`mt-2.5 px-1 flex items-center ${collapsed ? "justify-center" : "justify-between"} text-outline text-xs`}>
+          {!collapsed && workspace && (
+            <div className="flex items-center gap-1.5 font-mono text-[10px] truncate">
+              <span className="text-outline truncate">{workspace.name}</span>
+              <span className="text-outline-variant">·</span>
+              <span className="text-primary font-bold">{workspace.persona}</span>
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={onSignOut}
+            aria-label="Terminar sessão"
+            className="inline-flex items-center gap-1 text-outline hover:text-error transition-colors duration-150 font-sans text-xs p-1"
+            title="Sair da sessão"
+          >
+            <Icon icon={LogOut} size={15} />
+            {!collapsed && <span>Sair</span>}
+          </button>
+        </div>
       </div>
     </aside>
-  );
-}
-
-/** Botão de item de navegação (ícone + rótulo), com estado ativo. */
-function NavItemButton({
-  item,
-  active,
-  indent,
-  collapsed,
-  onClick,
-}: {
-  item: NavItem;
-  active: boolean;
-  indent?: boolean;
-  collapsed?: boolean;
-  onClick: () => void;
-}) {
-  const layout = collapsed
-    ? "h-10 w-full justify-center"
-    : `w-full py-2 ${indent ? "pl-8 pr-3" : "pl-3 pr-3"}`;
-  const state = active
-    ? "border-l-2 border-primary bg-primary/10 text-primary"
-    : "border-l-2 border-transparent text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface";
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-current={active ? "page" : undefined}
-      title={item.label}
-      className={`flex items-center gap-3 text-sm font-medium transition-colors ${layout} ${state}`}
-    >
-      <Icon icon={item.icon} size={18} />
-      {!collapsed && <span className="truncate">{item.label}</span>}
-    </button>
   );
 }

@@ -130,6 +130,9 @@ importers:
         specifier: 3.24.1
         version: 3.24.1
     devDependencies:
+      '@ghost/linkedin':
+        specifier: workspace:*
+        version: link:../linkedin
       '@types/node':
         specifier: ^22.10.0
         version: 22.20.1

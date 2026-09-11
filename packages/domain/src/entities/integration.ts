@@ -8,6 +8,7 @@ export const IntegrationStatusSchema = z.enum([
   "revoked",
   "expired",
   "error",
+  "pending",
 ]);
 export type IntegrationStatus = z.infer<typeof IntegrationStatusSchema>;
 
@@ -24,6 +25,8 @@ export const IntegrationConnectionSchema = z.object({
   scopes: z.array(z.string()).default([]),
   /** Referência ao segredo cifrado no cofre (ex.: chave no Secret Manager). */
   tokenRef: z.string().max(300).nullable().default(null),
+  oauthState: z.string().nullable().optional(),
+  codeVerifier: z.string().nullable().optional(),
   connectedAt: z.string().datetime().nullable().default(null),
   expiresAt: z.string().datetime().nullable().default(null),
   createdAt: z.string().datetime(),
