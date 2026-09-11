@@ -29,18 +29,12 @@ function supabaseConfig(): { url: string; anonKey: string } | null {
   return url && anonKey ? { url, anonKey } : null;
 }
 
-/**
- * Corre o sync do outbox local → cloud.
- * - Com cloud configurada: SupabaseGateway real com o token da sessão (RLS por
- *   utilizador — nunca anon).
- * - Sem cloud: DemoGateway (dev/E2E), tudo marcado como enviado.
- */
 export async function runSync(store: AppStore, user?: SessionUser | null): Promise<SyncSummary> {
   const config = supabaseConfig();
-  const demo = !config;
+  const demo = !config || Boolean(user?.demo);
   try {
     const outbox = store.asOutboxSource();
-    const gateway: CloudGateway = config
+    const gateway: CloudGateway = !demo && config
       ? createSupabaseGateway({ url: config.url, anonKey: config.anonKey, accessToken: user?.accessToken })
       : new DemoGateway();
     const engine = new SyncEngine(outbox, gateway);
@@ -55,3 +49,95 @@ export async function runSync(store: AppStore, user?: SessionUser | null): Promi
     };
   }
 }
+
+/** Lock para evitar ciclos concorrentes de sincronização */
+let isSyncing = false;
+let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+
+/**
+ * Dispara uma sincronização debounced após mutações locais (Fase 5).
+ * Agrupa chamadas num intervalo configurável (padrão 2000ms) para evitar
+ * sobrecarga de requisições à cloud durante digitação ou alterações rápidas.
+ */
+export function triggerDebouncedSync(
+  store: AppStore,
+  getUser: () => SessionUser | null,
+  delayMs = 2000,
+): void {
+  if (debounceTimer) {
+    clearTimeout(debounceTimer);
+    debounceTimer = null;
+  }
+
+  debounceTimer = setTimeout(async () => {
+    debounceTimer = null;
+    if (isSyncing || store.outboxCount === 0) return;
+
+    isSyncing = true;
+    try {
+      const user = getUser();
+      const summary = await runSync(store, user);
+
+      // Notifica o appState com o estado do sync
+      void import("./appState").then(({ useAppStore }) => {
+        useAppStore.getState().setLastSync({
+          sent: summary.sent,
+          failed: summary.failed,
+          error: summary.error,
+        });
+      });
+    } catch {
+      // Falhas no auto-sync nunca quebram a UI
+    } finally {
+      isSyncing = false;
+    }
+  }, delayMs);
+}
+
+/**
+ * Inicia o ciclo de sincronização automática (Fase 5).
+ * 1. Ouve adições no outbox da store e dispara sync debounced imediato (2s).
+ * 2. Mantém um timer de verificação periódica a cada `intervalMs` (padrão 60s).
+ * Devolve uma função de cleanup para o useEffect do React.
+ */
+export function startAutoSync(
+  store: AppStore,
+  getUser: () => SessionUser | null,
+  intervalMs = 60_000,
+): () => void {
+  // 1. Reage a cada mutação enfileirada no outbox
+  const unsubOutbox = store.subscribeOutbox(() => {
+    triggerDebouncedSync(store, getUser, 2000);
+  });
+
+  // 2. Ciclo periódico de segurança (a cada 60s)
+  const timer = setInterval(async () => {
+    if (isSyncing || store.outboxCount === 0) return;
+    isSyncing = true;
+    try {
+      const user = getUser();
+      const summary = await runSync(store, user);
+      void import("./appState").then(({ useAppStore }) => {
+        useAppStore.getState().setLastSync({
+          sent: summary.sent,
+          failed: summary.failed,
+          error: summary.error,
+        });
+      });
+    } catch {
+      // Ignora falhas periódicas silenciosas
+    } finally {
+      isSyncing = false;
+    }
+  }, intervalMs);
+
+  return () => {
+    unsubOutbox();
+    clearInterval(timer);
+    if (debounceTimer) {
+      clearTimeout(debounceTimer);
+      debounceTimer = null;
+    }
+  };
+}
+

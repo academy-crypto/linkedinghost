@@ -1,9 +1,10 @@
 import { useEffect } from "react";
 import { useAppStore } from "./lib/appState";
-import { signOut, restoreSession, subscribeAuth, handleOAuthCallback, fetchWorkspaceFromCloud } from "./lib/authService";
+import { signOut, restoreSession, subscribeAuth, handleOAuthCallback, fetchWorkspaceFromCloud, hydrateFromCloud } from "./lib/authService";
 import { runPublishCycle } from "./lib/scheduler";
 import { publishToLinkedIn } from "./lib/publishService";
 import { notifyPublishCycle } from "./lib/notifications";
+import { startAutoSync } from "./lib/syncService";
 import Sidebar from "./components/Sidebar";
 import LoginPage from "./LoginPage";
 import OnboardingPage from "./OnboardingPage";
@@ -21,6 +22,7 @@ import ConciergePage from "./ConciergePage";
 import SettingsPage from "./SettingsPage";
 import ProgressPage from "./ProgressPage";
 
+import { useOnboardingStore } from "./stores/onboarding";
 import { ToastProvider } from "./components/ToastProvider";
 
 /**
@@ -56,9 +58,13 @@ function AppShell() {
   useEffect(() => {
     let cancelled = false;
 
-    // Se já há user+workspace persistidos (localStorage), salta onboarding.
-    if (user && workspace && page === "onboarding") {
-      setPage("dashboard");
+    // Se já há user+workspace persistidos (localStorage / F5), hidrata a store a partir da cloud
+    const isRecalibrating = useOnboardingStore.getState().isRecalibrating;
+    if (user && workspace) {
+      void hydrateFromCloud(workspace.id, store);
+      if (page === "onboarding" && !isRecalibrating) {
+        setPage("dashboard");
+      }
     }
 
     // 1. Verifica se estamos a voltar de um redirect OAuth do LinkedIn.
@@ -70,6 +76,7 @@ function AppShell() {
         try {
           const ws = await fetchWorkspaceFromCloud(oauthUser);
           if (!cancelled && ws) {
+            await hydrateFromCloud(ws.id, store);
             setWorkspace(ws);
             setPage("dashboard");
           }
@@ -85,6 +92,18 @@ function AppShell() {
       if (cancelled) return;
       if (restored && (!user || user.id !== restored.id || !user.accessToken)) {
         setUser(restored);
+        try {
+          const ws = await fetchWorkspaceFromCloud(restored);
+          if (!cancelled && ws) {
+            await hydrateFromCloud(ws.id, store);
+            setWorkspace(ws);
+            if (page === "onboarding" && !isRecalibrating) {
+              setPage("dashboard");
+            }
+          }
+        } catch {
+          // ignora
+        }
       }
     })();
 
@@ -98,6 +117,7 @@ function AppShell() {
           try {
             const ws = await fetchWorkspaceFromCloud(u);
             if (!cancelled && ws) {
+              await hydrateFromCloud(ws.id, store);
               setWorkspace(ws);
               setPage("dashboard");
             }
@@ -136,6 +156,15 @@ function AppShell() {
     return () => {
       cancelled = true;
       clearInterval(timer);
+    };
+  }, [user?.id, workspace?.id]);
+
+  // Auto-sync outbox → cloud (Fase 5): reage a mutações (debounced 2s) e verifica periodicamente (60s).
+  useEffect(() => {
+    if (!user || !workspace) return;
+    const stopAutoSync = startAutoSync(store, () => useAppStore.getState().user, 60_000);
+    return () => {
+      stopAutoSync();
     };
   }, [user?.id, workspace?.id]);
 

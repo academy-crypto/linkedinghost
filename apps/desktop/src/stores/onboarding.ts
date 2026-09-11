@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { PersonaType, StoryCategory } from "@ghost/domain";
+import type { PersonaType, StoryCategory, Workspace } from "@ghost/domain";
 
 /**
  * Estado do onboarding de sessão única (Jornada 1).
@@ -24,10 +24,14 @@ export interface OnboardingState {
   storyCategory: StoryCategory;
   /** Pronto para gerar o primeiro rascunho. */
   canGenerate: boolean;
+  /** Indica se é uma recalibração de um workspace já existente */
+  isRecalibrating: boolean;
   setAccount: (name: string, persona: PersonaType, goals: string, tone: string) => void;
   setRedaction: (forbidden: string, substitute: string) => void;
   setStory: (partial: Partial<Pick<OnboardingState, "storyTitle" | "storyContext" | "storyFact" | "storyNumber" | "storyCategory">>) => void;
   markDone: () => void;
+  preloadFromWorkspace: (ws: Workspace, extra?: { redactionForbidden?: string; redactionSubstitute?: string }) => void;
+  resetOnboarding: () => void;
 }
 
 const computeCanGenerate = (s: {
@@ -60,6 +64,7 @@ export const useOnboardingStore = create<OnboardingState>((set) => ({
   storyNumber: "",
   storyCategory: "learning",
   canGenerate: false,
+  isRecalibrating: false,
   setAccount: (name, persona, goals, tone) =>
     set((s) => ({
       ...s,
@@ -98,5 +103,47 @@ export const useOnboardingStore = create<OnboardingState>((set) => ({
         canGenerate: computeCanGenerate(next),
       };
     }),
-  markDone: () => set({ step: "done" }),
+  markDone: () => set({ step: "done", isRecalibrating: false }),
+  preloadFromWorkspace: (ws, extra) => {
+    const goals = ws.voice?.audience || "";
+    const tone = ws.voice?.tone || "prático e direto";
+    const redactionForbidden = extra?.redactionForbidden || "";
+    const redactionSubstitute = extra?.redactionSubstitute || "";
+    set((s) => ({
+      ...s,
+      step: "conta",
+      isRecalibrating: true,
+      name: ws.name,
+      persona: ws.persona,
+      goals,
+      tone,
+      ssi: "",
+      redactionForbidden,
+      redactionSubstitute,
+      storyTitle: "",
+      storyContext: "",
+      storyFact: "",
+      storyNumber: "",
+      storyCategory: "learning",
+      canGenerate: false,
+    }));
+  },
+  resetOnboarding: () =>
+    set({
+      step: "conta",
+      isRecalibrating: false,
+      name: "",
+      persona: "P2",
+      goals: "",
+      tone: "prático e direto",
+      ssi: "",
+      redactionForbidden: "",
+      redactionSubstitute: "",
+      storyTitle: "",
+      storyContext: "",
+      storyFact: "",
+      storyNumber: "",
+      storyCategory: "learning",
+      canGenerate: false,
+    }),
 }));

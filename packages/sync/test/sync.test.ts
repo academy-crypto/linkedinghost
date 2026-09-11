@@ -37,18 +37,23 @@ class FakeGateway implements CloudGateway {
 const WS = "22222222-2222-4222-8222-222222222222";
 
 describe("map (camelCase → snake_case)", () => {
-  it("converte chaves camelCase para snake_case", () => {
+  it("converte chaves camelCase para snake_case com tratamento de siglas", () => {
     expect(camelToSnake("workspaceId")).toBe("workspace_id");
     expect(camelToSnake("lastGateResultId")).toBe("last_gate_result_id");
+    expect(camelToSnake("lastDMAt")).toBe("last_dm_at");
+    expect(camelToSnake("linkedinSsiRelevance")).toBe("linkedin_ssi_relevance");
   });
 
   it("omite valores null/undefined no upsert", () => {
-    const row = toDbRow({ id: "1", workspaceId: WS, topic: null, body: "x", aiRunId: undefined });
-    expect(row).toEqual({ id: "1", workspace_id: WS, body: "x" });
+    const row = toDbRow({ id: "1", workspaceId: WS, topic: null, body: "x", aiRunId: undefined, lastDMAt: "2026-09-11T12:00:00Z" });
+    expect(row).toEqual({ id: "1", workspace_id: WS, body: "x", last_dm_at: "2026-09-11T12:00:00Z" });
   });
 
   it("mapeia entidades conhecidas e rejeita desconhecidas", () => {
     expect(tableFor("content_item")).toBe("content_items");
+    expect(tableFor("contact")).toBe("contacts");
+    expect(tableFor("redaction_rule")).toBe("redaction_rules");
+    expect(tableFor("keyword_profile")).toBe("keyword_profiles");
     expect(() => tableFor("nao_existe")).toThrow(/desconhecida/);
   });
 });

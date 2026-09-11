@@ -1,6 +1,7 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { SessionUser } from "./appState";
-import type { Workspace } from "@ghost/domain";
+import type { AppStore } from "./store";
+import type { CalendarEntry, Contact, ContentItem, Lead, MaturitySnapshot, RedactionRule, StoryBankItem, Workspace } from "@ghost/domain";
 import { DEFAULT_AI_QUOTA_MONTHLY_TOKENS, DEFAULT_VOICE_CONFIG } from "@ghost/domain";
 
 /**
@@ -344,4 +345,267 @@ export async function fetchWorkspaceFromCloud(user: SessionUser): Promise<Worksp
   };
 }
 
-export { hasSupabaseConfig };
+export interface HydrationResult {
+  success: boolean;
+  counts: {
+    stories: number;
+    contents: number;
+    calendar: number;
+    leads: number;
+    maturitySnapshots: number;
+    contacts: number;
+    redactionRules: number;
+  };
+  errors: string[];
+}
+
+/**
+ * Hidrata o MemoryStore com os dados existentes na cloud (Fase 3 & Fase 5).
+ *
+ * Busca em paralelo as 7 entidades persistidas por workspace:
+ * - story_bank_items
+ * - content_items
+ * - calendar_entries
+ * - leads
+ * - maturity_snapshots
+ * - contacts
+ * - redaction_rules
+ *
+ * Estratégia de resolução de conflitos:
+ * A cloud é a fonte de verdade na inicialização e login. Registos com o mesmo ID
+ * são atualizados com os valores vindos do Postgres, enquanto quaisquer dados locais
+ * não colidentes são preservados.
+ */
+export async function hydrateFromCloud(workspaceId: string, store: AppStore): Promise<HydrationResult> {
+  const c = getClient();
+  const result: HydrationResult = {
+    success: true,
+    counts: { stories: 0, contents: 0, calendar: 0, leads: 0, maturitySnapshots: 0, contacts: 0, redactionRules: 0 },
+    errors: [],
+  };
+
+  if (!c || !workspaceId) return result;
+
+  const [storiesRes, contentsRes, calendarRes, leadsRes, maturityRes, contactsRes, redactionRes] = await Promise.allSettled([
+    c.from("story_bank_items").select("*").eq("workspace_id", workspaceId),
+    c.from("content_items").select("*").eq("workspace_id", workspaceId),
+    c.from("calendar_entries").select("*").eq("workspace_id", workspaceId),
+    c.from("leads").select("*").eq("workspace_id", workspaceId),
+    c.from("maturity_snapshots").select("*").eq("workspace_id", workspaceId),
+    c.from("contacts").select("*").eq("workspace_id", workspaceId),
+    c.from("redaction_rules").select("*").eq("workspace_id", workspaceId),
+  ]);
+
+  // 1. Stories
+  if (storiesRes.status === "fulfilled" && !storiesRes.value.error && storiesRes.value.data) {
+    const items: StoryBankItem[] = storiesRes.value.data.map((row: any) => ({
+      id: row.id,
+      workspaceId: row.workspace_id,
+      title: row.title,
+      context: row.context,
+      fact: row.fact,
+      number: row.number ?? undefined,
+      categories: row.categories ?? [],
+      reuseCount: Number(row.reuse_count ?? 0),
+      lastUsedAt: row.last_used_at ?? null,
+      sensitive: Boolean(row.sensitive),
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    }));
+    store.hydrateStories(items);
+    result.counts.stories = items.length;
+  } else if (storiesRes.status === "fulfilled" && storiesRes.value.error) {
+    result.errors.push(`stories: ${storiesRes.value.error.message}`);
+  }
+
+  // 2. Content Items
+  if (contentsRes.status === "fulfilled" && !contentsRes.value.error && contentsRes.value.data) {
+    const items: ContentItem[] = contentsRes.value.data.map((row: any) => ({
+      id: row.id,
+      workspaceId: row.workspace_id,
+      type: row.type ?? "post",
+      status: row.status ?? "draft",
+      topic: row.topic,
+      structure: row.structure ?? undefined,
+      body: row.body ?? "",
+      hashtags: row.hashtags ?? [],
+      cta: row.cta ?? undefined,
+      keywordsUsed: row.keywords_used ?? [],
+      storyBankItemId: row.story_bank_item_id ?? null,
+      source: row.source ?? "ai_generated",
+      aiRunId: row.ai_run_id ?? null,
+      lastGateResultId: row.last_gate_result_id ?? null,
+      scheduledFor: row.scheduled_for ?? null,
+      publishedAt: row.published_at ?? null,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    }));
+    store.hydrateContents(items);
+    result.counts.contents = items.length;
+  } else if (contentsRes.status === "fulfilled" && contentsRes.value.error) {
+    result.errors.push(`contents: ${contentsRes.value.error.message}`);
+  }
+
+  // 3. Calendar Entries
+  if (calendarRes.status === "fulfilled" && !calendarRes.value.error && calendarRes.value.data) {
+    const items: CalendarEntry[] = calendarRes.value.data.map((row: any) => ({
+      id: row.id,
+      workspaceId: row.workspace_id,
+      scheduledFor: row.scheduled_for,
+      weekKey: row.week_key,
+      topic: row.topic ?? null,
+      status: row.status ?? "draft",
+      contentItemId: row.content_item_id ?? null,
+      publishedAt: row.published_at ?? null,
+      publishError: row.publish_error ?? null,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    }));
+    store.hydrateCalendar(items);
+    result.counts.calendar = items.length;
+  } else if (calendarRes.status === "fulfilled" && calendarRes.value.error) {
+    result.errors.push(`calendar: ${calendarRes.value.error.message}`);
+  }
+
+  // 4. Leads
+  if (leadsRes.status === "fulfilled" && !leadsRes.value.error && leadsRes.value.data) {
+    const items: Lead[] = leadsRes.value.data.map((row: any) => ({
+      id: row.id,
+      workspaceId: row.workspace_id,
+      name: row.name,
+      email: row.email ?? undefined,
+      linkedinUrl: row.linkedin_url ?? undefined,
+      company: row.company ?? undefined,
+      position: row.position ?? undefined,
+      status: row.status ?? "new",
+      tier: Number(row.tier ?? 2) as Lead["tier"],
+      source: row.source ?? "manual",
+      notes: row.notes ?? undefined,
+      lastContactAt: row.last_contact_at ?? null,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    }));
+    store.hydrateLeads(items);
+    result.counts.leads = items.length;
+  } else if (leadsRes.status === "fulfilled" && leadsRes.value.error) {
+    result.errors.push(`leads: ${leadsRes.value.error.message}`);
+  }
+
+  // 5. Maturity Snapshots
+  if (maturityRes.status === "fulfilled" && !maturityRes.value.error && maturityRes.value.data) {
+    const items: MaturitySnapshot[] = maturityRes.value.data.map((row: any) => ({
+      id: row.id,
+      workspaceId: row.workspace_id,
+      level: row.level,
+      checks: (row.checks_json ?? []) as MaturitySnapshot["checks"],
+      maturityVersion: row.maturity_version ?? "0.2.0",
+      selfReportedSSI:
+        row.self_reported_ssi !== null && row.self_reported_ssi !== undefined ? Number(row.self_reported_ssi) : null,
+      selfNominationSubmitted: Boolean(row.self_nomination_submitted),
+      computedAt: row.computed_at ?? row.created_at,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    }));
+    store.hydrateMaturitySnapshots(items);
+    result.counts.maturitySnapshots = items.length;
+  } else if (maturityRes.status === "fulfilled" && maturityRes.value.error) {
+    result.errors.push(`maturity: ${maturityRes.value.error.message}`);
+  }
+
+  // 6. Contacts (CRM)
+  if (contactsRes.status === "fulfilled" && !contactsRes.value.error && contactsRes.value.data) {
+    const items: Contact[] = contactsRes.value.data.map((row: any) => ({
+      id: row.id,
+      workspaceId: row.workspace_id,
+      name: row.name,
+      company: row.company ?? undefined,
+      role: row.role ?? undefined,
+      linkedinUrl: row.linkedin_url ?? undefined,
+      email: row.email ?? undefined,
+      tags: row.tags ?? [],
+      priority: row.priority ?? "medium",
+      tier: row.tier ?? 2,
+      connectionPhase: row.connection_phase ?? "observing",
+      lastDMAt: row.last_dm_at ?? null,
+      commentActivityStartedAt: row.comment_activity_started_at ?? null,
+      linkedinSsiRelevance:
+        row.linkedin_ssi_relevance !== null && row.linkedin_ssi_relevance !== undefined
+          ? Number(row.linkedin_ssi_relevance)
+          : undefined,
+      notes: row.notes ?? undefined,
+      lastInteractionAt: row.last_interaction_at ?? null,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    }));
+    store.hydrateContacts(items);
+    result.counts.contacts = items.length;
+  } else if (contactsRes.status === "fulfilled" && contactsRes.value.error) {
+    result.errors.push(`contacts: ${contactsRes.value.error.message}`);
+  }
+
+  // 7. Redaction Rules
+  if (redactionRes.status === "fulfilled" && !redactionRes.value.error && redactionRes.value.data) {
+    const items: RedactionRule[] = redactionRes.value.data.map((row: any) => ({
+      id: row.id,
+      workspaceId: row.workspace_id,
+      forbiddenTerm: row.forbidden_term,
+      substituteTerm: row.substitute_term,
+      isActive: Boolean(row.is_active ?? true),
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    }));
+    store.hydrateRedactionRules(items);
+    result.counts.redactionRules = items.length;
+  } else if (redactionRes.status === "fulfilled" && redactionRes.value.error) {
+    result.errors.push(`redaction_rules: ${redactionRes.value.error.message}`);
+  }
+
+  if (result.errors.length > 0) {
+    result.success = false;
+  }
+
+  return result;
+}
+
+/**
+ * Relê a quota de IA do workspace na cloud e sincroniza o Zustand store (Fase 4).
+ * Chamado após gerações com IA e ao abrir páginas de consumo (Settings, Billing).
+ */
+export async function refreshWorkspaceQuota(
+  workspaceId: string,
+): Promise<{ monthlyTokens: number; usedTokens: number } | null> {
+  const c = getClient();
+  if (!c) return null;
+
+  try {
+    const { data, error } = await c
+      .from("workspaces")
+      .select("ai_quota_monthly_tokens, ai_quota_used_tokens")
+      .eq("id", workspaceId)
+      .limit(1);
+
+    if (error || !data || data.length === 0) return null;
+
+    const row = data[0]!;
+    const monthlyTokens = Number(row.ai_quota_monthly_tokens ?? DEFAULT_AI_QUOTA_MONTHLY_TOKENS);
+    const usedTokens = Number(row.ai_quota_used_tokens ?? 0);
+
+    const { useAppStore } = await import("./appState");
+    const appStore = useAppStore.getState();
+    const currentWs = appStore.workspace;
+    if (currentWs && currentWs.id === workspaceId) {
+      appStore.setWorkspace({
+        ...currentWs,
+        aiQuotaMonthlyTokens: monthlyTokens,
+        aiQuotaUsedTokens: usedTokens,
+      });
+    }
+
+    return { monthlyTokens, usedTokens };
+  } catch {
+    return null;
+  }
+}
+
+export { hasSupabaseConfig, getClient as getSupabaseClient };
+

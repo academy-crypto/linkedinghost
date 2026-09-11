@@ -73,9 +73,18 @@ function loadWorkspace(): Workspace | null {
   }
 }
 
-export const useAppStore = create<AppState>((set) => ({
-  store: createAppStore(),
-  workspace: loadWorkspace(),
+export const useAppStore = create<AppState>((set) => {
+  const store = createAppStore();
+  const workspace = loadWorkspace();
+  // Re-hidratar o MemoryStore com o workspace do localStorage para que
+  // operações (updateWorkspace, listRedactionRules, etc.) encontrem o workspace
+  // após um recarregamento de página (o MemoryStore perde dados ao recarregar).
+  if (workspace) {
+    store.hydrateWorkspace(workspace);
+  }
+  return {
+  store,
+  workspace,
   audit: null,
   draft: null,
   page: "onboarding",
@@ -83,8 +92,12 @@ export const useAppStore = create<AppState>((set) => ({
   lastSync: null,
   setWorkspace: (workspace) => {
     try {
-      if (workspace) localStorage.setItem(WORKSPACE_KEY, JSON.stringify(workspace));
-      else localStorage.removeItem(WORKSPACE_KEY);
+      if (workspace) {
+        localStorage.setItem(WORKSPACE_KEY, JSON.stringify(workspace));
+        store.hydrateWorkspace(workspace);
+      } else {
+        localStorage.removeItem(WORKSPACE_KEY);
+      }
     } catch {
       // ignore
     }
@@ -109,4 +122,5 @@ export const useAppStore = create<AppState>((set) => ({
   },
   setLastSync: ({ sent, failed, error }) =>
     set({ lastSync: { sent, failed, at: new Date().toISOString(), error } }),
-}));
+  };
+});

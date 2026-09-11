@@ -640,4 +640,128 @@ describe("MemoryStore", () => {
     expect(list1).toHaveLength(1);
     expect(list1[0]!.likes).toBe(10);
   });
+
+  it("savePendingOAuthConnection regista ligação pendente com oauth_state e code_verifier", async () => {
+    const store = new MemoryStore();
+    const ws = await store.createWorkspace({ name: "Conta OAuth", persona: "P2" });
+
+    const conn = await store.savePendingOAuthConnection(ws.id, "state-xyz", "verifier-abc");
+    expect(conn.status).toBe("pending");
+    expect(conn.oauthState).toBe("state-xyz");
+    expect(conn.codeVerifier).toBe("verifier-abc");
+    expect(conn.tokenRef).toBeNull();
+    expect(conn.workspaceId).toBe(ws.id);
+
+    // Segunda chamada atualiza a mesma conexão
+    const updated = await store.savePendingOAuthConnection(ws.id, "state-xyz-2", "verifier-abc-2");
+    expect(updated.id).toBe(conn.id);
+    expect(updated.status).toBe("pending");
+    expect(updated.oauthState).toBe("state-xyz-2");
+    expect(updated.codeVerifier).toBe("verifier-abc-2");
+
+    const fetched = await store.getLinkedInConnection(ws.id);
+    expect(fetched?.id).toBe(conn.id);
+    expect(fetched?.status).toBe("pending");
+  });
+
+  it("upsertContact e removeContact enfileiram no outbox e notificam subscribers (Fase 5)", async () => {
+    const store = new MemoryStore();
+    const ws = await store.createWorkspace({ name: "Conta CRM", persona: "P2" });
+
+    let notifications = 0;
+    const unsub = store.subscribeOutbox(() => {
+      notifications++;
+    });
+
+    const contactId = crypto.randomUUID();
+    const contact = await store.upsertContact({
+      id: contactId,
+      workspaceId: ws.id,
+      name: "Carlos Silva",
+      company: "Tech Scale",
+      role: "CTO",
+      priority: "high",
+      tier: 1,
+      tags: [],
+      lastInteractionAt: null,
+    });
+
+    expect(contact.name).toBe("Carlos Silva");
+    const upsertEntry = store.pendingOutbox.find((o) => o.entity === "contact" && o.entityId === contactId);
+    expect(upsertEntry).toBeDefined();
+    expect(upsertEntry!.operation).toBe("upsert");
+    expect(upsertEntry!.payload.name).toBe("Carlos Silva");
+
+    await store.removeContact(contactId);
+    const deleteEntry = store.pendingOutbox.find((o) => o.entity === "contact" && o.entityId === contactId && o.operation === "delete");
+    expect(deleteEntry).toBeDefined();
+
+    expect(notifications).toBeGreaterThanOrEqual(2);
+    unsub();
+  });
+
+  it("createRedactionRule, updateRedactionRule e removeRedactionRule enfileiram no outbox (Fase 5)", async () => {
+    const store = new MemoryStore();
+    const ws = await store.createWorkspace({ name: "Conta Redaction", persona: "P2" });
+
+    const rule = await store.createRedactionRule({
+      workspaceId: ws.id,
+      forbiddenTerm: "Confidencial",
+      substituteTerm: "Público",
+    });
+    const insertEntry = store.pendingOutbox.find((o) => o.entity === "redaction_rule" && o.entityId === rule.id);
+    expect(insertEntry).toBeDefined();
+    expect(insertEntry!.operation).toBe("insert");
+
+    await store.updateRedactionRule(rule.id, { substituteTerm: "Geral" });
+    const updateEntry = store.pendingOutbox.find((o) => o.entity === "redaction_rule" && o.entityId === rule.id && o.operation === "update");
+    expect(updateEntry).toBeDefined();
+
+    await store.removeRedactionRule(rule.id);
+    const deleteEntry = store.pendingOutbox.find((o) => o.entity === "redaction_rule" && o.entityId === rule.id && o.operation === "delete");
+    expect(deleteEntry).toBeDefined();
+  });
+
+  it("listWorkspaceMembers não fabrica membros falsos e retorna apenas o owner real (Fase 3 / F5)", async () => {
+    const store = new MemoryStore();
+    const ws = await store.createWorkspace({ name: "Admin Workspace", persona: "P2" });
+
+    const members = await store.listWorkspaceMembers(ws.id);
+    // Deve retornar apenas 1 membro real (Owner) e NUNCA 3 membros fictícios com emails @ghostprofile.ao
+    expect(members).toHaveLength(1);
+    expect(members[0]!.role).toBe("owner");
+    expect(members.some((m) => m.email === "editorial@ghostprofile.ao")).toBe(false);
+    expect(members.some((m) => m.email === "redator@ghostprofile.ao")).toBe(false);
+    expect(members.some((m) => m.name === "Gestor Editorial")).toBe(false);
+    expect(members.some((m) => m.name === "Redator Convidado")).toBe(false);
+  });
+
+  it("getCreditBalance deriva do plano ativo aprovado e transações do ledger (Fase 3 / F6)", async () => {
+    const store = new MemoryStore();
+    const ws = await store.createWorkspace({ name: "Billing Workspace", persona: "P2" });
+
+    // 1. Sem pedido aprovado: plano 'free' -> 10 créditos base
+    const initialBalance = await store.getCreditBalance(ws.id);
+    expect(initialBalance).toBe(10);
+
+    // 2. Deduzir 3 créditos
+    await store.deductCredits(ws.id, 3, "Geração de conteúdo");
+    const balanceAfterDeduction = await store.getCreditBalance(ws.id);
+    expect(balanceAfterDeduction).toBe(7);
+
+    // 3. Criar pedido para plano 'silver' (200 créditos) e aprovar
+    const req = await store.createBillingRequest({
+      workspaceId: ws.id,
+      plan: "silver",
+      billingCycle: "monthly",
+      paymentMethod: "transferencia",
+      paymentRef: "GP-SILVER-001",
+      amountKz: 9_900,
+    });
+    await store.updateBillingRequestStatus(req.id, "approved", "admin-approver");
+
+    // Saldo agora deve refletir 200 base do Silver - 3 deduzidos = 197 créditos
+    const balanceAfterUpgrade = await store.getCreditBalance(ws.id);
+    expect(balanceAfterUpgrade).toBe(197);
+  });
 });

@@ -24,6 +24,7 @@ import type {
   MaturityResult,
   MaturitySnapshot,
   IntegrationConnection,
+  IntegrationStatus,
   PostEngagement,
   BillingCycle,
   MediaItem,
@@ -31,9 +32,10 @@ import type {
   WorkspaceMember,
   WorkspaceRole,
 } from "@ghost/domain";
-import { getPersonaPreset, computeMaturity, MATURITY_VERSION, DEFAULT_AI_QUOTA_MONTHLY_TOKENS, DEFAULT_VOICE_CONFIG, type MaturityInput } from "@ghost/domain";
+import { getPersonaPreset, computeMaturity, MATURITY_VERSION, DEFAULT_AI_QUOTA_MONTHLY_TOKENS, DEFAULT_VOICE_CONFIG, PLANS, type MaturityInput } from "@ghost/domain";
 import { auditProfile, type GeneratedDraft } from "@ghost/content-engine";
 import { computeWorkspaceAnalytics, type WorkspaceAnalytics } from "@ghost/analytics";
+import { getSupabaseClient } from "./authService";
 
 /**
  * Interface do armazenamento usada pela UI.
@@ -47,6 +49,12 @@ export interface AppStore {
   getWorkspace(id: string): Promise<Workspace | null>;
   /** Atualiza nome, persona e voz da conta (ecrã Definições — T6.2.1). */
   updateWorkspace(id: string, patch: { name?: string; persona?: PersonaType; voice?: Partial<VoiceConfig> }): Promise<Workspace>;
+  /**
+   * Re-hidrata o workspace na memória a partir do localStorage.
+   * Necessário porque o MemoryStore perde dados ao recarregar a página,
+   * mas o appState restaura o workspace do localStorage para routing.
+   */
+  hydrateWorkspace(ws: Workspace): void;
 
   // Stories
   createStory(input: { workspaceId: string; title: string; context: string; fact: string; number?: string; categories: StoryBankItem["categories"]; sensitive?: boolean }): Promise<StoryBankItem>;
@@ -206,9 +214,46 @@ export interface AppStore {
   getLinkedInConnection(workspaceId: string): Promise<IntegrationConnection | null>;
   /** Regista ou atualiza a ligação ao LinkedIn (ex: pós LinkedIn Auth). */
   upsertLinkedInConnection(workspaceId: string, details?: { scopes?: string[]; tokenRef?: string }): Promise<IntegrationConnection>;
+  /** Grava uma ligação pendente com oauth_state e code_verifier antes do redirect PKCE. */
+  savePendingOAuthConnection(workspaceId: string, state: string, verifier: string, scopes?: string[]): Promise<IntegrationConnection>;
+
+  // Hidratação a partir da cloud (Fase 3 & Fase 5 — fechar o loop cloud↔front)
+  hydrateStories(items: StoryBankItem[]): void;
+  hydrateContents(items: ContentItem[]): void;
+  hydrateCalendar(items: CalendarEntry[]): void;
+  hydrateLeads(items: Lead[]): void;
+  hydrateMaturitySnapshots(items: MaturitySnapshot[]): void;
+  hydrateContacts(items: Contact[]): void;
+  hydrateRedactionRules(items: RedactionRule[]): void;
+  hydrateKeywordProfiles(items: KeywordProfile[]): void;
+
+  /** Regista um listener que é notificado sempre que uma operação é enfileirada no outbox (auto-sync). */
+  subscribeOutbox(listener: () => void): () => void;
+
+  /** Número de operações pendentes no outbox (Fase 5 — auto-sync). */
+  readonly outboxCount: number;
 
   /** Adaptador para o motor de sync (@ghost/sync). */
   asOutboxSource(): OutboxSource;
+}
+
+function getStoredSessionUser(): { id: string; email?: string; name?: string } | null {
+  try {
+    if (typeof localStorage === "undefined") return null;
+    const raw = localStorage.getItem("ghost.session");
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed.id === "string") {
+      return {
+        id: parsed.id,
+        email: typeof parsed.email === "string" ? parsed.email : undefined,
+        name: typeof parsed.name === "string" ? parsed.name : undefined,
+      };
+    }
+  } catch {
+    // ignorar storage inacessível
+  }
+  return null;
 }
 
 /**
@@ -269,6 +314,16 @@ export class MemoryStore implements AppStore {
     return this.outbox.filter((o) => !this.outboxSent.has(o.id)).length;
   }
 
+  private outboxListeners = new Set<() => void>();
+
+  /** Regista um listener notificado quando algo é enfileirado no outbox. */
+  subscribeOutbox(listener: () => void): () => void {
+    this.outboxListeners.add(listener);
+    return () => {
+      this.outboxListeners.delete(listener);
+    };
+  }
+
   /**
    * Enfileira uma operação de sincronização no outbox (SYNC-02). Centraliza o
    * `id`/shape para que cada mutação só declare operação, entidade, id e payload.
@@ -280,6 +335,13 @@ export class MemoryStore implements AppStore {
     payload: Record<string, unknown>,
   ): void {
     this.outbox.push({ id: crypto.randomUUID(), operation, entity, entityId, payload });
+    for (const listener of this.outboxListeners) {
+      try {
+        listener();
+      } catch {
+        // Ignora erros no listener do auto-sync
+      }
+    }
   }
 
   async createWorkspace(input: { name: string; persona: PersonaType; voice?: Partial<VoiceConfig>; selfReportedSSI?: number | null; ownerId?: string }): Promise<Workspace> {
@@ -330,7 +392,7 @@ export class MemoryStore implements AppStore {
     // conta, nunca derivada do texto livre de objetivos — bug T6.1.2).
     // O utilizador pode editá-las explicitamente via T6.2.3.
     const preset = getPersonaPreset(input.persona);
-    this.keywordProfiles.set(ws.id, {
+    const initialKw: KeywordProfile = {
       id: crypto.randomUUID(),
       workspaceId: ws.id,
       priorityKeywords: [...preset.priorityKeywords],
@@ -339,19 +401,70 @@ export class MemoryStore implements AppStore {
       isActive: true,
       createdAt: ws.createdAt,
       updatedAt: ws.updatedAt,
-    });
+    };
+    this.keywordProfiles.set(ws.id, initialKw);
+    this.enqueue("upsert", "keyword_profile", initialKw.id, initialKw as unknown as Record<string, unknown>);
     return ws;
   }
 
   async getWorkspace(id: string): Promise<Workspace | null> {
-    return this.workspaces.get(id) ?? null;
+    let ws = this.workspaces.get(id);
+    if (!ws && typeof window !== "undefined" && window.localStorage) {
+      try {
+        const raw = window.localStorage.getItem("ghost_current_workspace");
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && parsed.id === id) {
+            this.hydrateWorkspace(parsed);
+            return this.workspaces.get(id) ?? null;
+          }
+        }
+      } catch {
+        // ignore
+      }
+    }
+    return ws ?? null;
+  }
+
+  hydrateWorkspace(ws: Workspace): void {
+    if (!this.workspaces.has(ws.id)) {
+      this.workspaces.set(ws.id, ws);
+      // Re-criar keyword profile da persona se não existir
+      if (!this.keywordProfiles.has(ws.id)) {
+        const preset = getPersonaPreset(ws.persona);
+        this.keywordProfiles.set(ws.id, {
+          id: crypto.randomUUID(),
+          workspaceId: ws.id,
+          priorityKeywords: [...preset.priorityKeywords],
+          differentiationKeywords: [...preset.differentiationKeywords],
+          preset: ws.persona,
+          isActive: true,
+          createdAt: ws.createdAt,
+          updatedAt: ws.updatedAt,
+        });
+      }
+    }
   }
 
   async updateWorkspace(
     id: string,
     patch: { name?: string; persona?: PersonaType; voice?: Partial<VoiceConfig> },
   ): Promise<Workspace> {
-    const ws = this.workspaces.get(id);
+    let ws = this.workspaces.get(id);
+    if (!ws && typeof window !== "undefined" && window.localStorage) {
+      try {
+        const raw = window.localStorage.getItem("ghost_current_workspace");
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && parsed.id === id) {
+            this.hydrateWorkspace(parsed);
+            ws = this.workspaces.get(id);
+          }
+        }
+      } catch {
+        // ignore
+      }
+    }
     if (!ws) throw new Error("workspace não encontrado");
     const updated: Workspace = {
       ...ws,
@@ -463,6 +576,7 @@ export class MemoryStore implements AppStore {
       updatedAt: now,
     };
     this.redactionRules.set(rule.id, rule);
+    this.enqueue("insert", "redaction_rule", rule.id, rule as unknown as Record<string, unknown>);
     return rule;
   }
 
@@ -484,11 +598,13 @@ export class MemoryStore implements AppStore {
       updatedAt: new Date().toISOString(),
     };
     this.redactionRules.set(id, updated);
+    this.enqueue("update", "redaction_rule", id, updated as unknown as Record<string, unknown>);
     return updated;
   }
 
   async removeRedactionRule(id: string): Promise<void> {
     this.redactionRules.delete(id);
+    this.enqueue("delete", "redaction_rule", id, {});
   }
 
   async getKeywordProfile(workspaceId: string): Promise<KeywordProfile | null> {
@@ -509,6 +625,7 @@ export class MemoryStore implements AppStore {
       updatedAt: new Date().toISOString(),
     };
     this.keywordProfiles.set(workspaceId, updated);
+    this.enqueue("upsert", "keyword_profile", updated.id, updated as unknown as Record<string, unknown>);
     return updated;
   }
 
@@ -617,17 +734,20 @@ export class MemoryStore implements AppStore {
     },
   ): Promise<Contact> {
     const now = new Date().toISOString();
+    const existing = this.contacts.get(contact.id);
     const full: Contact = {
       priority: "medium",
       tier: 2,
       connectionPhase: "observing",
       lastDMAt: null,
       commentActivityStartedAt: null,
+      ...existing,
       ...contact,
-      createdAt: now,
+      createdAt: existing?.createdAt ?? now,
       updatedAt: now,
     };
     this.contacts.set(full.id, full);
+    this.enqueue("upsert", "contact", full.id, full as unknown as Record<string, unknown>);
     return full;
   }
 
@@ -639,6 +759,7 @@ export class MemoryStore implements AppStore {
 
   async removeContact(id: string): Promise<void> {
     this.contacts.delete(id);
+    this.enqueue("delete", "contact", id, {});
   }
 
   // ── Leads (Lead Magnet — funil de captação) ────────────────────────────
@@ -810,12 +931,20 @@ export class MemoryStore implements AppStore {
   async getCreditBalance(workspaceId: string): Promise<number> {
     const ws = this.workspaces.get(workspaceId);
     if (!ws) return 0;
-    const plan = ws.persona; // simplificado; os limites reais virão do plano ativo
-    const totalDeducted = this.creditTransactions
+
+    // Determina o plano ativo através do pedido de faturação aprovado mais recente
+    const approvedRequests = [...this.billingRequests.values()]
+      .filter((r) => r.workspaceId === workspaceId && r.status === "approved")
+      .sort((a, b) => (b.decidedAt ?? b.createdAt).localeCompare(a.decidedAt ?? a.createdAt));
+
+    const activePlan: PlanTier = approvedRequests.length > 0 ? approvedRequests[0]!.plan : "free";
+    const planCredits = PLANS[activePlan]?.limits.aiCredits ?? PLANS.free.limits.aiCredits;
+
+    const totalTransactions = this.creditTransactions
       .filter((t) => t.workspaceId === workspaceId)
       .reduce((sum, t) => sum + t.amount, 0);
-    // Para o MemoryStore, base de 10 créditos (free) + totalDeducted (negativo)
-    return 10 + totalDeducted;
+
+    return Math.max(0, planCredits + totalTransactions);
   }
 
   // ── Membros e RBAC de workspace (Painel Admin) ───────────────────────────
@@ -823,44 +952,62 @@ export class MemoryStore implements AppStore {
     const existing = [...this.members.values()].filter((m) => m.workspaceId === workspaceId);
     if (existing.length > 0) return existing;
 
-    // Seed inicial para o workspace se ainda não tiver membros registados
+    // 1. Tentar consultar na cloud se o cliente Supabase estiver autenticado
+    const c = getSupabaseClient();
+    if (c) {
+      try {
+        const { data: cloudMembers, error } = await c
+          .from("workspace_members")
+          .select("workspace_id, user_id, role, created_at")
+          .eq("workspace_id", workspaceId);
+
+        if (!error && cloudMembers && cloudMembers.length > 0) {
+          const sessionUser = getStoredSessionUser();
+          const mapped: WorkspaceMember[] = cloudMembers.map((cm) => {
+            const isCurrent = sessionUser && sessionUser.id === cm.user_id;
+            return {
+              id: crypto.randomUUID(),
+              workspaceId: cm.workspace_id,
+              userId: cm.user_id,
+              role: cm.role as WorkspaceRole,
+              name: isCurrent ? (sessionUser.name ?? sessionUser.email?.split("@")[0] ?? "Proprietário") : "Membro da Equipa",
+              email: isCurrent ? sessionUser.email : undefined,
+              createdAt: cm.created_at,
+              updatedAt: cm.created_at,
+            };
+          });
+          for (const m of mapped) {
+            this.members.set(m.id, m);
+          }
+          return mapped;
+        }
+      } catch {
+        // Fallback para derivação local segura
+      }
+    }
+
+    // 2. Em modo local / demo / offline: derivar APENAS o membro proprietário (Owner) real.
+    // NUNCA inventar membros fictícios adicionais ("Gestor Editorial", "Redator Convidado" - F5).
     const now = new Date().toISOString();
+    const sessionUser = getStoredSessionUser();
+    const ws = this.workspaces.get(workspaceId);
+    const ownerUserId = sessionUser?.id ?? "user-owner-default";
+    const ownerEmail = sessionUser?.email ?? (ownerUserId === "user-owner-default" ? "owner@ghostprofile.app" : undefined);
+    const ownerName = sessionUser?.name ?? (sessionUser?.email ? sessionUser.email.split("@")[0] : "Proprietário do Workspace");
+
     const owner: WorkspaceMember = {
       id: crypto.randomUUID(),
       workspaceId,
-      userId: "user-owner-default",
-      name: "Administrador do Workspace",
-      email: "owner@ghostprofile.ao",
+      userId: ownerUserId,
+      name: ownerName,
+      email: ownerEmail,
       role: "owner",
-      createdAt: now,
-      updatedAt: now,
-    };
-    const approver: WorkspaceMember = {
-      id: crypto.randomUUID(),
-      workspaceId,
-      userId: "user-approver-default",
-      name: "Gestor Editorial",
-      email: "editorial@ghostprofile.ao",
-      role: "approver",
-      createdAt: now,
-      updatedAt: now,
-    };
-    const member: WorkspaceMember = {
-      id: crypto.randomUUID(),
-      workspaceId,
-      userId: "user-member-default",
-      name: "Redator Convidado",
-      email: "redator@ghostprofile.ao",
-      role: "member",
       createdAt: now,
       updatedAt: now,
     };
 
     this.members.set(owner.id, owner);
-    this.members.set(approver.id, approver);
-    this.members.set(member.id, member);
-
-    return [owner, approver, member];
+    return [owner];
   }
 
   async updateWorkspaceMemberRole(
@@ -1146,6 +1293,39 @@ export class MemoryStore implements AppStore {
   }
 
   async getLinkedInConnection(workspaceId: string): Promise<IntegrationConnection | null> {
+    try {
+      const supabase = getSupabaseClient();
+      if (supabase) {
+        const { data, error } = await supabase
+          .from("integration_connections")
+          .select("id, workspace_id, provider, status, scopes, token_ref, oauth_state, code_verifier, connected_at, expires_at, created_at, updated_at")
+          .eq("workspace_id", workspaceId)
+          .eq("provider", "linkedin")
+          .maybeSingle();
+
+        if (!error && data) {
+          const conn: IntegrationConnection = {
+            id: data.id,
+            workspaceId: data.workspace_id,
+            provider: data.provider,
+            status: data.status,
+            scopes: data.scopes ?? [],
+            tokenRef: data.token_ref,
+            oauthState: data.oauth_state,
+            codeVerifier: data.code_verifier,
+            connectedAt: data.connected_at,
+            expiresAt: data.expires_at,
+            createdAt: data.created_at,
+            updatedAt: data.updated_at,
+          };
+          this.integrations.set(conn.id, conn);
+          return conn;
+        }
+      }
+    } catch {
+      // Ignora erro e recorre à memória local
+    }
+
     for (const c of this.integrations.values()) {
       if (c.workspaceId === workspaceId && c.provider === "linkedin") return c;
     }
@@ -1154,17 +1334,18 @@ export class MemoryStore implements AppStore {
 
   async upsertLinkedInConnection(
     workspaceId: string,
-    details?: { scopes?: string[]; tokenRef?: string },
+    details?: { scopes?: string[]; tokenRef?: string; status?: IntegrationStatus },
   ): Promise<IntegrationConnection> {
     const existing = await this.getLinkedInConnection(workspaceId);
     const now = new Date().toISOString();
+    const status = details?.status ?? (details?.tokenRef ? "connected" : "pending");
     if (existing) {
       const updated: IntegrationConnection = {
         ...existing,
-        status: "connected",
+        status: details?.status ?? (details?.tokenRef ? "connected" : existing.status),
         scopes: details?.scopes ?? existing.scopes,
         tokenRef: details?.tokenRef ?? existing.tokenRef,
-        connectedAt: now,
+        connectedAt: status === "connected" ? (existing.connectedAt ?? now) : existing.connectedAt,
         updatedAt: now,
       };
       this.integrations.set(existing.id, updated);
@@ -1174,11 +1355,49 @@ export class MemoryStore implements AppStore {
       id: crypto.randomUUID(),
       workspaceId,
       provider: "linkedin",
-      status: "connected",
+      status,
       scopes: details?.scopes ?? ["w_member_social", "openid", "profile", "email"],
-      tokenRef: details?.tokenRef ?? "oauth_token_ref",
-      connectedAt: now,
-      expiresAt: new Date(Date.now() + 60 * 24 * 3600 * 1000).toISOString(),
+      tokenRef: details?.tokenRef ?? null,
+      connectedAt: status === "connected" ? now : null,
+      expiresAt: null,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.integrations.set(connection.id, connection);
+    return connection;
+  }
+
+  async savePendingOAuthConnection(
+    workspaceId: string,
+    state: string,
+    verifier: string,
+    scopes: string[] = ["w_member_social", "openid", "profile", "email"],
+  ): Promise<IntegrationConnection> {
+    const existing = await this.getLinkedInConnection(workspaceId);
+    const now = new Date().toISOString();
+    if (existing) {
+      const updated: IntegrationConnection = {
+        ...existing,
+        status: "pending",
+        oauthState: state,
+        codeVerifier: verifier,
+        scopes,
+        updatedAt: now,
+      };
+      this.integrations.set(existing.id, updated);
+      return updated;
+    }
+    const connection: IntegrationConnection = {
+      id: crypto.randomUUID(),
+      workspaceId,
+      provider: "linkedin",
+      status: "pending",
+      scopes,
+      tokenRef: null,
+      oauthState: state,
+      codeVerifier: verifier,
+      connectedAt: null,
+      expiresAt: null,
       createdAt: now,
       updatedAt: now,
     };
@@ -1190,6 +1409,39 @@ export class MemoryStore implements AppStore {
     return [...this.maturitySnapshots.values()]
       .filter((s) => s.workspaceId === workspaceId)
       .sort((a, b) => b.computedAt.localeCompare(a.computedAt));
+  }
+
+  // Hidratação da cloud (Fase 3: cloud como fonte de verdade no login)
+  hydrateStories(items: StoryBankItem[]): void {
+    for (const item of items) this.stories.set(item.id, item);
+  }
+
+  hydrateContents(items: ContentItem[]): void {
+    for (const item of items) this.contents.set(item.id, item);
+  }
+
+  hydrateCalendar(items: CalendarEntry[]): void {
+    for (const item of items) this.calendar.set(item.id, item);
+  }
+
+  hydrateLeads(items: Lead[]): void {
+    for (const item of items) this.leads.set(item.id, item);
+  }
+
+  hydrateMaturitySnapshots(items: MaturitySnapshot[]): void {
+    for (const item of items) this.maturitySnapshots.set(item.id, item);
+  }
+
+  hydrateContacts(items: Contact[]): void {
+    for (const item of items) this.contacts.set(item.id, item);
+  }
+
+  hydrateRedactionRules(items: RedactionRule[]): void {
+    for (const item of items) this.redactionRules.set(item.id, item);
+  }
+
+  hydrateKeywordProfiles(items: KeywordProfile[]): void {
+    for (const item of items) this.keywordProfiles.set(item.workspaceId, item);
   }
 }
 

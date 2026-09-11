@@ -24,6 +24,8 @@ export const ENTITY_TABLES: Record<string, string> = {
 };
 
 export function camelToSnake(key: string): string {
+  if (key === "lastDMAt") return "last_dm_at";
+  if (key === "linkedinSsiRelevance") return "linkedin_ssi_relevance";
   return key.replace(/[A-Z]/g, (m) => `_${m.toLowerCase()}`);
 }
 

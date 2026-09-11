@@ -1,0 +1,378 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { hydrateFromCloud } from "./authService";
+import { MemoryStore } from "./store";
+
+interface FakeQuery {
+  select: (cols: string) => FakeQuery;
+  eq: (col: string, val: unknown) => FakeQuery;
+  then: (onfulfilled: (value: { data: unknown; error: unknown }) => unknown) => Promise<unknown>;
+}
+
+const h = vi.hoisted(() => {
+  const WS_ID = "11111111-1111-4111-8111-111111111111";
+
+  const tableData: Record<string, { data: unknown; error: unknown }> = {
+    story_bank_items: { data: [], error: null },
+    content_items: { data: [], error: null },
+    calendar_entries: { data: [], error: null },
+    leads: { data: [], error: null },
+    maturity_snapshots: { data: [], error: null },
+    contacts: { data: [], error: null },
+    redaction_rules: { data: [], error: null },
+  };
+
+  const makeQuery = (table: string): FakeQuery => {
+    const q: FakeQuery = {
+      select: () => q,
+      eq: () => q,
+      then: (resolve) => Promise.resolve(tableData[table] ?? { data: [], error: null }).then(resolve),
+    };
+    return q;
+  };
+
+  const client = {
+    from: (table: string): FakeQuery => makeQuery(table),
+  };
+
+  return { WS_ID, tableData, client };
+});
+
+vi.mock("@supabase/supabase-js", () => ({ createClient: () => h.client }));
+
+function setEnv(vars: Record<string, string | undefined>): void {
+  const env = import.meta.env as Record<string, string | undefined>;
+  for (const [k, v] of Object.entries(vars)) {
+    if (v === undefined) delete env[k];
+    else env[k] = v;
+  }
+}
+
+describe("hydrateFromCloud (Fase 3 — fechar o loop cloud→front)", () => {
+  beforeEach(() => {
+    setEnv({
+      VITE_SUPABASE_URL: "https://grpxjyubijnueirmoinp.supabase.co",
+      VITE_SUPABASE_ANON_KEY: "anon-token-123",
+    });
+  });
+
+  afterEach(() => {
+    h.tableData.story_bank_items = { data: [], error: null };
+    h.tableData.content_items = { data: [], error: null };
+    h.tableData.calendar_entries = { data: [], error: null };
+    h.tableData.leads = { data: [], error: null };
+    h.tableData.maturity_snapshots = { data: [], error: null };
+    h.tableData.contacts = { data: [], error: null };
+    h.tableData.redaction_rules = { data: [], error: null };
+  });
+
+  it("hidrata com sucesso as entidades da cloud no MemoryStore", async () => {
+    const store = new MemoryStore();
+
+    // 1. Stories
+    h.tableData.story_bank_items = {
+      data: [
+        {
+          id: "aaaa1111-0000-4000-8000-000000000001",
+          workspace_id: h.WS_ID,
+          title: "História de Liderança",
+          context: "Contexto inicial",
+          fact: "Facto relevante",
+          number: "+45% MRR",
+          categories: ["win", "team"],
+          reuse_count: 3,
+          last_used_at: "2026-09-01T10:00:00.000Z",
+          sensitive: false,
+          created_at: "2026-08-01T10:00:00.000Z",
+          updated_at: "2026-09-01T10:00:00.000Z",
+        },
+      ],
+      error: null,
+    };
+
+    // 2. Content
+    h.tableData.content_items = {
+      data: [
+        {
+          id: "bbbb2222-0000-4000-8000-000000000002",
+          workspace_id: h.WS_ID,
+          type: "post",
+          status: "ready",
+          topic: "Estratégia B2B",
+          body: "Hook forte\n\nDesenvolvimento claro\n\nConclusão",
+          hashtags: ["#growth", "#b2b"],
+          keywords_used: ["estratégia"],
+          story_bank_item_id: "aaaa1111-0000-4000-8000-000000000001",
+          source: "ai_generated",
+          ai_run_id: null,
+          last_gate_result_id: "cccc3333-0000-4000-8000-000000000003",
+          scheduled_for: null,
+          published_at: null,
+          created_at: "2026-09-10T12:00:00.000Z",
+          updated_at: "2026-09-10T12:00:00.000Z",
+        },
+      ],
+      error: null,
+    };
+
+    // 3. Calendar
+    h.tableData.calendar_entries = {
+      data: [
+        {
+          id: "dddd4444-0000-4000-8000-000000000004",
+          workspace_id: h.WS_ID,
+          scheduled_for: "2026-09-15T09:00:00.000Z",
+          week_key: "2026-09-15",
+          topic: "Post de Terça",
+          status: "scheduled",
+          content_item_id: "bbbb2222-0000-4000-8000-000000000002",
+          published_at: null,
+          publish_error: null,
+          created_at: "2026-09-10T14:00:00.000Z",
+          updated_at: "2026-09-10T14:00:00.000Z",
+        },
+      ],
+      error: null,
+    };
+
+    // 4. Leads
+    h.tableData.leads = {
+      data: [
+        {
+          id: "eeee5555-0000-4000-8000-000000000005",
+          workspace_id: h.WS_ID,
+          name: "Carlos Ferreira",
+          email: "carlos@empresa.pt",
+          linkedin_url: "https://linkedin.com/in/carlos",
+          company: "Empresa XPTO",
+          position: "CEO",
+          status: "qualified",
+          tier: 1,
+          source: "post_comment",
+          notes: "Muito interessado na demo",
+          last_contact_at: "2026-09-11T08:00:00.000Z",
+          created_at: "2026-09-10T15:00:00.000Z",
+          updated_at: "2026-09-11T08:00:00.000Z",
+        },
+      ],
+      error: null,
+    };
+
+    // 5. Maturity Snapshots
+    h.tableData.maturity_snapshots = {
+      data: [
+        {
+          id: "ffff6666-0000-4000-8000-000000000006",
+          workspace_id: h.WS_ID,
+          level: "solid_profile",
+          checks_json: [{ key: "workspace_configured", passed: true, message: "OK" }],
+          maturity_version: "0.2.0",
+          self_reported_ssi: 72,
+          self_nomination_submitted: false,
+          computed_at: "2026-09-10T18:00:00.000Z",
+          created_at: "2026-09-10T18:00:00.000Z",
+          updated_at: "2026-09-10T18:00:00.000Z",
+        },
+      ],
+      error: null,
+    };
+
+    // 6. Contacts
+    h.tableData.contacts = {
+      data: [
+        {
+          id: "11112222-3333-4444-5555-666677778888",
+          workspace_id: h.WS_ID,
+          name: "Ana Silva",
+          company: "Tech Corp",
+          role: "Head of Marketing",
+          linkedin_url: "https://linkedin.com/in/anasilva",
+          email: "ana@techcorp.com",
+          tags: ["b2b", "lead"],
+          priority: "high",
+          tier: 1,
+          connection_phase: "messaging",
+          last_dm_at: "2026-09-10T11:00:00.000Z",
+          comment_activity_started_at: "2026-09-01T09:00:00.000Z",
+          linkedin_ssi_relevance: 85,
+          notes: "Lead quente",
+          last_interaction_at: "2026-09-10T11:00:00.000Z",
+          created_at: "2026-09-01T09:00:00.000Z",
+          updated_at: "2026-09-10T11:00:00.000Z",
+        },
+      ],
+      error: null,
+    };
+
+    // 7. Redaction Rules
+    h.tableData.redaction_rules = {
+      data: [
+        {
+          id: "99998888-7777-6666-5555-444433332222",
+          workspace_id: h.WS_ID,
+          forbidden_term: "Projeto Secreto",
+          substitute_term: "Iniciativa Confidencial",
+          is_active: true,
+          created_at: "2026-09-01T10:00:00.000Z",
+          updated_at: "2026-09-01T10:00:00.000Z",
+        },
+      ],
+      error: null,
+    };
+
+    const res = await hydrateFromCloud(h.WS_ID, store);
+
+    expect(res.success).toBe(true);
+    expect(res.counts.stories).toBe(1);
+    expect(res.counts.contents).toBe(1);
+    expect(res.counts.calendar).toBe(1);
+    expect(res.counts.leads).toBe(1);
+    expect(res.counts.maturitySnapshots).toBe(1);
+    expect(res.counts.contacts).toBe(1);
+    expect(res.counts.redactionRules).toBe(1);
+    expect(res.errors).toHaveLength(0);
+
+    // Verifica que o MemoryStore agora contém esses dados em camelCase
+    const stories = await store.listStories(h.WS_ID);
+    expect(stories).toHaveLength(1);
+    expect(stories[0]!.title).toBe("História de Liderança");
+    expect(stories[0]!.number).toBe("+45% MRR");
+    expect(stories[0]!.reuseCount).toBe(3);
+
+    const contents = await store.listContent(h.WS_ID);
+    expect(contents).toHaveLength(1);
+    expect(contents[0]!.topic).toBe("Estratégia B2B");
+    expect(contents[0]!.status).toBe("ready");
+
+    const week = await store.listCalendarWeek(h.WS_ID, "2026-09-15");
+    expect(week).toHaveLength(1);
+    expect(week[0]!.topic).toBe("Post de Terça");
+
+    const leads = await store.listLeads(h.WS_ID);
+    expect(leads).toHaveLength(1);
+    expect(leads[0]!.name).toBe("Carlos Ferreira");
+    expect(leads[0]!.tier).toBe(1);
+
+    const snaps = await store.listMaturitySnapshots(h.WS_ID);
+    expect(snaps).toHaveLength(1);
+    expect(snaps[0]!.level).toBe("solid_profile");
+    expect(snaps[0]!.selfReportedSSI).toBe(72);
+
+    const contacts = await store.listContacts(h.WS_ID);
+    expect(contacts).toHaveLength(1);
+    expect(contacts[0]!.name).toBe("Ana Silva");
+    expect(contacts[0]!.lastDMAt).toBe("2026-09-10T11:00:00.000Z");
+    expect(contacts[0]!.linkedinSsiRelevance).toBe(85);
+
+    const rules = await store.listRedactionRules(h.WS_ID);
+    expect(rules).toHaveLength(1);
+    expect(rules[0]!.forbiddenTerm).toBe("Projeto Secreto");
+    expect(rules[0]!.substituteTerm).toBe("Iniciativa Confidencial");
+  });
+
+  it("resolve conflitos atualizando dados locais com os da cloud e preservando não colidentes", async () => {
+    const store = new MemoryStore();
+
+    // Cria um item existente na store
+    const storyId = "aaaa1111-0000-4000-8000-000000000001";
+    store.hydrateStories([
+      {
+        id: storyId,
+        workspaceId: h.WS_ID,
+        title: "Versão Local Antiga",
+        context: "ctx",
+        fact: "fact",
+        categories: ["learning"],
+        reuseCount: 0,
+        lastUsedAt: null,
+        sensitive: false,
+        createdAt: "2026-09-01T00:00:00.000Z",
+        updatedAt: "2026-09-01T00:00:00.000Z",
+      },
+      {
+        id: "local-only-story-999",
+        workspaceId: h.WS_ID,
+        title: "História Local Não Sincronizada",
+        context: "ctx",
+        fact: "fact",
+        categories: ["brand"],
+        reuseCount: 0,
+        lastUsedAt: null,
+        sensitive: false,
+        createdAt: "2026-09-11T00:00:00.000Z",
+        updatedAt: "2026-09-11T00:00:00.000Z",
+      },
+    ]);
+
+    // Cloud retorna versão mais recente do storyId
+    h.tableData.story_bank_items = {
+      data: [
+        {
+          id: storyId,
+          workspace_id: h.WS_ID,
+          title: "Versão Atualizada da Cloud",
+          context: "ctx cloud",
+          fact: "fact cloud",
+          categories: ["win"],
+          reuse_count: 5,
+          last_used_at: "2026-09-11T12:00:00.000Z",
+          sensitive: false,
+          created_at: "2026-09-01T00:00:00.000Z",
+          updated_at: "2026-09-11T12:00:00.000Z",
+        },
+      ],
+      error: null,
+    };
+
+    await hydrateFromCloud(h.WS_ID, store);
+
+    const stories = await store.listStories(h.WS_ID);
+    expect(stories).toHaveLength(2);
+
+    const updated = stories.find((s) => s.id === storyId);
+    expect(updated?.title).toBe("Versão Atualizada da Cloud");
+    expect(updated?.reuseCount).toBe(5);
+
+    // O item local não colidente sobrevive
+    const localOnly = stories.find((s) => s.id === "local-only-story-999");
+    expect(localOnly?.title).toBe("História Local Não Sincronizada");
+  });
+
+  it("tolera erros parciais sem quebrar as outras tabelas", async () => {
+    const store = new MemoryStore();
+
+    h.tableData.story_bank_items = {
+      data: [
+        {
+          id: "story-ok",
+          workspace_id: h.WS_ID,
+          title: "Story Ok",
+          context: "ctx",
+          fact: "fact",
+          categories: ["team"],
+          reuse_count: 0,
+          last_used_at: null,
+          sensitive: false,
+          created_at: "2026-09-11T00:00:00.000Z",
+          updated_at: "2026-09-11T00:00:00.000Z",
+        },
+      ],
+      error: null,
+    };
+
+    // Simula erro na tabela de leads
+    h.tableData.leads = {
+      data: null,
+      error: { message: "503 Service Unavailable" },
+    };
+
+    const res = await hydrateFromCloud(h.WS_ID, store);
+
+    expect(res.success).toBe(false);
+    expect(res.errors).toContain("leads: 503 Service Unavailable");
+    // Mas a tabela de stories foi hidratada normalmente
+    expect(res.counts.stories).toBe(1);
+    const stories = await store.listStories(h.WS_ID);
+    expect(stories).toHaveLength(1);
+    expect(stories[0]!.id).toBe("story-ok");
+  });
+});
