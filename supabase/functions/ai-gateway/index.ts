@@ -20,6 +20,7 @@
 // (a verificação de JWT é feita aqui explicitamente para 401 claro).
 
 import { createClient } from "jsr:@supabase/supabase-js@2";
+import { buildMessages, type AiOperation } from "jsr:@ghost/ai-gateway";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SUPABASE_ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY")!;
@@ -27,32 +28,6 @@ const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
 const ENV_AI_KEY = Deno.env.get("AI_PROVIDER_API_KEY");
 const ENV_AI_BASE_URL = Deno.env.get("AI_BASE_URL");
 const ENV_AI_MODEL = Deno.env.get("AI_MODEL");
-
-const PROMPT_VERSION = "1.0.0";
-
-// Versões de prompt por operação — invariante partilhado com o cliente
-// (packages/ai-gateway/src/prompts.ts). Verificado por
-// edge-function-contract.test.ts (contrato R24/A2).
-//
-// Divergência intencional: a Edge Function usa um SYSTEM_PROMPT genérico +
-// userPrompt genérico em vez dos templates por operação do cliente. As versões
-// abaixo só garantem que as operações e as suas versões batem nos dois lados.
-const OPERATION_PROMPT_VERSIONS: Record<string, string> = {
-  audit_profile: "1.0.0",
-  generate_content: "1.0.0",
-  suggest_story: "1.0.0",
-  generate_calendar: "1.0.0",
-  concierge_package: "1.0.0",
-  maturity_coaching: "1.1.0",
-  generate_cold_connection: "1.0.0",
-  generate_follow_up: "1.0.0",
-  generate_post_connect_dm: "1.0.0",
-  generate_dm_conversion: "1.0.0",
-  generate_strategic_comment: "1.0.0",
-  generate_headline: "1.0.0",
-  generate_about: "1.0.0",
-  generate_hashtags: "1.0.0",
-};
 
 // ── Rate limiter server-side (in-memory por instância Deno) ─────────────
 // Janela deslizante: 10 req/min, 100 req/dia por userId.
@@ -92,10 +67,6 @@ const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
 const adminClient = SUPABASE_SERVICE_ROLE_KEY
   ? createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY)
   : null;
-
-const SYSTEM_PROMPT = `És o Ghost Profile, um ghostwriter especialista em LinkedIn.
-Escreve em português europeu, primeira pessoa, com a estrutura: hook, desenvolvimento, conclusão e CTA-pergunta.
-Respeita as keywords e nunca uses termos proibidos.`;
 
 Deno.serve(async (req: Request) => {
   const cors = {
@@ -202,44 +173,62 @@ Deno.serve(async (req: Request) => {
 
   const baseUrl = ENV_AI_BASE_URL ?? (apiKey.startsWith("gsk_") ? "https://api.groq.com/openai/v1/chat/completions" : "https://api.openai.com/v1/chat/completions");
 
-  const userPrompt = body.operation === "generate_content"
-    ? `Tema: ${body.variables.topic ?? ""}\nHistória: ${body.variables.story ?? ""}\nKeywords: ${body.variables.keywords ?? ""}\nRegras: ${body.variables.redaction ?? ""}\nGera o rascunho.`
-    : Object.entries(body.variables).map(([k, v]) => `${k}: ${v}`).join("\n");
-
-  let completion: { text: string; inputTokens: number; outputTokens: number };
+  let messages: { system: string; user: string; version: string };
   try {
-    completion = await callProvider(baseUrl, apiKey, model, userPrompt);
-  } catch (err) {
-    // API-02: nunca devolver detalhes internos do provedor ao cliente.
-    console.error("ai-gateway: erro do provedor", err);
-    return json({ error: "provedor de IA indisponível" }, 502, cors);
+    messages = buildMessages(body.operation as AiOperation, body.variables);
+  } catch {
+    return json({ error: `operação desconhecida ou inválida: ${body.operation}` }, 400, cors);
   }
 
-  // 6) Registar AiRun e aplicar quota (transação simples via RPC/update).
-  // O registo do AiRun usa userClient (RLS como o utilizador — o membro vê o
-  // seu próprio run). A actualização da quota usa adminClient (service_role)
-  // porque a política workspace_owner_update só permite que o owner edite a
-  // workspace; a contabilização de tokens é uma operação de servidor sobre a
-  // qual o utilizador já foi autorizado (passos 1-2). Sem adminClient, a quota
-  // não pode ser aplicada (falha fechada).
+  // 5b) Registar AiRun com status inicial 'running' ANTES do primeiro token (Fase 1 / F1).
+  // Garante que mesmo que o provedor falhe ou demore, a execução está registada.
   runId = crypto.randomUUID();
-  const now = new Date().toISOString();
+  const startedAt = new Date().toISOString();
   const { error: insertError } = await userClient.from("ai_runs").insert({
     id: runId,
     workspace_id: body.workspaceId,
     operation: body.operation,
     model: model,
-    prompt_version: PROMPT_VERSION,
-    input_tokens: completion.inputTokens,
-    output_tokens: completion.outputTokens,
-    status: "succeeded",
+    prompt_version: messages.version,
+    input_tokens: 0,
+    output_tokens: 0,
+    status: "running",
     idempotency_key: body.idempotencyKey ?? null,
-    started_at: now,
-    completed_at: now,
+    started_at: startedAt,
   });
   if (insertError) {
+    console.error("ai-gateway: erro ao inicializar ai_run", insertError);
     return json({ error: "falha ao registar a execução" }, 500, cors);
   }
+
+  // 5c) Chamar o provedor LLM.
+  let completion: { text: string; inputTokens: number; outputTokens: number };
+  try {
+    completion = await callProvider(baseUrl, apiKey, model, messages.system, messages.user);
+  } catch (err) {
+    // API-02: nunca devolver detalhes internos do provedor ao cliente.
+    console.error("ai-gateway: erro do provedor", err);
+    await userClient
+      .from("ai_runs")
+      .update({
+        status: "failed",
+        completed_at: new Date().toISOString(),
+      })
+      .eq("id", runId);
+    return json({ error: "provedor de IA indisponível" }, 502, cors);
+  }
+
+  // 6) Atualizar AiRun com o resultado real e aplicar quota.
+  const completedAt = new Date().toISOString();
+  await userClient
+    .from("ai_runs")
+    .update({
+      status: "succeeded",
+      input_tokens: completion.inputTokens,
+      output_tokens: completion.outputTokens,
+      completed_at: completedAt,
+    })
+    .eq("id", runId);
 
   if (!adminClient) {
     return json({ error: "erro interno: service_role não configurado para quota" }, 500, cors);
@@ -253,10 +242,16 @@ Deno.serve(async (req: Request) => {
     return json({ error: "falha ao aplicar a quota" }, 500, cors);
   }
 
-  return json({ text: completion.text, runId, promptVersion: PROMPT_VERSION }, 200, cors);
+  return json({ text: completion.text, runId, promptVersion: messages.version }, 200, cors);
 });
 
-async function callProvider(baseUrl: string, apiKey: string, model: string, userPrompt: string): Promise<{ text: string; inputTokens: number; outputTokens: number }> {
+async function callProvider(
+  baseUrl: string,
+  apiKey: string,
+  model: string,
+  systemPrompt: string,
+  userPrompt: string,
+): Promise<{ text: string; inputTokens: number; outputTokens: number }> {
   const resp = await fetch(baseUrl, {
     method: "POST",
     headers: {
@@ -266,7 +261,7 @@ async function callProvider(baseUrl: string, apiKey: string, model: string, user
     body: JSON.stringify({
       model: model,
       messages: [
-        { role: "system", content: SYSTEM_PROMPT },
+        { role: "system", content: systemPrompt },
         { role: "user", content: userPrompt },
       ],
     }),

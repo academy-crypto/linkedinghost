@@ -15,14 +15,15 @@
 //
 // Deploy: supabase functions deploy linkedin-publish --no-verify-jwt
 
+/// <reference path="../ambient.d.ts" />
+
 import { createClient } from "jsr:@supabase/supabase-js@2";
+import { createPost, getMe, normalizeAuthorUrn, TokenExpiredError } from "jsr:@ghost/linkedin";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SUPABASE_ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY")!;
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
 
-const POSTS_URL = "https://api.linkedin.com/rest/posts";
-const ME_URL = "https://api.linkedin.com/v2/userinfo";
 const LINKEDIN_VERSION = "202401";
 
 // Client apenas para validação do token.
@@ -80,86 +81,72 @@ Deno.serve(async (req: Request) => {
   if (!conn || conn.status !== "connected" || !conn.token_ref) {
     return json({ success: false, error: "sem ligação LinkedIn ativa" }, 200, cors);
   }
-  if (conn.expires_at && Date.now() >= new Date(conn.expires_at).getTime() - 60_000) {
-    return json({ success: false, error: "token LinkedIn expirado — reconectar" }, 200, cors);
-  }
-
   // 5) Token real só server-side (Vault, por nome convencionado no OAuth).
   if (!adminClient) {
     return json({ success: false, error: "erro interno: service_role não configurado" }, 500, cors);
   }
-  const { data: vaultToken } = await adminClient.rpc("get_vault_secret", {
-    secret_name: `linkedin_token_${body.workspaceId}`,
-  });
-  const accessToken: string | undefined = vaultToken ?? undefined;
-  if (!accessToken) {
-    return json({ success: false, error: "token LinkedIn não encontrado no servidor" }, 200, cors);
+
+  let accessToken: string | undefined;
+
+  // Se o token estiver perto de expirar (menos de 5 minutos) ou já expirado, tenta refresh automático
+  const isNearExpiration = conn.expires_at && Date.now() >= new Date(conn.expires_at).getTime() - 5 * 60_000;
+
+  if (isNearExpiration) {
+    const refreshRes = await tryRefreshToken(body.workspaceId, adminClient);
+    if (!refreshRes.success) {
+      // Refresh falhou: marca status 'expired' no banco para visibilidade honesta do utilizador
+      await adminClient
+        .from("integration_connections")
+        .update({ status: "expired", updated_at: new Date().toISOString() })
+        .eq("workspace_id", body.workspaceId)
+        .eq("provider", "linkedin");
+
+      return json({ success: false, error: "token LinkedIn expirado e renovação falhou — reconectar" }, 200, cors);
+    }
+    accessToken = refreshRes.accessToken;
+  } else {
+    const { data: vaultToken } = await adminClient.rpc("get_vault_secret", {
+      secret_name: `linkedin_token_${body.workspaceId}`,
+    });
+    accessToken = vaultToken ?? undefined;
+    if (!accessToken) {
+      return json({ success: false, error: "token LinkedIn não encontrado no servidor" }, 200, cors);
+    }
   }
 
-  // 6) Autor (urn:li:person:<sub>) — se o cliente não passou, obtém do /userinfo.
-  let authorUrn = body.authorUrn;
+  // 6) Autor (urn:li:person:<sub>) — se o cliente não passou, obtém do /userinfo via getMe.
+  let authorUrn: string | null | undefined = body.authorUrn;
   if (!authorUrn) {
-    authorUrn = await fetchAuthorSub(accessToken);
+    try {
+      const me = await getMe({ accessToken });
+      authorUrn = me.sub;
+    } catch {
+      authorUrn = null;
+    }
     if (!authorUrn) {
       return json({ success: false, error: "não foi possível determinar o autor LinkedIn" }, 200, cors);
     }
   }
 
-  // 7) Publicar na API autorizada do LinkedIn.
-  const payload = {
-    author: `urn:li:person:${authorUrn}`,
-    commentary: body.text,
-    visibility: "PUBLIC",
-    distribution: { feedDistribution: "MAIN_FEED", targetEntities: [], thirdPartyDistributionChannels: [] },
-    lifecycleState: "PUBLISHED",
-    isReshareDisabledByAuthor: false,
-  };
-
-  let resp: Response;
+  // 7) Publicar na API autorizada do LinkedIn via pacote oficial @ghost/linkedin.
   try {
-    resp = await fetch(POSTS_URL, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        "Content-Type": "application/json",
-        "LinkedIn-Version": LINKEDIN_VERSION,
+    const post = await createPost(
+      { accessToken },
+      {
+        text: body.text,
+        authorUrn: normalizeAuthorUrn(authorUrn),
+        confirmed: true,
       },
-      body: JSON.stringify(payload),
-    });
+    );
+    return json({ success: true, id: post.id }, 200, cors);
   } catch (err) {
-    console.error("linkedin-publish: erro de rede", err);
+    if (err instanceof TokenExpiredError) {
+      return json({ success: false, error: "token LinkedIn inválido/expirado — reconectar" }, 200, cors);
+    }
+    console.error("linkedin-publish: erro ao publicar", err);
     return json({ success: false, error: "falha ao publicar no LinkedIn" }, 200, cors);
   }
-
-  if (resp.status === 401 || resp.status === 403) {
-    return json({ success: false, error: "token LinkedIn inválido/expirado — reconectar" }, 200, cors);
-  }
-  if (!resp.ok) {
-    console.error("linkedin-publish: API", resp.status, await resp.text().catch(() => ""));
-    return json({ success: false, error: "falha ao publicar no LinkedIn" }, 200, cors);
-  }
-
-  // Nunca fabrica sucesso: exige o ID real devolvido pela API.
-  const postId = resp.headers.get("x-restli-id");
-  if (!postId) {
-    console.error("linkedin-publish: sem x-restli-id na resposta");
-    return json({ success: false, error: "LinkedIn não confirmou a publicação" }, 200, cors);
-  }
-  return json({ success: true, id: postId }, 200, cors);
 });
-
-async function fetchAuthorSub(accessToken: string): Promise<string | null> {
-  try {
-    const resp = await fetch(ME_URL, {
-      headers: { Authorization: `Bearer ${accessToken}`, "LinkedIn-Version": LINKEDIN_VERSION },
-    });
-    if (!resp.ok) return null;
-    const data = (await resp.json()) as { sub?: string };
-    return data.sub ?? null;
-  } catch {
-    return null;
-  }
-}
 
 function json(payload: unknown, status: number, headers: Record<string, string>): Response {
   return new Response(JSON.stringify(payload), {
@@ -167,3 +154,86 @@ function json(payload: unknown, status: number, headers: Record<string, string>)
     headers: { "Content-Type": "application/json", ...headers },
   });
 }
+
+async function tryRefreshToken(
+  workspaceId: string,
+  admin: any,
+): Promise<{ success: true; accessToken: string } | { success: false; error: string }> {
+  try {
+    // 1. Ler refresh_token do Vault
+    const { data: refSecret } = await admin.rpc("get_vault_secret", {
+      secret_name: `linkedin_refresh_token_${workspaceId}`,
+    });
+    if (!refSecret) return { success: false, error: "sem refresh token no Vault" };
+
+    // 2. Obter credenciais do LinkedIn (env ou Vault)
+    let clientId = Deno.env.get("LINKEDIN_CLIENT_ID");
+    let clientSecret = Deno.env.get("LINKEDIN_CLIENT_SECRET");
+    if (!clientId) {
+      const { data: vId } = await admin.rpc("get_vault_secret", { secret_name: "LINKEDIN_CLIENT_ID" });
+      clientId = vId ?? undefined;
+    }
+    if (!clientSecret) {
+      const { data: vSec } = await admin.rpc("get_vault_secret", { secret_name: "LINKEDIN_CLIENT_SECRET" });
+      clientSecret = vSec ?? undefined;
+    }
+    if (!clientId || !clientSecret) {
+      return { success: false, error: "credenciais do LinkedIn não configuradas" };
+    }
+
+    // 3. Renovar token na API do LinkedIn
+    const resp = await fetch("https://www.linkedin.com/oauth/v2/accessToken", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "refresh_token",
+        refresh_token: refSecret,
+        client_id: clientId,
+        client_secret: clientSecret,
+      }).toString(),
+    });
+
+    if (!resp.ok) {
+      const errText = await resp.text().catch(() => "");
+      return { success: false, error: `erro no refresh (${resp.status}): ${errText}` };
+    }
+
+    const tokenData = await resp.json();
+    const newAccessToken: string = tokenData.access_token;
+    const newRefreshToken: string | undefined = tokenData.refresh_token;
+    const expiresIn: number = tokenData.expires_in ?? 86_400;
+
+    if (!newAccessToken) {
+      return { success: false, error: "resposta sem access_token" };
+    }
+
+    // 4. Atualizar no Vault com vault_upsert_secret
+    await admin.rpc("vault_upsert_secret", {
+      name: `linkedin_token_${workspaceId}`,
+      secret: newAccessToken,
+    });
+
+    if (newRefreshToken) {
+      await admin.rpc("vault_upsert_secret", {
+        name: `linkedin_refresh_token_${workspaceId}`,
+        secret: newRefreshToken,
+      });
+    }
+
+    // 5. Atualizar na tabela integration_connections
+    await admin
+      .from("integration_connections")
+      .update({
+        expires_at: new Date(Date.now() + expiresIn * 1000).toISOString(),
+        status: "connected",
+        updated_at: new Date().toISOString(),
+      })
+      .eq("workspace_id", workspaceId)
+      .eq("provider", "linkedin");
+
+    return { success: true, accessToken: newAccessToken };
+  } catch (err) {
+    return { success: false, error: (err as Error).message || "falha inesperada no refresh" };
+  }
+}
+

@@ -1,4 +1,4 @@
-﻿// Edge Function: linkedin-oauth-callback (Fase 4 - Integrações).
+// Edge Function: linkedin-oauth-callback (Fase 4 - Integrações).
 //
 // Fluxo:
 //  1. O cliente (desktop) abre o URL de autorização (ver packages/linkedin).
@@ -11,6 +11,10 @@
 //  - ADR-004: só API autorizada, sem scraping.
 //  - Token só server-side (coluna token_ref, cifrada pelo Supabase Vault).
 //  - RF-01: o state é por utilizador autenticado.
+//
+// Deploy: supabase functions deploy linkedin-oauth-callback --no-verify-jwt
+
+/// <reference path="../ambient.d.ts" />
 
 import { createClient } from "jsr:@supabase/supabase-js@2";
 
@@ -36,8 +40,13 @@ Deno.serve(async (req: Request) => {
   const state = url.searchParams.get("state");
   const error = url.searchParams.get("error");
 
+  const wantsHtml = req.headers.get("accept")?.includes("text/html");
+  const APP_URL = Deno.env.get("APP_URL") || Deno.env.get("SITE_URL") || "http://localhost:5173";
+  const returnUrl = `${APP_URL.replace(/\/+$/, "")}/settings?connected=linkedin`;
+
   if (error || !code || !state) {
-    return json({ error: error ?? "faltam code/state" }, 400, cors);
+    const msg = error ?? "faltam code/state na chamada de retorno";
+    return wantsHtml ? htmlResponse("Erro na Autorização", msg, false, returnUrl) : json({ error: msg }, 400, cors);
   }
 
   // Obter credenciais do LinkedIn (env ou Vault)
@@ -53,7 +62,8 @@ Deno.serve(async (req: Request) => {
   }
 
   if (!clientId || !clientSecret) {
-    return json({ error: "credenciais LinkedIn não configuradas no servidor" }, 500, cors);
+    const msg = "credenciais LinkedIn não configuradas no servidor";
+    return wantsHtml ? htmlResponse("Configuração Incompleta", msg, false, returnUrl) : json({ error: msg }, 500, cors);
   }
 
   // 1) Localizar o registo de estado persistido (criado pelo cliente no início
@@ -65,7 +75,8 @@ Deno.serve(async (req: Request) => {
     .maybeSingle();
 
   if (connError || !conn || !conn.oauth_state || conn.token_ref) {
-    return json({ error: "state inválido ou já utilizado" }, 403, cors);
+    const msg = "state inválido ou já utilizado (possível tentativa duplicada)";
+    return wantsHtml ? htmlResponse("Sessão Expirada", msg, false, returnUrl) : json({ error: msg }, 403, cors);
   }
 
   // 2) Trocar o código por token (server-side, com client secret).
@@ -82,27 +93,42 @@ Deno.serve(async (req: Request) => {
     }).toString(),
   });
   if (!tokenResp.ok) {
-    return json({ error: "troca de token falhou" }, 502, cors);
+    const errText = await tokenResp.text().catch(() => "");
+    console.error("linkedin-oauth-callback: troca de token falhou", tokenResp.status, errText);
+    const msg = `troca de token falhou com status ${tokenResp.status}`;
+    return wantsHtml ? htmlResponse("Falha na Troca de Token", msg, false, returnUrl) : json({ error: msg }, 502, cors);
   }
   const token = await tokenResp.json();
   const accessToken: string = token.access_token;
+  const refreshToken: string | undefined = token.refresh_token;
   const expiresIn: number = token.expires_in ?? 86_400;
 
   // 3) Guardar o token CIFRADO (Vault) - só o ref fica na tabela.
-  const { data: secret, error: secretError } = await supabase.rpc("vault_create_secret", {
+  const { data: secret, error: secretError } = await supabase.rpc("vault_upsert_secret", {
     name: `linkedin_token_${conn.workspace_id}`,
     secret: accessToken,
   });
   if (secretError) {
-    return json({ error: "falha a guardar token no Vault" }, 500, cors);
+    console.error("linkedin-oauth-callback: erro ao guardar no Vault", secretError);
+    const msg = "falha a guardar token cifrado no servidor";
+    return wantsHtml ? htmlResponse("Erro Interno", msg, false, returnUrl) : json({ error: msg }, 500, cors);
   }
   const secretId = typeof secret === "string" ? secret : secret?.id;
+
+  // Guardar refresh_token se fornecido pelo LinkedIn
+  if (refreshToken) {
+    await supabase.rpc("vault_upsert_secret", {
+      name: `linkedin_refresh_token_${conn.workspace_id}`,
+      secret: refreshToken,
+    });
+  }
 
   const { error: updateError } = await supabase
     .from("integration_connections")
     .update({
       token_ref: secretId,
-      token_expires_at: new Date(Date.now() + expiresIn * 1000).toISOString(),
+      expires_at: new Date(Date.now() + expiresIn * 1000).toISOString(),
+      connected_at: new Date().toISOString(),
       status: "connected",
       oauth_state: null,
       code_verifier: null,
@@ -111,11 +137,61 @@ Deno.serve(async (req: Request) => {
     .eq("id", conn.id);
 
   if (updateError) {
-    return json({ error: "falha a atualizar a ligação" }, 500, cors);
+    console.error("linkedin-oauth-callback: erro ao atualizar conexao", updateError);
+    const msg = "falha a atualizar o registo de ligação no banco de dados";
+    return wantsHtml ? htmlResponse("Erro na Atualização", msg, false, returnUrl) : json({ error: msg }, 500, cors);
   }
 
-  return json({ ok: true, message: "LinkedIn ligado" }, 200, cors);
+  return wantsHtml
+    ? htmlResponse("LinkedIn Conectado!", "A tua conta do LinkedIn foi ligada com sucesso. A redirecionar...", true, returnUrl)
+    : json({ ok: true, message: "LinkedIn ligado" }, 200, cors);
 });
+
+function htmlResponse(title: string, message: string, isSuccess: boolean, redirectUrl: string): Response {
+  const brandColor = isSuccess ? "#0a66c2" : "#ef4444";
+  const icon = isSuccess ? "&#10003;" : "&#10007;";
+  const html = `<!DOCTYPE html>
+<html lang="pt">
+<head>
+  <meta charset="utf-8">
+  <title>${title}</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #0f172a; color: #f8fafc; display: flex; align-items: center; justify-content: center; height: 100vh; margin: 0; padding: 1rem; box-sizing: border-box; }
+    .card { background: #1e293b; padding: 2.5rem; border-radius: 1rem; border: 1px solid #334155; text-align: center; max-width: 440px; box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.4); }
+    .icon { width: 56px; height: 56px; background: ${brandColor}; border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto 1.5rem; font-size: 26px; color: #fff; font-weight: bold; line-height: 56px; }
+    h1 { font-size: 1.4rem; margin: 0 0 0.5rem; font-weight: 600; }
+    p { color: #94a3b8; font-size: 0.95rem; line-height: 1.5; margin: 0 0 1.5rem; }
+    .btn { display: inline-block; background: ${brandColor}; color: #fff; text-decoration: none; padding: 0.75rem 1.5rem; border-radius: 0.5rem; font-weight: 500; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="icon">${icon}</div>
+    <h1>${title}</h1>
+    <p>${message}</p>
+    <a href="${redirectUrl}" class="btn" id="returnBtn">Voltar à Aplicação</a>
+  </div>
+  <script>
+    try {
+      if (window.opener) {
+        window.opener.postMessage({ type: 'LINKEDIN_AUTH_${isSuccess ? "SUCCESS" : "ERROR"}' }, '*');
+        setTimeout(function() { window.close(); }, 1500);
+      } else {
+        setTimeout(function() { window.location.href = "${redirectUrl}"; }, 2000);
+      }
+    } catch (e) {
+      setTimeout(function() { window.location.href = "${redirectUrl}"; }, 2500);
+    }
+  </script>
+</body>
+</html>`;
+
+  return new Response(html, {
+    status: isSuccess ? 200 : 400,
+    headers: { "Content-Type": "text/html; charset=utf-8", ...cors },
+  });
+}
 
 function json(payload: unknown, status: number, headers: Record<string, string>): Response {
   return new Response(JSON.stringify(payload), {

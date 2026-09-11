@@ -1,0 +1,10 @@
+{
+  "compilerOptions": {
+    "allowJs": true,
+    "lib": ["deno.window", "deno.ns"]
+  },
+  "imports": {
+    "@ghost/ai-gateway": "jsr:@ghost/ai-gateway@^0.0.1",
+    "@ghost/linkedin": "jsr:@ghost/linkedin@^0.0.1"
+  }
+}
