@@ -20,7 +20,7 @@
 // (a verificação de JWT é feita aqui explicitamente para 401 claro).
 
 import { createClient } from "jsr:@supabase/supabase-js@2";
-import { buildMessages, type AiOperation } from "jsr:@ghost/ai-gateway";
+import { buildMessages, type AiOperation } from "../../../packages/ai-gateway/src/index.deno.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SUPABASE_ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY")!;

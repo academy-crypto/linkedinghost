@@ -176,7 +176,7 @@ describe("LinkedIn client", () => {
   });
 
   it("createPost normaliza authorUrn sem prefixo e com prefixo sem duplicar", async () => {
-    let capturedPayload: any;
+    let capturedPayload: Record<string, unknown> = {};
     vi.stubGlobal("fetch", vi.fn().mockImplementation((_url, init) => {
       capturedPayload = JSON.parse(init.body);
       return Promise.resolve({

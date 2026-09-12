@@ -144,7 +144,7 @@ export default function CalendarPage() {
         timeStr,
         title: e.topic ?? "Sem título",
         body: ci?.body ?? "Rascunho editorial em preparação.",
-        status: (e.status === "scheduled" ? "scheduled" : e.status === "published" ? "published" : "draft") as any,
+        status: (e.status === "scheduled" ? "scheduled" : e.status === "published" ? "published" : "draft") as CalendarDayItem["status"],
         pillar: "thought_leadership",
         hookScore: 92,
         entry: e,

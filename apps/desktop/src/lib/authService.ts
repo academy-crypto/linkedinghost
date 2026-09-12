@@ -398,6 +398,7 @@ export async function hydrateFromCloud(workspaceId: string, store: AppStore): Pr
 
   // 1. Stories
   if (storiesRes.status === "fulfilled" && !storiesRes.value.error && storiesRes.value.data) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const items: StoryBankItem[] = storiesRes.value.data.map((row: any) => ({
       id: row.id,
       workspaceId: row.workspace_id,
@@ -420,6 +421,7 @@ export async function hydrateFromCloud(workspaceId: string, store: AppStore): Pr
 
   // 2. Content Items
   if (contentsRes.status === "fulfilled" && !contentsRes.value.error && contentsRes.value.data) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const items: ContentItem[] = contentsRes.value.data.map((row: any) => ({
       id: row.id,
       workspaceId: row.workspace_id,
@@ -448,6 +450,7 @@ export async function hydrateFromCloud(workspaceId: string, store: AppStore): Pr
 
   // 3. Calendar Entries
   if (calendarRes.status === "fulfilled" && !calendarRes.value.error && calendarRes.value.data) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const items: CalendarEntry[] = calendarRes.value.data.map((row: any) => ({
       id: row.id,
       workspaceId: row.workspace_id,
@@ -469,6 +472,7 @@ export async function hydrateFromCloud(workspaceId: string, store: AppStore): Pr
 
   // 4. Leads
   if (leadsRes.status === "fulfilled" && !leadsRes.value.error && leadsRes.value.data) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const items: Lead[] = leadsRes.value.data.map((row: any) => ({
       id: row.id,
       workspaceId: row.workspace_id,
@@ -493,6 +497,7 @@ export async function hydrateFromCloud(workspaceId: string, store: AppStore): Pr
 
   // 5. Maturity Snapshots
   if (maturityRes.status === "fulfilled" && !maturityRes.value.error && maturityRes.value.data) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const items: MaturitySnapshot[] = maturityRes.value.data.map((row: any) => ({
       id: row.id,
       workspaceId: row.workspace_id,
@@ -514,6 +519,7 @@ export async function hydrateFromCloud(workspaceId: string, store: AppStore): Pr
 
   // 6. Contacts (CRM)
   if (contactsRes.status === "fulfilled" && !contactsRes.value.error && contactsRes.value.data) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const items: Contact[] = contactsRes.value.data.map((row: any) => ({
       id: row.id,
       workspaceId: row.workspace_id,
@@ -545,6 +551,7 @@ export async function hydrateFromCloud(workspaceId: string, store: AppStore): Pr
 
   // 7. Redaction Rules
   if (redactionRes.status === "fulfilled" && !redactionRes.value.error && redactionRes.value.data) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const items: RedactionRule[] = redactionRes.value.data.map((row: any) => ({
       id: row.id,
       workspaceId: row.workspace_id,

@@ -39,9 +39,9 @@ function readLinkedinPublishSource(): string {
 
 describe("contrato Edge Function ↔ pacotes do monorepo (Fase 7 / P2)", () => {
   describe("ai-gateway Edge Function", () => {
-    it("importa buildMessages de @ghost/ai-gateway (via JSR)", () => {
+    it("importa buildMessages de @ghost/ai-gateway (via JSR ou path Deno)", () => {
       const source = readAiGatewaySource();
-      expect(source).toMatch(/import\s*\{[^}]*buildMessages[^}]*\}\s*from\s*["'](?:jsr:)?@ghost\/ai-gateway["']/);
+      expect(source).toMatch(/import\s*\{[^}]*buildMessages[^}]*\}\s*from\s*["'](?:(?:jsr:)?@ghost\/ai-gateway|.*packages\/ai-gateway\/src\/index\.deno\.ts)["']/);
     });
 
     it("eliminou OPERATION_PROMPT_VERSIONS (código morto removido)", () => {
@@ -83,10 +83,12 @@ describe("contrato Edge Function ↔ pacotes do monorepo (Fase 7 / P2)", () => {
   });
 
   describe("linkedin-publish Edge Function", () => {
-    it("importa createPost e normalizeAuthorUrn de @ghost/linkedin (via JSR)", () => {
+    it("importa createPost e normalizeAuthorUrn de @ghost/linkedin (via JSR ou path Deno)", () => {
       const source = readLinkedinPublishSource();
-      expect(source).toMatch(/import\s*\{[^}]*createPost[^}]*\}\s*from\s*["'](?:jsr:)?@ghost\/linkedin["']/);
-      expect(source).toMatch(/import\s*\{[^}]*normalizeAuthorUrn[^}]*\}\s*from\s*["'](?:jsr:)?@ghost\/linkedin["']/);
+      const linkedinImport = /import\s*\{[^}]*createPost[^}]*\}\s*from\s*["'](?:jsr:)?@ghost\/linkedin|packages\/linkedin\/src\/index\.deno\.ts["']/;
+      const normalizeImport = /import\s*\{[^}]*normalizeAuthorUrn[^}]*\}\s*from\s*["'](?:jsr:)?@ghost\/linkedin|packages\/linkedin\/src\/index\.deno\.ts["']/;
+      expect(source).toMatch(linkedinImport);
+      expect(source).toMatch(normalizeImport);
     });
 
     it("não reimplementa normalizeAuthorUrn localmente", () => {

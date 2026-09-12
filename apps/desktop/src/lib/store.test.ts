@@ -1,8 +1,13 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryStore } from "./store";
 import type { AiRun, Profile } from "@ghost/domain";
+import * as authService from "./authService";
 
 describe("MemoryStore", () => {
+  beforeEach(() => {
+    vi.spyOn(authService, "getSupabaseClient").mockReturnValue(null);
+  });
+
   it("não deriva keywords do texto livre de objetivos; usa o preset da persona (T6.1.2)", async () => {
     const store = new MemoryStore();
     const ws = await store.createWorkspace({

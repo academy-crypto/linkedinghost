@@ -408,7 +408,7 @@ export class MemoryStore implements AppStore {
   }
 
   async getWorkspace(id: string): Promise<Workspace | null> {
-    let ws = this.workspaces.get(id);
+    const ws = this.workspaces.get(id);
     if (!ws && typeof window !== "undefined" && window.localStorage) {
       try {
         const raw = window.localStorage.getItem("ghost_current_workspace");

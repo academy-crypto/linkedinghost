@@ -138,7 +138,7 @@ Concordas? O que mudarias no processo de integração da tua equipa hoje?
           title: coreIdea.slice(0, 80),
           context: coreIdea,
           fact: coreIdea,
-          categories: ["win" as any],
+          categories: ["win" as import("@ghost/domain").StoryCategory],
         },
         keywords: kw?.priorityKeywords ?? ["liderança", "autonomia"],
         voice: {
@@ -176,7 +176,7 @@ Concordas? O que mudarias no processo de integração da tua equipa hoje?
           title: coreIdea.slice(0, 80),
           context: coreIdea,
           fact: coreIdea,
-          categories: ["win" as any],
+          categories: ["win" as import("@ghost/domain").StoryCategory],
         },
         keywords: kw?.priorityKeywords ?? ["liderança", "autonomia"],
         voice: {

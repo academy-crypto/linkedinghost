@@ -37,6 +37,11 @@ contactos.
 - [`PLR v2.0`](./ghost-profile-linkedin-plr-agent-loop-v2.md) — roadmap técnico e instruções do agente
 - [`docs/threat-model.md`](./docs/threat-model.md) — modelo de ameaças
 - [`docs/progress-log.md`](./docs/progress-log.md) — log de progresso da execução
+- [`docs/issue-tracker.md`](./issue-tracker.md) — ciclos de resolução P0–P3 (05–09/09), um ID por commit
+- [`docs/arquitetura-analise-integracoes-2026-09.md`](./arquitetura-analise-integracoes-2026-09.md) — análise de arquitetura (achados F1–F12)
+- [`docs/plano-implementacao-faseado-ghost-profile-v2.md`](./plano-implementacao-faseado-ghost-profile-v2.md) — plano faseado do resíduo (Fases 1–7)
+- [`docs/relatorio-estado-ghost-profile-v2-2026-09-12.md`](./relatorio-estado-ghost-profile-v2-2026-09-12.md) — censo de estado de hoje (feito / em andamento / pendente / inconsistências)
+- [`docs/wayfinder/map.md`](./wayfinder/map.md) — mapa de decisão do resíduo F1–F12 ([tickets](./wayfinder/tickets/))
 
 ## Como começar
 
