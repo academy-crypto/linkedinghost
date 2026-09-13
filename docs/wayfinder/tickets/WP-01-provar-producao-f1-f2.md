@@ -182,23 +182,23 @@ para o resto do mapa.
    - Versão depois: 5 (`updated_at: 1789305535324`, deploy sem Docker ativo via assets CLI)
    - Status de rota: `GET /functions/v1/notify` devolve `HTTP 401 Unauthorized` (`{"error":"autenticação exigida (RF-01)"}`).
 
-5. **Prova de Runtime em Produção (F2 Provado via Fallback):**
+5. **Prova de Runtime em Produção (F2 100% Provado — Primário + Fallback):**
    - Disparada chamada real à Edge Function `notify` autenticada com sessão de usuário:
-     - Log do Supabase (`function_logs`):
-       1. Tentativa Brevo: HTTP 401 (`"Key not found"` — chave configurada no `.env.secrets` requer ativação na conta Brevo).
-       2. Fallback automático executado imediatamente: chamada para API do Resend.
-       3. Resend aceitou as credenciais e enviou o email com sucesso (HTTP 200).
-     - Resposta da Edge Function: `HTTP 200`
+     - **Cenário 1 — Fallback Resend provado:**
+       - Inicialmente, com IP restrito na Brevo (HTTP 401), o fallback automático para Resend foi acionado e enviou com sucesso (HTTP 200 `{ "sent": true, "channel": "email", "provider": "resend" }`).
+     - **Cenário 2 — Primário Brevo provado:**
+       - Após o operador desativar o bloqueio de IPs autorizados na Brevo (`app.brevo.com/security/authorised_ips`), nova chamada foi disparada contra `/functions/v1/notify`.
+       - A Brevo v3 API aceitou a requisição e retornou sucesso direto, sem acionar fallback.
+       - Resposta da Edge Function: `HTTP 200`
        ```json
        {
          "sent": true,
          "channel": "email",
-         "provider": "resend"
+         "provider": "brevo"
        }
        ```
-   - **Ressalva explícita:** O mecanismo de fallback (Resend) está provado de ponta a ponta em produção (email entregue). Contudo, o Brevo como provedor primário **continua bloqueado** por chave inativa na API da Brevo. Até essa chave ser ativada, 100% do tráfego real de emails escoa pelo Resend, e não pelo par primário/fallback como pretendido pela arquitetura ideal.
 
 **Conclusão do Bilhete:**
-- **F1**: 100% provado em produção (redeploy v5, insert ai_runs antes do provider, modelo funcional `openai/gpt-oss-120b`, chave Groq rotacionada e testada).
-- **F2**: Provado em produção via fallback (redeploy v5 do notify, Brevo 401 -> Resend 200 -> email entregue, logs e resposta confirmados). Ressalva registada: Brevo como primário pendente de ativação de chave no painel.
-- **WP-01 fechado**, com a ressalva do Brevo documentada.
+- **F1**: 100% provado em produção (redeploy v5, insert `ai_runs` antes do provider, modelo funcional `openai/gpt-oss-120b`, chave Groq rotacionada e testada).
+- **F2**: 100% provado em produção nos dois ramos da arquitetura resiliente (Brevo primário funcional retornando `provider: "brevo"`; Resend fallback funcional retornando `provider: "resend"`).
+- **WP-01 100% fechado**, sem ressalvas pendentes.

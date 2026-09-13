@@ -131,15 +131,12 @@ Se alguma faltar, é porque a sessão terminou antes de colar — colar agora, n
   Brevo v3 API primária via `fetch` direto + Resend como fallback automático.
   Módulo `supabase/functions/notify/mailer.ts` coberto por testes unitários (`apps/desktop/src/lib/notifyMailer.test.ts`)
   com validação dos cenários de falha do Brevo, falha de ambos, e exceções de rede.
-- **F2 provado via fallback em produção (13/09)**: Secrets aplicados via `supabase secrets set --env-file .env.secrets`.
+- **F2 100% provado em produção (Brevo primário + Resend fallback, 13/09)**: Secrets aplicados via `supabase secrets set --env-file .env.secrets`.
   Chamada real autenticada executada contra `https://grpxjyubijnueirmoinp.supabase.co/functions/v1/notify`.
-  Os logs do Supabase (`function_logs`) confirmam o fallback em runtime:
-  1. Tentativa Brevo: HTTP 401 (`"Key not found"` — chave requer ativação na conta Brevo).
-  2. Fallback automático para Resend acionado imediatamente.
-  3. Resend enviou o email com sucesso (HTTP 200).
-  4. Resposta da função: `{ "sent": true, "channel": "email", "provider": "resend" }`.
-  **Ressalva registada**: O Brevo como primário ainda não foi provado a funcionar — chave requer ativação no painel Brevo; até lá, 100% do tráfego real passa pelo Resend, não pelo desenho primário/fallback como pretendido.
-- **WP-01 fechado com ressalva**: F1 provado de ponta a ponta; F2 provado via fallback.
+  A cadeia de alta disponibilidade foi provada em runtime nos dois cenários:
+  1. **Brevo Primário (provado)**: Após desbloqueio de IPs na Brevo, chamada respondeu HTTP 200 `{ "sent": true, "channel": "email", "provider": "brevo" }`.
+  2. **Resend Fallback (provado)**: Quando o primário foi barrado, o fallback automático para Resend foi acionado instantaneamente e entregou o email (HTTP 200 `{ "sent": true, "channel": "email", "provider": "resend" }`).
+- **WP-01 100% fechado**: F1 e F2 provados com evidência real de execução em produção.
 - **Qualidade do monorepo**: 493/493 testes passando em 9 pacotes; `pnpm run typecheck` com zero erros.
 
 ## 5.2 Resíduo e Diagnóstico Atualizado (13/09)
@@ -147,11 +144,7 @@ Se alguma faltar, é porque a sessão terminou antes de colar — colar agora, n
 1. **Chave Antiga da Groq**:
    - Chave nova ativa e testada. Revogação da chave antiga na consola da Groq (`console.groq.com/keys`)
      pendente de clique humano pelo operador.
-2. **Ativação da Chave Brevo**:
-   - A chave configurada no `.env.secrets` retornou 401 na API da Brevo. Quando o operador gerar uma
-     chave API v3 ativa no painel da Brevo, o envio primário passará a ser por ela; até lá, o fallback
-     para Resend mantém o serviço de email 100% operacional.
-3. **`linkedin-oauth-callback`**:
+2. **`linkedin-oauth-callback`**:
    - Permanece versão 7 de 11/09. Teste de sanidade do fluxo OAuth pode ser realizado oportunamente.
 
 ---
@@ -159,10 +152,9 @@ Se alguma faltar, é porque a sessão terminou antes de colar — colar agora, n
 # 6. PRÓXIMOS PASSOS PRIORITÁRIOS
 
 1. Operador revoga chave antiga da Groq em `console.groq.com/keys`.
-2. Opcional: gerar chave transacional ativa no painel da Brevo se desejar usar Brevo como primário antes do Resend.
-3. Confirmar o `map.md` por inteiro.
-4. Só então escrever o **WP-07** — reconciliar arquitetura, plano v2, issue-tracker e commits com o estado real.
-5. Mover `packages/local-store` para `attic/local-store` e limpar comentários obsoletos (WP-06).
+2. Confirmar o `map.md` por inteiro.
+3. Mover `packages/local-store` para `attic/local-store` e limpar comentários obsoletos (WP-06).
+4. Escrever e executar o **WP-07** — reconciliar arquitetura, plano v2, issue-tracker e commits com o estado real.
 
 ---
 
