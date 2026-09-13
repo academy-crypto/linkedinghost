@@ -54,6 +54,7 @@ export const CreditTransactionSchema = z.object({
   amount: z.number().int(),
   balanceAfter: z.number().int().nonnegative(),
   reason: z.string().min(1).max(255),
+  clientOperationId: z.string().uuid().nullable().optional(),
   createdAt: z.string().datetime(),
 });
 export type CreditTransaction = z.infer<typeof CreditTransactionSchema>;

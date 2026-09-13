@@ -70,9 +70,13 @@ export class SyncEngine {
       return;
     }
 
-    // insert/update/upsert convergem para upsert idempotente por id.
+    // insert/update/upsert convergem para upsert idempotente por id (ou client_operation_id para credit_transaction).
     const row = toDbRow(entry.payload);
     if (!row.id) row.id = entry.entityId;
-    await this.gateway.upsert(table, row, "id");
+    const onConflict =
+      entry.entity === "credit_transaction" && row.client_operation_id
+        ? "client_operation_id"
+        : "id";
+    await this.gateway.upsert(table, row, onConflict);
   }
 }

@@ -818,4 +818,133 @@ describe("MemoryStore", () => {
       setStorageAdapter(null);
     }
   });
+
+  describe("WP-02: outbox enqueue para entidades conectadas", () => {
+    it("createBillingRequest e updateBillingRequestStatus disparam enqueue no outbox", async () => {
+      const store = new MemoryStore();
+      const ws = await store.createWorkspace({ name: "Conta Billing", persona: "P1" });
+
+      const req = await store.createBillingRequest({
+        workspaceId: ws.id,
+        plan: "bronze",
+        paymentMethod: "multicaixa_express",
+        paymentRef: "REF-999",
+        amountKz: 25000,
+      });
+
+      const entry = store.pendingOutbox.find((o) => o.entity === "billing_request" && o.entityId === req.id);
+      expect(entry).toBeDefined();
+      expect(entry!.operation).toBe("upsert");
+
+      await store.updateBillingRequestStatus(req.id, "approved", "admin-1");
+      const updatedEntry = store.pendingOutbox
+        .filter((o) => o.entity === "billing_request" && o.entityId === req.id)
+        .pop();
+      expect(updatedEntry?.payload.status).toBe("approved");
+    });
+
+    it("deductCredits dispara enqueue no outbox para credit_transaction com clientOperationId", async () => {
+      const store = new MemoryStore();
+      const ws = await store.createWorkspace({ name: "Conta Créditos", persona: "P1" });
+
+      const tx = await store.deductCredits(ws.id, 5, "generate_post");
+      const entry = store.pendingOutbox.find((o) => o.entity === "credit_transaction" && o.entityId === tx.id);
+      expect(entry).toBeDefined();
+      expect(entry!.operation).toBe("upsert");
+      expect(entry!.payload.amount).toBe(-5);
+      // WP-02: clientOperationId gerado no deductCredits viaja no payload para o SyncEngine
+      // usar onConflict em "client_operation_id" (idempotência de retries no outbox).
+      expect(entry!.payload.clientOperationId).toBeDefined();
+      expect(typeof entry!.payload.clientOperationId).toBe("string");
+      expect(entry!.payload.clientOperationId).toMatch(/^[0-9a-f]{8}-/);
+    });
+
+    it("createMediaItem e removeMediaItem disparam enqueue de upsert e delete", async () => {
+      const store = new MemoryStore();
+      const ws = await store.createWorkspace({ name: "Conta Media", persona: "P1" });
+
+      const media = await store.createMediaItem({
+        workspaceId: ws.id,
+        kind: "avatar",
+        mime: "image/jpeg",
+        originalName: "foto.jpg",
+        size: 5000,
+        localPath: "/data/foto.jpg",
+      });
+
+      const upsertEntry = store.pendingOutbox.find((o) => o.entity === "media_item" && o.entityId === media.id);
+      expect(upsertEntry).toBeDefined();
+      expect(upsertEntry!.operation).toBe("upsert");
+
+      store.removeMediaItem(media.id);
+      const deleteEntry = store.pendingOutbox
+        .filter((o) => o.entity === "media_item" && o.entityId === media.id)
+        .pop();
+      expect(deleteEntry).toBeDefined();
+      expect(deleteEntry!.operation).toBe("delete");
+    });
+
+    it("createReferenceDocument e removeReferenceDocument disparam enqueue", async () => {
+      const store = new MemoryStore();
+      const ws = await store.createWorkspace({ name: "Conta RefDoc", persona: "P1" });
+
+      const doc = await store.createReferenceDocument({
+        workspaceId: ws.id,
+        title: "Manual",
+        contentType: "branding",
+        fileUrl: "https://docs.local/manual.pdf",
+      });
+
+      const upsertEntry = store.pendingOutbox.find((o) => o.entity === "reference_document" && o.entityId === doc.id);
+      expect(upsertEntry).toBeDefined();
+      expect(upsertEntry!.operation).toBe("upsert");
+
+      await store.removeReferenceDocument(doc.id);
+      const deleteEntry = store.pendingOutbox
+        .filter((o) => o.entity === "reference_document" && o.entityId === doc.id)
+        .pop();
+      expect(deleteEntry).toBeDefined();
+      expect(deleteEntry!.operation).toBe("delete");
+    });
+
+    it("recordEngagement dispara enqueue para post_engagement", async () => {
+      const store = new MemoryStore();
+      const ws = await store.createWorkspace({ name: "Conta Engagement", persona: "P1" });
+
+      const eng = await store.recordEngagement({
+        id: "eng-test-1",
+        workspaceId: ws.id,
+        contentItemId: "post-test-1",
+        likes: 10,
+        comments: 2,
+        shares: 1,
+        impressions: 100,
+        recordedAt: "2026-09-12T00:00:00Z",
+      });
+
+      const entry = store.pendingOutbox.find((o) => o.entity === "post_engagement" && o.entityId === eng.id);
+      expect(entry).toBeDefined();
+      expect(entry!.operation).toBe("upsert");
+      expect(entry!.payload.likes).toBe(10);
+    });
+
+    it("recordAuditEvent dispara enqueue para audit_event", async () => {
+      const store = new MemoryStore();
+      const ws = await store.createWorkspace({ name: "Conta Audit", persona: "P1" });
+
+      const evt = await store.recordAuditEvent({
+        id: "aud-test-1",
+        workspaceId: ws.id,
+        actorId: "user-1",
+        action: "export_data",
+        resourceId: null,
+        metadata: { format: "csv" },
+        createdAt: "2026-09-12T00:00:00Z",
+      });
+
+      const entry = store.pendingOutbox.find((o) => o.entity === "audit_event" && o.entityId === evt.id);
+      expect(entry).toBeDefined();
+      expect(entry!.operation).toBe("upsert");
+    });
+  });
 });

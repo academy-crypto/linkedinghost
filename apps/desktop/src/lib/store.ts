@@ -31,6 +31,8 @@ import type {
   MediaKind,
   WorkspaceMember,
   WorkspaceRole,
+  Subscription,
+  AuditEvent,
 } from "@ghost/domain";
 import { getPersonaPreset, computeMaturity, MATURITY_VERSION, DEFAULT_AI_QUOTA_MONTHLY_TOKENS, DEFAULT_VOICE_CONFIG, PLANS, type MaturityInput } from "@ghost/domain";
 import { auditProfile, type GeneratedDraft } from "@ghost/content-engine";
@@ -227,6 +229,18 @@ export interface AppStore {
   hydrateContacts(items: Contact[]): void;
   hydrateRedactionRules(items: RedactionRule[]): void;
   hydrateKeywordProfiles(items: KeywordProfile[]): void;
+  hydrateBillingRequests(items: BillingRequest[]): void;
+  hydrateMediaItems(items: MediaItem[]): void;
+  hydrateReferenceDocuments(items: ReferenceDocument[]): void;
+  hydratePostEngagements(items: PostEngagement[]): void;
+  hydrateCreditTransactions(items: CreditTransaction[]): void;
+  hydrateSubscriptions(items: Subscription[]): void;
+  hydrateAuditEvents(items: AuditEvent[]): void;
+
+  // Subscrições & Auditoria (WP-02 / Fase 4)
+  getSubscription(workspaceId: string): Promise<Subscription | null>;
+  listAuditEvents(workspaceId: string): Promise<AuditEvent[]>;
+  recordAuditEvent(event: AuditEvent): Promise<AuditEvent>;
 
   /** Regista um listener que é notificado sempre que uma operação é enfileirada no outbox (auto-sync). */
   subscribeOutbox(listener: () => void): () => void;
@@ -287,6 +301,8 @@ export class MemoryStore implements AppStore {
   private creditTransactions: CreditTransaction[] = [];
   private members = new Map<string, WorkspaceMember>();
   private mediaItems = new Map<string, MediaItem>();
+  private subscriptions = new Map<string, Subscription>();
+  private auditEvents: AuditEvent[] = [];
   private outbox: PendingOperation[] = [];
   private outboxSent = new Map<string, string>(); // id -> error | "" (sent)
   private outboxAttempts = new Map<string, number>();
@@ -871,6 +887,7 @@ export class MemoryStore implements AppStore {
       updatedAt: now,
     };
     this.billingRequests.set(req.id, req);
+    this.enqueue("upsert", "billing_request", req.id, req as unknown as Record<string, unknown>);
     return req;
   }
 
@@ -892,6 +909,7 @@ export class MemoryStore implements AppStore {
       updatedAt: now,
     };
     this.billingRequests.set(id, updated);
+    this.enqueue("upsert", "billing_request", updated.id, updated as unknown as Record<string, unknown>);
     return updated;
   }
 
@@ -900,6 +918,7 @@ export class MemoryStore implements AppStore {
     const balance = await this.getCreditBalance(workspaceId);
     const balanceAfter = balance - amount;
     if (balanceAfter < 0) throw new Error("Créditos insuficientes");
+    const clientOperationId = crypto.randomUUID();
     const tx: CreditTransaction = {
       id: crypto.randomUUID(),
       workspaceId,
@@ -907,9 +926,19 @@ export class MemoryStore implements AppStore {
       amount: -amount,
       balanceAfter,
       reason,
+      clientOperationId,
       createdAt: new Date().toISOString(),
     };
     this.creditTransactions.push(tx);
+    // WP-02: credit_transaction é ledger de créditos (dinheiro).
+    // clientOperationId (UUID gerado aqui, uma vez por operação) viaja no payload
+    // e o SyncEngine faz upsert com onConflict em "client_operation_id" — se o
+    // outbox reenviar a mesma entrada, o Postgres faz UPDATE em vez de INSERT
+    // duplicado, porque a constraint UNIQUE em client_operation_id impede a segunda
+    // linha. Isto NÃO resolve lock distribuído de saldo nem protege contra chamadas
+    // da UI que gerem novos UUIDs (cada chamada a deductCredits gera um par novo
+    // id+clientOperationId) — essa limitação fica documentada no WP-02.
+    this.enqueue("upsert", "credit_transaction", tx.id, tx as unknown as Record<string, unknown>);
     return tx;
   }
 
@@ -1049,6 +1078,7 @@ export class MemoryStore implements AppStore {
       updatedAt: now,
     };
     this.mediaItems.set(item.id, item);
+    this.enqueue("upsert", "media_item", item.id, item as unknown as Record<string, unknown>);
     return item;
   }
 
@@ -1060,6 +1090,7 @@ export class MemoryStore implements AppStore {
 
   removeMediaItem(id: string): void {
     this.mediaItems.delete(id);
+    this.enqueue("delete", "media_item", id, {});
   }
 
   async recordEngagement(
@@ -1077,6 +1108,7 @@ export class MemoryStore implements AppStore {
       updatedAt: now,
     };
     this.engagements.set(full.id, full);
+    this.enqueue("upsert", "post_engagement", full.id, full as unknown as Record<string, unknown>);
     return full;
   }
 
@@ -1108,6 +1140,7 @@ export class MemoryStore implements AppStore {
       updatedAt: now,
     };
     this.referenceDocuments.set(doc.id, doc);
+    this.enqueue("upsert", "reference_document", doc.id, doc as unknown as Record<string, unknown>);
     return doc;
   }
 
@@ -1119,6 +1152,7 @@ export class MemoryStore implements AppStore {
 
   async removeReferenceDocument(id: string): Promise<void> {
     this.referenceDocuments.delete(id);
+    this.enqueue("delete", "reference_document", id, {});
   }
 
   // ─── AiGateway (T6.4.1): AiRunStore ────────────────────────────────────
@@ -1433,6 +1467,63 @@ export class MemoryStore implements AppStore {
 
   hydrateKeywordProfiles(items: KeywordProfile[]): void {
     for (const item of items) this.keywordProfiles.set(item.workspaceId, item);
+  }
+
+  hydrateBillingRequests(items: BillingRequest[]): void {
+    for (const item of items) this.billingRequests.set(item.id, item);
+  }
+
+  hydrateMediaItems(items: MediaItem[]): void {
+    for (const item of items) this.mediaItems.set(item.id, item);
+  }
+
+  hydrateReferenceDocuments(items: ReferenceDocument[]): void {
+    for (const item of items) this.referenceDocuments.set(item.id, item);
+  }
+
+  hydratePostEngagements(items: PostEngagement[]): void {
+    for (const item of items) this.engagements.set(item.id, item);
+  }
+
+  hydrateCreditTransactions(items: CreditTransaction[]): void {
+    const existingIds = new Set(this.creditTransactions.map((t) => t.id));
+    for (const item of items) {
+      if (!existingIds.has(item.id)) {
+        this.creditTransactions.push(item);
+        existingIds.add(item.id);
+      }
+    }
+  }
+
+  hydrateSubscriptions(items: Subscription[]): void {
+    for (const item of items) this.subscriptions.set(item.workspaceId, item);
+  }
+
+  hydrateAuditEvents(items: AuditEvent[]): void {
+    const existingIds = new Set(this.auditEvents.map((e) => e.id));
+    for (const item of items) {
+      if (!existingIds.has(item.id)) {
+        this.auditEvents.push(item);
+        existingIds.add(item.id);
+      }
+    }
+  }
+
+  // Subscrições & Auditoria (WP-02 / Fase 4)
+  async getSubscription(workspaceId: string): Promise<Subscription | null> {
+    return this.subscriptions.get(workspaceId) ?? null;
+  }
+
+  async listAuditEvents(workspaceId: string): Promise<AuditEvent[]> {
+    return this.auditEvents
+      .filter((e) => e.workspaceId === workspaceId)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
+
+  async recordAuditEvent(event: AuditEvent): Promise<AuditEvent> {
+    this.auditEvents.push(event);
+    this.enqueue("upsert", "audit_event", event.id, event as unknown as Record<string, unknown>);
+    return event;
   }
 }
 

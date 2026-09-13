@@ -19,6 +19,14 @@ const h = vi.hoisted(() => {
     maturity_snapshots: { data: [], error: null },
     contacts: { data: [], error: null },
     redaction_rules: { data: [], error: null },
+    keyword_profiles: { data: [], error: null },
+    billing_requests: { data: [], error: null },
+    media_items: { data: [], error: null },
+    reference_documents: { data: [], error: null },
+    post_engagements: { data: [], error: null },
+    credit_transactions: { data: [], error: null },
+    subscriptions: { data: [], error: null },
+    audit_events: { data: [], error: null },
   };
 
   const makeQuery = (table: string): FakeQuery => {
@@ -63,6 +71,14 @@ describe("hydrateFromCloud (Fase 3 — fechar o loop cloud→front)", () => {
     h.tableData.maturity_snapshots = { data: [], error: null };
     h.tableData.contacts = { data: [], error: null };
     h.tableData.redaction_rules = { data: [], error: null };
+    h.tableData.keyword_profiles = { data: [], error: null };
+    h.tableData.billing_requests = { data: [], error: null };
+    h.tableData.media_items = { data: [], error: null };
+    h.tableData.reference_documents = { data: [], error: null };
+    h.tableData.post_engagements = { data: [], error: null };
+    h.tableData.credit_transactions = { data: [], error: null };
+    h.tableData.subscriptions = { data: [], error: null };
+    h.tableData.audit_events = { data: [], error: null };
   });
 
   it("hidrata com sucesso as entidades da cloud no MemoryStore", async () => {
@@ -374,5 +390,185 @@ describe("hydrateFromCloud (Fase 3 — fechar o loop cloud→front)", () => {
     const stories = await store.listStories(h.WS_ID);
     expect(stories).toHaveLength(1);
     expect(stories[0]!.id).toBe("story-ok");
+  });
+
+  it("F4: keyword_profiles editado na cloud é trazido pelo pull (hydrateFromCloud)", async () => {
+    const store = new MemoryStore();
+    h.tableData.keyword_profiles = {
+      data: [
+        {
+          id: "kw-cloud-123",
+          workspace_id: h.WS_ID,
+          priority_keywords: ["Fintech", "Angola", "B2B"],
+          differentiation_keywords: ["Execução local", "Mercado Angolano"],
+          preset: "thought_leader",
+          is_active: true,
+          created_at: "2026-09-01T10:00:00.000Z",
+          updated_at: "2026-09-12T10:00:00.000Z",
+        },
+      ],
+      error: null,
+    };
+
+    const res = await hydrateFromCloud(h.WS_ID, store);
+    expect(res.success).toBe(true);
+    expect(res.counts.keywordProfiles).toBe(1);
+
+    const profile = await store.getKeywordProfile(h.WS_ID);
+    expect(profile).not.toBeNull();
+    expect(profile?.priorityKeywords).toEqual(["Fintech", "Angola", "B2B"]);
+    expect(profile?.differentiationKeywords).toEqual(["Execução local", "Mercado Angolano"]);
+  });
+
+  it("WP-02: hidrata novas entidades (billing, media, ref docs, engajamentos, créditos, subscriptions, audit)", async () => {
+    const store = new MemoryStore();
+
+    h.tableData.billing_requests = {
+      data: [
+        {
+          id: "br-1",
+          workspace_id: h.WS_ID,
+          plan: "pro",
+          billing_cycle: "monthly",
+          payment_method: "transferencia",
+          payment_ref: "REF-123",
+          amount_kz: 25000,
+          status: "approved",
+          created_at: "2026-09-10T10:00:00.000Z",
+          updated_at: "2026-09-10T11:00:00.000Z",
+        },
+      ],
+      error: null,
+    };
+
+    h.tableData.media_items = {
+      data: [
+        {
+          id: "med-1",
+          workspace_id: h.WS_ID,
+          kind: "avatar",
+          mime: "image/png",
+          original_name: "avatar.png",
+          size: 1024,
+          local_path: "/data/avatar.png",
+          remote_url: "https://cloud.storage/avatar.png",
+          created_at: "2026-09-10T10:00:00.000Z",
+          updated_at: "2026-09-10T10:00:00.000Z",
+        },
+      ],
+      error: null,
+    };
+
+    h.tableData.reference_documents = {
+      data: [
+        {
+          id: "ref-1",
+          workspace_id: h.WS_ID,
+          title: "Guia de Tom",
+          content_type: "voice",
+          file_url: "https://docs.local/guia.pdf",
+          size_bytes: 2048,
+          is_active: true,
+          created_at: "2026-09-10T10:00:00.000Z",
+          updated_at: "2026-09-10T10:00:00.000Z",
+        },
+      ],
+      error: null,
+    };
+
+    h.tableData.post_engagements = {
+      data: [
+        {
+          id: "eng-1",
+          workspace_id: h.WS_ID,
+          content_item_id: "post-1",
+          likes: 20,
+          comments: 5,
+          shares: 2,
+          impressions: 500,
+          saves: 4,
+          long_comments: 2,
+          replied_within_90min: true,
+          recorded_at: "2026-09-10T12:00:00.000Z",
+          created_at: "2026-09-10T12:00:00.000Z",
+          updated_at: "2026-09-10T12:00:00.000Z",
+        },
+      ],
+      error: null,
+    };
+
+    h.tableData.credit_transactions = {
+      data: [
+        {
+          id: "ctx-1",
+          workspace_id: h.WS_ID,
+          amount: -10,
+          balance_after: 90,
+          reason: "generate_content",
+          created_at: "2026-09-10T12:00:00.000Z",
+        },
+      ],
+      error: null,
+    };
+
+    h.tableData.subscriptions = {
+      data: [
+        {
+          id: "sub-1",
+          workspace_id: h.WS_ID,
+          plan: "pro",
+          status: "active",
+          created_at: "2026-09-01T00:00:00.000Z",
+          updated_at: "2026-09-01T00:00:00.000Z",
+        },
+      ],
+      error: null,
+    };
+
+    h.tableData.audit_events = {
+      data: [
+        {
+          id: "aud-1",
+          workspace_id: h.WS_ID,
+          action: "login",
+          created_at: "2026-09-10T08:00:00.000Z",
+        },
+      ],
+      error: null,
+    };
+
+    const res = await hydrateFromCloud(h.WS_ID, store);
+    expect(res.success).toBe(true);
+    expect(res.counts.billingRequests).toBe(1);
+    expect(res.counts.mediaItems).toBe(1);
+    expect(res.counts.referenceDocuments).toBe(1);
+    expect(res.counts.postEngagements).toBe(1);
+    expect(res.counts.creditTransactions).toBe(1);
+    expect(res.counts.subscriptions).toBe(1);
+    expect(res.counts.auditEvents).toBe(1);
+
+    // Valida armazenamento no MemoryStore
+    const billings = await store.listBillingRequests(h.WS_ID);
+    expect(billings).toHaveLength(1);
+    expect(billings[0]!.paymentRef).toBe("REF-123");
+
+    const media = await store.listMediaItems(h.WS_ID);
+    expect(media).toHaveLength(1);
+    expect(media[0]!.originalName).toBe("avatar.png");
+
+    const refDocs = await store.listReferenceDocuments(h.WS_ID);
+    expect(refDocs).toHaveLength(1);
+    expect(refDocs[0]!.title).toBe("Guia de Tom");
+
+    const creditTx = await store.listCreditTransactions(h.WS_ID);
+    expect(creditTx).toHaveLength(1);
+    expect(creditTx[0]!.balanceAfter).toBe(90);
+
+    const sub = await store.getSubscription(h.WS_ID);
+    expect(sub?.plan).toBe("pro");
+
+    const audit = await store.listAuditEvents(h.WS_ID);
+    expect(audit).toHaveLength(1);
+    expect(audit[0]!.action).toBe("login");
   });
 });

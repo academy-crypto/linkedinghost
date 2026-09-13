@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { SyncEngine, type OutboxSource, type PendingOperation } from "../src/sync.js";
 import type { CloudGateway } from "../src/gateway.js";
-import { toDbRow, tableFor, camelToSnake } from "../src/map.js";
+import { toDbRow, fromDbRow, tableFor, camelToSnake, snakeToCamel } from "../src/map.js";
 
 class FakeOutbox implements OutboxSource {
   entries: PendingOperation[] = [];
@@ -42,6 +42,26 @@ describe("map (camelCase → snake_case)", () => {
     expect(camelToSnake("lastGateResultId")).toBe("last_gate_result_id");
     expect(camelToSnake("lastDMAt")).toBe("last_dm_at");
     expect(camelToSnake("linkedinSsiRelevance")).toBe("linkedin_ssi_relevance");
+    expect(camelToSnake("repliedWithin90min")).toBe("replied_within_90min");
+    expect(snakeToCamel("workspace_id")).toBe("workspaceId");
+    expect(snakeToCamel("last_dm_at")).toBe("lastDMAt");
+    expect(snakeToCamel("linkedin_ssi_relevance")).toBe("linkedinSsiRelevance");
+    expect(snakeToCamel("replied_within_90min")).toBe("repliedWithin90min");
+  });
+
+  it("converte linha Postgres snake_case para payload camelCase do domínio (fromDbRow)", () => {
+    const domainObj = fromDbRow({
+      id: "1",
+      workspace_id: WS,
+      replied_within_90min: true,
+      last_dm_at: "2026-09-11T12:00:00Z",
+    });
+    expect(domainObj).toEqual({
+      id: "1",
+      workspaceId: WS,
+      repliedWithin90min: true,
+      lastDMAt: "2026-09-11T12:00:00Z",
+    });
   });
 
   it("omite valores null/undefined no upsert", () => {
@@ -54,6 +74,9 @@ describe("map (camelCase → snake_case)", () => {
     expect(tableFor("contact")).toBe("contacts");
     expect(tableFor("redaction_rule")).toBe("redaction_rules");
     expect(tableFor("keyword_profile")).toBe("keyword_profiles");
+    expect(tableFor("credit_transaction")).toBe("credit_transactions");
+    expect(tableFor("post_engagement")).toBe("post_engagements");
+    expect(tableFor("reference_document")).toBe("reference_documents");
     expect(() => tableFor("nao_existe")).toThrow(/desconhecida/);
   });
 });
@@ -121,5 +144,93 @@ describe("SyncEngine", () => {
     await engine.runOnce();
 
     expect(gateway.upserts[0]?.row.id).toBe("r1");
+  });
+
+  it("credit_transaction com client_operation_id usa on_conflict em client_operation_id para idempotência de retries", async () => {
+    const outbox = new FakeOutbox();
+    const clientOpId = "55555555-5555-4555-8555-555555555555";
+    outbox.entries = [
+      {
+        id: "tx-outbox-1",
+        operation: "upsert",
+        entity: "credit_transaction",
+        entityId: "tx-1",
+        payload: {
+          id: "tx-1",
+          workspaceId: WS,
+          amount: -5,
+          balanceAfter: 95,
+          reason: "generate_post",
+          clientOperationId: clientOpId,
+        },
+      },
+    ];
+    const gateway = new FakeGateway();
+    const engine = new SyncEngine(outbox, gateway);
+
+    const result = await engine.runOnce();
+
+    expect(result.sent).toBe(1);
+    expect(gateway.upserts).toHaveLength(1);
+    expect(gateway.upserts[0]?.table).toBe("credit_transactions");
+    expect(gateway.upserts[0]?.onConflict).toBe("client_operation_id");
+    expect(gateway.upserts[0]?.row.client_operation_id).toBe(clientOpId);
+    expect(gateway.upserts[0]?.row.amount).toBe(-5);
+
+    // Simulação de retry com a mesma operação (mesmo client_operation_id)
+    outbox.entries = [
+      {
+        id: "tx-outbox-1-retry",
+        operation: "upsert",
+        entity: "credit_transaction",
+        entityId: "tx-1",
+        payload: {
+          id: "tx-1",
+          workspaceId: WS,
+          amount: -5,
+          balanceAfter: 95,
+          reason: "generate_post",
+          clientOperationId: clientOpId,
+        },
+      },
+    ];
+
+    const retryResult = await engine.runOnce();
+    expect(retryResult.sent).toBe(1);
+    expect(gateway.upserts).toHaveLength(2);
+    // Ambos usam o mesmo onConflict em client_operation_id, garantindo upsert idempotente no Postgres
+    expect(gateway.upserts[1]?.onConflict).toBe("client_operation_id");
+    expect(gateway.upserts[1]?.row.client_operation_id).toBe(clientOpId);
+  });
+
+  it("duas credit_transactions distintas preservam client_operation_ids diferentes", async () => {
+    const outbox = new FakeOutbox();
+    const op1 = "11111111-1111-4111-8111-111111111111";
+    const op2 = "22222222-2222-4222-8222-222222222222";
+    outbox.entries = [
+      {
+        id: "o-tx1",
+        operation: "upsert",
+        entity: "credit_transaction",
+        entityId: "tx-1",
+        payload: { id: "tx-1", workspaceId: WS, amount: -5, clientOperationId: op1 },
+      },
+      {
+        id: "o-tx2",
+        operation: "upsert",
+        entity: "credit_transaction",
+        entityId: "tx-2",
+        payload: { id: "tx-2", workspaceId: WS, amount: -10, clientOperationId: op2 },
+      },
+    ];
+    const gateway = new FakeGateway();
+    const engine = new SyncEngine(outbox, gateway);
+
+    const result = await engine.runOnce();
+
+    expect(result.sent).toBe(2);
+    expect(gateway.upserts[0]?.row.client_operation_id).toBe(op1);
+    expect(gateway.upserts[1]?.row.client_operation_id).toBe(op2);
+    expect(gateway.upserts[0]?.row.client_operation_id).not.toBe(gateway.upserts[1]?.row.client_operation_id);
   });
 });

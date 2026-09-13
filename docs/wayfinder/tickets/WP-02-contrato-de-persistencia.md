@@ -79,3 +79,26 @@ O conjunto de tabelas hidratadas deixa de ser 7 e passa a ser potencialmente 7 +
 sincronizadas nesta decisão, menos as 3 que ainda precisam de mapeamento antes). O WP-03 tem
 de decidir paginação/aviso de truncamento já contando com esse número maior de SELECTs
 paralelos no arranque, não com os 7 de hoje.
+
+## Implementation Notes (2026-09-13)
+
+Executado e validado em código e testes automatizados:
+
+1. **Mapeamento `@ghost/sync` (`packages/sync/src/map.ts`)**:
+   - `ENTITY_TABLES` atualizado de 17 para 20 entradas com a inclusão de `credit_transaction`, `post_engagement` e `reference_document`.
+   - Cada entrada etiquetada com `// SYNC` ou `// LOCAL-BY-DESIGN: <razão>`.
+   - Implementadas as conversões bidirecionais `toDbRow` e `fromDbRow`, com tratamento específico para `repliedWithin90min` ↔ `replied_within_90min`.
+2. **Ciclo Outbox (`store.ts`)**:
+   - `enqueue` ativado nos pontos de escrita de `billing_request`, `media_item`, `reference_document`, `post_engagement`, `credit_transaction`, e `audit_event`.
+   - Métodos de hidratação adicionados ao `AppStore` / `MemoryStore` para todas as entidades persistidas.
+3. **Ciclo Pull (`authService.ts`)**:
+   - `hydrateFromCloud` expandido de 7 para 15 consultas paralelas (`Promise.allSettled`), fechando o bug **F4** (`keyword_profiles` agora entra na hidratação e não é sobrescrito no login).
+4. **Migração Supabase (`20260913120000_credit_transactions_sync_policy.sql`)**:
+   - Criada localmente a migração que adiciona policies de `INSERT` e `UPDATE` (`is_workspace_member`) na tabela `credit_transactions`, necessária para suportar o upsert do outbox.
+   - **Pendente de aplicação remota**: A migração está criada em disco local e aguarda autorização explícita do operador antes de ser proposta em produção no projeto `grpxjyubijnueirmoinp`.
+5. **Idempotência `credit_transaction` (resolvida)**:
+   - `deductCredits` no `store.ts` gera `clientOperationId: crypto.randomUUID()` por operação e inclui-o no payload do `enqueue`.
+   - O `SyncEngine` (`sync.ts`) deteta `entity === "credit_transaction"` e faz `upsert` com `onConflict: "client_operation_id"` em vez de `"id"`.
+   - A migração `20260913120000` adiciona `client_operation_id UUID UNIQUE` na tabela `credit_transactions` com índice parcial.
+   - **Cadeia completa**: store → outbox → SyncEngine → Postgres UNIQUE. Retries da mesma entrada de outbox convergem para UPDATE, não INSERT duplicado.
+   - **Limitação aceite**: cada chamada a `deductCredits` gera um par novo `id` + `clientOperationId`. Isto protege contra reenvio no outbox, mas **não** protege contra dupla chamada da UI com UUIDs diferentes, nem possui lock distribuído atómico de saldo.

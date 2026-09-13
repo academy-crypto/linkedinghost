@@ -1,7 +1,24 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { SessionUser } from "./appState";
 import type { AppStore } from "./store";
-import type { CalendarEntry, Contact, ContentItem, Lead, MaturitySnapshot, RedactionRule, StoryBankItem, Workspace } from "@ghost/domain";
+import type {
+  CalendarEntry,
+  Contact,
+  ContentItem,
+  Lead,
+  MaturitySnapshot,
+  RedactionRule,
+  StoryBankItem,
+  Workspace,
+  KeywordProfile,
+  BillingRequest,
+  MediaItem,
+  ReferenceDocument,
+  PostEngagement,
+  CreditTransaction,
+  Subscription,
+  AuditEvent,
+} from "@ghost/domain";
 import { DEFAULT_AI_QUOTA_MONTHLY_TOKENS, DEFAULT_VOICE_CONFIG } from "@ghost/domain";
 
 /**
@@ -355,14 +372,22 @@ export interface HydrationResult {
     maturitySnapshots: number;
     contacts: number;
     redactionRules: number;
+    keywordProfiles: number;
+    billingRequests: number;
+    mediaItems: number;
+    referenceDocuments: number;
+    postEngagements: number;
+    creditTransactions: number;
+    subscriptions: number;
+    auditEvents: number;
   };
   errors: string[];
 }
 
 /**
- * Hidrata o MemoryStore com os dados existentes na cloud (Fase 3 & Fase 5).
+ * Hidrata o MemoryStore com os dados existentes na cloud (Fase 3 & Fase 5 — WP-02).
  *
- * Busca em paralelo as 7 entidades persistidas por workspace:
+ * Busca em paralelo as entidades persistidas por workspace:
  * - story_bank_items
  * - content_items
  * - calendar_entries
@@ -370,6 +395,14 @@ export interface HydrationResult {
  * - maturity_snapshots
  * - contacts
  * - redaction_rules
+ * - keyword_profiles (F4: pull de palavras-chave)
+ * - billing_requests
+ * - media_items
+ * - reference_documents
+ * - post_engagements
+ * - credit_transactions
+ * - subscriptions
+ * - audit_events
  *
  * Estratégia de resolução de conflitos:
  * A cloud é a fonte de verdade na inicialização e login. Registos com o mesmo ID
@@ -380,13 +413,45 @@ export async function hydrateFromCloud(workspaceId: string, store: AppStore): Pr
   const c = getClient();
   const result: HydrationResult = {
     success: true,
-    counts: { stories: 0, contents: 0, calendar: 0, leads: 0, maturitySnapshots: 0, contacts: 0, redactionRules: 0 },
+    counts: {
+      stories: 0,
+      contents: 0,
+      calendar: 0,
+      leads: 0,
+      maturitySnapshots: 0,
+      contacts: 0,
+      redactionRules: 0,
+      keywordProfiles: 0,
+      billingRequests: 0,
+      mediaItems: 0,
+      referenceDocuments: 0,
+      postEngagements: 0,
+      creditTransactions: 0,
+      subscriptions: 0,
+      auditEvents: 0,
+    },
     errors: [],
   };
 
   if (!c || !workspaceId) return result;
 
-  const [storiesRes, contentsRes, calendarRes, leadsRes, maturityRes, contactsRes, redactionRes] = await Promise.allSettled([
+  const [
+    storiesRes,
+    contentsRes,
+    calendarRes,
+    leadsRes,
+    maturityRes,
+    contactsRes,
+    redactionRes,
+    keywordProfilesRes,
+    billingRequestsRes,
+    mediaItemsRes,
+    referenceDocsRes,
+    engagementsRes,
+    creditTxRes,
+    subscriptionsRes,
+    auditEventsRes,
+  ] = await Promise.allSettled([
     c.from("story_bank_items").select("*").eq("workspace_id", workspaceId),
     c.from("content_items").select("*").eq("workspace_id", workspaceId),
     c.from("calendar_entries").select("*").eq("workspace_id", workspaceId),
@@ -394,6 +459,14 @@ export async function hydrateFromCloud(workspaceId: string, store: AppStore): Pr
     c.from("maturity_snapshots").select("*").eq("workspace_id", workspaceId),
     c.from("contacts").select("*").eq("workspace_id", workspaceId),
     c.from("redaction_rules").select("*").eq("workspace_id", workspaceId),
+    c.from("keyword_profiles").select("*").eq("workspace_id", workspaceId),
+    c.from("billing_requests").select("*").eq("workspace_id", workspaceId),
+    c.from("media_items").select("*").eq("workspace_id", workspaceId),
+    c.from("reference_documents").select("*").eq("workspace_id", workspaceId),
+    c.from("post_engagements").select("*").eq("workspace_id", workspaceId),
+    c.from("credit_transactions").select("*").eq("workspace_id", workspaceId),
+    c.from("subscriptions").select("*").eq("workspace_id", workspaceId),
+    c.from("audit_events").select("*").eq("workspace_id", workspaceId),
   ]);
 
   // 1. Stories
@@ -565,6 +638,176 @@ export async function hydrateFromCloud(workspaceId: string, store: AppStore): Pr
     result.counts.redactionRules = items.length;
   } else if (redactionRes.status === "fulfilled" && redactionRes.value.error) {
     result.errors.push(`redaction_rules: ${redactionRes.value.error.message}`);
+  }
+
+  // 8. Keyword Profiles (F4 / WP-02)
+  if (keywordProfilesRes.status === "fulfilled" && !keywordProfilesRes.value.error && keywordProfilesRes.value.data) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const items: KeywordProfile[] = keywordProfilesRes.value.data.map((row: any) => ({
+      id: row.id,
+      workspaceId: row.workspace_id,
+      priorityKeywords: row.priority_keywords ?? [],
+      differentiationKeywords: row.differentiation_keywords ?? [],
+      preset: row.preset ?? undefined,
+      isActive: Boolean(row.is_active ?? true),
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    }));
+    store.hydrateKeywordProfiles(items);
+    result.counts.keywordProfiles = items.length;
+  } else if (keywordProfilesRes.status === "fulfilled" && keywordProfilesRes.value.error) {
+    result.errors.push(`keyword_profiles: ${keywordProfilesRes.value.error.message}`);
+  }
+
+  // 9. Billing Requests (WP-02)
+  if (billingRequestsRes.status === "fulfilled" && !billingRequestsRes.value.error && billingRequestsRes.value.data) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const items: BillingRequest[] = billingRequestsRes.value.data.map((row: any) => ({
+      id: row.id,
+      workspaceId: row.workspace_id,
+      plan: row.plan,
+      billingCycle: row.billing_cycle ?? "monthly",
+      paymentMethod: row.payment_method,
+      paymentRef: row.payment_ref,
+      amountKz: Number(row.amount_kz ?? 0),
+      status: row.status ?? "pending",
+      receiptUrl: row.receipt_url ?? undefined,
+      receiptStoragePath: row.receipt_storage_path ?? undefined,
+      notes: row.notes ?? undefined,
+      decidedBy: row.decided_by ?? null,
+      decidedAt: row.decided_at ?? null,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    }));
+    store.hydrateBillingRequests(items);
+    result.counts.billingRequests = items.length;
+  } else if (billingRequestsRes.status === "fulfilled" && billingRequestsRes.value.error) {
+    result.errors.push(`billing_requests: ${billingRequestsRes.value.error.message}`);
+  }
+
+  // 10. Media Items (WP-02)
+  if (mediaItemsRes.status === "fulfilled" && !mediaItemsRes.value.error && mediaItemsRes.value.data) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const items: MediaItem[] = mediaItemsRes.value.data.map((row: any) => ({
+      id: row.id,
+      workspaceId: row.workspace_id,
+      kind: row.kind ?? "other",
+      mime: row.mime,
+      originalName: row.original_name,
+      size: Number(row.size ?? 0),
+      localPath: row.local_path,
+      remoteUrl: row.remote_url ?? null,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    }));
+    store.hydrateMediaItems(items);
+    result.counts.mediaItems = items.length;
+  } else if (mediaItemsRes.status === "fulfilled" && mediaItemsRes.value.error) {
+    result.errors.push(`media_items: ${mediaItemsRes.value.error.message}`);
+  }
+
+  // 11. Reference Documents (WP-02)
+  if (referenceDocsRes.status === "fulfilled" && !referenceDocsRes.value.error && referenceDocsRes.value.data) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const items: ReferenceDocument[] = referenceDocsRes.value.data.map((row: any) => ({
+      id: row.id,
+      workspaceId: row.workspace_id,
+      title: row.title,
+      description: row.description ?? undefined,
+      contentType: row.content_type ?? "industry",
+      fileUrl: row.file_url,
+      sizeBytes: Number(row.size_bytes ?? 0),
+      isActive: Boolean(row.is_active ?? true),
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    }));
+    store.hydrateReferenceDocuments(items);
+    result.counts.referenceDocuments = items.length;
+  } else if (referenceDocsRes.status === "fulfilled" && referenceDocsRes.value.error) {
+    result.errors.push(`reference_documents: ${referenceDocsRes.value.error.message}`);
+  }
+
+  // 12. Post Engagements (WP-02)
+  if (engagementsRes.status === "fulfilled" && !engagementsRes.value.error && engagementsRes.value.data) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const items: PostEngagement[] = engagementsRes.value.data.map((row: any) => ({
+      id: row.id,
+      workspaceId: row.workspace_id,
+      contentItemId: row.content_item_id,
+      likes: Number(row.likes ?? 0),
+      comments: Number(row.comments ?? 0),
+      shares: Number(row.shares ?? 0),
+      impressions: Number(row.impressions ?? 0),
+      saves: Number(row.saves ?? 0),
+      longComments: Number(row.long_comments ?? 0),
+      repliedWithin90min: Boolean(row.replied_within_90min),
+      recordedAt: row.recorded_at,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    }));
+    store.hydratePostEngagements(items);
+    result.counts.postEngagements = items.length;
+  } else if (engagementsRes.status === "fulfilled" && engagementsRes.value.error) {
+    result.errors.push(`post_engagements: ${engagementsRes.value.error.message}`);
+  }
+
+  // 13. Credit Transactions (WP-02)
+  if (creditTxRes.status === "fulfilled" && !creditTxRes.value.error && creditTxRes.value.data) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const items: CreditTransaction[] = creditTxRes.value.data.map((row: any) => ({
+      id: row.id,
+      workspaceId: row.workspace_id,
+      userId: row.user_id ?? null,
+      amount: Number(row.amount ?? 0),
+      balanceAfter: Number(row.balance_after ?? 0),
+      reason: row.reason,
+      createdAt: row.created_at,
+    }));
+    store.hydrateCreditTransactions(items);
+    result.counts.creditTransactions = items.length;
+  } else if (creditTxRes.status === "fulfilled" && creditTxRes.value.error) {
+    result.errors.push(`credit_transactions: ${creditTxRes.value.error.message}`);
+  }
+
+  // 14. Subscriptions (WP-02)
+  if (subscriptionsRes.status === "fulfilled" && !subscriptionsRes.value.error && subscriptionsRes.value.data) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const items: Subscription[] = subscriptionsRes.value.data.map((row: any) => ({
+      id: row.id,
+      workspaceId: row.workspace_id,
+      plan: row.plan ?? "free",
+      status: row.status ?? "active",
+      providerRef: row.provider_ref ?? null,
+      currentPeriodStart: row.current_period_start ?? null,
+      currentPeriodEnd: row.current_period_end ?? null,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    }));
+    store.hydrateSubscriptions(items);
+    result.counts.subscriptions = items.length;
+  } else if (subscriptionsRes.status === "fulfilled" && subscriptionsRes.value.error) {
+    result.errors.push(`subscriptions: ${subscriptionsRes.value.error.message}`);
+  }
+
+  // 15. Audit Events (WP-02)
+  if (auditEventsRes.status === "fulfilled" && !auditEventsRes.value.error && auditEventsRes.value.data) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const items: AuditEvent[] = auditEventsRes.value.data.map((row: any) => ({
+      id: row.id,
+      workspaceId: row.workspace_id,
+      actorId: row.actor_id ?? null,
+      action: row.action,
+      resourceType: row.resource_type ?? undefined,
+      resourceId: row.resource_id ?? undefined,
+      metadata: row.metadata ?? {},
+      ipAddress: row.ip_address ?? undefined,
+      userAgent: row.user_agent ?? undefined,
+      createdAt: row.created_at,
+    }));
+    store.hydrateAuditEvents(items);
+    result.counts.auditEvents = items.length;
+  } else if (auditEventsRes.status === "fulfilled" && auditEventsRes.value.error) {
+    result.errors.push(`audit_events: ${auditEventsRes.value.error.message}`);
   }
 
   if (result.errors.length > 0) {

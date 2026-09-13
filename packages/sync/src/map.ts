@@ -4,29 +4,43 @@
  */
 
 export const ENTITY_TABLES: Record<string, string> = {
-  workspace: "workspaces",
-  story_bank_item: "story_bank_items",
-  story_suggestion: "story_suggestions",
-  redaction_rule: "redaction_rules",
-  keyword_profile: "keyword_profiles",
-  content_item: "content_items",
-  content_gate_result: "content_gate_results",
-  calendar_entry: "calendar_entries",
-  maturity_snapshot: "maturity_snapshots",
-  contact: "contacts",
-  lead: "leads",
-  ai_run: "ai_runs",
-  integration_connection: "integration_connections",
-  subscription: "subscriptions",
-  billing_request: "billing_requests",
-  media_item: "media_items",
-  audit_event: "audit_events",
+  workspace: "workspaces", // SYNC: workspace e configurações de voz/conta
+  story_bank_item: "story_bank_items", // SYNC: histórias do banco de histórias
+  story_suggestion: "story_suggestions", // LOCAL-BY-DESIGN: sugestão descartável da IA antes de virar rascunho de verdade; perder e regenerar custa um clique, não dado
+  redaction_rule: "redaction_rules", // SYNC: regras de redação e termos confidenciais
+  keyword_profile: "keyword_profiles", // SYNC: perfil de palavras-chave da persona (F4: pull corrigido no hydrateFromCloud)
+  content_item: "content_items", // SYNC: posts e rascunhos de conteúdo
+  content_gate_result: "content_gate_results", // LOCAL-BY-DESIGN: resultado de cálculo determinístico (RF-03) sobre content_item; recalcula-se a qualquer momento, guardar é cache e não fonte de verdade
+  calendar_entry: "calendar_entries", // SYNC: entradas do calendário editorial
+  maturity_snapshot: "maturity_snapshots", // SYNC: snapshots de maturidade calculados
+  contact: "contacts", // SYNC: CRM de contactos de networking
+  lead: "leads", // SYNC: leads de captação
+  ai_run: "ai_runs", // SYNC: registo e quotas de execuções de IA
+  integration_connection: "integration_connections", // FORA DO OUTBOX GENÉRICO (POR DESENHO): lê ao vivo do servidor; escrita ocorre via fluxo OAuth (linkedinConnect.ts) com proteção CSRF/replay própria
+  subscription: "subscriptions", // SYNC: estado do plano contratado (evita que F5 faça utilizador parecer sem plano ativo)
+  billing_request: "billing_requests", // SYNC: histórico de pedidos de mudança de plano (evita que F5 faça utilizador perder comprovativo)
+  media_item: "media_items", // SYNC: metadados de assets (imagens/vídeos/comprovativos) anexados
+  audit_event: "audit_events", // SYNC: log de auditoria de segurança (existe justamente para não desaparecer)
+  // IDEMPOTÊNCIA MITIGADA (WP-02): credit_transaction é ledger de créditos (dinheiro).
+  // Mitigada via client_operation_id (UUID gerado na criação com constraint UNIQUE no banco)
+  // e upsert com onConflict em "client_operation_id" no SyncEngine, impedindo duplicações em retry.
+  credit_transaction: "credit_transactions", // SYNC: ledger de créditos de IA (idempotente via client_operation_id)
+  post_engagement: "post_engagements", // SYNC: métricas manuais autorreportadas de engajamento em posts
+  reference_document: "reference_documents", // SYNC: documentos de referência de contexto/voz para geração de IA
 };
 
 export function camelToSnake(key: string): string {
   if (key === "lastDMAt") return "last_dm_at";
   if (key === "linkedinSsiRelevance") return "linkedin_ssi_relevance";
+  if (key === "repliedWithin90min") return "replied_within_90min";
   return key.replace(/[A-Z]/g, (m) => `_${m.toLowerCase()}`);
+}
+
+export function snakeToCamel(key: string): string {
+  if (key === "last_dm_at") return "lastDMAt";
+  if (key === "linkedin_ssi_relevance") return "linkedinSsiRelevance";
+  if (key === "replied_within_90min") return "repliedWithin90min";
+  return key.replace(/_([a-z0-9])/g, (_, m) => m.toUpperCase());
 }
 
 /**
@@ -41,6 +55,18 @@ export function toDbRow(payload: Record<string, unknown>): Record<string, unknow
     row[camelToSnake(key)] = value;
   }
   return row;
+}
+
+/**
+ * Converte uma linha snake_case do Postgres em payload camelCase do domínio.
+ */
+export function fromDbRow(row: Record<string, unknown>): Record<string, unknown> {
+  const result: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(row)) {
+    if (value === undefined) continue;
+    result[snakeToCamel(key)] = value;
+  }
+  return result;
 }
 
 /** Resolve a tabela da entidade; lança para entidades desconhecidas. */

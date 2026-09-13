@@ -56,3 +56,7 @@ Esta é a primeira ADR real neste repositório. `ADR-004` é citado 19 vezes em 
 existiram apesar de serem implícitos por essa numeração. Esta ADR nasce como `001` porque é a
 primeira que de facto existe; reconciliar as citações a `ADR-004` (ou renumerar) é trabalho do
 WP-07, não desta decisão.
+
+## Desdobramento prático
+
+O contrato entidade-a-entidade decorrente desta decisão está formalizado na matriz do [WP-02](file:///c:/Dev/linkedinghost/docs/wayfinder/tickets/WP-02-contrato-de-persistencia.md) (`docs/wayfinder/tickets/WP-02-contrato-de-persistencia.md`), definindo quais entidades sincronizam via outbox e `hydrateFromCloud`, e quais são locais por desenho.
