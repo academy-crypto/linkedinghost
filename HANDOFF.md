@@ -152,9 +152,8 @@ Se alguma faltar, é porque a sessão terminou antes de colar — colar agora, n
 # 6. PRÓXIMOS PASSOS PRIORITÁRIOS
 
 1. Operador revoga chave antiga da Groq em `console.groq.com/keys`.
-2. Confirmar o `map.md` por inteiro.
-3. Mover `packages/local-store` para `attic/local-store` e limpar comentários obsoletos (WP-06).
-4. Escrever e executar o **WP-07** — reconciliar arquitetura, plano v2, issue-tracker e commits com o estado real.
+2. WP-06 concluído (13/09): `packages/local-store` arquivado em `attic/local-store`, scripts do monorepo atualizados e comentários obsoletos corrigidos.
+3. Escrever e executar o **WP-07** — reconciliar arquitetura, plano v2, issue-tracker e commits com o estado real.
 
 ---
 

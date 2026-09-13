@@ -75,3 +75,12 @@ Alternativas consideradas e por que ficaram de fora: offline-first via Tauri (ad
 pela terceira vez e não havia sinal de que o produto precisa funcionar sem rede); intermédio via
 IndexedDB/OPFS no browser (resolveria F5 sem Rust, mas adiciona uma segunda fonte de verdade
 local sem resolver o problema entre dispositivos, que é o que mais importa aqui).
+
+## Execução (13/09)
+
+1. **Movimentação física:** `packages/local-store` movido para `attic/local-store` via `git mv`.
+2. **Desacoplamento do workspace:** scripts de `lint`, `typecheck`, `test` e `test:local-store` em `package.json` atualizados; `pnpm install` executado para atualizar árvore de dependências.
+3. **Limpeza dos três comentários enganadores:**
+   - `apps/desktop/src/lib/store.ts` (`AppStore` e `MemoryStore`): removidas promessas de SQLite/Tauri/Rust, documentada a arquitetura `cloud-first` (ADR-001) com sincronização via outbox (push) e `hydrateFromCloud` (pull).
+   - `packages/sync/src/sync.ts` (`OutboxSource`): removida menção a `@ghost/local-store`, documentado o outbox como o único canal persistente entre sessões.
+4. **Validação:** `typecheck`, `lint` e `test` (435 testes) 100% verdes em todos os 8 pacotes ativos do workspace.

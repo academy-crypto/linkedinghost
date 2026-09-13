@@ -2,9 +2,10 @@ import { toDbRow, tableFor } from "./map.js";
 import type { CloudGateway } from "./gateway.js";
 
 /**
- * Fonte do outbox local. Desacoplada do node:sqlite para permitir testes com
- * fakes — a implementação real (SQLite cifrado) vive no @ghost/local-store e
- * será exposta pelo lado Rust/Tauri na app desktop.
+ * Fonte do outbox local. Desacoplada da tecnologia de armazenamento para permitir
+ * testes com fakes e implementações em memória. O outbox sincronizado é o único
+ * mecanismo de persistência e envio assíncrono para a cloud entre sessões;
+ * fora dele, o MemoryStore é intencionalmente volátil (ADR-001).
  */
 export interface OutboxSource {
   /** Lê entradas pendentes/falhadas, mais antigas primeiro. */

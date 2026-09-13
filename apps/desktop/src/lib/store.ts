@@ -42,9 +42,10 @@ import { getStoredWorkspace, saveStoredWorkspace } from "./workspaceStorage";
 
 /**
  * Interface do armazenamento usada pela UI.
- * No browser (dev/E2E) usa MemoryStore; na app Tauri real o mesmo contrato é
- * servido pelo lado Rust (SQLite local cifrado — schema do @ghost/local-store),
- * via comandos IPC (a implementar quando houver Rust na build).
+ * A persistência do produto é cloud-first (ADR-001): o Postgres/Supabase é a fonte
+ * de verdade. O MemoryStore no cliente mantém estado em memória para a sessão; a
+ * sobrevivência a recarregamentos (F5) e sincronização entre dispositivos é garantida
+ * via outbox (push) e hydrateFromCloud (pull).
  */
 export interface AppStore {
   // Workspaces
@@ -272,10 +273,11 @@ function getStoredSessionUser(): { id: string; email?: string; name?: string } |
 }
 
 /**
- * MemoryStore — implementação em memória para o browser (dev + E2E).
+ * MemoryStore — implementação em memória usada pela UI desktop/web.
  * Reusa as regras puras do domínio e do content-engine (gate, auditoria,
- * geração). NÃO persiste entre recarregamentos: a persistência real (SQLite
- * cifrado) é feita pelo lado Rust/Tauri com o schema do @ghost/local-store.
+ * geração). Por desenho de arquitetura cloud-first (ADR-001), o estado em memória
+ * é efêmero por si só: a persistência real é remota (Supabase), orquestrada
+ * via outbox e hydrateFromCloud.
  */
 export class MemoryStore implements AppStore {
   private workspaces = new Map<string, Workspace>();

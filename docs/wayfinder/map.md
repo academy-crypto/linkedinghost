@@ -53,13 +53,14 @@ Fases 4–7 do `docs/plano-implementacao-faseado-ghost-profile-v2.md`.
 
 ## Decisions so far
 
-- WP-06 (12/09): cloud-first, local-store arquivado em attic/ (movimentação ainda não
-  executada). Ver ADR-001. Desbloqueia WP-02.
+- WP-06 (12/09): cloud-first, local-store arquivado em attic/. Ver ADR-001. **Executado em 13/09**:
+  pacote movido para `attic/local-store`, scripts atualizados e 3 comentários enganadores corrigidos. Desbloqueia WP-02.
 - WP-02 (12/09): sync para keyword_profiles/billing_request/credit_transaction/media_item/
   reference_document/subscription/post_engagement/audit_event; local-por-desenho só
   story_suggestion e content_gate_result; integration_connection escreve fora do outbox por
-  desenho de segurança. **Decidido, não implementado** — nenhuma destas entidades ganhou
-  `enqueue`/`hydrateFromCloud` real ainda. Desbloqueia WP-03.
+  desenho de segurança. **Implementado em 13/09 (commit 5deff95)**: 8 entidades persistidas,
+  outbox mapeado, migração `20260913120000_credit_transactions_sync_policy.sql` aplicada no remoto
+  com `client_operation_id` e idempotência completa. Desbloqueia WP-03.
 - WP-04 (12/09): aceita quota de BD como guarda real, rate-limit in-memory vira só UX. Sem ADR.
   Comentário do código ainda não atualizado.
 - WP-05 (12/09): redirect_uri falha às claras sem VITE_SUPABASE_URL; ghost.workspace vira a
