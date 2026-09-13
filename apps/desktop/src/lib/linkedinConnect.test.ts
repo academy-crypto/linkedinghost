@@ -88,6 +88,27 @@ describe("buildAuthorizeRedirect", () => {
       process.env.VITE_SUPABASE_URL = originalUrl;
     }
   });
+
+  it("devolve erro quando VITE_SUPABASE_URL está ausente e nenhum redirectUri foi fornecido (WP-05 / F8)", async () => {
+    const originalMeta = import.meta.env.VITE_SUPABASE_URL;
+    const originalProc = process.env.VITE_SUPABASE_URL;
+    import.meta.env.VITE_SUPABASE_URL = "";
+    delete process.env.VITE_SUPABASE_URL;
+    try {
+      const result = await buildAuthorizeRedirect({
+        clientId: "test-client",
+      });
+      expect(result.ok).toBe(false);
+      if (!result.ok) {
+        expect(result.error).toContain("VITE_SUPABASE_URL");
+      }
+    } finally {
+      import.meta.env.VITE_SUPABASE_URL = originalMeta;
+      if (originalProc !== undefined) {
+        process.env.VITE_SUPABASE_URL = originalProc;
+      }
+    }
+  });
 });
 
 describe("persistOAuthStateBeforeRedirect", () => {

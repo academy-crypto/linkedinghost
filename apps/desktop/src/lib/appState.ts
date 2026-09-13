@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import type { ContentGateResult, ContentItem, ProfileAudit, Workspace } from "@ghost/domain";
 import { createAppStore, type AppStore } from "./store";
+import { getStoredWorkspace, saveStoredWorkspace } from "./workspaceStorage";
 
 export type Page = "onboarding" | "dashboard" | "calendar" | "stories" | "contacts" | "leads" | "analytics" | "architect" | "billing" | "admin" | "concierge" | "media" | "settings" | "progress";
 
@@ -40,7 +41,6 @@ export interface AppState {
 }
 
 const SESSION_KEY = "ghost.session";
-const WORKSPACE_KEY = "ghost.workspace";
 
 /**
  * Persistência da sessão + workspace em localStorage. Resolve o onboarding
@@ -62,20 +62,9 @@ function loadSessionUser(): SessionUser | null {
   }
 }
 
-function loadWorkspace(): Workspace | null {
-  try {
-    const raw = localStorage.getItem(WORKSPACE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Workspace;
-    return parsed && typeof parsed.id === "string" ? parsed : null;
-  } catch {
-    return null;
-  }
-}
-
 export const useAppStore = create<AppState>((set) => {
   const store = createAppStore();
-  const workspace = loadWorkspace();
+  const workspace = getStoredWorkspace();
   // Re-hidratar o MemoryStore com o workspace do localStorage para que
   // operações (updateWorkspace, listRedactionRules, etc.) encontrem o workspace
   // após um recarregamento de página (o MemoryStore perde dados ao recarregar).
@@ -91,15 +80,9 @@ export const useAppStore = create<AppState>((set) => {
   user: loadSessionUser(),
   lastSync: null,
   setWorkspace: (workspace) => {
-    try {
-      if (workspace) {
-        localStorage.setItem(WORKSPACE_KEY, JSON.stringify(workspace));
-        store.hydrateWorkspace(workspace);
-      } else {
-        localStorage.removeItem(WORKSPACE_KEY);
-      }
-    } catch {
-      // ignore
+    saveStoredWorkspace(workspace);
+    if (workspace) {
+      store.hydrateWorkspace(workspace);
     }
     set({ workspace });
   },

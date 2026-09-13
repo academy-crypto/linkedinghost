@@ -51,3 +51,37 @@ Um único ponto de leitura/escrita, uma única chave.
 **Registo:** ambas as decisões (F8 e F12) são de uma linha, ficam no próprio código (comentário
 onde a lógica muda) — nenhuma abre ADR, pelo mesmo critério do WP-04: fáceis de reverter, não
 surpreendem ninguém.
+
+---
+
+## Implementação (13/09/2026)
+
+Ambas as decisões (F8 e F12) foram implementadas em código com testes unitários dedicados:
+
+1. **F8 — `redirect_uri` explícito e falha às claras (`linkedinConnect.ts`)**:
+   - `buildAuthorizeRedirect` valida `VITE_SUPABASE_URL` quando nenhum `redirectUri` explícito é fornecido.
+   - Devolve `{ ok: false, error: "Requer configuração do URL do Supabase (VITE_SUPABASE_URL)" }` se a variável não estiver definida.
+   - Eliminado qualquer fallback para `${origin}/functions/v1/linkedin-oauth-callback`.
+   - `SettingsPage.tsx` captura `!res.ok` e renderiza o erro no banner de alerta de erro antes do utilizador sair da aplicação.
+
+2. **F12 — Chave canónica do workspace e migração-na-leitura (`workspaceStorage.ts`, `appState.ts`, `store.ts`)**:
+   - Criado helper canónico `apps/desktop/src/lib/workspaceStorage.ts` com `getStoredWorkspace` e `saveStoredWorkspace`.
+   - Chave canónica única: `ghost.workspace`.
+   - Migração-na-leitura: se `ghost.workspace` não existir e a chave legada `ghost_current_workspace` estiver presente no storage, o helper migra o objeto para `ghost.workspace` e limpa a chave legada.
+   - `apps/desktop/src/lib/appState.ts` e `apps/desktop/src/lib/store.ts` atualizados para usar exclusivamente o helper canónico.
+   - `ghost_current_workspace` removido de `store.ts` e `appState.ts` (zero referências diretas ou leituras mortas).
+
+3. **Ficheiros modificados e criados**:
+   - `apps/desktop/src/lib/workspaceStorage.ts` (novo helper canónico)
+   - `apps/desktop/src/lib/workspaceStorage.test.ts` (novos testes de persistência e migração)
+   - `apps/desktop/src/lib/linkedinConnect.ts` (validação e erro explícito de `VITE_SUPABASE_URL`)
+   - `apps/desktop/src/lib/linkedinConnect.test.ts` (teste unitário para `VITE_SUPABASE_URL` ausente)
+   - `apps/desktop/src/lib/appState.ts` (uso de `workspaceStorage`)
+   - `apps/desktop/src/lib/store.ts` (uso de `workspaceStorage` e remoção de `ghost_current_workspace`)
+   - `apps/desktop/src/lib/store.test.ts` (teste de migração de workspace em `store.getWorkspace`)
+   - `docs/wayfinder/tickets/WP-05-info-f8-f12.md` (registo desta implementação)
+
+4. **Validação**:
+   - `pnpm run typecheck` passou com 0 erros em todos os 9 pacotes.
+   - `pnpm run lint` passou com 0 erros.
+   - `pnpm run test` passou com 100% de sucesso (20/20 ficheiros e 156/156 testes no desktop; 476/476 testes no monorepo).

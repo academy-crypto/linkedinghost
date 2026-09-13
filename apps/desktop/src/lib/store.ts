@@ -36,6 +36,7 @@ import { getPersonaPreset, computeMaturity, MATURITY_VERSION, DEFAULT_AI_QUOTA_M
 import { auditProfile, type GeneratedDraft } from "@ghost/content-engine";
 import { computeWorkspaceAnalytics, type WorkspaceAnalytics } from "@ghost/analytics";
 import { getSupabaseClient } from "./authService";
+import { getStoredWorkspace, saveStoredWorkspace } from "./workspaceStorage";
 
 /**
  * Interface do armazenamento usada pela UI.
@@ -409,18 +410,11 @@ export class MemoryStore implements AppStore {
 
   async getWorkspace(id: string): Promise<Workspace | null> {
     const ws = this.workspaces.get(id);
-    if (!ws && typeof window !== "undefined" && window.localStorage) {
-      try {
-        const raw = window.localStorage.getItem("ghost_current_workspace");
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (parsed && parsed.id === id) {
-            this.hydrateWorkspace(parsed);
-            return this.workspaces.get(id) ?? null;
-          }
-        }
-      } catch {
-        // ignore
+    if (!ws) {
+      const stored = getStoredWorkspace();
+      if (stored && stored.id === id) {
+        this.hydrateWorkspace(stored);
+        return this.workspaces.get(id) ?? null;
       }
     }
     return ws ?? null;
@@ -451,18 +445,11 @@ export class MemoryStore implements AppStore {
     patch: { name?: string; persona?: PersonaType; voice?: Partial<VoiceConfig> },
   ): Promise<Workspace> {
     let ws = this.workspaces.get(id);
-    if (!ws && typeof window !== "undefined" && window.localStorage) {
-      try {
-        const raw = window.localStorage.getItem("ghost_current_workspace");
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (parsed && parsed.id === id) {
-            this.hydrateWorkspace(parsed);
-            ws = this.workspaces.get(id);
-          }
-        }
-      } catch {
-        // ignore
+    if (!ws) {
+      const stored = getStoredWorkspace();
+      if (stored && stored.id === id) {
+        this.hydrateWorkspace(stored);
+        ws = this.workspaces.get(id);
       }
     }
     if (!ws) throw new Error("workspace não encontrado");
@@ -474,6 +461,10 @@ export class MemoryStore implements AppStore {
       updatedAt: new Date().toISOString(),
     };
     this.workspaces.set(id, updated);
+    const stored = getStoredWorkspace();
+    if (stored && stored.id === id) {
+      saveStoredWorkspace(updated);
+    }
     // SYNC-02: sincronizar alterações de nome/persona (payload projetado nas
     // colunas reais de `workspaces`; owner_id não muda, voice/quota são locais).
     this.enqueue("update", "workspace", id, {

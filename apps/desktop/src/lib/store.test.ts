@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryStore } from "./store";
-import type { AiRun, Profile } from "@ghost/domain";
+import type { AiRun, Profile, Workspace } from "@ghost/domain";
 import * as authService from "./authService";
+import { setStorageAdapter } from "./workspaceStorage";
 
 describe("MemoryStore", () => {
   beforeEach(() => {
@@ -768,5 +769,53 @@ describe("MemoryStore", () => {
     // Saldo agora deve refletir 200 base do Silver - 3 deduzidos = 197 créditos
     const balanceAfterUpgrade = await store.getCreditBalance(ws.id);
     expect(balanceAfterUpgrade).toBe(197);
+  });
+
+  it("getWorkspace migra-na-leitura de ghost_current_workspace para ghost.workspace (WP-05 / F12)", async () => {
+    const store = new MemoryStore();
+    const map = new Map<string, string>();
+    const mockStorage: Storage = {
+      getItem: (key: string) => map.get(key) ?? null,
+      setItem: (key: string, value: string) => { map.set(key, String(value)); },
+      removeItem: (key: string) => { map.delete(key); },
+      clear: () => { map.clear(); },
+      key: (index: number) => Array.from(map.keys())[index] ?? null,
+      get length() { return map.size; },
+    };
+    setStorageAdapter(mockStorage);
+    try {
+      const legacyWs: Workspace = {
+        id: "ws-legacy-999",
+        name: "Conta Legada",
+        persona: "P1",
+        voice: {
+          tone: "analítico",
+          audience: "engenheiros",
+          language: "pt-PT",
+          volume: "low",
+          preferredHook: null,
+          offLimitsTopics: [],
+        },
+        aiQuotaMonthlyTokens: 50_000,
+        aiQuotaUsedTokens: 0,
+        createdAt: "2026-09-01T00:00:00Z",
+        updatedAt: "2026-09-01T00:00:00Z",
+      };
+
+      mockStorage.setItem("ghost_current_workspace", JSON.stringify(legacyWs));
+      mockStorage.removeItem("ghost.workspace");
+
+      const found = await store.getWorkspace("ws-legacy-999");
+      expect(found).not.toBeNull();
+      expect(found?.id).toBe("ws-legacy-999");
+      expect(found?.name).toBe("Conta Legada");
+
+      // Gravou no novo local canónico ghost.workspace
+      expect(mockStorage.getItem("ghost.workspace")).toContain("ws-legacy-999");
+      // Limpou a chave legada ghost_current_workspace
+      expect(mockStorage.getItem("ghost_current_workspace")).toBeNull();
+    } finally {
+      setStorageAdapter(null);
+    }
   });
 });

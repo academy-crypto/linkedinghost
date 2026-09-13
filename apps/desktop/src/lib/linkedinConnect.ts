@@ -25,7 +25,7 @@ export interface AuthorizeRedirectError {
 
 export type AuthorizeRedirectResult = AuthorizeRedirectSuccess | AuthorizeRedirectError;
 
-/** Constrói o URL de autorização OAuth + PKCE. Devolve erro se o client_id não estiver configurado. */
+/** Constrói o URL de autorização OAuth + PKCE. Devolve erro se o client_id ou o redirect_uri (via VITE_SUPABASE_URL) não estiver configurado (WP-05 / F8). */
 export async function buildAuthorizeRedirect(
   config?: LinkedInConfig,
 ): Promise<AuthorizeRedirectResult> {
@@ -34,18 +34,17 @@ export async function buildAuthorizeRedirect(
     return { ok: false, error: "Requer configuração do client_id do LinkedIn (VITE_LINKEDIN_CLIENT_ID)" };
   }
 
+  const supabaseUrl = (import.meta.env.VITE_SUPABASE_URL as string | undefined) ||
+    (typeof process !== "undefined" ? process.env.VITE_SUPABASE_URL : undefined);
+  const redirectUri = config?.redirectUri || (supabaseUrl ? `${supabaseUrl}/functions/v1/linkedin-oauth-callback` : undefined);
+  if (!redirectUri) {
+    return { ok: false, error: "Requer configuração do URL do Supabase (VITE_SUPABASE_URL)" };
+  }
+
   const { generatePkcePair, buildAuthorizeUrl } = await import("@ghost/linkedin");
 
   const state = crypto.randomUUID();
   const { verifier, challenge } = await generatePkcePair();
-  
-  const origin = typeof window !== "undefined" && window.location?.origin
-    ? window.location.origin
-    : "http://localhost:1420";
-  const defaultRedirectUri = import.meta.env.VITE_SUPABASE_URL
-    ? `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/linkedin-oauth-callback`
-    : `${origin}/functions/v1/linkedin-oauth-callback`;
-  const redirectUri = config?.redirectUri ?? defaultRedirectUri;
 
   const url = buildAuthorizeUrl({
     clientId,

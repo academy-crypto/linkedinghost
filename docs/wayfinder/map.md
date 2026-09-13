@@ -26,7 +26,11 @@ Fases 4–7 do `docs/plano-implementacao-faseado-ghost-profile-v2.md`.
   depois da correcção, e é esse o padrão que os bilhetes têm de seguir.
 - **Planear, não fazer** (override declarado pelo operador a 12/09): os bilhetes resolvem
   decisões e **verificação**. Nenhum bilhete deste mapa implementa Fase 4–7; a execução fica
-  para quem for construir, com as decisões deste mapa como entrave.
+  para quem for construir, com as decisões deste mapa como entrave. **Exceção já ocorrida:** o
+  WP-01 saiu desse molde por necessidade — provar F1 exigiu redeploy real, e o redeploy expôs
+  um bug de configuração (modelo Groq descontinuado) que teve de ser corrigido para o teste de
+  aceite passar. Foi a única execução de código feita dentro do mapa; todo o resto (WP-02 a
+  WP-06, WP-08) continua só decidido, não implementado.
 - **Barra de prova:** um item só se diz "fechado" com evidência de runtime (sonda HTTP, teste
   corrido, `migration list`) ou com decisão escrita. "Está no código" não fecha nada — foi
   exactamente assim que F1/F2/F5/F6 ficaram descritos como abertos num documento escrito no
@@ -39,39 +43,62 @@ Fases 4–7 do `docs/plano-implementacao-faseado-ghost-profile-v2.md`.
   ainda **não existem** neste repo; o primeiro `domain-modeling` a fechar um termo cria-os.
 - Convenção de mapa/bilhetes/bloqueios: `docs/wayfinder/README.md`.
 - **Porque não há bilhetes `research`:** os factos que faltavam foram levantados nesta sessão
-  (leitura directa + sondas ao vivo) e vivem no relatório. Restam dois factos que só se obtêm com
-  credenciais humanas — o que está aplicado no projeto e **que versão JSR** a função deployada
-  importa — e ambos estão enrolados no checklist do WP-01, não em bilhetes de pesquisa.
+  (leitura directa + sondas ao vivo) e vivem no relatório.
 - **WP-08 não é um achado F nem uma Fase:** é o canal por onde a Fase 1 chega ao que corre em
   produção. Sem ele, "F1 fechado" não quer dizer nada — por isso está no mapa.
 - Ações com efeito externo (publicar de facto no LinkedIn, `db push`/`db reset`, merges de
   produção, rotação de segredos) são **sempre** humanas — este mapa prepara-lhes o checklist,
-  não as executa.
+  não as executa. Excepção já registada: a troca do secret `AI_MODEL` no WP-01 foi executada
+  com autorização explícita do operador, dada em texto na sessão, não assumida.
 
 ## Decisions so far
 
-<!-- um por bilhete fechado; o detalhe vive no bilhete -->
+- WP-06 (12/09): cloud-first, local-store arquivado em attic/ (movimentação ainda não
+  executada). Ver ADR-001. Desbloqueia WP-02.
+- WP-02 (12/09): sync para keyword_profiles/billing_request/credit_transaction/media_item/
+  reference_document/subscription/post_engagement/audit_event; local-por-desenho só
+  story_suggestion e content_gate_result; integration_connection escreve fora do outbox por
+  desenho de segurança. **Decidido, não implementado** — nenhuma destas entidades ganhou
+  `enqueue`/`hydrateFromCloud` real ainda. Desbloqueia WP-03.
+- WP-04 (12/09): aceita quota de BD como guarda real, rate-limit in-memory vira só UX. Sem ADR.
+  Comentário do código ainda não atualizado.
+- WP-05 (12/09): redirect_uri falha às claras sem VITE_SUPABASE_URL; ghost.workspace vira a
+  chave canónica, ghost_current_workspace migra e sai. Sem ADR. **Implementado a 13/09** com
+  testes unitários e de integração no desktop. Desbloqueia WP-07.
+- WP-03 (12/09): detectar e avisar, não paginar por agora — checa se o SELECT bateu em 1000
+  linhas, avisa nomeando a coleção. Paginação real só se algum workspace real bater o limite.
+  Não implementado.
+- WP-01 (12/09): F1 provado em runtime, não só decidido. 403 eliminado pelo redeploy
+  (ai-gateway v5, linkedin-publish v3); teste real revelou 502 por modelo Groq descontinuado
+  (llama-3.3-70b-versatile → 404), corrigido para openai/gpt-oss-120b, reteste confirmado
+  (headline + post via IA real). F2 (notify/Resend) continua sem nenhuma prova. Desbloqueia
+  WP-08.
+- WP-09 (12/09): 403 confirmado como cliente anon key sem JWT — resolvido pelo redeploy do
+  WP-01, sem ticket de correção próprio.
+- WP-08 (12/09): nenhum pacote @ghost/* foi publicado de verdade no JSR. Decisão: import
+  relativo em vez de JSR — **esta já foi implementada** junto com o redeploy do WP-01 (única
+  decisão de WP-02 a WP-08 que saiu do papel até agora).
 
-(nenhum — mapa aberto em 12/09/2026)
+**Pendências fora dos bilhetes, que decorrem diretamente do WP-01:** rotação da
+`AI_PROVIDER_API_KEY` (exposta em texto puro em diagnóstico), teste de F2, ambas sem ticket
+próprio ainda.
 
 ## Not yet specified
 
-- **Storage de media** (`media_item.localPath` → `remoteUrl` via Supabase Storage): só se
-  torna questão bilhetável se WP-02 decidir sincronizar `media_item`. Reaparece daqui o ciclo
-  `MEDIA-01` do tracker, que está bloqueado por arquitetura desde 05/09.
-- **Guarda partilhada para ai-gateway**: se WP-04 decidir rate-limit persistente em vez de
-  aceitar a quota de BD, a mesma infraestrutura (tabela dedicada vs Redis) serve o ciclo
-  `IDEM-01` (idempotência in-memory). O desenho do bilhete depende do resultado de WP-04.
-- **Padrão de prova "ponta-a-ponta" sem ações externas**: o plano v2 dá a publicação LinkedIn
-  como "feita e confirmada por sonda ao vivo" quando a arquitetura diz o contrário (§9: troca
-  de código e publicação não exercidas). O que conta como prova aceitável firma-se em WP-01;
-  só depois é que se sabe se isto é um bilhete ou uma linha do relatório.
-- **Honestidade de proveniência no `MemoryStore`**: se WP-06 decidir cloud-first puro, há que
-  decidir o que a UI diz quando um ecrã é volátil por natureza (perde-se em F5). O texto e o
-  alcance desse aviso dependem de WP-02 e WP-06.
-- **`integration_connection`**: lê ao vivo, nunca escreve via sync (o guard CSRF/replay do
-  OAuth callback proíbe-o). WP-02 decide o estatuto; se a resposta for "sincronizar só alguns
-  campos", isso é bilhete novo.
+- **Storage de media** (`media_item.localPath` → `remoteUrl` via Supabase Storage): WP-02 já
+  decidiu sincronizar `media_item`, então isto torna-se questão bilhetável de facto. Reaparece
+  daqui o ciclo `MEDIA-01` do tracker, que está bloqueado por arquitetura desde 05/09.
+- **Guarda partilhada para ai-gateway**: WP-04 decidiu aceitar a quota de BD — este item fica
+  fora de escopo enquanto não houver sinal novo de abuso real (ver WP-04).
+- **Padrão de prova "ponta-a-ponta" sem ações externas**: firmado pelo WP-01 — prova real é
+  teste de aceite executado + evidência de runtime (linha em `ai_runs`, log da plataforma),
+  não sonda HTTP isolada nem ausência de erro.
+- **Honestidade de proveniência no `MemoryStore`**: WP-06 decidiu cloud-first puro; falta
+  decidir o texto e o alcance do aviso de proveniência na UI para as entidades que WP-02
+  classificou como local-por-desenho (hoje só duas, ambas dado derivado — WP-02 já notou que
+  não precisam de aviso por não serem "perda" real).
+- **`integration_connection`**: resolvido pelo WP-02 — lê ao vivo, escreve fora do outbox
+  genérico por desenho de segurança do OAuth. Sem pendência.
 
 ## Out of scope
 
