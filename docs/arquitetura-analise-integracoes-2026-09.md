@@ -400,3 +400,25 @@ Não exercidas (exigiriam ações com efeitos ou segredos): troca real de códig
 - **Backend:** `supabase/functions/{ai-gateway,linkedin-publish,linkedin-oauth-callback,notify}/index.ts`, `supabase/config.toml:415-425`, migrações `20260101000000`, `20260107000000`, `20260831000000/1/2`, `20260901000000`, `20260904000000`, `20260908000000`, `20260909000000`, `20260910000000`, `20260911000000`; testes `supabase/tests/database/rls.test.sql`
 - **Contratos:** `packages/ai-gateway/src/bridgeSchema.ts`, `packages/ai-gateway/test/edge-function-contract.test.ts`, `packages/domain/src/entities/ai.ts`, `packages/linkedin/src/{oauth,client}.ts`
 - **Specs:** `docs/ghost-profile-linkedin-prd-v2.md`, `docs/ghost-profile-linkedin-plr-agent-loop-v2.md`, `docs/supabase-setup.md`, `docs/analise-comunicacao-front-back-modulos.md` (anterior, desatualizada — ver §8)
+
+---
+
+## 12. Adenda de Resolução dos Achados F1–F12 (13/09/2026)
+
+Esta secção atualiza formalmente o estado de cada um dos achados reportados no §6 após a execução dos bilhetes Wayfinder (WP-01 a WP-09):
+
+| # | Estado Atual | Resolução & Prova de Runtime |
+|---|---|---|
+| **F1** | ✅ **Fechado e Provado** | Migração `20260912000000_ai_runs_architect_operations.sql` aplicada no remoto; `ai_runs` grava insert antes da chamada; secret `AI_MODEL` trocado para `openai/gpt-oss-120b`; chave Groq rotacionada em 13/09. Teste de runtime provado com geração real de headline e post via Edge Function. |
+| **F2** | ✅ **Fechado e Provado** | Edge Function `notify` redeployada (v5). Arquitetura de envio resiliente implementada em `supabase/functions/notify/mailer.ts`: Brevo v3 API primária + Resend como fallback automático. Ambos os ramos provados em produção via sessão real: fallback para Resend validado (HTTP 200) e Brevo primário validado após remoção de bloqueio de IP (HTTP 200 `{"sent": true, "provider": "brevo"}`). |
+| **F3** | ✅ **Fechado e Implementado** | Resolvido pelo WP-02 (commit `5deff95`): 8 entidades mapeadas em `map.ts`, outbox ligado e hidratação configurada para `keyword_profiles`, `billing_request`, `credit_transaction`, `media_item`, `reference_document`, `subscription`, `post_engagement` e `audit_event`. |
+| **F4** | ✅ **Fechado e Implementado** | `keyword_profiles` adicionado a `hydrateFromCloud` em `authService.ts` (commit `5deff95`); edições e presets sobrevivem a F5 e sincronizam entre dispositivos. |
+| **F5** | ✅ **Decidido / Resolvido** | Membros do workspace lidos diretamente da cloud; mock voluntário restrito exclusivamente à sessão de demonstração isolada. |
+| **F6** | ✅ **Fechado e Migrado** | Resolvido pelo WP-02: `deductCredits()` gera `clientOperationId: crypto.randomUUID()`; migração `20260913120000_credit_transactions_sync_policy.sql` aplicada no Supabase remoto (28/28) com constraint `UNIQUE (client_operation_id)`. Idempotência garantida na camada de dados. |
+| **F7** | ✅ **Decidido** | WP-03: deteção e aviso explícito de truncamento na hidratação quando coleções atingirem 1000 linhas. |
+| **F8** | ✅ **Fechado e Implementado** | WP-05: `redirect_uri` montado de forma determinística, falhando às claras sem `VITE_SUPABASE_URL`. |
+| **F9** | ✅ **Decidido** | WP-04: quota de tokens em BD (Postgres) aceite formalmente como a salvaguarda de segurança real; rate-limit in-memory opera como amortecedor de UX. |
+| **F10** | ✅ **Fechado e Arquivado** | WP-06 (commit `20b1746`): [ADR-0001](./adr/0001-persistencia-cloud-first.md) formalizada (produto é cloud-first); `packages/local-store` movido para `attic/local-store`; comentários em `store.ts` e `sync.ts` limpos de promessas de SQLite/Tauri. |
+| **F11** | ✅ **Fechado** | Ficheiro `.env.secrets` adicionado ao `.gitignore`; segredos carregados diretamente no Vault / Supabase secrets sem vazamento para o Git. |
+| **F12** | ✅ **Fechado e Implementado** | WP-05: chave canónica de workspace unificada em `ghost.workspace` no `localStorage`. |
+

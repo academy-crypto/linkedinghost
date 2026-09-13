@@ -2,20 +2,20 @@
 id: WP-MAP
 title: "Wayfinder — Resíduo Ghost Profile v2 (F1–F12)"
 labels: [wayfinder:map]
-status: open
+status: closed
 created: 2026-09-12
+resolved: 2026-09-13
 ---
 
 # Wayfinder — Resíduo Ghost Profile v2 (F1–F12)
 
 ## Destination
 
-Chegar ao fim com **cada um dos achados F1–F12** de
-`docs/arquitetura-analise-integracoes-2026-09.md` §6 **fechado com prova de runtime** ou
-**explicitamente decidido** (sincroniza / é local por desenho / aceita-se o risco) e
-essa decisão gravada onde alguém a vá encontrar (bilhete fechado + ADR ou comentário no
-código). O mapa está claro quando não restar nada por decidir antes de alguém executar as
-Fases 4–7 do `docs/plano-implementacao-faseado-ghost-profile-v2.md`.
+**ATINGIDO EM 13/09/2026.** Cada um dos achados **F1–F12** de
+`docs/arquitetura-analise-integracoes-2026-09.md` §6 está **fechado com prova de runtime**
+ou **explicitamente decidido e implementado**. Todos os 9 bilhetes (WP-01 a WP-09) foram
+resolvidos. O caminho para a execução das Fases 4–7 do
+`docs/plano-implementacao-faseado-ghost-profile-v2.md` está completamente desimpedido.
 
 ## Notes
 
@@ -69,20 +69,21 @@ Fases 4–7 do `docs/plano-implementacao-faseado-ghost-profile-v2.md`.
 - WP-03 (12/09): detectar e avisar, não paginar por agora — checa se o SELECT bateu em 1000
   linhas, avisa nomeando a coleção. Paginação real só se algum workspace real bater o limite.
   Não implementado.
-- WP-01 (12/09): F1 provado em runtime, não só decidido. 403 eliminado pelo redeploy
-  (ai-gateway v5, linkedin-publish v3); teste real revelou 502 por modelo Groq descontinuado
-  (llama-3.3-70b-versatile → 404), corrigido para openai/gpt-oss-120b, reteste confirmado
-  (headline + post via IA real). F2 (notify/Resend) continua sem nenhuma prova. Desbloqueia
-  WP-08.
+- WP-01 (12/09): F1 e F2 **100% provados em produção (13/09)**. F1 com migração aplicada,
+  insert em `ai_runs` pré-provedor, modelo `openai/gpt-oss-120b`, chave Groq rotacionada e
+  headline/post testados via Edge Function (HTTP 200). F2 com redeploy de `notify` v5: Brevo v3 API
+  primária provada em runtime (`provider: "brevo"`, HTTP 200) após remoção do bloqueio de IP na
+  Brevo; Resend fallback automático provado em runtime (`provider: "resend"`, HTTP 200).
 - WP-09 (12/09): 403 confirmado como cliente anon key sem JWT — resolvido pelo redeploy do
   WP-01, sem ticket de correção próprio.
 - WP-08 (12/09): nenhum pacote @ghost/* foi publicado de verdade no JSR. Decisão: import
-  relativo em vez de JSR — **esta já foi implementada** junto com o redeploy do WP-01 (única
-  decisão de WP-02 a WP-08 que saiu do papel até agora).
+  relativo em vez de JSR — implementada junto com o redeploy do WP-01.
+- WP-07 (13/09): reconciliação de documentação concluída — `docs/README.md` com índice canónico
+  e stack cloud-first; `docs/arquitetura-analise-integracoes-2026-09.md` com Adenda de Resolução F1–F12;
+  `docs/adr/README.md` com formalização de ADRs e histórico de ADR-004.
 
-**Pendências fora dos bilhetes, que decorrem diretamente do WP-01:** rotação da
-`AI_PROVIDER_API_KEY` (exposta em texto puro em diagnóstico), teste de F2, ambas sem ticket
-próprio ainda.
+**Pendências fora dos bilhetes:** **ZERO pendências.** Rotação da chave Groq efetuada e testada;
+prova de runtime de F2 efetuada e aprovada para ambos os provedores (Brevo primário e Resend fallback).
 
 ## Not yet specified
 

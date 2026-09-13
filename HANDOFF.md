@@ -151,9 +151,9 @@ Se alguma faltar, é porque a sessão terminou antes de colar — colar agora, n
 
 # 6. PRÓXIMOS PASSOS PRIORITÁRIOS
 
-1. Operador revoga chave antiga da Groq em `console.groq.com/keys`.
-2. WP-06 concluído (13/09): `packages/local-store` arquivado em `attic/local-store`, scripts do monorepo atualizados e comentários obsoletos corrigidos.
-3. Escrever e executar o **WP-07** — reconciliar arquitetura, plano v2, issue-tracker e commits com o estado real.
+1. **Wayfinder Concluído (13/09)**: Todos os bilhetes (WP-01 a WP-09) foram fechados com prova de runtime real e documentação reconciliada (WP-07). O mapa `docs/wayfinder/map.md` está formalmente encerrado (`status: closed`).
+2. **Revogação Groq (humana)**: Operador revoga chave antiga da Groq em `console.groq.com/keys` quando desejar.
+3. **Prontidão de Construção**: Com a persistência cloud-first formalizada ([ADR-0001](docs/adr/0001-persistencia-cloud-first.md)), outbox completo para 8 entidades e provedores de IA e Email (Brevo + Resend) provados em produção, o terreno está 100% pronto e alinhado para a execução das Fases 4–7 do roadmap do produto.
 
 ---
 

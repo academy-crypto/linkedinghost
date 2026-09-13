@@ -2,11 +2,12 @@
 id: WP-07
 title: "Reconciliar arquitetura, plano v2, `issue-tracker` e commits com o código de hoje"
 labels: [wayfinder:task]
-status: open
-assignee:
+status: closed
+assignee: operador
 blocked_by: [WP-01, WP-02, WP-03, WP-04, WP-05, WP-06, WP-08]
 blocks: []
 created: 2026-09-12
+resolved: 2026-09-13
 ---
 
 # WP-07 — Reconciliar arquitetura, plano v2, `issue-tracker` e commits com o código de hoje
@@ -94,3 +95,14 @@ Documentos actualizados com a data e a evidência de cada alteração, um índic
 que diga o que é canónico, e zero afirmações em qualquer lado de que F1–F12 estão abertos quando
 os bilhetes deste mapa os fecharam. Ao fechar este bilhete, o mapa fica sem frontier: é o sinal
 de que o caminho até à Fase 4–7 executável está limpo.
+
+## Execução da Reconciliação (13/09)
+
+1. **Stack e Persistência em `docs/README.md`:** atualizada a stack para refletir cloud-first (`ADR-0001`), removendo SQLite local do roadmap ativo e apontando para o seu arquivamento em `attic/local-store`.
+2. **Índice Canónico em `docs/README.md`:** formalizada a divisão clara de documentos em três categorias:
+   - *Canónicos* (`PRD v2.0`, `PLR v2.0`, `governance.md`, `threat-model.md`, `docs/adr/`, `map.md`, `HANDOFF.md`).
+   - *Planeamento e Auditoria* (`arquitetura…`, `plano-implementacao-faseado…`, `relatorio-estado…`).
+   - *Históricos / Superados* (`issue-tracker.md`, `progress-log.md`, auditorias e handoffs passados, walkthroughs/plans temporários).
+3. **Adenda de Resolução F1–F12 em `docs/arquitetura-analise-integracoes-2026-09.md`:** criada a Secção 12 com a tabela de estado final de cada achado F1–F12, referenciando os commits de implementação (`5deff95`, `20b1746`, `e6271ff`), migrações aplicadas (28/28) e provas de runtime reais (Groq `openai/gpt-oss-120b`, Brevo primário HTTP 200, Resend fallback HTTP 200).
+4. **Harmonização de ADRs (`docs/adr/README.md`):** registado o ADR formal inicial `0001` e explicada a origem histórica da citação `ADR-004` (segurança server-side de segredos do PLR v1.0).
+5. **Encerramento do Wayfinder Map:** todos os bilhetes WP-01 a WP-09 e achados F1–F12 formalmente concluídos, desbloqueando a execução direta das Fases 4–7 do produto.
