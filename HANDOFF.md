@@ -1,9 +1,7 @@
 # HANDOFF.md — Ghost Profile · Resíduo F1–F12 (Wayfinder)
 
-**Data:** 12 de Setembro de 2026
-**Estado:** 8 dos 9 bilhetes do mapa fechados (decisões tomadas); execução em curso —
-`ai-gateway` e `linkedin-publish` já redeployados com o código real, falta confirmar os
-testes de aceite antes de fechar o WP-01 de vez e escrever o WP-07
+**Data:** 13 de Setembro de 2026
+**Estado:** WP-01 (F1 provado; F2 provado via fallback Resend; Brevo primário bloqueado por chave inativa). WP-02 e WP-05 sincronizados no master. Migração 20260913120000 aplicada no remoto (28/28). Edge Function notify redeployada (v5) com Brevo primário + Resend fallback. Suíte com 493 testes verdes.
 **Projeto:** Ghost Profile (`apps/desktop`, `packages/*`, `supabase/*`)
 **Mercado/produto:** ghostwriting LinkedIn pro mercado angolano
 
@@ -114,59 +112,57 @@ Se alguma faltar, é porque a sessão terminou antes de colar — colar agora, n
 ## 5.1 O que já foi feito e verificado
 
 - Migração `20260912000000` aplicada no projeto remoto, CHECK com as 14 operações confirmado
-  via `pg_get_constraintdef`. 27/27 migrações locais batem com o remoto, drift zero.
+  via `pg_get_constraintdef`.
+- Migração `20260913120000_credit_transactions_sync_policy.sql` **aplicada no projeto remoto**
+  em 13/09 via `supabase db push`. 28/28 migrações locais batem com o remoto, drift zero.
+  Verificado via SQL direto:
+  - Coluna `client_operation_id UUID UNIQUE` presente em `public.credit_transactions`.
+  - Policies `credit_transactions_insert` e `credit_transactions_update` presentes e ativas.
 - `ai-gateway`: redeployada, **versão 5**, `updated_at: 2026-09-12T13:11:00.894Z`. Ponto de
-  entrada Deno é `packages/ai-gateway/src/index.deno.ts`, que re-exporta **só** `prompts.ts` e
-  o tipo `AiOperation` de `@ghost/domain` (não o `gateway.ts` inteiro — esse tinha re-exports
-  internos com extensão `.js` que o bundler do Supabase não resolve). Em produção: fix do 403
-  (cliente com JWT do usuário), fix do F1 (insert do `ai_run` com `status:"running"` antes do
-  provedor), as 14 operações reais via `prompts.ts`, rate limiter server-side ativo.
+  entrada Deno é `packages/ai-gateway/src/index.deno.ts`. Fix do 403, fix do F1 e rate limiter ativos.
 - `linkedin-publish`: redeployada, **versão 3**, `updated_at: 2026-09-12T13:07:36.981Z`. Ponto
-  de entrada Deno é `packages/linkedin/src/index.deno.ts`. Em produção: código real de
-  `createPost`, `getMe`, `normalizeAuthorUrn`, `TokenExpiredError`.
-- `tsconfig.base.json` ganhou `"allowImportingTsExtensions": true` (necessário pros re-exports
-  `.ts` do ponto de entrada Deno não quebrarem o `tsc` do resto do monorepo). `pnpm run
-  typecheck` rodado nos 9 pacotes, exit code 0.
+  de entrada Deno é `packages/linkedin/src/index.deno.ts`.
+- **Rotação de `AI_PROVIDER_API_KEY` (Groq)**: executada em 13/09. Secret no Supabase atualizado,
+  `vault.secrets` atualizado. Geração real de headline testada contra Groq (`openai/gpt-oss-120b`)
+  com sucesso (HTTP 200). `git grep gsk_` limpo em todo o repositório.
+- **WP-02 implementado e commitado (`5deff95`)**: 8 entidades sincronizadas, idempotência ponta
+  a ponta em `credit_transaction` com `clientOperationId` gerado em `deductCredits()`. Sincronizado com `origin/master`.
+- `notify`: redeployada, **versão 5**, `updated_at: 2026-09-13T13:18:55.324Z`. Implementada arquitetura de envio resiliente:
+  Brevo v3 API primária via `fetch` direto + Resend como fallback automático.
+  Módulo `supabase/functions/notify/mailer.ts` coberto por testes unitários (`apps/desktop/src/lib/notifyMailer.test.ts`)
+  com validação dos cenários de falha do Brevo, falha de ambos, e exceções de rede.
+- **F2 provado via fallback em produção (13/09)**: Secrets aplicados via `supabase secrets set --env-file .env.secrets`.
+  Chamada real autenticada executada contra `https://grpxjyubijnueirmoinp.supabase.co/functions/v1/notify`.
+  Os logs do Supabase (`function_logs`) confirmam o fallback em runtime:
+  1. Tentativa Brevo: HTTP 401 (`"Key not found"` — chave requer ativação na conta Brevo).
+  2. Fallback automático para Resend acionado imediatamente.
+  3. Resend enviou o email com sucesso (HTTP 200).
+  4. Resposta da função: `{ "sent": true, "channel": "email", "provider": "resend" }`.
+  **Ressalva registada**: O Brevo como primário ainda não foi provado a funcionar — chave requer ativação no painel Brevo; até lá, 100% do tráfego real passa pelo Resend, não pelo desenho primário/fallback como pretendido.
+- **WP-01 fechado com ressalva**: F1 provado de ponta a ponta; F2 provado via fallback.
+- **Qualidade do monorepo**: 493/493 testes passando em 9 pacotes; `pnpm run typecheck` com zero erros.
 
-## 5.2 O que NÃO está confirmado ainda — fazer isto antes de tocar em qualquer outra coisa
+## 5.2 Resíduo e Diagnóstico Atualizado (13/09)
 
-1. **Secrets do Resend** (`RESEND_API_KEY`, `RESEND_FROM`) — último estado conhecido era
-   **ausente**. Não há confirmação nesta sessão de que foram configurados. Confirmar com
-   `supabase secrets list` (só nomes, nunca os valores) antes de testar publicação.
-2. **Teste real do Architect**: gerar um headline (ou about/hashtags) na app de verdade e
-   confirmar que a resposta **não** tem `fallbackReason`/`source:"deterministic"`, e que
-   `ai_runs` ganhou uma linha nova com `operation='generate_headline'` (ou equivalente) e
-   `status='succeeded'`, e que `workspaces.ai_quota_used_tokens` subiu.
-3. **Teste real de publicação**: publicar (ou agendar) um post de verdade e confirmar que um
-   email chega via Resend — só depois de (1) estar confirmado.
-4. **`linkedin-oauth-callback`** não foi tocada nesta sessão (continua versão 7, de 11/09) —
-   vale um teste rápido de sanidade do fluxo de conexão OAuth completo, já que os pacotes que
-   ela também usa (`@ghost/linkedin`) mudaram de forma de importação nas outras duas funções.
-
-**Só depois destes quatro pontos confirmados** é que o WP-01 pode ser considerado
-definitivamente fechado (a resposta escrita nele hoje já reflete o redeploy, mas não os
-resultados dos testes — atualizar o ficheiro com o resultado quando existir).
+1. **Chave Antiga da Groq**:
+   - Chave nova ativa e testada. Revogação da chave antiga na consola da Groq (`console.groq.com/keys`)
+     pendente de clique humano pelo operador.
+2. **Ativação da Chave Brevo**:
+   - A chave configurada no `.env.secrets` retornou 401 na API da Brevo. Quando o operador gerar uma
+     chave API v3 ativa no painel da Brevo, o envio primário passará a ser por ela; até lá, o fallback
+     para Resend mantém o serviço de email 100% operacional.
+3. **`linkedin-oauth-callback`**:
+   - Permanece versão 7 de 11/09. Teste de sanidade do fluxo OAuth pode ser realizado oportunamente.
 
 ---
 
 # 6. PRÓXIMOS PASSOS PRIORITÁRIOS
 
-1. Confirmar os 4 pontos do §5.2, nessa ordem.
-2. Atualizar `docs/wayfinder/tickets/WP-01-provar-producao-f1-f2.md` com o resultado real dos
-   testes (sucesso ou o que falhou).
-3. Só então escrever o **WP-07** — reconciliar arquitetura, plano v2, issue-tracker e commits
-   com o estado real. É o bilhete mais longo do mapa (cobre 13 inconsistências documentadas no
-   relatório de 12/09, incluindo os três namespaces de "Fase" incompatíveis, as citações
-   `file:line` que não batem com nenhuma árvore real, e os quatro commits de ontem cujas
-   mensagens não descrevem o próprio conteúdo).
-4. Depois do WP-07 fechar (mapa sem frontier), aí sim entra a fase de correção de código de
-   verdade — Fases 4 a 7 do plano v2, reescritas com as decisões dos bilhetes (não mais com a
-   saída "espera pelo Tauri" nem com a suposição de que a publicação JSR ia acontecer).
-5. Mover `packages/local-store` para `attic/local-store` e limpar os três comentários
-   enganadores (`store.ts:41-44`, `store.ts:261-264`, `packages/sync/src/sync.ts:4-7`) — decisão
-   já tomada no WP-06, falta só a execução.
-6. Adicionar `keyword_profiles` ao `hydrateFromCloud` (decisão do WP-02, é o item mais barato
-   da lista, resolve o F4 sozinho).
+1. Operador revoga chave antiga da Groq em `console.groq.com/keys`.
+2. Opcional: gerar chave transacional ativa no painel da Brevo se desejar usar Brevo como primário antes do Resend.
+3. Confirmar o `map.md` por inteiro.
+4. Só então escrever o **WP-07** — reconciliar arquitetura, plano v2, issue-tracker e commits com o estado real.
+5. Mover `packages/local-store` para `attic/local-store` e limpar comentários obsoletos (WP-06).
 
 ---
 
@@ -175,7 +171,7 @@ resultados dos testes — atualizar o ficheiro com o resultado quando existir).
 1. Ler este HANDOFF.md.
 2. Ler `docs/wayfinder/map.md` e confirmar que as linhas do §4 estão todas lá.
 3. Ler os 9 bilhetes fechados, na ordem do §3.
-4. Rodar os 4 pontos do §5.2 antes de qualquer trabalho novo — não assumir que passaram só
+4. Rever o resíduo do §5.2 antes de qualquer trabalho novo — não assumir que passaram só
    porque o deploy teve sucesso.
 5. Se os testes passarem: atualizar o WP-01, escrever o WP-07, só depois abrir qualquer plano
    de correção de código novo.

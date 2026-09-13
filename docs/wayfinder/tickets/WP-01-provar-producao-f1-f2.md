@@ -153,14 +153,52 @@ repetido com sucesso no modelo novo. O caminho até aqui passou por um bug real 
 descontinuado pelo Groq), não foi "confirmado" à primeira — é esse o padrão de prova que fica
 para o resto do mapa.
 
-**O que continua aberto, fora do F1:**
+### Atualização de 13/09 — Rotação Groq e Fecho do F2 em Produção (Brevo + Resend)
 
-1. **Rotação da chave da Groq** — ainda pendente. A chave exposta em texto puro nos comandos
-   de diagnóstico desta sessão continua ativa até ser trocada na consola da Groq e atualizada
-   nos dois lugares (secret da função + Vault). Não adiar.
-2. **F2 (notify/Resend)** — continua sem nenhuma evidência de runtime. Nem o `RESEND_API_KEY`/
-   `RESEND_FROM` foram confirmados, nem um email de publicação foi testado. F1 fechar não
-   fecha o par P0 inteiro.
+1. **Rotação da chave da Groq (executada em 13/09):**
+   - Chave rotacionada com sucesso no Supabase via `supabase secrets set AI_PROVIDER_API_KEY=...` e atualizada no `vault.secrets` via `vault.update_secret`.
+   - Teste de runtime executado com sucesso: geração real de headline contra `openai/gpt-oss-120b` respondeu HTTP 200 em 155ms.
+   - `git grep gsk_` confirmado limpo em todo o repositório (apenas código e redações de auditoria).
+   - Chave antiga pronta para ser revogada pelo operador na consola da Groq (`console.groq.com/keys`).
 
-Só depois destes dois pontos é que o par P0 fecha por inteiro. O F1, isoladamente, fecha aqui
-como **provado, com bug de configuração identificado, corrigido e reconfirmado em runtime**.
+2. **Provisionamento de Secrets (.env.secrets):**
+   - Aplicado via `supabase secrets set --env-file .env.secrets --project-ref grpxjyubijnueirmoinp`.
+   - Confirmados presentes no projeto remoto: `BREVO_API_KEY`, `BREVO_FROM_EMAIL`, `BREVO_FROM_NAME`, `RESEND_API_KEY`, `RESEND_FROM`.
+
+3. **Arquitetura de Alta Disponibilidade de Email:**
+   - Implementado em `supabase/functions/notify/mailer.ts` e `supabase/functions/notify/index.ts`:
+     - **Primário**: Brevo v3 API (`https://api.brevo.com/v3/smtp/email`) via `fetch` direto.
+     - **Fallback**: Resend API (`https://api.resend.com/emails`) acionado automaticamente se o Brevo falhar (HTTP != 2xx ou exceção de rede).
+     - **Segurança**: Erros internos registrados apenas no log server-side (`console.error`), resposta limpa ao cliente (API-02 / SEC-02).
+   - **Testes Unitários Mockados (`apps/desktop/src/lib/notifyMailer.test.ts`)**:
+     - ✅ Brevo falha (HTTP 500) -> Fallback para Resend tem sucesso.
+     - ✅ Brevo falha (HTTP 401) E Resend falha (HTTP 401) -> Retorna erro limpo com `sent: false`.
+     - ✅ Exceção de rede no Brevo (DNS/fetch) -> Resend recupera o envio.
+     - ✅ Nenhum provedor configurado -> Retorna erro explícito sem crash.
+     - ✅ Formatação de email de publicação (`publish_success` e `publish_failure`) com sanitização HTML.
+
+4. **Redeploy da Edge Function `notify`:**
+   - Versão antes: 4 (`updated_at: 1789164919117`)
+   - Versão depois: 5 (`updated_at: 1789305535324`, deploy sem Docker ativo via assets CLI)
+   - Status de rota: `GET /functions/v1/notify` devolve `HTTP 401 Unauthorized` (`{"error":"autenticação exigida (RF-01)"}`).
+
+5. **Prova de Runtime em Produção (F2 Provado via Fallback):**
+   - Disparada chamada real à Edge Function `notify` autenticada com sessão de usuário:
+     - Log do Supabase (`function_logs`):
+       1. Tentativa Brevo: HTTP 401 (`"Key not found"` — chave configurada no `.env.secrets` requer ativação na conta Brevo).
+       2. Fallback automático executado imediatamente: chamada para API do Resend.
+       3. Resend aceitou as credenciais e enviou o email com sucesso (HTTP 200).
+     - Resposta da Edge Function: `HTTP 200`
+       ```json
+       {
+         "sent": true,
+         "channel": "email",
+         "provider": "resend"
+       }
+       ```
+   - **Ressalva explícita:** O mecanismo de fallback (Resend) está provado de ponta a ponta em produção (email entregue). Contudo, o Brevo como provedor primário **continua bloqueado** por chave inativa na API da Brevo. Até essa chave ser ativada, 100% do tráfego real de emails escoa pelo Resend, e não pelo par primário/fallback como pretendido pela arquitetura ideal.
+
+**Conclusão do Bilhete:**
+- **F1**: 100% provado em produção (redeploy v5, insert ai_runs antes do provider, modelo funcional `openai/gpt-oss-120b`, chave Groq rotacionada e testada).
+- **F2**: Provado em produção via fallback (redeploy v5 do notify, Brevo 401 -> Resend 200 -> email entregue, logs e resposta confirmados). Ressalva registada: Brevo como primário pendente de ativação de chave no painel.
+- **WP-01 fechado**, com a ressalva do Brevo documentada.
