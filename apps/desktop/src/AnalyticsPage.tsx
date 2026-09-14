@@ -38,6 +38,14 @@ const PERIODS = [
   { label: "Ano", days: 365 },
 ] as const;
 
+/**
+ * FIXTURE-01: dado desconhecido renderiza "indisponível" — nunca um número
+ * inventado (invariante do produto). 0 é um valor conhecido e passa.
+ */
+function metricOrUnavailable(v: number | undefined | null): string {
+  return typeof v === "number" ? v.toLocaleString("pt-PT") : "indisponível";
+}
+
 function ChangeIndicator({ change }: { change?: number }) {
   if (change === undefined) return null;
   if (change > 0) {
@@ -168,7 +176,9 @@ export default function AnalyticsPage() {
             Métricas Editoriais & Reputação
           </h1>
           <p className="mt-1 max-w-2xl font-sans text-xs text-on-surface-variant leading-relaxed">
-            Consolidação de alcance, dwell time, conversões e Social Selling Index (SSI) no LinkedIn com inteligência analítica Claude 3.7.
+            Consolidação local do teu funil editorial (conteúdo, agenda e registos de engajamento manuais)
+            e SSI autorreportado. Métricas nativas do LinkedIn não são expostas pela API oficial para
+            perfis pessoais — ver docs/linkedin-matriz-campos-escopos.md.
           </p>
         </div>
 
@@ -695,29 +705,31 @@ export default function AnalyticsPage() {
                       "{topPost.body.slice(0, 85)}…"
                     </h4>
 
-                    {/* Metric Badges */}
+                    {/* Metric Badges — FIXTURE-01: sem registo manual do post,
+                        o número é DESCONHECIDO; mostra-se "indisponível", nunca
+                        um valor inventado (invariante PLR/PRD §dados). */}
                     <div className="grid grid-cols-4 gap-2 pt-2 border-t border-outline-variant/15 text-center">
                       <div className="rounded-lg bg-surface-container p-2">
                         <span className="font-serif text-base font-bold text-on-surface block">
-                          {engagementsByPost.get(topPost.id)?.impressions ?? 1420}
+                          {metricOrUnavailable(engagementsByPost.get(topPost.id)?.impressions)}
                         </span>
                         <span className="font-mono text-[9px] uppercase text-outline">Impressões</span>
                       </div>
                       <div className="rounded-lg bg-surface-container p-2">
                         <span className="font-serif text-base font-bold text-primary block">
-                          {engagementsByPost.get(topPost.id)?.likes ?? 48}
+                          {metricOrUnavailable(engagementsByPost.get(topPost.id)?.likes)}
                         </span>
                         <span className="font-mono text-[9px] uppercase text-outline">Reações</span>
                       </div>
                       <div className="rounded-lg bg-surface-container p-2">
                         <span className="font-serif text-base font-bold text-tertiary block">
-                          {engagementsByPost.get(topPost.id)?.comments ?? 16}
+                          {metricOrUnavailable(engagementsByPost.get(topPost.id)?.comments)}
                         </span>
                         <span className="font-mono text-[9px] uppercase text-outline">Comentários</span>
                       </div>
                       <div className="rounded-lg bg-surface-container p-2">
-                        <span className="font-serif text-base font-bold text-[#e8a55a] block">
-                          {engagementsByPost.get(topPost.id)?.saves ?? 9}
+                        <span className="font-serif text-base font-bold text-accent block">
+                          {metricOrUnavailable(engagementsByPost.get(topPost.id)?.saves)}
                         </span>
                         <span className="font-mono text-[9px] uppercase text-outline">Saves</span>
                       </div>

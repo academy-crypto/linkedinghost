@@ -28,7 +28,12 @@ interface DraftArtifact {
   title: string;
   format: string;
   words: number;
-  viralScore: number;
+  /**
+   * FIXTURE-01: `null` enquanto não existir motor real — um score inventado
+   * a /100 pareceria uma medição que nunca aconteceu (invariante: dado
+   * desconhecido é "indisponível"). CONC-01 liga o ai-gateway.
+   */
+  viralScore: number | null;
   hook: string;
   body: string[];
   cta: string;
@@ -91,7 +96,7 @@ export default function ConciergePage() {
         title: "Rascunho Editorial #01",
         format: "LinkedIn Longform",
         words: 184,
-        viralScore: 88,
+        viralScore: null, // FIXTURE-01: sem motor, sem número
         hook: "Recusar 250.000€ foi a decisão mais aterrorizante da minha carreira de fundador.",
         body: [
           "Era um contrato governamental chave-na-mão. Dinheiro limpo no banco. Mas vinha com um asterisco silencioso: exigir 6 meses de personalização brutal que desviaria toda a equipa do nosso roadmap central.",
@@ -274,7 +279,7 @@ Foco não é escolher o que fazer. Foco é suportar o desconforto visceral de di
           title: "Auditoria & Refinamento de Gancho",
           format: "Gancho Editorial de Alto Dwell Time",
           words: 142,
-          viralScore: 92,
+          viralScore: null, // FIXTURE-01: sem motor, sem número
           hook: "90% das empresas de tecnologia cometem o mesmo erro ao escalar: confundir faturamento bruto com direção estratégica.",
           body: [
             "Quando começámos, cada pedido de cliente parecia uma validação inegociável.",
@@ -313,7 +318,7 @@ Qual foi o cliente que vos ensinou a dizer 'não'?
           title: `Rascunho Editorial #${messages.length + 1}`,
           format: "LinkedIn Post",
           words: 168,
-          viralScore: 90,
+          viralScore: null, // FIXTURE-01: sem motor, sem número
           hook: "A maior mentira que contam aos líderes técnicos é que equipas seniores precisam de menos contexto.",
           body: [
             "Na verdade, engenheiros seniores são os que mais sofrem quando a liderança comunica apenas o 'o quê' em vez do 'porquê'.",
@@ -406,14 +411,15 @@ Como partilhas os números da empresa com a tua equipa técnica?
             </button>
           </div>
 
-          {/* Thinking Engine Pill */}
+          {/* Thinking Engine Pill — HONESTIDADE (FIXTURE-01): o concierge
+              ainda NÃO chama o ai-gateway; as respostas são fixas. Prometer
+              um modelo aqui seria mais um dado inventado na UI. */}
           <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-full bg-surface-container border border-outline-variant/40 text-xs">
             <span className="relative flex h-2 w-2">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-tertiary opacity-75"></span>
-              <span className="relative inline-flex rounded-full h-2 w-2 bg-tertiary"></span>
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-warning opacity-75"></span>
+              <span className="relative inline-flex rounded-full h-2 w-2 bg-warning"></span>
             </span>
-            <span className="font-mono text-tertiary tracking-tight font-medium">Claude 3.7 Sonnet</span>
-            <span className="text-outline text-[11px] font-mono">• 1.4k tkns</span>
+            <span className="font-mono text-warning tracking-tight font-medium">Modo demonstração — sem motor IA ligado</span>
           </div>
 
           <button
@@ -433,6 +439,16 @@ Como partilhas os números da empresa com a tua equipa técnica?
           {/* Conversational Chat Stream Area */}
           <div className="flex-1 overflow-y-auto px-4 md:px-8 py-6 space-y-6 scroll-smooth pb-44">
             <div className="max-w-4xl mx-auto flex flex-col gap-6">
+              {/* FIXTURE-01: aviso permanente enquanto o concierge não chama
+                  o ai-gateway — as respostas/pontuações são exemplos fixos,
+                  nunca análise da atividade real do workspace. */}
+              <div
+                role="status"
+                className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 font-mono text-[11px] text-warning"
+              >
+                Modo demonstração: as respostas, pontuações e métricas geradas abaixo são texto de exemplo —
+                não análise dos teus dados. A ligação ao motor de IA (ai-gateway) está pendente.
+              </div>
               {/* Warm Welcome Greeting Card (Editorial Tone) */}
               <div className="rounded-2xl p-6 bg-gradient-to-b from-surface-container/70 to-surface-container-low/40 border border-outline-variant/40 relative overflow-hidden shadow-sm">
                 <div className="absolute -right-12 -top-12 w-48 h-48 bg-primary/5 rounded-full blur-3xl pointer-events-none" />
@@ -447,7 +463,7 @@ Como partilhas os números da empresa com a tua equipa técnica?
                     <p className="mt-1 font-sans text-xs md:text-sm text-outline leading-relaxed max-w-2xl">
                       Estou sincronizado com a tua persona{" "}
                       <strong className="text-on-surface">P2 (Executivo Tecnológico Pragmático)</strong> e com as{" "}
-                      <strong className="text-on-surface">{stories.length || 14} histórias</strong> registadas no teu Banco de Histórias.
+                      <strong className="text-on-surface">{stories.length} histórias</strong> registadas no teu Banco de Histórias.
                     </p>
 
                     {/* Prompt Starter Chips */}
@@ -566,10 +582,10 @@ Como partilhas os números da empresa com a tua equipa técnica?
                               <span className="text-outline text-xs font-mono">· {msg.draft.format}</span>
                             </div>
                             <div className="flex items-center gap-3 text-xs font-mono text-outline">
-                              <span>{msg.draft.words} palavras</span>
-                              <span className="inline-flex items-center gap-1 text-tertiary font-medium">
-                                <Zap className="h-3.5 w-3.5 text-tertiary" />
-                                Score Viral: {msg.draft.viralScore}/100
+                              <span>{msg.draft.rawText.trim().split(/\s+/).length} palavras</span>
+                              <span className="inline-flex items-center gap-1 text-outline font-medium">
+                                <Zap className="h-3.5 w-3.5 text-outline" />
+                                Score Viral: {msg.draft.viralScore === null ? "indisponível" : `${msg.draft.viralScore}/100`}
                               </span>
                             </div>
                           </div>

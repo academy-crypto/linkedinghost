@@ -386,7 +386,9 @@ export default function SettingsPage() {
                 )}
               </div>
               <p className="font-sans text-xs text-outline mt-0.5">
-                Sincronização de audiência, engajamento orgânico e publicação direta via Ghost Protocol.
+                Identidade oficial via OpenID Connect e publicação via w_member_social. Ligações e métricas
+                não são expostos pela API oficial do LinkedIn — ver matriz em
+                docs/linkedin-matriz-campos-escopos.md.
               </p>
             </div>
           </div>
@@ -421,10 +423,10 @@ export default function SettingsPage() {
         <div className="p-4 rounded-xl bg-surface-container-low border border-outline-variant/40 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
           <div className="flex items-center gap-4">
             <div className="relative">
-              {user?.avatarUrl ? (
+              {(linkedInConn?.profileSnapshot?.picture ?? user?.avatarUrl) ? (
                 <img
-                  src={user.avatarUrl}
-                  alt={user.name}
+                  src={linkedInConn?.profileSnapshot?.picture ?? user?.avatarUrl}
+                  alt={linkedInConn?.profileSnapshot?.name ?? user?.name ?? "Avatar"}
                   className="w-12 h-12 rounded-full object-cover border border-outline-variant ring-2 ring-primary/20"
                 />
               ) : (
@@ -438,14 +440,24 @@ export default function SettingsPage() {
             <div>
               <div className="flex items-center gap-2">
                 <span className="font-sans text-sm font-semibold text-on-surface">
-                  {user?.name ?? ws.name}
+                  {linkedInConn?.profileSnapshot?.name ?? user?.name ?? ws.name}
                 </span>
                 <span className="font-mono text-xs px-2 py-0.5 rounded bg-surface-container-high text-primary border border-outline-variant/60 font-medium">
                   Persona {ws.persona}
                 </span>
               </div>
               <p className="font-sans text-xs text-outline mt-0.5">
-                {user?.email || "—"} {isConnected ? "· Conta LinkedIn vinculada" : "· Sem conta LinkedIn vinculada"}
+                {linkedInConn?.profileSnapshot?.email ?? user?.email ?? "—"}{" "}
+                {isConnected ? "· Conta LinkedIn vinculada" : "· Sem conta LinkedIn vinculada"}
+              </p>
+              {/* LINK-01: proveniência explícita da identidade mostrada — nunca
+                  "dados do LinkedIn" sem origem; indisponível é o estado honesto. */}
+              <p className="font-mono text-[10px] text-outline/80 mt-1" data-testid="linkedin-snapshot-provenance">
+                {linkedInConn?.profileSnapshot
+                  ? `Identidade: LinkedIn /v2/userinfo · apanhado ${new Date(linkedInConn.snapshotSyncedAt ?? linkedInConn.profileSnapshot.fetchedAt).toLocaleString("pt-PT")}`
+                  : isConnected
+                    ? "Identidade oficial: indisponível (snapshot ainda não apanhado — reconectar para obter)"
+                    : "Identidade oficial: indisponível (sem ligação LinkedIn)"}
               </p>
             </div>
           </div>
