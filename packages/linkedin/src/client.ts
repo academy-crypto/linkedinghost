@@ -32,6 +32,9 @@ export interface LinkedInUser {
   name: string;
   email: string | null;
   picture: string | null;
+  /** Devolvido pelo /v2/userinfo oficial (OIDC); ausente ⇒ undefined, nunca inventado. */
+  locale?: { country?: string; language?: string };
+  emailVerified?: boolean;
 }
 
 /**
@@ -73,12 +76,16 @@ export async function getMe(config: LinkedInConfig): Promise<LinkedInUser> {
     name?: string;
     email?: string | null;
     picture?: string | null;
+    locale?: { country?: string; language?: string } | null;
+    email_verified?: boolean;
   };
   return {
     sub: data.sub ?? "",
     name: data.name ?? "",
     email: data.email ?? null,
     picture: data.picture ?? null,
+    ...(data.locale ? { locale: data.locale } : {}),
+    ...(typeof data.email_verified === "boolean" ? { emailVerified: data.email_verified } : {}),
   };
 }
 

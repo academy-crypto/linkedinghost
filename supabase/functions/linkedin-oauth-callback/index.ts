@@ -17,6 +17,7 @@
 /// <reference path="../ambient.d.ts" />
 
 import { createClient } from "jsr:@supabase/supabase-js@2";
+import { getMe } from "../../../packages/linkedin/src/index.deno.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -123,6 +124,20 @@ Deno.serve(async (req: Request) => {
     });
   }
 
+  // 4) LINK-01: apanhar o snapshot de identidade (GET /v2/userinfo — produto
+  // oficial "Sign In with LinkedIn using OpenID Connect"; escopos openid
+  // profile email já pedidos no authorize). Só server-side, com o token
+  // recém-trocado; NUNCA passa pelo browser. Falha aqui não desfaz a
+  // ligação: grava-se `null` e a UI mostra "indisponível" com data.
+  const snapshot = await fetchProfileSnapshot(accessToken);
+
+  // LINK-01: só escrever quando há snapshot novo. Enviar `null` numa
+  // reconexão com /v2/userinfo degradado APAGAVA o último snapshot bom —
+  // o dado oficial da última apanha válida vale mais que o silêncio.
+  // Campos omitidos ⇒ PostgREST não toca nas colunas.
+  // (Ferramenta: o detector de colunas do deploy-checklist captura o corpo
+  // de .update({...}) e lê `chave:` — nada de comentários ou `const` entre
+  // .from() e o fim do objeto, e nenhum token "XX-01:" dentro do objeto.)
   const { error: updateError } = await supabase
     .from("integration_connections")
     .update({
@@ -132,6 +147,9 @@ Deno.serve(async (req: Request) => {
       status: "connected",
       oauth_state: null,
       code_verifier: null,
+      ...(snapshot
+        ? { profile_snapshot: snapshot, snapshot_synced_at: new Date().toISOString() }
+        : {}),
       updated_at: new Date().toISOString(),
     })
     .eq("id", conn.id);
@@ -198,4 +216,32 @@ function json(payload: unknown, status: number, headers: Record<string, string>)
     status,
     headers: { "Content-Type": "application/json", ...headers },
   });
+}
+
+/**
+ * LINK-01: snapshot de identidade via `GET https://api.linkedin.com/v2/userinfo`
+ * (o mesmo endpoint oficial que `getMe` usa — produto "Sign In with LinkedIn
+ * using OpenID Connect"). Nunca rebenta o fluxo de ligação: falha ⇒ null, e a
+ * UI mostra "indisponível" com a data da última apanha em vez de inventar.
+ */
+async function fetchProfileSnapshot(
+  accessToken: string,
+): Promise<Record<string, unknown> | null> {
+  try {
+    const me = await getMe({ accessToken });
+    if (!me.sub && !me.name) return null; // payload vazio ≠ snapshot útil
+    return {
+      sub: me.sub,
+      name: me.name,
+      picture: me.picture ?? undefined,
+      email: me.email ?? undefined,
+      ...(me.locale ? { locale: me.locale } : {}),
+      ...(me.emailVerified !== undefined ? { emailVerified: me.emailVerified } : {}),
+      source: "linkedin_oidc_userinfo",
+      fetchedAt: new Date().toISOString(),
+    };
+  } catch (err) {
+    console.error("linkedin-oauth-callback: /v2/userinfo falhou (ligação mantém-se):", err);
+    return null;
+  }
 }

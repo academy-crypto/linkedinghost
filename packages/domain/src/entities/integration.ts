@@ -13,6 +13,32 @@ export const IntegrationStatusSchema = z.enum([
 export type IntegrationStatus = z.infer<typeof IntegrationStatusSchema>;
 
 /**
+ * Snapshot da identidade devolvida por `GET https://api.linkedin.com/v2/userinfo`
+ * (OpenID Connect — produto "Sign In with LinkedIn using OpenID Connect").
+ * Contém APENAS campos que a API oficial expõe com os escopos `openid profile
+ * email`. Headline, experiência, ligações e métricas NÃO constam aqui porque
+ * o endpoint não os devolve — a UI tem de os mostrar como "indisponível",
+ * nunca inventados (invariante PLR/PRD).
+ */
+export const LinkedInProfileSnapshotSchema = z.object({
+  sub: z.string().optional(),
+  name: z.string().optional(),
+  picture: z.string().url().optional(),
+  locale: z
+    .object({
+      country: z.string().optional(),
+      language: z.string().optional(),
+    })
+    .optional(),
+  email: z.string().optional(),
+  emailVerified: z.boolean().optional(),
+  /** proveniência obrigatória: a UI mostra a fonte e a data em cada campo. */
+  source: z.literal("linkedin_oidc_userinfo"),
+  fetchedAt: z.string().datetime(),
+});
+export type LinkedInProfileSnapshot = z.infer<typeof LinkedInProfileSnapshotSchema>;
+
+/**
  * Ligação a uma API autorizada (LinkedIn — Fase 4). Sem scraping, sem
  * automação de browser (ADR-004). O token é cifrado server-side; aqui só
  * guardamos referência ao segredo, nunca o valor.
@@ -29,6 +55,13 @@ export const IntegrationConnectionSchema = z.object({
   codeVerifier: z.string().nullable().optional(),
   connectedAt: z.string().datetime().nullable().default(null),
   expiresAt: z.string().datetime().nullable().default(null),
+  /**
+   * LINK-01: instantâneo de identidade obtido server-side no callback OAuth.
+   * `null` = ainda não apanhado (ligação anterior a LINK-01 ou falha do
+   * endpoint); nunca confundir com "sem perfil LinkedIn".
+   */
+  profileSnapshot: LinkedInProfileSnapshotSchema.nullable().optional(),
+  snapshotSyncedAt: z.string().datetime().nullable().optional(),
   createdAt: z.string().datetime(),
   updatedAt: z.string().datetime(),
 });
