@@ -287,3 +287,52 @@ para o sistema "Warm Obsidian" (~13 300 inserções, §5.12).
   é a do `issue-tracker.md` (420/420 + E2E 1/1, em 09/09) e desde então entraram centenas de linhas
   de código. Recuperar essa prova é trabalho de quem executar as fases, não deste censo.
 - Segredos: nenhum valor foi lido ou citado; só nomes de variáveis e presença/ausência.
+
+---
+
+## Adenda de Estado — 14/09/2026 (após WP-02 a WP-07)
+
+Este censo foi escrito em **12/09/2026**. Desde então os WPs do Wayfinder foram concluídos. Esta adenda atualiza cada pendência do §4 e cada inconsistência crítica do §5.
+
+### Pendências do §4 — estado resolvido
+
+| # | Pendência (12/09) | Estado 14/09 |
+|---|---|---|
+| P1 | `keyword_profiles` sem pull | ✅ **WP-02** — adicionado ao `SELECT` paralelo de `hydrateFromCloud`; edições sobrevivem a F5 e sincronizam entre dispositivos |
+| P2 | Sem decisão escrita por entidade (billing, media, engajamentos, etc.) | ✅ **WP-02** — 8 entidades mapeadas em `map.ts`, outbox ligado e hidratação configurada; `story_suggestion`, `content_gate_result` e `audit_event` documentados como intencionalmente locais/transitórios |
+| P3 | Hidratação sem paginação nem aviso de truncamento | ✅ **WP-03** — aviso explícito de truncamento implementado quando coleções atingem 1000 linhas |
+| P4 | `local-store` por decidir; comentários enganadores | ✅ **WP-06** — `packages/local-store` movido para `attic/local-store`; ADR-0001 (`docs/adr/0001-persistencia-cloud-first.md`) formaliza cloud-first; comentários em `store.ts` e `sync.ts` limpos |
+| P5 | F8 parcial — `redirect_uri` fallback errado | ✅ **WP-05** — falha às claras (erro explícito) quando `VITE_SUPABASE_URL` ausente |
+| P6 | F9 sem decisão — rate-limit in-memory | ✅ **WP-04** — quota de tokens em BD aceite formalmente como salvaguarda real; rate-limit in-memory documentado como amortecedor de UX |
+| P7 | F12 — duas chaves de localStorage | ✅ **WP-05** — chave canónica `ghost.workspace` unificada |
+| P8 | Verificação de produção F1/F2 (migrações, secrets, email real) | ✅ **WP-01** — F1 provado com geração real de headline via Edge Function (chave Groq rotacionada, 13/09); F2 provado com `provider: "brevo"` (HTTP 200) e `provider: "resend"` (fallback, HTTP 200) |
+| P9 | Contrato de publicação JSR ↔ Edge Functions | ✅ Resolvido no contexto do WP-01: `jsr:@ghost/ai-gateway` e `jsr:@ghost/linkedin` importados pelas EFs; contrato partilhado por `bridgeSchema.ts` + teste de contrato automático |
+| P10 | Reconciliar documentos com o código | ✅ **WP-07** — `docs/README.md` reorganizado; `docs/arquitetura-analise-integracoes-2026-09.md` recebeu Adenda F1–F12; `docs/adr/` criada com índice; Wayfinder Map fechado (`status: closed`) |
+
+### Mapa de achados → Fase → estado final
+
+| Achado (arquitetura §6) | Fase (plano v2) | Estado 14/09 |
+|---|---|---|
+| F1 `ai_runs` CHECK (HIGH) | Fase 1 | ✅ **Fechado e provado em produção** — geração real de headline confirmada em 13/09 |
+| F2 `notify` não deployed | Fase 2 | ✅ **Fechado e provado** — Brevo primário + Resend fallback, ambos provados em produção |
+| F3 entidades locais voláteis | Fase 4 | ✅ **Implementado** — WP-02 (commit `5deff95`) |
+| F4 `keyword_profiles` push sem pull | Fase 4.1 | ✅ **Implementado** — WP-02 |
+| F5 membros fabricados | Fase 3 | ✅ Removidos (já no censo de 12/09) |
+| F6 créditos hardcoded | Fase 3 | ✅ **Fechado** — WP-02: `credit_transactions` com `UNIQUE(client_operation_id)`; migração `20260913120000` aplicada (28/28) |
+| F7 truncamento na hidratação | Fase 5 | ✅ **Implementado** — WP-03 |
+| F8 `redirect_uri` de fallback | Fase 7.1 | ✅ **Fechado** — WP-05 |
+| F9 rate-limit in-memory | Fase 7.2 | ✅ **Decidido** — WP-04 |
+| F10 `local-store` órfão | Fase 6 | ✅ **Arquivado** — WP-06; ADR-0001 |
+| F11 `.env` no `.gitignore` | Fase 7.3 | ✅ Confirmado (já no censo de 12/09) |
+| F12 duas chaves de localStorage | Fase 7.4 | ✅ **Fechado** — WP-05 |
+
+### Inconsistências do §5 — estado resolvido
+
+As inconsistências documentais (§5) que eram críticas para navegar o repositório foram endereçadas pelo WP-07:
+- `docs/README.md` tem agora um índice canónico claro com separação de documentação ativa vs histórica.
+- `docs/adr/` existe com `0001-persistencia-cloud-first.md` e índice.
+- O Wayfinder Map (`docs/wayfinder/map.md`) está fechado (`status: closed`) com resumo de todas as resoluções.
+- As inconsistências de namespace de "Fase" persistem nos documentos históricos (esta adenda, o relatório de 12/09, a análise de comunicação) mas estão agora mapeadas no `docs/README.md` como histórico.
+
+**Suite de testes em 13/09/2026: 435 testes, 0 falhas, 0 skipped.**
+

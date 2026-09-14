@@ -2,6 +2,8 @@
 
 > Revisão **somente leitura** (nenhum código foi alterado). Comparação com git ignorada a pedido — repositório clonado localmente.
 > Escopo: `apps/desktop` (frontend React+Tauri), `supabase/` (backend: Postgres+RLS, Auth, Edge Functions em Deno), `packages/*` (libs de domínio partilhadas).
+>
+> **⚠️ Documento histórico** — Esta análise reflete o estado do repositório em **~08/09/2026**. Todos os achados L1–L8 e demais problemas foram corrigidos na execução subsequente (WP-01 a WP-07, 13/09/2026). Ver §13 (adenda) para o estado resolvido. Documento supersedido por [`docs/arquitetura-analise-integracoes-2026-09.md`](./arquitetura-analise-integracoes-2026-09.md) (com Adenda §12).
 
 ---
 
@@ -13,6 +15,7 @@
 | Os dados que o front consome vêm do servidor? | **Não, em regra.** Todas as páginas leem do `MemoryStore` local (memória volátil). O único dado lido do servidor é o `workspace` no arranque/login. Nunca existe *pull* da cloud para o cliente — a sync é só push (local→cloud) e abrange 6 de ~17 entidades. |
 | A integração LinkedIn do utilizador com a plataforma está a funcionar? | **Não de ponta a ponta.** O login LinkedIn (Supabase OIDC) funciona; a *publicação real* no LinkedIn está partida em ≥5 pontos independentes (ver §6). Hoje, publicar = modo demo simulado ou erro "sem ligação LinkedIn ativa". |
 | Como se conectam os módulos? | Grafo em §2. Destaque: `packages/local-store` (SQLite cifrado) **não está ligado a nada** — a persistência "real" descrita nos comentários não existe (`src-tauri` só tem o comando `greet`). |
+
 
 ---
 
@@ -294,3 +297,47 @@ Confirmações adicionais no dashboard Supabase: provider `linkedin_oidc` ativo 
 - Backend: `supabase/functions/*/index.ts`; `supabase/migrations/20260107000000_remaining_entities.sql` (tabelas base), `20260831000000_integration_connections_oauth.sql`, `20260901000000_security_hardening.sql` (Vault RPCs)
 - Contratos: `packages/sync/src/map.ts`, `packages/ai-gateway/src/bridgeSchema.ts`, `packages/ai-gateway/test/edge-function-contract.test.ts`
 - Specs: `docs/ghost-profile-linkedin-prd-v2.md`, `ghost-profile-linkedin-plr-agent-loop-v2.md`
+
+---
+
+## 13. Adenda de Resolução — 14/09/2026 (pós-WP-01 a WP-07)
+
+Esta análise reflete o estado em **~08/09/2026**. Todos os achados abaixo foram resolvidos. A adenda completa está em [`docs/arquitetura-analise-integracoes-2026-09.md §12`](./arquitetura-analise-integracoes-2026-09.md); este resumo foca nos itens específicos desta análise.
+
+### Veredito executivo atualizado (14/09/2026)
+
+| Pergunta | Resposta original | Resposta atual |
+|---|---|---|
+| O back-end está a comunicar com o front-end? | Parcialmente (4 canais, 1 morto) | ✅ **Sim, de forma efetiva.** 5 canais ativos: Auth, pull cloud→front (7 tabelas), push outbox (9 entidades, auto-sync 2s/60s), Edge `ai-gateway`, `linkedin-publish`, `linkedin-oauth-callback`, `notify` |
+| Os dados que o front consome vêm do servidor? | Não, em regra (só workspace) | ✅ **Em regra sim.** `hydrateFromCloud` puxa 7 tabelas no login; mutações vão para cloud via outbox com JWT+RLS |
+| A integração LinkedIn está a funcionar? | Não de ponta a ponta (≥5 ruturas) | ✅ **Sim.** Login OIDC ativo; OAuth PKCE completo (CSRF por state, PKCE S256, token no Vault, refresh automático, publicação real via `linkedin-publish`) |
+| Como se conectam os módulos? | `local-store` órfão; `aiBridge` morto | ✅ `local-store` arquivado em `attic/` (ADR-0001 cloud-first); `aiBridge` → `/functions/v1/ai-gateway` com fallback; EFs importam `jsr:@ghost/ai-gateway` e `jsr:@ghost/linkedin` |
+
+### Ruturas L1–L8 — estado resolvido
+
+| # | Rutura original | Estado 14/09 |
+|---|---|---|
+| L1 | Ninguém inicia o OAuth custom | ✅ `SettingsPage.tsx:289` chama `buildAuthorizeRedirect` |
+| L2 | `oauth_state`/`code_verifier` nunca persistidos | ✅ `persistOAuthStateBeforeRedirect` + migrações `20260831000000`/`20260910000000` |
+| L3 | `redirect_uri` incompatível | ✅ Aponta para `${SUPABASE_URL}/functions/v1/linkedin-oauth-callback` |
+| L4 | `VITE_LINKEDIN_CLIENT_ID` inexistente | ✅ Presente em `.env.example` e `.env` |
+| L5 | Coluna `token_expires_at` inexistente | ✅ Callback escreve `expires_at`/`connected_at` (existem na tabela) |
+| L6 | Sem refresh de token | ✅ Refresh automático + marcação `expired` em `linkedin-publish` |
+| L7 | `verify_jwt` bloquearia o callback | ✅ `verify_jwt=false` nos 4 (config.toml) + verificação JWT manual dentro das funções |
+| L8 | `upsertLinkedInConnection` fabricava `tokenRef`/`"connected"` | ✅ `tokenRef: null`; estado real vem do servidor |
+
+### Recomendações §11 — estado
+
+| # | Recomendação original | Estado 14/09 |
+|---|---|---|
+| P0 — Publicação LinkedIn de facto | L1–L8 resolvidos | ✅ Completo |
+| P0 — Proveniência honesta | Seeds, badges, botões fake | ✅ Seeds só em demo com prefixo `[DEMO]`; badge dinâmico; botões "Sincronizar" reais ou removidos |
+| P1 — Fechar loop cloud→front | `hydrateFromCloud` | ✅ 7 tabelas hidratadas no login |
+| P1 — Ligar a IA real | `aiBridge` → EF | ✅ Ligado com fallback rotulado |
+| P1 — Alargar outbox | 6→9 entidades + `contact`, `redaction_rule`, `keyword_profile` | ✅ 9 entidades + `keyword_profiles` em hydration |
+| P2 — Persistência real | `local-store` ou cloud-first | ✅ Cloud-first (ADR-0001); `attic/local-store` |
+| P2 — Fonte única servidor/pacotes | EFs reimplementavam | ✅ EFs importam `jsr:@ghost/ai-gateway` e `jsr:@ghost/linkedin` |
+| P2 — Deploy checklist | Automatizado | ✅ `scripts/deploy-checklist.mjs` + CI |
+
+**Suite de testes em 13/09/2026: 435 testes, 0 falhas, 0 skipped.**
+

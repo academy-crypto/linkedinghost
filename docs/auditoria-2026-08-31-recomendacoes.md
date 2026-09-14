@@ -56,7 +56,7 @@
 - **Ficheiro:** `apps/desktop/src/ConciergePage.tsx`.
 - **Teste:** componente ou helper — verificar que `saveDraft` é chamado uma vez por rascunho do pacote.
 
-### R5. Bridge cliente → Edge Function ai-gateway (IA real)  ·  [A1, DC4, P1] · **Crítico**
+### R5. Bridge cliente → Edge Function ai-gateway (IA real)  ·  [A1, DC4, P1] · **Crítico**  ·  ✅ Executada
 
 - **Atual:** o desktop nunca chama `/functions/v1/ai-gateway`; `generateDraftWithAI` e `coachMaturityWithAI` usam `MockProvider` local. Provedor real inacessível.
 - **Esperado:** quando há sessão Supabase (`user.accessToken`) e credenciais, o cliente invoca a Edge Function com o JWT; senão cai em mock (offline).
@@ -72,7 +72,7 @@
 
 ## Fase 2 — Correções Altas (afetam funcionamento/integração central)
 
-> Estado: ✅ R6, R7, R8, R9, R10, R11, R12 executadas (2026-08-31).
+> Estado: ✅ R6, R7, R8, R9, R10, R11 executadas (2026-08-31). ✅ R12 executada (2026-09-12, WP-01).
 
 ### R6. `validateWriting` no fluxo de geração offline + gate  ·  [G2, CE3] · **Alto**  ·  ✅ Executada
 
@@ -123,11 +123,11 @@
 - **Correção:** no `handleGenerate` (CalendarPage.tsx), se a factory for Mock, mostrar aviso "Provedor de IA não configurado — a usar motor offline" e não marcar como `ai_generated`.
 - **Ficheiro:** `apps/desktop/src/CalendarPage.tsx`, opcional `generateAi.ts`.
 
-### R12. Atualizar `ai_runs` operation check na migration (Fase B)  ·  [A3] · **Alto**
+### R12. Atualizar `ai_runs` operation check na migration (Fase B)  ·  [A3] · **Alto**  ·  ✅ Executada (WP-01, 2026-09-12)
 
 - **Atual:** `20260107000000_remaining_entities.sql:90-93` só permite 5 operações; domain tem 11.
-- **Correção:** nova migration com `alter table public.ai_runs drop constraint <nome>;` + `add constraint ... check (operation in (...11...))`. Nome do constraint a confirmar (gerado automaticamente pelo Supabase — usar `pg_get_constraintdef` ou criar novo).
-- **Ficheiro:** `supabase/migrations/<nova>`.
+- **Correção aplicada:** migração `20260912000000_ai_runs_operation_check_fix.sql` — drop do constraint antigo (`20260901000000_security_hardening.sql:31-40`, 11 ops) e add do novo com 14 operações (incluindo `generate_headline`, `generate_about`, `generate_hashtags`). A ordem de inserção na Edge Function foi também invertida: o run é registado com `status: 'running'` **antes** de chamar o provedor LLM, e atualizado para `succeeded`/`failed` depois. Teste de contrato em `packages/ai-gateway/test/edge-function-contract.test.ts:136-163` verifica automaticamente que todas as operações do domínio cabem no CHECK.
+- **Prova de runtime:** geração real de headline e post via Edge Function confirmada em 13/09/2026 (chave Groq rotacionada, `AI_MODEL` atualizado).
 
 ---
 
@@ -194,3 +194,40 @@ R13-R18 (médias)              ──► independentes
 **Critério de aceitação por correção:** teste que falha primeiro → correção → teste passa → `pnpm typecheck` + `pnpm lint` + `pnpm test` verdes → nota no `docs/progress-log.md`.
 
 **Verificação final (após Fase 1+2):** re-rodar os greps de verificação da auditoria (GATE_VERSION, buildBody, source, functions/v1) e confirmar que as divergências DC1-4 desapareceram.
+
+---
+
+## Adenda de Resolução — 14/09/2026 (pós-WP-01 a WP-07)
+
+Todos os itens desta lista foram executados e provados em produção até 13/09/2026.
+
+| ID | Estado final | Resolução |
+|---|---|---|
+| R1 | ✅ Executada (08/31) | Migração `20260831000000` aplicada |
+| R2 | ✅ Executada (08/31) | `GATE_VERSION = "0.2.0"`, 11 checks (incluindo `no_employer_reference`) |
+| R3 | ✅ Executada (08/31) | `buildBody` com CTA + hashtags no body |
+| R4 | ✅ Executada (08/31) | `ConciergePage` persiste rascunhos via `store.saveDraft` |
+| R5 | ✅ Executada | `aiBridge.ts` ligado; páginas passam `accessToken`; Edge Function `ai-gateway` chamada com fallback rotulado para determinístico quando offline |
+| R6 | ✅ Executada (08/31) | `validateWriting` integrado no gerador offline |
+| R7 | ✅ Executada (08/31) | `source: "template_offline"`; `SourceBadge` diferencia os 3 valores |
+| R8 | ✅ Executada (08/31) | `engagement` e `networking` exportados do barrel |
+| R9 | ✅ Executada (08/31) | Score ponderado (`weightedScore`) no `DashboardPage` |
+| R10 | ✅ Executada (08/31) | UI de tier/phase/DM dates no `ContactsPage` |
+| R11 | ✅ Executada (08/31) | Aviso honesto no toggle IA quando sem provedor real |
+| R12 | ✅ Executada (WP-01, 12/09) | Migração `20260912000000` — 14 ops; run inserido antes do LLM; teste de contrato automático |
+| R13 | ✅ Executada (08/31) | Posts demo não contam na maturidade |
+| R14 | ⚠️ Parcial | Migration Supabase ✅; `local-store` arquivado (ADR-0001 cloud-first) — coluna SQLite não aplicável |
+| R15 | ✅ Executada (08/31) | `toDbRow` sincroniza nulls explicitamente |
+| R16 | ✅ Executada (08/31) | Fallback de keywords removido do Concierge |
+| R17 | ✅ Executada (08/31) | `exchangeCodeForToken` só na Edge Function |
+| R18 | ✅ Executada (08/31) | `providerFromEnv` com guarda `typeof window` |
+| R19 | ✅ Executada | Botão "Ligar LinkedIn" na SettingsPage inicia fluxo OAuth PKCE |
+| R20 | ✅ Executada | Campo SSI editável nas Definições |
+| R21 | ✅ Executada | SSI valida inteiro 0-100 |
+| R22 | ✅ Executada | Helper `weekKey` extraído e partilhado |
+| R23 | ✅ Executada | `DraftEditor` persiste via `updateContent` |
+| R24 | ✅ Executada | Prompts correm no servidor via `jsr:@ghost/ai-gateway` (sem duplicação) |
+| R25 | ✅ Executada | UI de networking (DM cold, follow-up, strategic comment) |
+| R26 | ✅ Executada | `docs/arquitetura-analise-integracoes-2026-09.md` §12 regista resolução F1–F12 |
+
+**Suite de testes em 13/09/2026: 435 testes, 0 falhas, 0 skipped.**

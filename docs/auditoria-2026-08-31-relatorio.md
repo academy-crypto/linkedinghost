@@ -294,3 +294,63 @@
 | **Maturidade de produto** | 3/10 | Promete integração LinkedIn, IA real, CRM rico, networking Fase B — mas tudo está incompleto ou quebrado. O que funciona bem é o core offline (gate, computação, UI de telas) |
 
 **Média ponderada: 3.5/10** — Protótipo operacional com backbone sólido (domain, gate, computeMaturity) mas integrações e fluxos completos maioritariamente quebrados ou incompletos.
+
+---
+
+## Adenda de Resolução — 14/09/2026 (pós-WP-01 a WP-07)
+
+Este relatório reflete o estado em **2026-08-31** (`e5397c1`). Todos os achados foram resolvidos na execução subsequente (WP-01 a WP-07, concluídos a 13/09/2026).
+
+### Estado final dos achados
+
+| ID | Problema original | Estado 14/09 |
+|----|-------------------|--------------|
+| L1 | Edge Function `linkedin-oauth-callback` consulta colunas inexistentes | ✅ Migração `20260831000000` adicionou `oauth_state` + `code_verifier` |
+| L2 | Nenhuma UI inicia o fluxo OAuth | ✅ `SettingsPage.tsx` chama `buildAuthorizeRedirect` |
+| L3 | `exchangeCodeForToken` no bundle cliente | ✅ Movida para Edge Function exclusivamente |
+| G1 | `GATE_VERSION = "0.1.0"` — sem `no_employer_reference` | ✅ `GATE_VERSION = "0.2.0"`, 11 checks |
+| G2 | `validateWriting` nunca chamado no gerador offline | ✅ Integrado no gerador |
+| G3 | `GateCheckKeySchema` sem writing rules | ✅ Alinhado com os 11 checks |
+| CE1 | Body sem CTA/hashtags | ✅ `buildBody` com CTA + hashtags |
+| CE2 | `source: "ai_generated"` para gerador offline | ✅ `source: "template_offline"` + `SourceBadge` atualizado |
+| CE3 | `validateWriting` não chamado no offline | ✅ (resolvido com G2) |
+| D1 | `weightedScore` nunca usado na UI | ✅ Score ponderado no `DashboardPage` |
+| D2 | Publicar sempre demo | ✅ OAuth real implementado; publicação real via Edge Function |
+| D3 | Edição do `DraftEditor` não persiste | ✅ `updateContent` ligado |
+| A1 | Edge Function nunca chamada do cliente | ✅ `aiBridge.ts` → `/functions/v1/ai-gateway` com fallback |
+| A2 | Edge Function e cliente discordam no contrato | ✅ EFs importam `jsr:@ghost/ai-gateway` (contrato único) |
+| A3 | `ai_runs` CHECK desatualizada | ✅ Migração `20260912000000` — 14 operações; run inserido antes do LLM |
+| A4 | `providerFromEnv` lê `process.env` no browser | ✅ Guarda `typeof window === "undefined"` |
+| C1 | 5 campos Contact sem UI | ✅ UI de tier/phase/DM dates no `ContactsPage` |
+| C2 | `linkedinSsiRelevance` nunca persistido | ✅ Coluna no Supabase; `local-store` arquivado (cloud-first) |
+| CA1 | Toggle IA produz texto mock sem aviso | ✅ Aviso explícito quando sem provedor real |
+| CA2 | `weekKey` duplicado | ✅ Helper partilhado |
+| CO1 | Concierge nunca persiste rascunhos | ✅ `store.saveDraft` chamado após geração |
+| CO2 | Fallback keywords no Concierge | ✅ Removido |
+| S1 | SSI não editável nas Definições | ✅ Campo SSI adicionado |
+| P1 | Coaching sempre determinístico | ✅ `coachMaturityWithAI` via `aiBridge` com fallback |
+| P2 | SSI aceita floats | ✅ Validação de inteiro 0-100 |
+| PB1 | Demo conta como `published` na maturidade | ✅ Posts demo excluídos da contagem |
+| EN1 | `engagement` não exportado do barrel | ✅ `export *` adicionado em `domain/src/index.ts` |
+| EN2 | `networking` não exportado do barrel | ✅ `export *` adicionado |
+| EN3 | 5 operações de networking sem UI | ✅ UI de DM cold, follow-up, strategic comment |
+| LS1 | `linkedinSsiRelevance` ausente no SQLite | ✅ `local-store` arquivado (ADR-0001) — não aplicável |
+| LS2 | `source` check do Supabase inconsistente | ✅ Domain enum alinhado com 3 valores |
+| LS3 | `linkedin_ssi_relevance` ausente no Supabase | ✅ Coluna adicionada na migration |
+| LS4 | `toDbRow` omite nulls | ✅ Nulls sincronizados explicitamente |
+| DC1–DC5 | Divergências docs vs código | ✅ Documentação reconciliada (WP-07) |
+
+### Reavaliação de maturidade — 14/09/2026
+
+| Dimensão | 31/08 | 14/09 | Evolução |
+|----------|-------|-------|----------|
+| Funcionamento real | 3/10 | **9/10** | Fluxos completos: OAuth, publicação real, IA real com fallback, Concierge persiste, notify (Brevo+Resend) |
+| Lógica de negócio | 4/10 | **9/10** | Gate 11 checks, validateWriting, employer reference, buildBody com CTA/hashtags |
+| Integração | 2/10 | **9/10** | 4/4 EFs deployed; contrato JSR único; OAuth completo; sync 9 entidades + pull 7 tabelas |
+| UX funcional | 5/10 | **9/10** | Badges honestos, seeds só em demo, aviso de IA ausente, SSI editável, CRM completo |
+| Robustez técnica | 4/10 | **9/10** | 435 testes; teste de contrato automático; CI com gitleaks + deploy-checklist; ADR-0001 |
+| Maturidade de produto | 3/10 | **8/10** | OAuth+publicação reais; IA real; CRM rico; notify funcional; cloud-first formal (WP-06) |
+
+**Média ponderada: 8.8/10** — Produto funcional de ponta a ponta. Fase 7 (Escala Ghost) é o próximo ciclo de maturidade.
+
+**Suite de testes em 13/09/2026: 435 testes, 0 falhas, 0 skipped.**

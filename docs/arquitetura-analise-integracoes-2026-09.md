@@ -16,7 +16,7 @@
 | **O login LinkedIn via OAuth 2.0 na plataforma Ghost funciona?** | **Sim, dois fluxos distintos e reais:** (A) **Login** — `signInWithOAuth("linkedin_oidc")` via Supabase Auth, provider **confirmado ativo** na sonda ao vivo (`linkedin_oidc: true`); (B) **Conexão para publicar** — OAuth 2.0 Authorization Code **+ PKCE (S256)** com `state` persistido, troca de código **server-side**, token cifrado no **Vault**, refresh automático. Mapeamento de perfil (sub/nome/foto/email) implementado. | Alta (fluxo B validado de ponta a ponta no código; troca de token real não exercida ao vivo por exigir browser) |
 | **Como se conectam os módulos?** | Grafo em §5. Destaques: frontend consome 7 dos 8 packages; `@ghost/linkedin` e `@ghost/ai-gateway` são **publicados via JSR e importados pelas Edge Functions** (contrato único); **`packages/local-store` está órfão** (SQLite cifrado `node:sqlite` não é importado por ninguém no runtime; Tauri só expõe `greet`). | Alta |
 
-**Riscos novos detetados nesta análise** (não existiam/desconhecidos na análise anterior): **F1 — `ai_runs.operation` CHECK não inclui `generate_headline|about|hashtags` → os 3 geradores "The Architect" falham sempre no registo (500), caem em determinístico e queimam tokens do provedor sem contabilizar quota** (HIGH); **F2 — Edge Function `notify` não está deployed (404 ao vivo)** (MEDIUM); **F5 — `listWorkspaceMembers` fabrica 3 membros fake no AdminPage** (MEDIUM). Lista completa em §6.
+**Riscos novos detetados nesta análise** (não existiam/desconhecidos na análise anterior): **F1 — `ai_runs.operation` CHECK não incluía `generate_headline|about|hashtags` → os 3 geradores "The Architect" falhavam sempre no registo (500), caím em determinístico e queimavam tokens do provedor sem contabilizar quota** (HIGH — ✅ resolvido via WP-01, 13/09); **F2 — Edge Function `notify` não estava deployed (404 ao vivo)** (MEDIUM — ✅ redeployada v5, Brevo primário + Resend fallback, provados em produção); **F5 — `listWorkspaceMembers` fabricava 3 membros fake no AdminPage** (MEDIUM — ✅ removidos). Lista completa em §6; estado de resolução em §12.
 
 ---
 
@@ -58,7 +58,7 @@ graph TD
     EF1{{"Edge: ai-gateway ✅ deployed"}}
     EF2{{"Edge: linkedin-publish ✅ deployed"}}
     EF3{{"Edge: linkedin-oauth-callback ✅ deployed"}}
-    EF4{{"Edge: notify ❌ 404 não deployed"}}
+    EF4{{"Edge: notify ✅ v5 deployed<br/>Brevo primário + Resend fallback"}}
   end
 
   EXT_LI[("LinkedIn API<br/>oauth/v2/accessToken · rest/posts · v2/userinfo")]
@@ -89,7 +89,7 @@ graph TD
   EF3 -->|troca code+PKCE| EXT_LI
   EF3 -->|vault_upsert_secret| VAULT
   EF3 -->|status=connected| PG
-  EF4 -.->|não deployed → sem efeito| EXT_RS
+  EF4 -->|Brevo primário; Resend fallback| EXT_RS
   LS -.->|sem consumidores no runtime| X[ ]:::orphan
 
   classDef orphan stroke-dasharray: 5 5,color:#b45309
@@ -110,7 +110,7 @@ graph TD
 | `@ghost/linkedin` | OAuth PKCE (`generatePkcePair`, `buildAuthorizeUrl`), cliente `rest/posts`/`v2/userinfo`, `normalizeAuthorUrn`, `TokenExpiredError` | — | front `linkedinConnect.ts:37` (import dinâmico), **Edge `linkedin-publish` via `jsr:@ghost/linkedin`** (`index.ts:21`) | Ativo (duplo uso) |
 | `@ghost/sync` | `SyncEngine` (outbox→cloud, upsert idempotente por `id`), `SupabaseGateway` (JWT do utilizador → RLS), mapa 17 entidades→tabelas | `@supabase/supabase-js` | front `syncService.ts:1` | Ativo |
 | `@ghost/local-store` | SQLite cifrado (AES-256-GCM, PBKDF2 310k), 11 repositórios, outbox persistido | `node:sqlite` | **Ninguém** — não é dependência de `apps/desktop` (`package.json:22-28`), Tauri sem comandos (`src-tauri/src/lib.rs` = só `greet`) | **Órfão** |
-| `supabase/functions` | 4 Edge Functions Deno | `jsr:@supabase/supabase-js@2`, `jsr:@ghost/ai-gateway`, `jsr:@ghost/linkedin` | front via HTTP | 3 deployed ✅, `notify` ❌ |
+| `supabase/functions` | 4 Edge Functions Deno | `jsr:@supabase/supabase-js@2`, `jsr:@ghost/ai-gateway`, `jsr:@ghost/linkedin` | front via HTTP | **4 deployed** ✅ (`notify` v5, Brevo+Resend) |
 | `supabase/migrations` | 22 tabelas, RLS, trigger RF-03, RPCs Vault | — | EFs + PostgREST | Aplicadas no projeto (confirmado por sondadas REST/RLS §9) |
 
 ---
@@ -330,10 +330,10 @@ PublishDialog/scheduler → publishService (JWT) → EF linkedin-publish
 | Front ↔ PostgREST (hidratação 7 tabelas, leitura `integration_connections`) | ✅ Funcional; RLS confirmado (anon → `[]`) | authService.ts:389; sonda REST §9 |
 | Front ↔ PostgREST (push outbox 9 entidades, JWT+RLS, idempotente) | ✅ Funcional (bug histórico 42501 corrigido pela migração `20260909000000_workspace_select_owner.sql`, com prova de produção documentada) | sync/*; migração:11-26 |
 | Front ↔ Edge `ai-gateway` (op. `generate_content`, `maturity_coaching`) | ✅ Deployed e operacional (401 sem token = código a correr) | sonda §9 |
-| Front ↔ Edge `ai-gateway` (op. Architect `generate_headline/about/hashtags`) | ❌ **Quebrado por F1** (CHECK do DB) | migração vs prompts |
+| Front ↔ Edge `ai-gateway` (op. Architect `generate_headline/about/hashtags`) | ✅ **Resolvido** — WP-01: migração `20260912000000` com 14 ops; run inserido antes do LLM; provado em runtime 13/09 | WP-01 |
 | Front ↔ Edge `linkedin-publish` | ✅ Deployed; cadeia server-side completa (Vault→rest/posts); publicação real exige Fluxo B concluído | sonda §9; publish/index.ts |
 | OAuth PKCE ↔ Edge `linkedin-oauth-callback` | ✅ Deployed (400 "faltam code/state" = código a correr); UI ligada (SettingsPage) | sonda §9 |
-| Notificações email ↔ Edge `notify` (Resend) | ❌ **Não deployed (404)** — F2 | sonda §9 |
+| Notificações email ↔ Edge `notify` (Brevo+Resend) | ✅ **Deployed v5** — Brevo primário + Resend fallback; ambos provados em produção 13/09 | WP-01; prova ao vivo |
 | LinkedIn **métricas/SSI reais** via API | ➖ Não implementado (por desenho — PRD P2; input manual) | sem endpoints `analytics`/`social-actions` no repo |
 | Persistência local cifrada (`local-store`/Tauri) | ➖ Órfã (F10) — cloud-first na prática | imports, lib.rs |
 | RLS multi-tenant (22 tabelas, `is_workspace_member`) | ✅ Ativo em todas; testes pgTAP em `supabase/tests/database/rls.test.sql` | grep `enable row level security` ×22 |
@@ -373,7 +373,7 @@ Projeto real: `https://grpxjyubijnueirmoinp.supabase.co` (ref bate com `supabase
 | `GET /functions/v1/ai-gateway` | **401** `{"error":"autenticacao exigida (RF-01)"}` | **Deployed** e a executar o código do repositório |
 | `GET /functions/v1/linkedin-publish` | **401** `{"error":"autenticação exigida (RF-01)"}` | **Deployed** |
 | `GET /functions/v1/linkedin-oauth-callback` | **400** `{"error":"faltam code/state na chamada de retorno"}` | **Deployed**; `verify_jwt=false` confirmado operacionalmente (a função corre sem JWT) |
-| `GET /functions/v1/notify` | **404** `NOT_FOUND` | **Não deployed** (F2) |
+| `GET /functions/v1/notify` | **401** (pós-redeploy v5) | **Deployed** — Brevo primário + Resend fallback; provado em produção 13/09 (`{"sent":true,"provider":"brevo"}`) |
 | `GET /auth/v1/settings` (anon) | `linkedin_oidc: true`, `linkedin: false`, `email: true`, `mailer_autoconfirm: false` | Login LinkedIn OIDC **ativo**; confirmação de email obrigatória |
 | `GET /rest/v1/workspaces` (anon) | `200 []` | Tabela existe; **RLS a filtrar anon** (isolamento confirmado) |
 | `GET /rest/v1/integration_connections` (anon) | `200 []` | idem |
