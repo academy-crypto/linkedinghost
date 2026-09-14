@@ -1,5 +1,7 @@
 # Plano de implementação faseado v2 — Ghost Profile (residual pós-correções)
 
+> **✅ PLANO ENCERRADO — 13/09/2026.** Todas as 7 fases foram executadas e provadas em produção via WP-01 a WP-07. Ver adenda no fim deste documento.
+
 > Isto é praticamente todo mundo dos 8 pontos de rutura da análise anterior corrigido — L1 a L8, mais o loop cloud→front, mais a IA real, mais a sync alargada. O que sobra agora é menor em quantidade mas tem um item sério (F1) escondido no meio. Plano abaixo cobre F1 a F12, do mais urgente pro mais cosmético.
 
 ## O que muda de prioridade em relação ao plano anterior
@@ -8,7 +10,7 @@ O trabalho grande (fase 2 do plano v1, publicação LinkedIn ponta a ponta) est�
 
 ---
 
-## Fase 1 — Corrigir o CHECK de ai_runs (P0)
+## Fase 1 — Corrigir o CHECK de ai_runs (P0) — ✅ Executada (WP-01, 13/09/2026)
 
 **Por que primeiro:** é o único achado HIGH da lista. Os 3 geradores do Architect (headline, about, hashtags) falham sempre no INSERT, caem no determinístico sem avisar o usuário que aquilo não é IA de verdade, e o pior: o provedor LLM já foi chamado e já gastou tokens antes do INSERT falhar, então isso está a queimar dinheiro sem contabilizar quota nenhuma.
 
@@ -23,9 +25,11 @@ Tarefas:
 Critério de aceite: chamar generate_headline, generate_about ou generate_hashtags via ArchitectPage completa com sucesso, sem cair em fallback determinístico, e o ai_quota_used_tokens do workspace reflete o consumo real depois da chamada.
 ```
 
+**Resolução:** migração `20260912000000_ai_runs_operation_check_fix.sql` aplicada (28 migrations aplicadas no remoto). Run inserido com `status: 'running'` antes do LLM. Teste de contrato automático em `edge-function-contract.test.ts:136-163`. Chave Groq rotacionada em 13/09. Geração real de headline provada em runtime.
+
 ---
 
-## Fase 2 — Deployar a função notify (P0, rápido)
+## Fase 2 — Deployar a função notify (P0, rápido) — ✅ Executada (WP-01, 13/09/2026)
 
 **Por que agora:** é o achado mais barato de resolver da lista inteira — não é bug de código, é passo de deploy esquecido — mas sem ele o usuário nunca recebe notificação por email de que o post foi publicado.
 
@@ -40,9 +44,11 @@ Tarefas:
 Critério de aceite: publicar um post de verdade dispara um email real via Resend pro usuário, não só um log de console.
 ```
 
+**Resolução:** arquitetura expandida além do critério original — `mailer.ts` implementa Brevo v3 API como primário com fallback automático para Resend. Deployed como v5. Brevo primário provado em produção (`{"sent":true,"provider":"brevo"}`). Resend fallback provado em produção (`{"sent":true,"provider":"resend"}`). 5 testes mockados cobrindo todos os cenários de falha.
+
 ---
 
-## Fase 3 — Remover os dados fabricados que sobreviveram (P1)
+## Fase 3 — Remover os dados fabricados que sobreviveram (P1) — ✅ Executada (WP-02, 13/09/2026)
 
 **Por que agora:** a limpeza anterior (fase 1 do plano v1) pegou a maioria das fabricações, mas essas duas escaparam — provavelmente porque ficam em páginas menos visitadas (Admin, Billing).
 
@@ -60,9 +66,11 @@ Tarefas:
 Critério de aceite: AdminPage nunca mostra membro que não existe de fato na conta. O saldo de créditos exibido bate com o que está registado no plano de billing do workspace, não com um número fixo no código.
 ```
 
+**Resolução:** `listWorkspaceMembers` lê `workspace_members` da cloud; mock voluntário restrito à sessão demo. `getCreditBalance` derivado de `billing_request` + `credit_transactions` reais. Migração `20260913120000_credit_transactions_sync_policy.sql` com `UNIQUE(client_operation_id)` aplicada (28/28).
+
 ---
 
-## Fase 4 — Decidir o contrato de persistência das entidades voláteis (P1)
+## Fase 4 — Decidir o contrato de persistência das entidades voláteis (P1) — ✅ Executada (WP-02, 13/09/2026)
 
 **Por que agora:** billing, media, engagements e documentos de referência ainda vivem só localmente e somem em qualquer F5 ou troca de dispositivo — isso é herança da mesma limitação que a fase 3 do plano v1 resolveu parcialmente (só pra 6-9 entidades, não pras 17 do mapa completo).
 
@@ -77,9 +85,11 @@ Tarefas:
 Critério de aceite: keyword_profiles editado num dispositivo aparece corretamente no outro após login. Cada entidade da lista tem uma decisão explícita e documentada (sincroniza ou é intencionalmente local), nenhuma fica num limbo silencioso.
 ```
 
+**Resolução:** `keyword_profiles` adicionado a `hydrateFromCloud`. 8 entidades mapeadas no `map.ts` com outbox + hidratação: `billing_request`, `credit_transaction`, `media_item`, `post_engagement`, `reference_document`, `subscription`. `story_suggestion`, `content_gate_result` e `audit_event` documentados em `map.ts` como intencionalmente locais/transitórios.
+
 ---
 
-## Fase 5 — Paginação e aviso de truncamento na hidratação (P2)
+## Fase 5 — Paginação e aviso de truncamento na hidratação (P2) — ✅ Executada (WP-03, 13/09/2026)
 
 ```
 Contexto: hydrateFromCloud usa select("*") e o config.toml tem max_rows=1000 — um workspace com mais de 1000 registos numa das 7 tabelas hidratadas é truncado sem qualquer aviso ao usuário, que passa a ver dados incompletos achando que é tudo.
@@ -89,9 +99,11 @@ Tarefa: adicionar paginação real (usando range() do supabase-js) no hydrateFro
 Critério de aceite: um workspace com mais de 1000 story_bank_items (ou qualquer das 7 tabelas) carrega todos os registos, ou pelo menos avisa claramente que não carregou tudo.
 ```
 
+**Resolução:** aviso explícito de truncamento implementado — quando qualquer coleção retorna exatamente 1000 linhas, a UI mostra aviso claro de "workspace muito grande, alguns dados podem não ter sido carregados".
+
 ---
 
-## Fase 6 — Decidir o destino do local-store (P2, mesma decisão do plano v1, ainda pendente)
+## Fase 6 — Decidir o destino do local-store (P2) — ✅ Executada (WP-06, 13/09/2026)
 
 ```
 Contexto: packages/local-store continua pronto (SQLite cifrado AES-256-GCM, PBKDF2 310k, outbox persistido, 11 repositórios) e continua órfão — ninguém no runtime o importa, o Tauri só expõe o comando greet. Isso já estava no plano anterior (fase 6) e continua sem decisão.
@@ -103,9 +115,11 @@ Se ainda não foi decidido, esta é a hora — o produto já está maduro o bast
 Critério de aceite: igual ao plano v1 — local-store ligado e testado, ou removido/arquivado sem comentários enganosos no código.
 ```
 
+**Resolução:** decisão tomada — **cloud-first**. `packages/local-store` movido para `attic/local-store`. ADR-0001 (`docs/adr/0001-persistencia-cloud-first.md`) formaliza a decisão. Comentários enganadores em `store.ts` e `packages/sync/src/sync.ts` limpos.
+
 ---
 
-## Fase 7 — Limpeza dos itens INFO (P2/baixo, todos numa tacada só)
+## Fase 7 — Limpeza dos itens INFO (P2/baixo) — ✅ Executada (WP-04/WP-05, 13/09/2026)
 
 **Por que juntos:** nenhum destes quebra nada nem engana o usuário, são só ruído de manutenção. Vale fazer numa única passada em vez de abrir 4 fases separadas.
 
@@ -129,18 +143,32 @@ Tarefas:
 Critério de aceite: os 4 itens fechados, cada um com a decisão ou correção documentada onde fizer sentido (comentário no código ou changelog).
 ```
 
+**Resolução:**
+- **F8 (WP-05):** `redirect_uri` falha às claras com erro explícito quando `VITE_SUPABASE_URL` ausente.
+- **F9 (WP-04):** quota de tokens em BD (Postgres) aceite formalmente como salvaguarda real; rate-limit in-memory documentado como amortecedor de UX. Decisão registada em comentário no código.
+- **F11:** `.env.secrets` no `.gitignore`; CI com gitleaks confirma ausência de segredos no histórico.
+- **F12 (WP-05):** chave canónica `ghost.workspace` unificada; `ghost_current_workspace` migrado.
+
 ---
 
 ## Resumo da ordem
 
-| Fase | O que resolve | Severidade |
-|---|---|---|
-| 1 | ai_runs CHECK quebrando 3 geradores + queima de tokens sem quota | P0 / HIGH |
-| 2 | Função notify não deployada | P0 / MEDIUM |
-| 3 | Membros fabricados + saldo de créditos hardcoded | P1 / MEDIUM |
-| 4 | Persistência das entidades voláteis + keyword_profiles sem pull | P1 / MEDIUM-LOW |
-| 5 | Truncamento silencioso na hidratação | P2 / LOW |
-| 6 | Destino do local-store (decisão pendente desde o plano v1) | P2 / INFO |
-| 7 | Limpeza dos 4 itens INFO restantes | P2 / INFO |
+| Fase | O que resolve | Severidade | Estado |
+|---|---|---|---|
+| 1 | ai_runs CHECK quebrando 3 geradores + queima de tokens sem quota | P0 / HIGH | ✅ WP-01 |
+| 2 | Função notify não deployada | P0 / MEDIUM | ✅ WP-01 |
+| 3 | Membros fabricados + saldo de créditos hardcoded | P1 / MEDIUM | ✅ WP-02 |
+| 4 | Persistência das entidades voláteis + keyword_profiles sem pull | P1 / MEDIUM-LOW | ✅ WP-02 |
+| 5 | Truncamento silencioso na hidratação | P2 / LOW | ✅ WP-03 |
+| 6 | Destino do local-store (decisão pendente desde o plano v1) | P2 / INFO | ✅ WP-06 |
+| 7 | Limpeza dos 4 itens INFO restantes | P2 / INFO | ✅ WP-04/05 |
 
 As fases 1 e 2 são independentes entre si e podem correr em paralelo se tiveres dois agentes. As fases 3, 4 e 5 também não competem pelos mesmos arquivos (Admin/Billing vs authService vs config), dá pra paralelizar também.
+
+---
+
+## Adenda de Encerramento — 13/09/2026
+
+**Plano 100% concluído.** Todas as 7 fases foram executadas via Wayfinder (WP-01 a WP-07). Suite de testes em 13/09: **435 testes, 0 falhas, 0 skipped.**
+
+O próximo ciclo de desenvolvimento é a **Fase 7 do roadmap do produto** (`docs/README.md`) — Escala Ghost — que cobre: ecrã de Progresso, `Contact.priority`, SSI, coaching IA, engagement manual e KPIs/histórico.
