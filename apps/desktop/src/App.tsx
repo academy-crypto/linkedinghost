@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useAppStore } from "./lib/appState";
 import { signOut, restoreSession, subscribeAuth, handleOAuthCallback, fetchWorkspaceFromCloud, hydrateFromCloud } from "./lib/authService";
 import { runPublishCycle } from "./lib/scheduler";
@@ -48,6 +48,21 @@ function AppShell() {
   const setUser = useAppStore((s) => s.setUser);
   const setWorkspace = useAppStore((s) => s.setWorkspace);
   const store = useAppStore((s) => s.store);
+  const [userSsi, setUserSsi] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (!workspace) {
+      setUserSsi(null);
+      return;
+    }
+    let active = true;
+    void store.getMaturityPrefs(workspace.id).then((p) => {
+      if (active) setUserSsi(p.selfReportedSSI);
+    });
+    return () => {
+      active = false;
+    };
+  }, [workspace, store]);
 
   // Dark-only: garante que o documento HTML tem sempre a classe `dark`.
   useEffect(() => {
@@ -136,6 +151,7 @@ function AppShell() {
         // hidratar, e setWorkspace(null) remove o workspace partilhado antigo.
         store.bindUser(u.id);
         setWorkspace(null);
+        useOnboardingStore.getState().resetOnboarding();
         setUser(u);
         void (async () => {
           try {
@@ -155,6 +171,7 @@ function AppShell() {
         // (journal com payloads pessoais incluído, LEAK-01/threat-model).
         setUser(null);
         store.purgeOnLogout();
+        useOnboardingStore.getState().resetOnboarding();
         setWorkspace(null);
         setPage("onboarding");
       }
@@ -217,6 +234,8 @@ function AppShell() {
   const handleSignOut = () => {
     void signOut();
     setUser(null);
+    store.purgeOnLogout();
+    useOnboardingStore.getState().resetOnboarding();
     setWorkspace(null);
     setPage("onboarding");
   };
@@ -231,6 +250,7 @@ function AppShell() {
         userName={user.name}
         userAvatar={user.avatarUrl}
         userProvider={user.provider}
+        ssi={userSsi}
         onSignOut={handleSignOut}
       />
       <main className="flex-1 overflow-y-auto">

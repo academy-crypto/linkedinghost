@@ -107,10 +107,54 @@ export default function DashboardPage() {
   }, [displayItems, activeFilter]);
 
   // Auditoria Score
-  const completenessScore = audit?.completenessScore ?? 88;
+  const completenessScore = audit?.completenessScore ?? null;
 
-  // Published count
-  const publishedCount = displayItems.filter((i) => i.status === "published").length || 5;
+  // Published count real
+  const publishedCount = displayItems.filter((i) => i.status === "published").length;
+
+  // Tokens reais do workspace
+  const aiQuotaUsed = workspace?.aiQuotaUsedTokens ?? 0;
+  const aiQuotaTotal = workspace?.aiQuotaMonthlyTokens ?? 100000;
+  const aiPercentUsed = Math.min(100, Math.round((aiQuotaUsed / aiQuotaTotal) * 100));
+  const aiPercentAvailable = Math.max(0, 100 - aiPercentUsed);
+
+  // Engajamento real dos últimos registos
+  const totalInteractions = useMemo(
+    () => engagements.reduce((acc, curr) => acc + (curr.likes ?? 0) + (curr.comments ?? 0), 0),
+    [engagements],
+  );
+  const avgEngagementRate = useMemo(() => {
+    if (engagements.length === 0) return null;
+    const totalImpressions = engagements.reduce((acc, curr) => acc + (curr.impressions || 0), 0);
+    if (totalImpressions > 0) {
+      return ((totalInteractions / totalImpressions) * 100).toFixed(1);
+    }
+    return (totalInteractions / engagements.length).toFixed(1);
+  }, [engagements, totalInteractions]);
+
+  // Publicações por dia da semana (Segunda a Domingo)
+  const weekDayStatus = useMemo(() => {
+    const days = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
+    const now = new Date();
+    // Encontra a segunda-feira da semana atual
+    const dayOfWeek = (now.getDay() + 6) % 7; // 0 = Seg, 6 = Dom
+    const monday = new Date(now);
+    monday.setDate(now.getDate() - dayOfWeek);
+    monday.setHours(0, 0, 0, 0);
+
+    return days.map((dayLabel, idx) => {
+      const targetDate = new Date(monday);
+      targetDate.setDate(monday.getDate() + idx);
+      const isToday = idx === dayOfWeek;
+      const isPast = idx <= dayOfWeek;
+      const hasPost = displayItems.some((item) => {
+        if (item.status !== "published" || !item.publishedAt) return false;
+        const postDate = new Date(item.publishedAt);
+        return postDate.toDateString() === targetDate.toDateString();
+      });
+      return { dayLabel, hasPost, isToday, isPast };
+    });
+  }, [displayItems]);
 
   return (
     <div className="mx-auto max-w-7xl space-y-8 pb-12">
@@ -178,15 +222,21 @@ export default function DashboardPage() {
             <div className="font-serif text-5xl font-normal text-on-surface">{publishedCount}</div>
             <p className="mt-1 font-sans text-xs text-outline">Meta semanal: 5 artigos executivos</p>
           </div>
-          {/* 7-Segment Bar Breakdown */}
+          {/* 7-Segment Bar Breakdown Real */}
           <div className="grid grid-cols-7 gap-1.5 border-t border-outline-variant/20 pt-3">
-            <div className="h-1.5 rounded-full bg-primary" title="Seg: Publicado" />
-            <div className="h-1.5 rounded-full bg-primary" title="Ter: Publicado" />
-            <div className="h-1.5 rounded-full bg-primary" title="Qua: Publicado" />
-            <div className="h-1.5 rounded-full bg-primary" title="Qui: Publicado" />
-            <div className="h-1.5 rounded-full bg-primary" title="Sex: Publicado" />
-            <div className="h-1.5 rounded-full bg-surface-variant" title="Sáb: Descanso" />
-            <div className="h-1.5 rounded-full bg-surface-variant" title="Dom: Descanso" />
+            {weekDayStatus.map((d) => (
+              <div
+                key={d.dayLabel}
+                className={`h-1.5 rounded-full ${
+                  d.hasPost
+                    ? "bg-primary"
+                    : d.isToday
+                      ? "bg-outline border border-primary/40"
+                      : "bg-surface-variant"
+                }`}
+                title={`${d.dayLabel}: ${d.hasPost ? "Publicado" : d.isPast ? "Sem publicação" : "Agendado/Futuro"}`}
+              />
+            ))}
           </div>
         </div>
 
@@ -197,19 +247,26 @@ export default function DashboardPage() {
               Cota de Tokens IA (The Architect)
             </span>
             <span className="rounded border border-secondary/30 bg-secondary/10 px-2 py-0.5 font-mono text-[10px] text-secondary">
-              Claude 3.7 Sonnet
+              Groq AI Gateway
             </span>
           </div>
           <div className="my-4">
             <div className="flex items-baseline gap-2">
-              <span className="font-serif text-3xl text-on-surface md:text-4xl">42.000</span>
-              <span className="font-mono text-xs text-outline">/ 100.000</span>
+              <span className="font-serif text-3xl text-on-surface md:text-4xl">
+                {aiQuotaUsed.toLocaleString("pt-PT")}
+              </span>
+              <span className="font-mono text-xs text-outline">/ {aiQuotaTotal.toLocaleString("pt-PT")}</span>
             </div>
-            <p className="mt-1 font-sans text-xs text-outline">58% de reserva estratégica disponível</p>
+            <p className="mt-1 font-sans text-xs text-outline">
+              {aiPercentAvailable}% de cota mensal disponível ({aiQuotaUsed === 0 ? "Sem consumo ainda" : "Ativo"})
+            </p>
           </div>
           {/* Progress Bar */}
           <div className="h-2 w-full overflow-hidden rounded-full bg-surface-variant">
-            <div className="h-full rounded-full bg-secondary" style={{ width: "42%" }} />
+            <div
+              className="h-full rounded-full bg-secondary transition-all duration-300"
+              style={{ width: `${Math.max(aiPercentUsed, 2)}%` }}
+            />
           </div>
         </div>
 
@@ -220,30 +277,40 @@ export default function DashboardPage() {
               Taxa Média de Engajamento
             </span>
             <span className="rounded border border-accent/30 bg-accent/15 px-2 py-0.5 font-mono text-[10px] text-accent">
-              +1.8% Benchmark B2B
+              {engagements.length > 0 ? `${totalInteractions} interações` : "Registo Manual (0)"}
             </span>
           </div>
           <div className="my-4 flex items-baseline justify-between">
             <div>
-              <div className="font-serif text-5xl font-normal text-on-surface">8.4%</div>
+              <div className="font-serif text-5xl font-normal text-on-surface">
+                {avgEngagementRate ? `${avgEngagementRate}%` : "0.0%"}
+              </div>
               <p className="mt-1 font-sans text-xs text-outline">
-                Leituras completas &amp; comentários qualificados
+                {engagements.length > 0
+                  ? `${totalInteractions} interações em ${engagements.length} publicação(ões)`
+                  : "Sem métricas registadas ainda"}
               </p>
             </div>
-            {/* Coral Sparkline SVG Curve */}
-            <div className="h-12 w-24">
-              <svg
-                className="h-full w-full fill-none stroke-primary stroke-[2.5]"
-                preserveAspectRatio="none"
-                viewBox="0 0 100 40"
-              >
-                <path d="M0 32 Q20 28, 35 18 T70 22 T100 8" />
-              </svg>
-            </div>
+            {/* Sparkline SVG Curve condicional */}
+            {engagements.length > 0 ? (
+              <div className="h-12 w-24">
+                <svg
+                  className="h-full w-full fill-none stroke-primary stroke-[2.5]"
+                  preserveAspectRatio="none"
+                  viewBox="0 0 100 40"
+                >
+                  <path d="M0 32 Q20 28, 35 18 T70 22 T100 8" />
+                </svg>
+              </div>
+            ) : (
+              <div className="flex h-12 w-24 items-center justify-center rounded-lg border border-dashed border-outline-variant/40 font-mono text-[10px] text-outline">
+                Sem histórico
+              </div>
+            )}
           </div>
           <div className="flex items-center justify-between border-t border-outline-variant/20 pt-2 text-outline">
             <span className="font-mono text-[10px]">Período: Últimos 30 dias</span>
-            <span className="font-mono text-[10px] text-primary">Top 2% Nicho {workspace?.persona ?? "Líder"}</span>
+            <span className="font-mono text-[10px] text-primary">Nicho {workspace?.persona ?? "Líder"}</span>
           </div>
         </div>
       </section>
@@ -260,7 +327,9 @@ export default function DashboardPage() {
 
             {/* Score Display */}
             <div className="mb-6 flex items-baseline gap-2">
-              <span className="font-serif text-5xl font-semibold text-primary">{completenessScore}</span>
+              <span className="font-serif text-5xl font-semibold text-primary">
+                {completenessScore !== null ? completenessScore : "—"}
+              </span>
               <span className="font-mono text-sm text-outline">/ 100</span>
             </div>
 

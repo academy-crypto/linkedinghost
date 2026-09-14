@@ -62,7 +62,7 @@ export const NAV: NavCategory[] = [
     title: "Rede & Growth",
     items: [
       { key: "leads", label: "Leads & CRM Social", icon: UserPlus },
-      { key: "analytics", label: "Analytics", icon: BarChart3, badge: "SSI 82", badgeColor: "tertiary" },
+      { key: "analytics", label: "Analytics", icon: BarChart3 },
     ],
   },
   {
@@ -85,6 +85,7 @@ interface SidebarProps {
   userName?: string;
   userAvatar?: string;
   userProvider?: "email" | "linkedin";
+  ssi?: number | null;
   onSignOut: () => void;
 }
 
@@ -96,6 +97,7 @@ export default function Sidebar({
   userName,
   userAvatar,
   userProvider,
+  ssi,
   onSignOut,
 }: SidebarProps) {
   const [collapsed, setCollapsed] = useState(false);
@@ -199,19 +201,24 @@ export default function Sidebar({
                                   <span className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse" />
                                 )}
 
-                                {item.badge && (
-                                  <span
-                                    className={`px-1.5 py-0.2 rounded font-mono text-[9px] uppercase tracking-wider font-semibold ${
-                                      item.badgeColor === "primary"
-                                        ? "bg-secondary-container text-primary border border-primary/30"
-                                        : item.badgeColor === "tertiary"
-                                          ? "bg-tertiary/15 text-tertiary border border-tertiary/30"
-                                          : "bg-surface-container-high text-outline border border-outline-variant/50"
-                                    }`}
-                                  >
-                                    {item.badge}
-                                  </span>
-                                )}
+                                {(() => {
+                                  const badgeText = item.key === "analytics" && ssi ? `SSI ${ssi}` : item.badge;
+                                  const badgeColor = item.key === "analytics" && ssi ? "tertiary" : item.badgeColor;
+                                  if (!badgeText) return null;
+                                  return (
+                                    <span
+                                      className={`px-1.5 py-0.2 rounded font-mono text-[9px] uppercase tracking-wider font-semibold ${
+                                        badgeColor === "primary"
+                                          ? "bg-secondary-container text-primary border border-primary/30"
+                                          : badgeColor === "tertiary"
+                                            ? "bg-tertiary/15 text-tertiary border border-tertiary/30"
+                                            : "bg-surface-container-high text-outline border border-outline-variant/50"
+                                      }`}
+                                    >
+                                      {badgeText}
+                                    </span>
+                                  );
+                                })()}
                               </div>
                             </div>
                           )}

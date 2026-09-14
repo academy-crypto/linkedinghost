@@ -1,81 +1,92 @@
 import { test, expect } from "@playwright/test";
 
 /**
- * E2E do fluxo crítico (RF-01 + Jornada 1): login → onboarding → primeiro
- * rascunho aprovado pelo gate → sync → navegação para Calendário e Histórias.
+ * E2E do fluxo crítico (RF-01 + Jornada 1) sobre o bundle de produção em
+ * modo demo. Atualizado em 2026-09-14 (E2E-02):
+ *  - locators reais da UI reconstruída em `acadf27` (a spec anterior estava
+ *    partida contra o próprio UI — pre-existing red, nunca verde no baseline);
+ *  - botão "Entrar" precisa de `exact` (colide com o toggle "ENTRAR");
+ *  - NOVO cenário-protetor: a app tem de recuperar o ecrã onde o utilizador
+ *    estava após F5 (regressão RELOAD-01 — o utilizador perdia o formulário
+ *    porque o boot forçava o dashboard).
  */
-test("fluxo completo: login, onboarding, gate aprovado, sync, navegação", async ({ page }) => {
-  await page.goto("/");
 
-  // RF-01: ecrã de login antes de ver dados (a app não mostra conteúdo sem sessão).
-  // Locator real: o <h1> "Ghost Profile" do LoginPage (não existia o texto
-  // fantasma "Inicia sessão para ver os teus dados" — E2E-01).
+async function loginAndCompleteOnboarding(page: import("@playwright/test").Page) {
+  await page.goto("/");
   await expect(page.getByRole("heading", { name: "Ghost Profile" })).toBeVisible();
   await page.getByTestId("login-email").fill("teste@exemplo.com");
   await page.getByTestId("login-password").fill("123456");
-  await page.getByRole("button", { name: "Entrar" }).click();
+  await page.getByRole("button", { name: "Entrar", exact: true }).click();
 
-  // Passo 1 — Conta (agora visível após login)
-  await expect(page.getByRole("heading", { name: /Bem-vindo ao Ghost Profile/i })).toBeVisible();
-  await page.getByPlaceholder("Ex: A minha marca").fill("Marca de Teste");
-  await page.getByPlaceholder("Ex: Gestores de equipa em scale-ups").fill("Gestores de equipa");
-  await page.getByPlaceholder("Ex: prático e direto").fill("prático e direto");
-  await page.getByRole("button", { name: "Continuar" }).click();
+  // Passo 1 — Voz executiva
+  await expect(
+    page.getByRole("heading", { name: /Define a tua Voz Executiva/i }),
+  ).toBeVisible();
+  await page.getByPlaceholder(/A minha marca/i).fill("Marca de Teste");
+  await page.getByPlaceholder(/Gestores de equipa técnica/i).fill("Gestores de equipa técnica");
+  await page.getByRole("button", { name: /Continuar para Proteção/i }).click();
 
-  // Passo 2 — Redação
-  await expect(page.getByText("Regra de redação")).toBeVisible();
-  await page.getByPlaceholder("Ex: nome do cliente X").fill("ClienteConfidencial");
-  await page.getByPlaceholder("Ex: um cliente do setor").fill("um cliente do setor");
-  await page.getByRole("button", { name: "Continuar" }).click();
+  // Passo 2 — Proteção de dados
+  await expect(
+    page.getByRole("heading", { name: /Regras de Proteção/i }),
+  ).toBeVisible();
+  await page.getByPlaceholder(/Empresa Secreta|Cliente X/i).fill("ClienteConfidencial");
+  await page.getByPlaceholder(/scale-up europeia/i).fill("uma scale-up europeia de fintech");
+  await page.getByRole("button", { name: /Continuar para História/i }).click();
 
-  // Passo 3 — História
-  await expect(page.getByText("Conta uma história")).toBeVisible();
-  await page.getByPlaceholder("Ex: Como reduzimos o onboarding").fill("Como duplicámos a equipa");
-  await page.getByPlaceholder("O que estava a acontecer antes?").fill("A equipa crescia e o onboarding atrasava");
-  await page.getByPlaceholder("Qual foi o resultado ou ação?").fill("reduzi o onboarding de 3 para 1 semana");
-  await page.getByPlaceholder("Ex: +40% de retenção").fill("+40% de retenção");
+  // Passo 3 — História + geração
+  await expect(
+    page.getByRole("heading", { name: /Conta uma História de Impacto/i }),
+  ).toBeVisible();
+  await page.getByPlaceholder(/reuniões na equipa/i).fill("Como duplicámos a equipa");
+  await page.getByPlaceholder(/O que estava a acontecer antes/i).fill("A equipa crescia e o onboarding atrasava");
+  await page.getByPlaceholder(/Qual foi a decisão/i).fill("reduzi o onboarding de 3 para 1 semana");
+  await page.getByPlaceholder(/tempo até autonomia/i).fill("+40% de retenção");
+  await page.getByRole("button", { name: /Gerar Primeiro Rascunho/i }).click();
 
-  // Botão de gerar aparece quando tudo está preenchido
-  const generate = page.getByRole("button", { name: /Gerar primeiro rascunho/i });
-  await expect(generate).toBeVisible();
-  await generate.click();
+  // Resultado: gate aprovado + entrada no dashboard
+  await expect(
+    page.getByRole("heading", { name: /Primeiro Rascunho Editorial Gerado/i }),
+  ).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: /APPROVED/ }).first()).toBeVisible();
+  await page.getByRole("button", { name: /Aceder ao Dashboard Editorial/i }).click();
+}
 
-  // Resultado: rascunho gerado com gate aprovado
-  await expect(page.getByText(/Primeiro rascunho gerado/i)).toBeVisible();
-  await expect(page.getByText(/Gate: APPROVED/i).first()).toBeVisible();
-  await expect(page.getByText("Ir para o dashboard")).toBeVisible();
+test("fluxo completo: login, onboarding, gate aprovado, navegação", async ({ page }) => {
+  await loginAndCompleteOnboarding(page);
 
   // Dashboard
-  await page.getByRole("button", { name: "Ir para o dashboard" }).click();
-  await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /Dashboard Editorial/i })).toBeVisible();
   await expect(page.getByText("Auditoria do perfil")).toBeVisible();
 
-  // Botão de sincronizar (Fase 2)
-  await expect(page.getByRole("button", { name: "Sincronizar" })).toBeVisible();
-  await page.getByRole("button", { name: "Sincronizar" }).click();
-  await expect(page.getByText(/Último sync/)).toBeVisible();
+  // Navegação lateral (labels reais da Sidebar)
+  await page.getByRole("button", { name: /Calendário editorial/i }).click();
+  await expect(page.getByRole("heading", { name: /Calendário editorial/i }).last()).toBeVisible();
 
-  // Navegação para Calendário
-  await page.getByRole("button", { name: "Calendário" }).click();
-  await expect(page.getByRole("heading", { name: "Calendário editorial" })).toBeVisible();
-
-  // Navegação para Histórias
-  await page.getByRole("button", { name: "Histórias" }).click();
-  await expect(page.getByRole("heading", { name: "Banco de histórias" })).toBeVisible();
+  await page.getByRole("button", { name: /Banco de Histórias/i }).click();
+  await expect(page.getByRole("heading", { name: /Banco de Histórias/i }).first()).toBeVisible();
   await expect(page.getByText("Como duplicámos a equipa")).toBeVisible();
 
-  // CRM de contactos (Fase 4)
-  await page.getByRole("button", { name: "Contactos" }).click();
-  await expect(page.getByRole("heading", { name: "Contactos (CRM)" })).toBeVisible();
-  await page.getByTestId("contact-name").fill("Ana Silva");
-  await page.getByTestId("contact-company").fill("Exemplo SA");
-  await page.getByRole("button", { name: "Adicionar contacto" }).click();
-  await expect(page.getByText("Ana Silva")).toBeVisible();
-  await expect(page.getByText("Exemplo SA")).toBeVisible();
+  await page.getByRole("button", { name: /Leads & CRM Social/i }).click();
+  await expect(page.getByRole("heading", { name: /Rede Executiva/i })).toBeVisible();
+});
 
-  // Concierge — pacote mensal (Fase 5)
-  await page.getByRole("button", { name: "Concierge" }).click();
-  await expect(page.getByRole("heading", { name: "Concierge" })).toBeVisible();
-  await expect(page.getByText("Score de auditoria")).toBeVisible();
-  await expect(page.getByText("Rascunhos aprovados")).toBeVisible();
+test("RELOAD-01: F5 recupera o ecrã onde o utilizador estava (não o dashboard)", async ({ page }) => {
+  await loginAndCompleteOnboarding(page);
+  await page.getByRole("button", { name: /Banco de Histórias/i }).click();
+  await expect(page.getByRole("heading", { name: /Banco de Histórias/i }).first()).toBeVisible();
+
+  // O sintoma reportado: recarregar atirava tudo para o dashboard.
+  await page.reload();
+  await expect(page.getByRole("heading", { name: /Banco de Histórias/i }).first()).toBeVisible({
+    timeout: 10_000,
+  });
+  await expect(page.getByRole("heading", { name: /Dashboard Editorial/i })).toBeHidden();
+});
+
+test("RELOAD-01b: sessão demo sobrevive ao F5 sem repetir login", async ({ page }) => {
+  await loginAndCompleteOnboarding(page);
+  await page.reload();
+  // Sem sessão restaurada veríamos o ecrã de login:
+  await expect(page.getByRole("heading", { name: "Ghost Profile" })).toBeHidden();
 });

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ArrowRight, CheckCircle2 } from "lucide-react";
 import { useAppStore, type SessionUser } from "./lib/appState";
+import { useOnboardingStore } from "./stores/onboarding";
 import { signIn, signUp, signInWithLinkedIn, hasSupabaseConfig, fetchWorkspaceFromCloud, hydrateFromCloud } from "./lib/authService";
 import Icon from "./components/Icon";
 
@@ -29,17 +30,20 @@ export default function LoginPage() {
       const result = await signIn(email, password);
       if (result.error) {
         setError(result.error);
-      } else if (result.user) {
+      } else if (result.user?.demo) {
         void afterAuth(result.user);
       }
+      // Nota de arquitetura (LEAK-01 / RELOAD-01): para utilizadores de autenticação real Supabase,
+      // o evento SIGNED_IN é capturado pelo subscribeAuth no AppShell, que centraliza bindUser,
+      // limpeza de workspace e hidratação sem corridas assíncronas concorrentes.
     } else {
       // Modo criar conta (Sign Up)
       const result = await signUp(email, password);
       if (result.error === "already_registered") {
         const login = await signIn(email, password);
-        if (login.user) {
+        if (login.user?.demo) {
           void afterAuth(login.user);
-        } else {
+        } else if (!login.user) {
           setError("Esta conta já existe. Por favor, inicia sessão com a tua palavra-passe.");
           setMode("signin");
         }
@@ -51,7 +55,9 @@ export default function LoginPage() {
         }
       } else if (result.user) {
         setSuccessMessage("Conta criada com sucesso! A preparar o teu espaço...");
-        void afterAuth(result.user);
+        if (result.user.demo) {
+          void afterAuth(result.user);
+        }
       }
     }
     setLoading(false);
@@ -83,17 +89,19 @@ export default function LoginPage() {
   };
 
   /**
-   * Após autenticação bem-sucedida, carrega o workspace da cloud (se existir)
-   * e salta o onboarding para contas existentes.
+   * Tratamento de autenticação para modo demo/fallback.
+   * Centraliza bindUser, purga de workspace e reset de onboarding antes de qualquer hidratação.
    */
   const afterAuth = async (user: SessionUser) => {
-    const { setUser, setWorkspace, setPage } = useAppStore.getState();
+    const { setUser, setWorkspace, setPage, store } = useAppStore.getState();
+    store.bindUser(user.id);
+    setWorkspace(null);
+    useOnboardingStore.getState().resetOnboarding();
     setUser(user);
     if (!user.demo) {
       try {
         const ws = await fetchWorkspaceFromCloud(user);
         if (ws) {
-          const store = useAppStore.getState().store;
           await hydrateFromCloud(ws.id, store);
           setWorkspace(ws);
           setPage("dashboard");
