@@ -1,4 +1,4 @@
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { createClient, type AuthChangeEvent, type SupabaseClient } from "@supabase/supabase-js";
 import type { SessionUser } from "./appState";
 import type { AppStore } from "./store";
 import type {
@@ -149,7 +149,11 @@ export async function signIn(email: string, password: string): Promise<AuthResul
     };
   }
 
-  const c = createClient(config.url, config.anonKey);
+  // H4/CLIENT-01: usar o singleton. Instâncias extra de createClient emitiam
+  // eventos de auth próprios (BroadcastChannel/storage sync) que o AppShell
+  // interpretava como "login" — um dos gatilhos do salto para o dashboard.
+  const c = getClient();
+  if (!c) return { user: null, error: "Cliente Supabase indisponível." };
   const { data, error } = await c.auth.signInWithPassword({
     email: normalized,
     password,
@@ -229,13 +233,25 @@ export async function signInWithLinkedIn(): Promise<AuthResult> {
 
 /**
  * Deve ser chamado uma vez no arranque da app (antes do restoreSession).
- * O supabase-js processa automaticamente o fragmento de URL (#access_token=…)
+ * O supabase-js v2 processa automaticamente o fragmento de URL (#access_token=…)
  * que o LinkedIn/Supabase anexa no redirect de retorno.
- * Devolve o utilizador se acabou de completar um fluxo OAuth, null caso contrário.
+ * Devolve o utilizador SE (e só se) acabámos de completar um fluxo OAuth —
+ * nunca para uma sessão comum. Uma sessão já existente é trabalho do
+ * `restoreSession()`: tratar qualquer arranque como "retorno OAuth" fazia
+ * cada F5 navegar para o dashboard e perder o ecrã do utilizador
+ * (regressão provada por App.authEvents.test.tsx).
  */
 export async function handleOAuthCallback(): Promise<SessionUser | null> {
   const c = getClient();
   if (!c) return null;
+  // Só há retorno OAuth se o URL traz os marcadores do redirect:
+  // implícito (#access_token=…) ou PKCE (?code=…).
+  if (typeof window !== "undefined") {
+    const hasOAuthMarkers =
+      /(^|[#&?])access_token=/.test(window.location.hash) ||
+      /[?&]code=/.test(window.location.search);
+    if (!hasOAuthMarkers) return null;
+  }
   // O supabase-js v2 processa o hash/query automaticamente quando se cria o
   // cliente. Basta ler a sessão — se há tokens no URL, já foram consumidos.
   const { data } = await c.auth.getSession();
@@ -263,7 +279,9 @@ export async function signUp(email: string, password: string): Promise<AuthResul
     return { user: null, error: "Sem Supabase configurado — não é possível registar." };
   }
 
-  const c = createClient(config.url, config.anonKey);
+  // H4/CLIENT-01: singleton partilhado (ver signIn).
+  const c = getClient();
+  if (!c) return { user: null, error: "Cliente Supabase indisponível." };
   const { data, error } = await c.auth.signUp({ email: normalized, password });
   if (error) {
     // O utilizador pode já existir — sinaliza para o chamador tentar login.
@@ -308,13 +326,18 @@ export async function restoreSession(): Promise<SessionUser | null> {
 
 /**
  * Subscrição a mudanças de estado de autenticação (login/logout/refresh).
+ * O **tipo de evento é propagado** — os consumidores têm de distinguir
+ * `SIGNED_IN` genuíno de `TOKEN_REFRESHED`/`INITIAL_SESSION`; chamar tudo
+ * "login" provocava navegação para o dashboard a cada renovação de token.
  * Devolve uma função de cleanup para cancelar a subscrição.
  */
-export function subscribeAuth(onChange: (user: SessionUser | null) => void): () => void {
+export function subscribeAuth(
+  onChange: (event: AuthChangeEvent, user: SessionUser | null) => void,
+): () => void {
   const c = getClient();
   if (!c) return () => {};
-  const { data } = c.auth.onAuthStateChange((_event, session) => {
-    onChange(session?.user ? sessionUserFrom(session.user, session.user.email ?? "", session.access_token) : null);
+  const { data } = c.auth.onAuthStateChange((event, session) => {
+    onChange(event, session?.user ? sessionUserFrom(session.user, session.user.email ?? "", session.access_token) : null);
   });
   return () => data.subscription.unsubscribe();
 }
@@ -336,7 +359,14 @@ export async function fetchWorkspaceFromCloud(user: SessionUser): Promise<Worksp
     .select("workspace_id")
     .eq("user_id", user.id)
     .limit(1);
-  if (mErr || !members || members.length === 0) return null;
+  if (mErr) {
+    // DIAG-01: erro de RLS/rede não pode parecer "não tens workspace" — era
+    // assim que um acesso legitimamente negado entrava em loop de onboarding
+    // sem nenhuma explicação visível ao utilizador.
+    console.warn(`[auth] workspace_members query falhou (user ${user.id.slice(0, 8)}…): ${mErr.message}`);
+    return null;
+  }
+  if (!members || members.length === 0) return null;
   const memberWsId = members[0]!.workspace_id as string;
 
   // 2. Carregar o workspace
@@ -345,7 +375,11 @@ export async function fetchWorkspaceFromCloud(user: SessionUser): Promise<Worksp
     .select("id, name, persona, created_at, updated_at, ai_quota_monthly_tokens, ai_quota_used_tokens")
     .eq("id", memberWsId)
     .limit(1);
-  if (wErr || !wsRows || wsRows.length === 0) return null;
+  if (wErr) {
+    console.warn(`[auth] leitura do workspace ${memberWsId.slice(0, 8)}… falhou: ${wErr.message}`);
+    return null;
+  }
+  if (!wsRows || wsRows.length === 0) return null;
 
   const row = wsRows[0]!;
   return {

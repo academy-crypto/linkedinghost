@@ -41,6 +41,37 @@ export interface AppState {
 }
 
 const SESSION_KEY = "ghost.session";
+const PAGE_KEY = "ghost.page";
+
+/**
+ * Lista exaustiva derivada do próprio tipo: adicionar um `Page` novo à
+ * união sem o pôr aqui passa a ser erro de compilação (a lista anterior
+ * era uma `Page[]` livre que podia ficar para trás silenciosamente).
+ */
+const PAGE_KEYS: Record<Page, true> = {
+  onboarding: true, dashboard: true, calendar: true, stories: true,
+  contacts: true, leads: true, analytics: true, architect: true,
+  billing: true, admin: true, concierge: true, media: true,
+  settings: true, progress: true,
+};
+const ALL_PAGES = Object.keys(PAGE_KEYS) as Page[];
+
+/**
+ * Recupera o ecrã onde o utilizador estava antes de um F5/reload. Sem isto,
+ * qualquer recarregamento aterrava sempre no onboarding/dashboard e perdia
+ * o contexto do formulário em edição (regressão provada por
+ * App.authEvents.test.tsx). A página é só um nome de vista — nunca dados.
+ * Sem workspace não há shell: volta sempre ao onboarding.
+ */
+function loadStoredPage(hasWorkspace: boolean): Page {
+  if (!hasWorkspace) return "onboarding";
+  try {
+    const raw = localStorage.getItem(PAGE_KEY);
+    return raw && (ALL_PAGES as string[]).includes(raw) ? (raw as Page) : "onboarding";
+  } catch {
+    return "onboarding";
+  }
+}
 
 /**
  * Persistência da sessão + workspace em localStorage. Resolve o onboarding
@@ -76,7 +107,7 @@ export const useAppStore = create<AppState>((set) => {
   workspace,
   audit: null,
   draft: null,
-  page: "onboarding",
+  page: loadStoredPage(Boolean(workspace)),
   user: loadSessionUser(),
   lastSync: null,
   setWorkspace: (workspace) => {
@@ -88,7 +119,15 @@ export const useAppStore = create<AppState>((set) => {
   },
   setAudit: (audit) => set({ audit }),
   setDraft: (draft) => set({ draft }),
-  setPage: (page) => set({ page }),
+  setPage: (page) => {
+    try {
+      localStorage.setItem(PAGE_KEY, page);
+    } catch {
+      // storage indisponível (Tauri/WebView cheio): a navegação continua
+      // em memória; só perdemos a recuperação pós-F5.
+    }
+    set({ page });
+  },
   setUser: (user) => {
     try {
       if (user) {

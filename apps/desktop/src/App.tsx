@@ -54,25 +54,33 @@ function AppShell() {
     document.documentElement.classList.add("dark");
   }, []);
 
-  // Restauro de sessão no arranque + reação a login/logout externo.
+  // Restauro de sessão no arranque + reação a eventos de auth externos.
   useEffect(() => {
     let cancelled = false;
 
     // Se já há user+workspace persistidos (localStorage / F5), hidrata a store a partir da cloud
     const isRecalibrating = useOnboardingStore.getState().isRecalibrating;
     if (user && workspace) {
-      void hydrateFromCloud(workspace.id, store);
-      if (page === "onboarding" && !isRecalibrating) {
+      void hydrateFromCloud(workspace.id, store).catch((e) => {
+        console.warn("[appBoot] hidratação inicial da cloud falhou (mantém estado local):", e);
+      });
+      // Não sobrepor um ecrã persistido (F5 em Settings/Contacts): só o
+      // onboarding sem recalibração em curso cede o passo ao dashboard.
+      if (useAppStore.getState().page === "onboarding" && !isRecalibrating) {
         setPage("dashboard");
       }
     }
 
-    // 1. Verifica se estamos a voltar de um redirect OAuth do LinkedIn.
+    // 1. Verifica se estamos a voltar de um redirect OAuth do LinkedIn
+    // (handleOAuthCallback devolve algo só com ?code=/#access_token= no URL).
     void (async () => {
       const oauthUser = await handleOAuthCallback();
       if (cancelled) return;
       if (oauthUser) {
         setUser(oauthUser);
+        // LEAK-01: o store pode ter nascido sem esta sessão (anon/estado
+        // anterior) — ligá-lo ao dono antes de enfileirar/hidratar.
+        store.bindUser(oauthUser.id);
         try {
           const ws = await fetchWorkspaceFromCloud(oauthUser);
           if (!cancelled && ws) {
@@ -81,8 +89,8 @@ function AppShell() {
             setPage("dashboard");
           }
           // Se não tem workspace na cloud, fica no onboarding (conta nova).
-        } catch {
-          // Falha ao carregar workspace — fica no onboarding.
+        } catch (e) {
+          console.warn("[appBoot] OAuth: falha ao carregar workspace — permanece no onboarding:", e);
         }
         return; // não precisa de restoreSession se já temos o user do OAuth
       }
@@ -92,26 +100,42 @@ function AppShell() {
       if (cancelled) return;
       if (restored && (!user || user.id !== restored.id || !user.accessToken)) {
         setUser(restored);
+        store.bindUser(restored.id); // LEAK-01 (mesma razão do caminho OAuth)
         try {
           const ws = await fetchWorkspaceFromCloud(restored);
           if (!cancelled && ws) {
             await hydrateFromCloud(ws.id, store);
             setWorkspace(ws);
-            if (page === "onboarding" && !isRecalibrating) {
+            if (useAppStore.getState().page === "onboarding" && !isRecalibrating) {
               setPage("dashboard");
             }
           }
-        } catch {
-          // ignora
+        } catch (e) {
+          console.warn("[appBoot] restoreSession: falha ao carregar workspace da cloud:", e);
         }
       }
     })();
 
-    // 3. Reage a eventos de auth (SIGNED_IN do OAuth, logout, refresh token).
-    const unsub = subscribeAuth((u) => {
+    // 3. Reage a eventos de auth com consciência do tipo de evento.
+    //    TOKEN_REFRESHED e SIGNED_IN repetidos da MESMA sessão são comuns
+    //    (renovação horária, sincronização cross-tab, clientes Supabase
+    //    extra) e NUNCA podem desmontar o ecrã em edição — era isso que
+    //    atirava o utilizador para o dashboard a meio de um formulário.
+    const unsub = subscribeAuth((event, u) => {
       if (cancelled) return;
       if (u) {
-        // SIGNED_IN — pode ser o retorno do OAuth do LinkedIn
+        const current = useAppStore.getState().user;
+        if (current && current.id === u.id) {
+          // Mesma sessão: só sincronizar o token novo. Nada de navegar/hidratar.
+          setUser(u);
+          return;
+        }
+        // Utilizador novo (login/OAuth genuíno): o store singleton ainda pode
+        // ter o tenant anterior em memória e em `ghost.workspace` — LEAK-01
+        // exige re-bind (limpa memória e soca o journal do dono novo) antes de
+        // hidratar, e setWorkspace(null) remove o workspace partilhado antigo.
+        store.bindUser(u.id);
+        setWorkspace(null);
         setUser(u);
         void (async () => {
           try {
@@ -121,14 +145,17 @@ function AppShell() {
               setWorkspace(ws);
               setPage("dashboard");
             }
-            // Sem workspace na cloud: permanece no onboarding.
-          } catch {
-            // ignora
+            // Sem workspace na cloud: permanece onde está (onboarding).
+          } catch (e) {
+            console.warn(`[appBoot] evento ${event}: falha ao carregar workspace:`, e);
           }
         })();
       } else {
-        // SIGNED_OUT
+        // SIGNED_OUT — logout explícito: nada do tenant fica no browser
+        // (journal com payloads pessoais incluído, LEAK-01/threat-model).
         setUser(null);
+        store.purgeOnLogout();
+        setWorkspace(null);
         setPage("onboarding");
       }
     });

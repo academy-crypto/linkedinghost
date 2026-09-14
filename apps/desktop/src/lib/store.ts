@@ -1,4 +1,5 @@
 import type { OutboxSource, PendingOperation } from "@ghost/sync";
+import { LinkedInProfileSnapshotSchema } from "@ghost/domain";
 import type {
   BillingRequest,
   CalendarEntry,
@@ -251,6 +252,24 @@ export interface AppStore {
 
   /** Adaptador para o motor de sync (@ghost/sync). */
   asOutboxSource(): OutboxSource;
+
+  /**
+   * LEAK-01: liga o store ao dono da sessão. Chamado com dono DIFERENTE,
+   * limpa toda a memória do tenant anterior e re-soca o journal ligado a
+   * esse dono. O store é um singleton que sobrevive à troca de conta sem
+   * reload — a chave do journal tem de pertencer a QUEM ENFILEIRÁ as ops,
+   * nunca à sessão existente à hora de escrever.
+   */
+  bindUser(ownerId: string | null): void;
+
+  /**
+   * LEAK-01: logout = apagar o journal do browser e a memória. Dados
+   * pessoais em payload (names, stories) não ficam em repouso num browser
+   * partilhado; ops nunca sincronizadas perdem-se — escolha deliberada:
+   * privacidade entre contas pesa mais do que re-hidratação pós-logout
+   * (a cloud continua a ser a única fonte de verdade, ADR-001).
+   */
+  purgeOnLogout(): void;
 }
 
 function getStoredSessionUser(): { id: string; email?: string; name?: string } | null {
@@ -273,11 +292,63 @@ function getStoredSessionUser(): { id: string; email?: string; name?: string } |
 }
 
 /**
+ * OUTBOX-01 — journal de transporte do outbox.
+ *
+ * O outbox é a fila de escrita cloud-first; sem este journal, qualquer F5 ou
+ * queda da janela nos 2s de debounce do auto-sync destruía mutações que a
+ * cloud ainda não tinha visto (perda de dados, regressão provada por
+ * outboxJournal.test.ts). **Isto não é uma segunda fonte de verdade**
+ * (ADR-001 continua de pé): é um buffer transitório de operações ainda não
+ * aplicadas no Postgres — entra e sai à medida que o SyncEngine confirma.
+ *
+ * Chaves por utilizador (`ghost.outbox.v1:<user-id>`) para não vazar entre
+ * contas no mesmo browser. LEAK-01: a chave é resolvida pelo **dono ligado
+ * ao store** (construção/`bindUser`), nunca pela sessão existente à hora da
+ * escrita — com singleton vivo, "sessão do momento" podia ser a conta B
+ * enquanto a fila em memória ainda era a de A.
+ * CAP arbitrário: em overflow persiste-se só as
+ * mais recentes (o resto seria re-hidratado da cloud no boot de qualquer
+ * forma; a perda potencial são só operações nunca-sincronizadas antigas).
+ */
+const OUTBOX_JOURNAL_PREFIX = "ghost.outbox.v1:";
+const OUTBOX_JOURNAL_CAP = 500;
+
+function journalStorage(): Storage | null {
+  try {
+    if (typeof localStorage === "undefined") return null;
+    return localStorage;
+  } catch {
+    return null; // Tauri/WebView sem storage: degradar para volátil
+  }
+}
+
+function journalKeyFor(owner: string | null): string {
+  return OUTBOX_JOURNAL_PREFIX + (owner ?? "anon");
+}
+
+function loadOutboxJournalFor(owner: string | null): PendingOperation[] {
+  try {
+    const ls = journalStorage();
+    if (!ls) return [];
+    const raw = ls.getItem(journalKeyFor(owner));
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return (parsed as PendingOperation[]).filter(
+      (o) => o && typeof o.id === "string" && typeof o.entity === "string" && typeof o.entityId === "string",
+    );
+  } catch (e) {
+    console.warn("[outbox] journal ilegível — a começar com fila vazia:", e);
+    return [];
+  }
+}
+
+/**
  * MemoryStore — implementação em memória usada pela UI desktop/web.
  * Reusa as regras puras do domínio e do content-engine (gate, auditoria,
  * geração). Por desenho de arquitetura cloud-first (ADR-001), o estado em memória
  * é efêmero por si só: a persistência real é remota (Supabase), orquestrada
- * via outbox e hydrateFromCloud.
+ * via outbox (com journal transitório OUTBOX-01) e hydrateFromCloud.
  */
 export class MemoryStore implements AppStore {
   private workspaces = new Map<string, Workspace>();
@@ -308,8 +379,99 @@ export class MemoryStore implements AppStore {
   private outbox: PendingOperation[] = [];
   private outboxSent = new Map<string, string>(); // id -> error | "" (sent)
   private outboxAttempts = new Map<string, number>();
+  /**
+   * LEAK-01: dono a que o journal desta instância pertence. Definido na
+   * construção (sessão persistida no boot) e trocado APENAS via bindUser /
+   * purgeOnLogout. Todas as escritas do journal usam esta chave.
+   */
+  private journalOwner: string | null = null;
 
-  /** A fila de outbox em memória (demo) — persistência real no SQLite. */
+  constructor() {
+    // OUTBOX-01: recuperar operações nunca-sincronizadas de boot anterior.
+    // LEAK-01: o dono fica LIGADO aqui — trocar de conta sem recriar o store
+    // (singleton) não pode re-key a fila em memória para a nova sessão.
+    this.journalOwner = getStoredSessionUser()?.id ?? null;
+    this.outbox = loadOutboxJournalFor(this.journalOwner);
+  }
+
+  /**
+   * LEAK-01: troca de dono. Mesmo dono → no-op (não pode descartar a fila
+   * em memória, que pode já ter operações deste boot ainda não escritas).
+   * Dono diferente → memória do tenant anterior vai toda embora e o journal
+   * do novo dono é socado para dentro. O journal do dono anterior fica no
+   * localStorage dele (será lido quando ele voltar; é apagado no logout
+   * dele via purgeOnLogout).
+   */
+  bindUser(ownerId: string | null): void {
+    if (ownerId === this.journalOwner) return;
+    this.journalOwner = ownerId;
+    this.clearMemory();
+    this.outbox = loadOutboxJournalFor(ownerId);
+  }
+
+  /** LEAK-01: logout → apagar rasto no browser (journal + memória). */
+  purgeOnLogout(): void {
+    const ls = journalStorage();
+    if (ls) {
+      try {
+        ls.removeItem(journalKeyFor(this.journalOwner));
+      } catch (e) {
+        console.warn("[outbox] falha a purgar journal no logout:", e);
+      }
+    }
+    this.journalOwner = null;
+    this.clearMemory();
+  }
+
+  /** Devolve a instância a estado virgem (todas as coleções). */
+  private clearMemory(): void {
+    this.workspaces.clear();
+    this.stories.clear();
+    this.storySuggestions.clear();
+    this.redactionRules.clear();
+    this.keywordProfiles.clear();
+    this.profiles.clear();
+    this.audits.clear();
+    this.contents.clear();
+    this.gates.clear();
+    this.calendar.clear();
+    this.contacts.clear();
+    this.leads.clear();
+    this.engagements.clear();
+    this.referenceDocuments.clear();
+    this.aiRuns.clear();
+    this.quotas.clear();
+    this.maturitySnapshots.clear();
+    this.maturityPrefs.clear();
+    this.integrations.clear();
+    this.billingRequests.clear();
+    this.creditTransactions = [];
+    this.members.clear();
+    this.mediaItems.clear();
+    this.subscriptions.clear();
+    this.auditEvents = [];
+    this.outbox = [];
+    this.outboxSent.clear();
+    this.outboxAttempts.clear();
+  }
+
+  /** Reescreve o journal com o estado atual da fila (cap: mais recentes). */
+  private persistOutboxJournal(): void {
+    const ls = journalStorage();
+    if (!ls) return;
+    try {
+      ls.setItem(journalKeyFor(this.journalOwner), JSON.stringify(this.outbox.slice(-OUTBOX_JOURNAL_CAP)));
+    } catch (e) {
+      // quota/indisponível: a fila continua funcional em memória; só perde a
+      // recuperação pós-F5. Visível no console, nunca silencioso.
+      console.warn("[outbox] falha a persistir journal (continua em memória):", e);
+    }
+  }
+
+  /**
+   * Fila de outbox em memória, com journal transitório em localStorage
+   * (OUTBOX-01). A persistência de verdade é o Postgres via SyncEngine.
+   */
   get pendingOutbox(): ReadonlyArray<PendingOperation> {
     return this.outbox;
   }
@@ -320,6 +482,12 @@ export class MemoryStore implements AppStore {
       pending: async (limit = 100) => this.outbox.slice(0, limit),
       markSent: async (id: string) => {
         this.outboxSent.set(id, "");
+        // OUTBOX-01: confirmar envio = remover da fila. Manter entradas
+        // enviadas fazia `pending()` re-envia-las para sempre e, com >100
+        // entradas, as pendentes genuínas passavam a nunca ser lidas
+        // (starvation do slice(0,100)).
+        this.outbox = this.outbox.filter((o) => o.id !== id);
+        this.persistOutboxJournal();
       },
       markFailed: async (id: string, error: string) => {
         this.outboxSent.set(id, error);
@@ -354,6 +522,7 @@ export class MemoryStore implements AppStore {
     payload: Record<string, unknown>,
   ): void {
     this.outbox.push({ id: crypto.randomUUID(), operation, entity, entityId, payload });
+    this.persistOutboxJournal(); // OUTBOX-01: sobreviver a F5/queda de janela
     for (const listener of this.outboxListeners) {
       try {
         listener();
@@ -383,21 +552,15 @@ export class MemoryStore implements AppStore {
     // passa a ser incluída (as colunas existem desde 20260908000000); voice
     // continua local (sem coluna). toDbRow faz camelCase→snake_case
     // (aiQuotaMonthlyTokens → ai_quota_monthly_tokens).
-    this.outbox.push({
-      id: crypto.randomUUID(),
-      operation: "upsert",
-      entity: "workspace",
-      entityId: ws.id,
-      payload: {
-        id: ws.id,
-        name: ws.name,
-        persona: ws.persona,
-        ownerId: input.ownerId,
-        aiQuotaMonthlyTokens: ws.aiQuotaMonthlyTokens,
-        aiQuotaUsedTokens: ws.aiQuotaUsedTokens,
-        createdAt: ws.createdAt,
-        updatedAt: ws.updatedAt,
-      },
+    this.enqueue("upsert", "workspace", ws.id, {
+      id: ws.id,
+      name: ws.name,
+      persona: ws.persona,
+      ownerId: input.ownerId,
+      aiQuotaMonthlyTokens: ws.aiQuotaMonthlyTokens,
+      aiQuotaUsedTokens: ws.aiQuotaUsedTokens,
+      createdAt: ws.createdAt,
+      updatedAt: ws.updatedAt,
     });
     // SSI autorreportado pedido logo no início (decisão v0.2): persiste nas
     // preferências de maturidade para o computeMaturity o reutilizar.
@@ -511,7 +674,7 @@ export class MemoryStore implements AppStore {
       updatedAt: now,
     };
     this.stories.set(story.id, story);
-    this.outbox.push({ id: crypto.randomUUID(), operation: "insert", entity: "story_bank_item", entityId: story.id, payload: story as unknown as Record<string, unknown> });
+    this.enqueue("insert", "story_bank_item", story.id, story as unknown as Record<string, unknown>);
     return story;
   }
 
@@ -531,25 +694,13 @@ export class MemoryStore implements AppStore {
       updatedAt: new Date().toISOString(),
     };
     this.stories.set(id, updated);
-    this.outbox.push({
-      id: crypto.randomUUID(),
-      operation: "update",
-      entity: "story_bank_item",
-      entityId: id,
-      payload: updated as unknown as Record<string, unknown>,
-    });
+    this.enqueue("update", "story_bank_item", id, updated as unknown as Record<string, unknown>);
     return updated;
   }
 
   async removeStory(id: string): Promise<void> {
     this.stories.delete(id);
-    this.outbox.push({
-      id: crypto.randomUUID(),
-      operation: "delete",
-      entity: "story_bank_item",
-      entityId: id,
-      payload: { id },
-    });
+    this.enqueue("delete", "story_bank_item", id, { id });
   }
 
   async registerStoryUse(storyId: string): Promise<void> {
@@ -558,7 +709,7 @@ export class MemoryStore implements AppStore {
     story.reuseCount += 1;
     story.lastUsedAt = new Date().toISOString();
     story.updatedAt = story.lastUsedAt;
-    this.outbox.push({ id: crypto.randomUUID(), operation: "update", entity: "story_bank_item", entityId: storyId, payload: story as unknown as Record<string, unknown> });
+    this.enqueue("update", "story_bank_item", storyId, story as unknown as Record<string, unknown>);
   }
 
   async suggestLeastUsedStory(workspaceId: string, idempotencyKey: string): Promise<StoryBankItem | null> {
@@ -660,7 +811,7 @@ export class MemoryStore implements AppStore {
       lastGateResultId: draft.gateResult.status === "approved" ? draft.gateResult.id : null,
     };
     this.contents.set(item.id, item);
-    this.outbox.push({ id: crypto.randomUUID(), operation: "upsert", entity: "content_item", entityId: item.id, payload: item as unknown as Record<string, unknown> });
+    this.enqueue("upsert", "content_item", item.id, item as unknown as Record<string, unknown>);
     return { item, gate: draft.gateResult };
   }
 
@@ -1325,7 +1476,7 @@ export class MemoryStore implements AppStore {
       if (supabase) {
         const { data, error } = await supabase
           .from("integration_connections")
-          .select("id, workspace_id, provider, status, scopes, token_ref, oauth_state, code_verifier, connected_at, expires_at, created_at, updated_at")
+          .select("id, workspace_id, provider, status, scopes, token_ref, oauth_state, code_verifier, connected_at, expires_at, profile_snapshot, snapshot_synced_at, created_at, updated_at")
           .eq("workspace_id", workspaceId)
           .eq("provider", "linkedin")
           .maybeSingle();
@@ -1342,6 +1493,20 @@ export class MemoryStore implements AppStore {
             codeVerifier: data.code_verifier,
             connectedAt: data.connected_at,
             expiresAt: data.expires_at,
+            profileSnapshot: (() => {
+          // LEAK/review (Primitive Obsession): validar contra o schema do
+          // domínio em vez de cast — JSONB escrito à mão ou por versão antiga
+          // não pode atravessar a fronteira como se fosse confiável.
+          const parsed = LinkedInProfileSnapshotSchema.safeParse(data.profile_snapshot);
+          if (!parsed.success) {
+            if (data.profile_snapshot != null) {
+              console.warn("[store] profile_snapshot malformado na cloud — tratado como indisponível:", parsed.error.issues[0]?.path.join("."));
+            }
+            return null;
+          }
+          return parsed.data;
+        })(),
+            snapshotSyncedAt: data.snapshot_synced_at ? new Date(data.snapshot_synced_at).toISOString() : null,
             createdAt: data.created_at,
             updatedAt: data.updated_at,
           };
@@ -1349,8 +1514,10 @@ export class MemoryStore implements AppStore {
           return conn;
         }
       }
-    } catch {
-      // Ignora erro e recorre à memória local
+    } catch (e) {
+      // O erro (rede/RLS/schema) deixa de ser engolido: voltar à memória sem
+      // o dizer fazia uma ligação obsoleta parecer estado atual da cloud.
+      console.warn("[store] leitura cloud de integration_connections falhou — a usar memória local desatualizada:", e);
     }
 
     for (const c of this.integrations.values()) {

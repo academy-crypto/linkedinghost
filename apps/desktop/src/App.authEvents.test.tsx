@@ -1,0 +1,267 @@
+// @vitest-environment jsdom
+/**
+ * Fase 1 — feedback loop reprodutível (red-capable) para o sintoma reportado:
+ * "a aplicação atualiza/recarrega sozinha e regressa ao dashboard, mesmo
+ * durante o preenchimento de um formulário".
+ *
+ * Seam: o componente público `App` (AppShell) com `@supabase/supabase-js`
+ * mockado — os eventos de auth são os que o supabase-js emite na vida real
+ * (INITIAL_SESSION / SIGNED_IN / TOKEN_REFRESHED / SIGNED_OUT).
+ * Nenhum pedido de rede sai daqui: VITE_SUPABASE_URL aponta para
+ * `example.invalid` (resolução DNS falha, todos os caminhos de erro são
+ * apanhados pelo código de boot). O projeto real NUNCA é contactado.
+ */
+import { describe, it, expect, beforeEach, vi } from "vitest";
+import { act, render, cleanup, waitFor } from "@testing-library/react";
+
+const WS_ID = "11111111-1111-4111-8111-111111111111";
+const USER_ID = "aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa";
+
+/** Estado partilhado do fake do supabase-js (sobrevive a vi.resetModules). */
+interface FakeState {
+  listeners: Array<(event: string, session: unknown) => void>;
+  session: {
+    access_token: string;
+    user: {
+      id: string;
+      email: string;
+      user_metadata: Record<string, unknown>;
+      app_metadata: Record<string, unknown>;
+    };
+  } | null;
+}
+
+const fake: FakeState = {
+  listeners: [],
+  session: {
+    access_token: "jwt-initial",
+    user: {
+      id: USER_ID,
+      email: "tester@example.test",
+      user_metadata: { full_name: "Tester Example" },
+      app_metadata: { provider: "email" },
+    },
+  },
+};
+
+function emitAuth(event: string, session: FakeState["session"]) {
+  for (const l of [...fake.listeners]) l(event, session);
+}
+
+// builder query compatível com o que o boot usa:
+// .select(cols).eq(a,b)[.eq(c,d)].limit(1) / .maybeSingle()
+function makeTableResponse(table: string) {
+  if (table === "workspace_members") return [{ workspace_id: WS_ID }];
+  if (table === "workspaces") {
+    return [
+      {
+        id: WS_ID,
+        name: "Workspace de Teste",
+        persona: "P2",
+        created_at: "2026-09-01T00:00:00.000Z",
+        updated_at: "2026-09-01T00:00:00.000Z",
+        ai_quota_monthly_tokens: 100000,
+        ai_quota_used_tokens: 123,
+      },
+    ];
+  }
+  return []; // todas as outras tabelas de hidratação → vazias
+}
+
+function makeQueryBuilder(table: string) {
+  const resolve = () => Promise.resolve({ data: makeTableResponse(table), error: null });
+  const qb: Record<string, unknown> = {};
+  qb.select = () => qb;
+  qb.eq = () => qb;
+  qb.limit = resolve;
+  qb.maybeSingle = () => Promise.resolve({ data: null, error: null });
+  qb.insert = () => qb;
+  qb.update = () => qb;
+  qb.delete = () => qb;
+  return qb;
+}
+
+vi.mock("@supabase/supabase-js", () => ({
+  createClient: () => {
+    (globalThis as unknown as { __createClientCalls: number }).__createClientCalls =
+      ((globalThis as unknown as { __createClientCalls?: number }).__createClientCalls ?? 0) + 1;
+    return {
+      auth: {
+        getSession: async () => ({ data: { session: fake.session } }),
+        onAuthStateChange: (cb: (event: string, session: unknown) => void) => {
+          fake.listeners.push(cb);
+          return {
+            data: { subscription: { unsubscribe: () => { fake.listeners = []; } } },
+          };
+        },
+        signOut: async () => {
+          fake.session = null;
+          emitAuth("SIGNED_OUT", null);
+        },
+        signInWithPassword: async () => ({ data: { session: fake.session, user: fake.session?.user ?? null }, error: null }),
+        signUp: async () => ({ data: { session: fake.session, user: fake.session?.user ?? null }, error: null }),
+      },
+      from: (table: string) => makeQueryBuilder(table),
+      rpc: async () => ({ data: null, error: null }),
+    };
+  },
+}));
+
+function seedPersistedSession() {
+  localStorage.setItem(
+    "ghost.session",
+    JSON.stringify({ id: USER_ID, email: "tester@example.test", demo: false, name: "Tester Example" }),
+  );
+  localStorage.setItem(
+    "ghost.workspace",
+    JSON.stringify({
+      id: WS_ID,
+      name: "Workspace de Teste",
+      persona: "P2",
+      voice: {
+        tone: "direto",
+        audience: "CTOs",
+        language: "pt-PT",
+        volume: "medium",
+        preferredHook: null,
+        offLimitsTopics: [],
+      },
+      aiQuotaMonthlyTokens: 100000,
+      aiQuotaUsedTokens: 0,
+      createdAt: "2026-09-01T00:00:00.000Z",
+      updatedAt: "2026-09-01T00:00:00.000Z",
+    }),
+  );
+}
+
+async function bootFreshApp() {
+  // Simula um boot novo (F5): módulos recriados, localStorage preservado.
+  vi.resetModules();
+  const { useAppStore } = await import("./lib/appState");
+  const App = (await import("./App")).default;
+  const utils = render(<App />);
+  return { utils, useAppStore };
+}
+
+beforeEach(() => {
+  cleanup();
+  localStorage.clear();
+  fake.listeners = [];
+  fake.session = {
+    access_token: "jwt-initial",
+    user: {
+      id: USER_ID,
+      email: "tester@example.test",
+      user_metadata: { full_name: "Tester Example" },
+      app_metadata: { provider: "email" },
+    },
+  };
+  vi.stubEnv("VITE_SUPABASE_URL", "https://example.invalid");
+  vi.stubEnv("VITE_SUPABASE_ANON_KEY", "fake-anon-key");
+  vi.stubEnv("VITE_DEMO_MODE", "false");
+  seedPersistedSession();
+});
+
+describe("Sintoma reportado: a app salta sozinha para o dashboard durante edição", () => {
+  it("TOKEN_REFRESHED (renovação horária de sessão) NÃO pode mudar a página atual", async () => {
+    const { utils, useAppStore } = await bootFreshApp();
+    // deixa o boot assentar (qualquer que seja a página para onde a app vá hoje)
+    await waitFor(() => expect(useAppStore.getState().user).not.toBeNull());
+
+    // O utilizador está a preencher um formulário em Definições:
+    act(() => useAppStore.getState().setPage("settings"));
+    expect(useAppStore.getState().page).toBe("settings");
+
+    // O supabase-js renova o token (acontece a cada ~h, em fundo, sem o
+    // utilizador ter feito nada) e emite TOKEN_REFRESHED:
+    const refreshed = fake.session
+      ? { ...fake.session, access_token: "jwt-refreshed" }
+      : null;
+    // Flush da cadeia assíncrona do handler (o fetch mock resolve em micros-
+    // tasks; 300 ms é ordens de magnitude mais que o necessário). Sem este
+    // flush a asserção seria um falso verde de timing.
+    await act(async () => {
+      emitAuth("TOKEN_REFRESHED", refreshed);
+      await new Promise((r) => setTimeout(r, 300));
+    });
+
+    // A página não pode ter mudado — o formulário vive nesse componente.
+    expect(useAppStore.getState().page).toBe("settings");
+    // O token novo deve ser apanhado (o sync/Edge Functions precisam dele):
+    expect(useAppStore.getState().user?.accessToken).toBe("jwt-refreshed");
+    utils.unmount();
+  });
+
+  it("SIGNED_IN re-emitido para o MESMO utilizador (cross-tab / cliente extra) NÃO pode navegar", async () => {
+    const { utils, useAppStore } = await bootFreshApp();
+    await waitFor(() => expect(useAppStore.getState().user).not.toBeNull());
+
+    act(() => useAppStore.getState().setPage("stories"));
+
+    const reSigned = fake.session ? { ...fake.session, access_token: "jwt-2" } : null;
+    await act(async () => {
+      emitAuth("SIGNED_IN", reSigned);
+      await new Promise((r) => setTimeout(r, 300));
+    });
+
+    expect(useAppStore.getState().page).toBe("stories");
+    utils.unmount();
+  });
+
+  it("F5 (boot novo) mantém o ecrã onde o utilizador estava", async () => {
+    const first = await bootFreshApp();
+    await waitFor(() => expect(first.useAppStore.getState().user).not.toBeNull());
+    act(() => first.useAppStore.getState().setPage("contacts"));
+    first.utils.unmount();
+
+    // Simula F5: módulos recriados com o mesmo localStorage.
+    const second = await bootFreshApp();
+    await waitFor(() => expect(second.useAppStore.getState().user).not.toBeNull());
+    // O boot pode demorar um tick a hidratar; a página NÃO pode ser alterada
+    // por eventos de sessão válidos para o utilizador já persistido:
+    await vi.waitFor(() => {
+      expect(second.useAppStore.getState().page).toBe("contacts");
+    }, { timeout: 1500, interval: 50 });
+    second.utils.unmount();
+  });
+
+  it("login novo (sem utilizador persistido) com workspace na cloud vai para o dashboard", async () => {
+    // Guarda contra sobre-correção: o caminho pós-login/OAuth tem de navegar.
+    localStorage.removeItem("ghost.session");
+    localStorage.removeItem("ghost.workspace");
+    const { utils, useAppStore } = await bootFreshApp();
+    await vi.waitFor(() => {
+      expect(useAppStore.getState().page).toBe("dashboard");
+    }, { timeout: 1500, interval: 50 });
+    utils.unmount();
+  });
+
+  it("SIGNED_OUT continua a deitar para o ecrã de login", async () => {
+    const { utils, useAppStore } = await bootFreshApp();
+    await waitFor(() => expect(useAppStore.getState().user).not.toBeNull());
+
+    act(() => {
+      fake.session = null;
+      emitAuth("SIGNED_OUT", null);
+    });
+    await waitFor(() => expect(useAppStore.getState().user).toBeNull());
+    utils.unmount();
+  });
+
+  it("H4/CLIENT-01: signIn/signUp reutilizam o cliente singleton — nunca um createClient extra", async () => {
+    await bootFreshApp();
+    await vi.waitFor(() => expect(fake.listeners.length).toBeGreaterThan(0), { timeout: 1000 });
+    const callsAtBoot = (globalThis as unknown as { __createClientCalls: number }).__createClientCalls ?? 0;
+    expect(callsAtBoot).toBeGreaterThan(0);
+
+    const { signIn, signUp } = await import("./lib/authService");
+    await signIn("tester@example.test", "palavra-passe");
+    await signUp("tester@example.test", "palavra-passe");
+    await signIn("tester@example.test", "palavra-passe");
+
+    const callsAfter = (globalThis as unknown as { __createClientCalls: number }).__createClientCalls ?? 0;
+    // Clientes extra emitem eventos de auth paralelos (BroadcastChannel) que
+    // o AppShell lia como "login" — foi um dos gatilhos do salto p/ dashboard.
+    expect(callsAfter).toBe(callsAtBoot);
+  });
+});
