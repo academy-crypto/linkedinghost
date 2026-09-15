@@ -244,9 +244,9 @@ Acesso: primeiro login ou botão "Onboarding" no header.
 
 **Ações:**
 - ✅ Botão "Regenerar pacote" → recalcula tudo
-- ✅ Botão "Aprovar pacote em bloco (N)" → rascunhos com gate aprovado viram conteúdo `approved` no store e os temas entram no Calendário Editorial real (aprovação única, PRD §7)
-- ✅ Gerar pacote incrementa `reuseCount` das histórias usadas (RF-06)
-- ✅ No chat: "Inserir no Calendário Editorial" persiste o conteúdo completo do rascunho; "Abrir no Architect" navega com o rascunho de trabalho; "Variação de Hook" gera 3 ganchos distintos
+- ✅ Botão "Aprovar pacote em bloco (N)" → rascunhos com gate aprovado viram conteúdo `approved` no store e os temas entram no Calendário Editorial real em slots FUTUROS (amanhã em diante, 09:30) — aprovar nunca publica de imediato (aprovação única, PRD §7)
+- ✅ RF-06: `reuseCount` das histórias só incrementa na APROVAÇÃO do pacote — gerar/abrir o separador não conta uso
+- ✅ No chat: "Inserir no Calendário Editorial" persiste o conteúdo completo do rascunho e marca a posição como `draft` (a publicação exige aprovação — RF-05); "Abrir no Architect" navega com o rascunho de trabalho; "Variação de Hook" gera 3 ganchos distintos com o estado real do gate visível em cada cartão
 
 ---
 

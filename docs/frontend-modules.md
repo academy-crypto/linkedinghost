@@ -107,10 +107,12 @@ Copiloto editorial com duas vistas, acessível a todas as personas (decisão 202
 - Modos: Ghostwriting, Estratégia & Teses, Auditoria de Hook
 - Ações locais reais (correm o motor determinístico/gate, não são fachada):
   - **Inserir no Calendário Editorial** — persiste o rascunho completo via
-    `saveDraft` (gate `runGate` efetivamente corrido) e agenda entrada com
-    `contentItemId` ligado; `weekKey` derivado do `scheduledFor` (helper
-    partilhado `lib/dates.ts`)
-  - **Abrir no Architect** — salva o rascunho de trabalho e navega
+    `saveDraft` (gate `runGate` efetivamente corrido) e marca posição no
+    calendário com `contentItemId` ligado; a entrada nasce `draft` ("scheduled"
+    exige conteúdo aprovado — RF-05); `weekKey` derivado do `scheduledFor`
+    (helper partilhado `lib/dates.ts`)
+  - **Abrir no Architect** — usa o rascunho de trabalho e navega (não persiste
+    ContentItem: a gravação acontece no Architect)
   - **Variação de Hook** — 3 ganchos distintos gerados pelo `content-engine`
     (estruturas Número & Resultado, Pergunta Provocatória, Contradição)
 
@@ -121,10 +123,12 @@ keywords, banco de histórias e regras de redação reais (`generateConciergePac
 - Rascunhos com badge do gate RF-03 (motor + gate determinísticos; score viral
   exibido só onde o motor o calcula — FIXTURE-01)
 - **Aprovação única em bloco** (PRD §7): rascunhos com gate aprovado viram
-  conteúdo `approved` no store; temas sugeridos entram no Calendário real com
-  o conteúdo da mesma história ligado (`calendar[].storyId ↔ storyBankItemId`)
-- RF-06: cada geração regista `registerStoryUse` para as histórias usadas
-  (`metadata.usedStoryIds`)
+  conteúdo `approved` no store; temas sugeridos entram no Calendário real em
+  slots FUTUROS (a partir de amanhã, 09:30, via `computeScheduledSlot`) com o
+  conteúdo da mesma história ligado (`calendar[].storyId ↔ storyBankItemId`) —
+  nada é agendado em horas passadas que o ciclo de publicação disparasse
+- RF-06: a APROVAÇÃO em bloco regista `registerStoryUse` para as histórias
+  usadas (`metadata.usedStoryIds`); gerar/regenerar não conta uso
 
 ### 14. Progresso (`ProgressPage`)
 Roadmap até à autoridade temática:

@@ -723,3 +723,40 @@ Plano de correção dos Blocos 0–7 executado contra `49d28d2` (base:
 **Fora de escopo (bilhetes mantidos abertos):** CONC-01 (motor de IA real no
 chat) e PROFILE-01 (stub do perfil no onboarding) — o chat continua canned por
 decisão; os Blocos 1/3 deixaram-no honesto e com ações locais reais.
+
+### Ronda de code-review (2026-09-15, pós-`bf3575e`)
+
+Review two-axis (Standards + Spec) sobre `49d28d2..bf3575e`. Corrigido:
+
+- ✅ **Copy ainda falsa no chat** (ambos os eixos): "histórico de engajamento",
+  "analisando atrito cognitivo", "adequação ao ICP", "projeção de cadência",
+  "tom de voz aplicado", "história recuperada" — substituídas por microcopy que
+  descreve o que realmente acontece; "cada variação foi validada pelo gate" →
+  badge com estado REAL do gate (`DraftArtifact.gateStatus`) em cada cartão.
+- ✅ **Inserir no Calendário não pode nascer "scheduled"**: o domínio define
+  scheduled = conteúdo aprovado (entities/calendar.ts); o rascunho do chat fica
+  `draft` até aprovação explícita (RF-05) — entrada marcada como `draft`.
+- ✅ **Aprovar pacote não pode publicar de imediato**: os slots do motor caíam
+  em dias já passados da semana de geração; a aprovação reposiciona tudo no
+  futuro (amanhã em diante, 09:30) via `computeScheduledSlot`.
+- ✅ **RF-06 movido para a aprovação**: abrir o separador/regenerar deixaram
+  de contar uso (rotação inflacionada por simples visualização).
+- ✅ **`updateContentStatus` faz enqueue** do upsert (o flip approved vivia só
+  em memória e perdia-se na hidratação cloud — bug de plataforma aprofundado
+  pela dependência do Bloco 2).
+- ✅ **"Abrir no Architect" deixa de persistir** um ContentItem por clique
+  (duplicava no Dashboard); usa o rascunho de trabalho transitório + navega.
+- ✅ **Fecho obsoleto do timer** (`Rascunho Editorial #N` saía 1, 3, 5),
+  cancelamento do timer em "Nova Sessão"/unmount, iniciais reais do avatar
+  ("Ana Teste" → "AT", não "AN"; fallback neutro), `structure!` eliminado,
+  `storyId` transportado por `suggestionsToCalendarEntries` (join posicional
+  removido), `errMsg` extraído (×6), teste de sábado com asserções
+  determinísticas em qualquer fuso.
+- Aceites como estão: migração do ArchitectPage para o helper partilhado
+  (3.ª escrita divergente era o próprio bug-class do R22); constante
+  `CONCIERGE_AI_ENGINE_CONNECTED` em módulo (ponto único de flip em CONC-01,
+  já notado no bilhete).
+
+Código+testes da ronda em `4ca44fe`; docs desta ronda (guias + tracker +
+log) no commit seguinte. **Suite final da sessão: 475 testes verdes**
+(desktop 208) + typecheck/lint/build 0 erros.
