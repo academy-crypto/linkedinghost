@@ -127,7 +127,10 @@ Analisar o perfil atual, compreender os objetivos do utilizador e desenvolver o 
 
 ## 14. Riscos e decisões pendentes
 
-- Definir se o modo concierge (Jornada 3) é o padrão para todas as personas ou só para P4.
+- ~~Definir se o modo concierge (Jornada 3) é o padrão para todas as personas ou só para P4.~~ **Decidido a 2026-09-15:** o Concierge (chat + entrega em bloco) é **padrão para todas as personas**; não há gating por persona. A entrega em bloco continua a ser o caminho prioritário de P4 (PRD §8).
+- ~~Chat conversacional entra na spec oficial?~~ **Decidido a 2026-09-15:** entra, **como demo pendente de CONC-01** — o critério canónico de "pronto" do chat é: estado vazio real, zero claims falsos, e ações locais que funcionam com o motor determinístico (calendário com conteúdo, Architect, variações de hook). As respostas conversacionais só passam a "funcionalidade" quando o `ai-gateway` for ligado (CONC-01).
+- ~~Créditos de IA no pacote concierge?~~ **Decidido a 2026-09-15:** quando CONC-01 ligar o motor, o pacote consome **1 crédito por geração** (mesmo padrão das outras operações do gateway).
+- Comportamento canónico de entrada na página: **gerar ao abrir o separador "Pacote em Bloco"**, não ao entrar na página (decisão 2026-09-15; guia-de-testes §8 atualizado em conformidade).
 - Confirmar limite de tamanho da biblioteca de referência no MVP.
 - Definir se P5 precisa de um segundo aprovador já no MVP ou só na fase seguinte.
 

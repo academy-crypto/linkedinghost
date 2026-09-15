@@ -679,3 +679,47 @@ a 2 subagentes paralelos + integração A3.
 
 **Fase B concluída** — networking, engagement scoring, gate expandido, leads,
 11 prompts de DM/comment, employer redaction, generateWithValidation.
+
+## Sessão 2026-09-15 — Correção do módulo Concierge (auditoria 2026-09-15)
+
+Plano de correção dos Blocos 0–7 executado contra `49d28d2` (base:
+`docs/auditoria-2026-09-15-modulo-concierge.md`).
+
+- ✅ **Decisões Bloco 0 registadas no PRD §14**: Concierge padrão para todas
+  as personas (sem gating); chat entra na spec como demo pendente CONC-01;
+  pacote consome 1 crédito/geração quando o motor ligar; comportamento
+  canónico de entrada = gerar ao abrir o separador "Pacote em Bloco".
+- ✅ **Bloco 1**: copy falsa removida (rodapé "Claude 3.7", saudação "persona
+  P2", claims "Gate RF-03 validada", estatísticas 118%/15%/90%, seed 250k€,
+  avatar "LA"/nome "Luciano" → sessão real).
+- ✅ **Bloco 2 (regressão CO1/R4 encerrada)**: "Aprovar pacote em bloco"
+  implementa a aprovação única PRD §7 — `saveDraft` + `updateContentStatus
+  ("approved")` + temas no calendário real ligados por `calendar[].storyId ↔
+  item.storyBankItemId`. Motor `@ghost/concierge` v1.1.0 expõe
+  `metadata.usedStoryIds` e `storyId` no calendário.
+- ✅ **Bloco 3**: "Abrir no Architect" salva rascunho (gate real) e navega;
+  "Variação de Hook" gera 3 ganchos distintos via content-engine
+  (`lib/conciergeFlow.ts`); "Inserir no Calendário" persiste o conteúdo
+  completo com `contentItemId`.
+- ✅ **Bloco 4**: `computeScheduledSlot` em `lib/dates.ts` — weekKey derivado
+  do scheduledFor pelo mesmo cálculo que filtra a vista Semana; duplicações de
+  ConciergePage/CalendarPage/ArchitectPage unificadas; invariant provado com
+  relógio fixo em sábado 2026-09-19 (dates.test.ts).
+- ✅ **Bloco 5 (RF-06)**: geração do pacote chama `registerStoryUse` por
+  história usada; contador deixa de ficar 0x.
+- ✅ **Bloco 6**: estado vazio real no chat; badge sidebar derivado de
+  `lib/conciergeEngine.ts` ("DEMO" sem pulso até CONC-01); catches silenciosos
+  com toast; labels de acessibilidade no composer/select/enviar; inline-hex
+  ligados a REVIEW-P3 (sem bilhete novo).
+- ✅ **Bloco 7**: frontend-modules §13 reescrito para o comportamento real;
+  guia-de-testes §8 corrigido (entrada canónica + aprovação em bloco + RF-06);
+  issue-tracker com CONC-AUD-01 resolvido, CONC-01 com a decisão de créditos,
+  REVIEW-P3 a cobrir os hex do módulo.
+- ✅ **Suite**: `pnpm -r build` + typecheck EXIT 0; **suíte completa verde**
+  (desktop 198/198 com 4 testes de componente novos em `ConciergePage.test.tsx`,
+  concierge 6/6, dates 11/11, conciergeFlow 4/4 novos; resto sem regressões).
+- ✅ **Commits**: `bf3575e` (código+testes) + docs nesta mesma cadeia.
+
+**Fora de escopo (bilhetes mantidos abertos):** CONC-01 (motor de IA real no
+chat) e PROFILE-01 (stub do perfil no onboarding) — o chat continua canned por
+decisão; os Blocos 1/3 deixaram-no honesto e com ações locais reais.

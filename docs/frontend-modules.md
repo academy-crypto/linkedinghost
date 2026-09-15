@@ -100,13 +100,31 @@ Upload local de ficheiros:
 - Remover item
 
 ### 13. Concierge (`ConciergePage`)
-Pacote mensal gerado por IA:
-- Score de auditoria do perfil
-- Rascunhos aprovados / com falhas
-- Tema da semana com 3 variações de rascunho
-- 3 headlines sugeridas
-- Calendário semanal com os melhores dias/horas para publicar
-- 3 histórias sugeridas para a semana
+Copiloto editorial com duas vistas, acessível a todas as personas (decisão 2026-09-15, PRD §14):
+
+**Chat Copiloto** — modo demonstração enquanto CONC-01 não ligar o `ai-gateway`
+(respostas de exemplo com banner visível; abre com estado vazio real, sem seed):
+- Modos: Ghostwriting, Estratégia & Teses, Auditoria de Hook
+- Ações locais reais (correm o motor determinístico/gate, não são fachada):
+  - **Inserir no Calendário Editorial** — persiste o rascunho completo via
+    `saveDraft` (gate `runGate` efetivamente corrido) e agenda entrada com
+    `contentItemId` ligado; `weekKey` derivado do `scheduledFor` (helper
+    partilhado `lib/dates.ts`)
+  - **Abrir no Architect** — salva o rascunho de trabalho e navega
+  - **Variação de Hook** — 3 ganchos distintos gerados pelo `content-engine`
+    (estruturas Número & Resultado, Pergunta Provocatória, Contradição)
+
+**Pacote Mensal em Bloco (Jornada 3)** — gera ao abrir o separador, com perfil,
+keywords, banco de histórias e regras de redação reais (`generateConciergePackage`):
+- Bento metrics: score de auditoria, rascunhos aprovados, falhas de gate, temas no calendário
+- Auditoria (lacunas + recomendações) e calendário sugerido por história
+- Rascunhos com badge do gate RF-03 (motor + gate determinísticos; score viral
+  exibido só onde o motor o calcula — FIXTURE-01)
+- **Aprovação única em bloco** (PRD §7): rascunhos com gate aprovado viram
+  conteúdo `approved` no store; temas sugeridos entram no Calendário real com
+  o conteúdo da mesma história ligado (`calendar[].storyId ↔ storyBankItemId`)
+- RF-06: cada geração regista `registerStoryUse` para as histórias usadas
+  (`metadata.usedStoryIds`)
 
 ### 14. Progresso (`ProgressPage`)
 Roadmap até à autoridade temática:

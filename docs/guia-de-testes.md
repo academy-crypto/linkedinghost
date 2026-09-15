@@ -233,17 +233,20 @@ Acesso: primeiro login ou botão "Onboarding" no header.
 
 ---
 
-## 8. Concierge — Pacote Mensal
+## 8. Concierge — Copiloto e Pacote Mensal
 
-**O que vê:** 4 cartões de resumo (score auditoria, rascunhos aprovados, com falhas, temas no calendário).
+**O que vê:** duas vistas alternáveis no topo — `Chat Copiloto` e `Pacote em Bloco`. Um pill âmbar "Modo demonstração — sem motor IA ligado" e um banner `role=status` lembram que o chat não chama IA real.
 
 **Fluxo:**
-- ✅ Gera automaticamente ao entrar na página
-- ✅ Usa `generateConciergePackage` com perfil + keywords + histórias + voz + regras de redação
-- ✅ Mostra calendário e rascunhos com status do gate
+- ✅ A página abre no **chat**, com estado vazio real (sem conversa inventada)
+- ✅ O pacote **gera ao abrir o separador "Pacote em Bloco"** (não ao entrar na página), usando `generateConciergePackage` com perfil + keywords + histórias + voz + regras de redação reais
+- ✅ Mostra métricas, auditoria, calendário sugerido e rascunhos com status do gate (RF-03)
 
 **Ações:**
 - ✅ Botão "Regenerar pacote" → recalcula tudo
+- ✅ Botão "Aprovar pacote em bloco (N)" → rascunhos com gate aprovado viram conteúdo `approved` no store e os temas entram no Calendário Editorial real (aprovação única, PRD §7)
+- ✅ Gerar pacote incrementa `reuseCount` das histórias usadas (RF-06)
+- ✅ No chat: "Inserir no Calendário Editorial" persiste o conteúdo completo do rascunho; "Abrir no Architect" navega com o rascunho de trabalho; "Variação de Hook" gera 3 ganchos distintos
 
 ---
 

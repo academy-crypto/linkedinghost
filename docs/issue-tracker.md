@@ -454,6 +454,7 @@ pré-rebuild `acadf27`, nunca verde contra a UI atual; os 435 são só unit). Ve
 | E2E-02 | Spec E2E obsoleta contra a UI de `acadf27` → o único browser-check estava morto silenciosamente (pre-existing red; os claims "E2E verde" do tracker eram anteriores ao rebuild) | P2 | `5c1cd41` | **resolvido** (spec reescrita contra locators reais + regressões F5; **4/4 Chromium real** — versão em master após handoff inclui cenário DRAFT-01 `7159df3`; executada por mim contra `b205a05`, que o Agente 1 nunca tinha corrido) |
 | DIAG-01 | `fetchWorkspaceFromCloud` convertia **qualquer erro** (RLS 42501, rede, schema) em `null` silencioso — idêntico a "não tens workspace"; os 3 `catch {}` do AppShell engoliam rejeições de hidratação sem uma linha na consola | P1 | `20841c7` | **resolvido** (distinção erro vs ausência com `console.warn [auth]/[appBoot]`; zero `catch {}` vazios em `apps/desktop/src`) |
 | MOCK-01 | *(Agente 1, 14:51–15:12)* Dashboard/Sidebar com SSI/tokens/engajamento hardcoded; onboarding sem isolamento por uid | P1 (invariante §1) | `b205a05` | **resolvido pelo Agente 1 e AUDITADO por mim (15:4x)**: invariâncias verificadas no código (ver §9 do relatório); testes deles verdes em execução isolada e na suite completa |
+| CONC-AUD-01 | Auditoria 2026-09-15 do módulo Concierge: entrega em bloco sem persistência (regressão CO1/R4), chat com copy falsa (Claude 3.7, "gate validado", P2, seed 250k€), ações do chat decorativas (Architect copia, variação canned, calendário só com título), weekKey≠scheduledFor em fim de semana, RF-06 nunca incrementado no fluxo concierge | P1 (Jornada 3/P4) + P2 | `bf3575e` + docs neste commit | **resolvido** — Blocos 1–6 do plano de correção: aprovação única (saveDraft+approved+calendário real ligado por `storyId↔storyBankItemId`), motor v1.1.0 (`usedStoryIds`), `computeScheduledSlot` partilhado (invariant provado com relógio fixo a 2026-09-19), variações de hook via content-engine, estado vazio real, badge sidebar derivado de `lib/conciergeEngine.ts` (DEMO até CONC-01). Testes: concierge 6/6, dates 11/11, conciergeFlow 4/4, ConciergePage.test.tsx 4/4. Fora: CONC-01 e PROFILE-01 continuam abertos (o chat continua canned até lá — decisão PRD §14) |
 
 **Verificação cumulativa da sessão (execução real):** **addendum 15:4x — números
 finais pós-handoff: `pnpm -r test` 452/452 (desktop 187) · `playwright test`
@@ -501,6 +502,9 @@ ficheiros via `Get-Content`/`Set-Content` PS5.1.
    **DRAFT-02 (novo resíduo)**: autosave nos inputs de Definições (keywords/
    persona) e Calendário — mesmo padrão, outros ecrãs.
 5. **CONC-01** (P1): concierge → `ai-gateway` (remoção dos banners de demo).
+   Decisão do dono (2026-09-15, PRD §14): quando o motor real ligar, o pacote
+   concierge consome **1 crédito por geração**. A partir daí o badge da sidebar
+   (`lib/conciergeEngine.ts`) deve derivar da disponibilidade real da bridge.
 6. **WS-MULTI-01** (P2): `fetchWorkspaceFromCloud` usa `.limit(1)` **sem `order()`**
    → multi-workspace = hidratação não-determinística (revelado ao verificar o
    bug de quota pré-existente, esse sim já corrigido em DATA-02).
@@ -510,8 +514,11 @@ ficheiros via `Get-Content`/`Set-Content` PS5.1.
    `docs/wayfinder/tickets/ADR001-AMEND-journal-outbox.md`.
 9. **REVIEW-P3** (dívida assumada do code-review): dedup de
    `journalStorage`/`getStoredSessionUser` vs storage canónico (WP-05);
-   inline-hex pré-existentes de `acadf27` → design tokens; multi-tab com contas
-   diferentes por provar (depende de MULTI-01).
+   inline-hex pré-existentes de `acadf27` → design tokens — **inclui os
+   inline-hex do módulo Concierge, citados no Bloco 6 da auditoria 09/15 e
+   assinalados em comentário próprio em `ConciergePage.tsx` (não abrir
+   bilhete duplicado)**; multi-tab com contas diferentes por provar
+   (depende de MULTI-01).
 
 **Aguarda decisão humana (atualizado 15:4x):** push dos commits locais novos
 (`7159df3` test(DRAFT-01) + o docs deste addendum) — os restantes 17 já estão
