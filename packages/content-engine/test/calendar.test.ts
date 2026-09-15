@@ -65,5 +65,8 @@ describe("suggestCalendarTopics", () => {
     expect(entries[0]?.weekKey).toBe("2026-03-02");
     expect(entries[0]?.workspaceId).toBe(WORKSPACE);
     expect(entries[0]?.status).toBe("draft");
+    // A entrada transporta o storyId da sugestão de origem (aprovação em bloco
+    // liga rascunho↔tema sem joins por índice).
+    expect(entries.map((e) => e.storyId)).toEqual(suggestions.map((s) => s.storyId));
   });
 });

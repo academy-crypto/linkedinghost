@@ -833,6 +833,10 @@ export class MemoryStore implements AppStore {
       updatedAt: now,
     };
     this.contents.set(id, updated);
+    // O flip de status (ex.: aprovação RF-05 no Concierge) tem de chegar ao
+    // outbox — sem este enqueue a mudança vivia só em memória e a hidratação
+    // cloud devolvia o estado antigo (code-review auditoria 09/15, spec c3).
+    this.enqueue("upsert", "content_item", id, updated as unknown as Record<string, unknown>);
     return updated;
   }
 

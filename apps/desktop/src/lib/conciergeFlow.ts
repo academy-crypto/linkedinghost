@@ -1,4 +1,12 @@
-import type { ContentItem, HookStructure, StoryCategory, VoiceConfig, RedactionRule, StoryBankItem } from "@ghost/domain";
+import type {
+  ContentGateResult,
+  ContentItem,
+  HookStructure,
+  StoryCategory,
+  VoiceConfig,
+  RedactionRule,
+  StoryBankItem,
+} from "@ghost/domain";
 import {
   computeDraftScores,
   generateSingleDraft,
@@ -22,6 +30,12 @@ export interface DraftArtifact {
   title: string;
   format: string;
   viralScore: number | null;
+  /**
+   * Estado real do gate RF-03 quando o rascunho passou por `generateSingleDraft`
+   * (variações de hook). Fica `undefined` no texto de exemplo do chat, que não
+   * corre gate até ser persistido.
+   */
+  gateStatus?: ContentGateResult["status"];
   hook: string;
   body: string[];
   cta: string;
@@ -134,12 +148,21 @@ export function hookVariationArtifacts(input: Parameters<typeof buildHookVariati
 
 export function variationToArtifact(v: HookVariation): DraftArtifact {
   const { item } = v.draft;
-  const structure = item.structure!;
+  // generateSingleDraft preenche sempre a estrutura; mantemos o acesso
+  // narrowing (sem `!`) para respeitar noUncheckedIndexedAccess/optional.
+  const structure = item.structure ?? {
+    hook: item.topic,
+    development: item.body,
+    conclusion: item.cta ?? "",
+  };
   return {
     title: `Variação de Hook · ${v.label}`,
     format: "Motor local (template offline)",
     // Score determinístico REAL do motor (não número inventado — FIXTURE-01).
     viralScore: v.scores.viralScore,
+    // FIXTURE-01/honestidade: estado real do gate RF-03 nesta variação
+    // (generateSingleDraft pode sair do loop de correção com gate falhado).
+    gateStatus: v.draft.gateResult.status,
     hook: structure.hook,
     body: [structure.development, structure.conclusion],
     cta: item.cta ?? "",

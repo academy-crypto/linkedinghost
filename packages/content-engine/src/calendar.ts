@@ -76,13 +76,15 @@ export function suggestCalendarTopics(input: SuggestTopicsInput): TopicSuggestio
 
 /**
  * Cria entradas de calendário para um conjunto de sugestões.
- * Útil para a UI gerar a semana de uma vez.
+ * Útil para a UI gerar a semana de uma vez. Cada entrada transporta o
+ * `storyId` da sugestão de origem: é a chave que permite à aprovação em bloco
+ * do Concierge ligar o rascunho aprovado ao tema (sem joins por índice).
  */
 export function suggestionsToCalendarEntries(
   workspaceId: string,
   weekKey: string,
   suggestions: TopicSuggestion[],
-): Omit<CalendarEntry, "createdAt" | "updatedAt">[] {
+): (Omit<CalendarEntry, "createdAt" | "updatedAt"> & { storyId: string | null })[] {
   // Distribui as sugestões ao longo da semana (segunda a sexta).
   const baseDate = new Date(weekKey);
   return suggestions.map((s, i) => {
@@ -98,6 +100,7 @@ export function suggestionsToCalendarEntries(
       contentItemId: null,
       publishedAt: null,
       publishError: null,
+      storyId: s.storyId,
     };
   });
 }

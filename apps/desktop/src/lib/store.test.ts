@@ -347,6 +347,28 @@ describe("MemoryStore", () => {
     expect(list[0]!.id).toBe(saved.item.id);
   });
 
+  it("updateContentStatus propaga o flip para o outbox (code-review 09/15: vivia só em memória)", async () => {
+    const store = new MemoryStore();
+    const ws = await store.createWorkspace({ name: "Conta Sync Status", persona: "P2" });
+    const { generateFirstDraft } = await import("@ghost/content-engine");
+    const generated = generateFirstDraft({
+      workspaceId: ws.id,
+      story: { title: "Tema", context: "Contexto", fact: "Resultado", categories: ["win"] },
+      keywords: ["liderança"],
+      voice: ws.voice,
+      redactionRules: [],
+    });
+    const saved = await store.saveDraft(generated);
+
+    const before = store.pendingOutbox.length;
+    await store.updateContentStatus(saved.item.id, "approved");
+    const flip = store.pendingOutbox
+      .slice(before)
+      .find((o) => o.entity === "content_item" && o.entityId === saved.item.id);
+    expect(flip?.operation).toBe("upsert");
+    expect((flip?.payload as { status?: string } | undefined)?.status).toBe("approved");
+  });
+
   it("calcula a maturidade e guarda o primeiro snapshot (Escala Ghost)", async () => {
     const store = new MemoryStore();
     const ws = await store.createWorkspace({

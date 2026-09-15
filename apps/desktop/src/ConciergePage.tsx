@@ -50,6 +50,18 @@ interface ChatMessage {
   drafts?: DraftArtifact[];
 }
 
+/** Iniciais reais (code-review: slice(0,2) do nome dava "AN", não iniciais). */
+const initialsOf = (value: string): string => {
+  const parts = value.trim().split(/\s+/).filter(Boolean);
+  const first = parts[0]?.charAt(0) ?? "";
+  const last = parts.length > 1 ? (parts[parts.length - 1]?.charAt(0) ?? "") : "";
+  return (first + last).toUpperCase();
+};
+
+/** Mensagem curta de erro para toasts (evita o ternário repetido em 6 sítios). */
+const errMsg = (e: unknown) =>
+  e instanceof Error ? e.message : "erro inesperado";
+
 export default function ConciergePage() {
   const appState = useAppStore();
   const ws = appState.workspace;
@@ -71,6 +83,16 @@ export default function ConciergePage() {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [scheduledId, setScheduledId] = useState<string | null>(null);
   const chatBottomRef = useRef<HTMLDivElement>(null);
+  // Timer da resposta simulada (demo): guardado para poder ser cancelado em
+  // "Nova Sessão" e no unmount — sem isto, uma resposta pendente sobrescrevia
+  // a sessão limpa e o contador da closure ficava obsoleto (code-review).
+  const replyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (replyTimerRef.current) clearTimeout(replyTimerRef.current);
+    },
+    [],
+  );
 
   // Conversa começa vazia — estado vazio real, sem seed inventado
   // (auditoria 09/15, Bloco 6: a antiga conversa seed do contrato de 250k€
@@ -89,7 +111,9 @@ export default function ConciergePage() {
   // Identidade real da sessão (corrige o "Luciano"/"LA" hardcoded, Bloco 1)
   const displayName = appState.user?.name?.trim() || ws?.name?.trim() || "";
   const userInitials =
-    (appState.user?.name || appState.user?.email || "").trim().slice(0, 2).toUpperCase() || "GP";
+    initialsOf(appState.user?.name ?? "") ||
+    initialsOf(appState.user?.email ?? "") ||
+    "·"; // neutro quando a sessão não tem nome nem email
 
   // Carrega histórias reais do workspace
   useEffect(() => {
@@ -107,7 +131,7 @@ export default function ConciergePage() {
       } catch (e) {
         // Bloco 6: nada de catch silencioso — o utilizador precisa de saber
         // que o contexto real falhou, senão o chat corre sem histórias.
-        toast.error(`Não foi possível carregar o Banco de Histórias: ${e instanceof Error ? e.message : "erro inesperado"}`);
+        toast.error(`Não foi possível carregar o Banco de Histórias: ${errMsg(e)}`);
       }
     })();
   }, [ws?.id]);
@@ -154,23 +178,12 @@ export default function ConciergePage() {
       });
       setPkg(result);
       setPkgApproval(null);
-
-      // RF-06 (Bloco 5): o pacote consumiu histórias → regista o uso, com o
-      // mesmo `registerStoryUse` que o StoriesPage já usa. Os ids vêm do
-      // motor (metadata.usedStoryIds), para não duplicar o critério de
-      // ordenação na UI.
-      try {
-        for (const storyId of result.metadata.usedStoryIds) {
-          await appState.store.registerStoryUse(storyId);
-        }
-        setStories(await appState.store.listStories(ws.id));
-      } catch (e) {
-        toast.error(`Pacote gerado, mas não foi possível registar o uso das histórias (RF-06): ${e instanceof Error ? e.message : "erro inesperado"}`);
-      }
+      // NOTA RF-06: abrir o separador/regenerar NÃO regista uso — o momento
+      // canónico é a aprovação única do pacote (handleApprovePackage).
     } catch (e) {
       // Bloco 6: a geração deixa de falhar em silêncio.
       setPkg(null);
-      toast.error(`Não foi possível gerar o pacote: ${e instanceof Error ? e.message : "erro inesperado"}`);
+      toast.error(`Não foi possível gerar o pacote: ${errMsg(e)}`);
     } finally {
       setPkgLoading(false);
     }
@@ -195,11 +208,12 @@ export default function ConciergePage() {
   };
 
   /**
-   * Guarda um rascunho do chat como ContentItem real com gate EFETIVAMENTE
-   * corrido (runGate). Base partilhada por "Inserir no Calendário" e "Abrir
-   * no Architect" (Blocos 3): o conteúdo completo persiste, não só o título.
+   * Constrói o ContentItem do rascunho e corre o gate EFETIVO (runGate), sem
+   * persistir. Base partilhada: "Inserir no Calendário" guarda o resultado
+   * (saveDraft); "Abrir no Architect" usa-o só como rascunho de trabalho
+   * (Blocos 3) — persistir em cada clique duplicava conteúdo no Dashboard.
    */
-  const persistArtifactDraft = async (draft: DraftArtifact) => {
+  const buildDraftWithGate = async (draft: DraftArtifact) => {
     if (!ws) throw new Error("sem workspace ativo");
     const item = artifactToContentItem(draft, ws.id);
     const [kw, rules] = await Promise.all([
@@ -212,6 +226,11 @@ export default function ConciergePage() {
       redactionRules: rules,
       language: ws.voice.language ?? "pt-PT",
     });
+    return { item, gateResult };
+  };
+
+  const persistArtifactDraft = async (draft: DraftArtifact) => {
+    const { item, gateResult } = await buildDraftWithGate(draft);
     return appState.store.saveDraft({ item, gateResult, correctionIterations: 0 });
   };
 
@@ -230,7 +249,11 @@ export default function ConciergePage() {
         scheduledFor: slot.scheduledFor,
         weekKey: slot.weekKey,
         topic: saved.item.topic,
-        status: "scheduled",
+        // O domínio define "scheduled" = "conteúdo APROVADO e agendado"
+        // (entities/calendar.ts). O rascunho do chat está em draft e RF-05
+        // proíve aprovação implícita — a entrada nasce "draft" (posição
+        // marcada, publicação bloqueada até aprovação no Dashboard).
+        status: "draft",
         contentItemId: saved.item.id,
         publishedAt: null,
         publishError: null,
@@ -238,24 +261,28 @@ export default function ConciergePage() {
 
       setScheduledId(id);
       setTimeout(() => setScheduledId(null), 3000);
-      toast.success("Rascunho completo guardado e agendado no Calendário (daqui a 2 dias, 09:30).");
+      toast.success(
+        "Rascunho completo guardado no Calendário (em 2 dias, 09:30). Aprova-o para libertar a publicação (RF-05).",
+      );
     } catch (e) {
       // Bloco 6: feedback visível; nunca mostrar "Agendado" sobre falha.
-      toast.error(`Falha ao agendar no Calendário: ${e instanceof Error ? e.message : "erro inesperado"}`);
+      toast.error(`Falha ao agendar no Calendário: ${errMsg(e)}`);
     }
   };
 
   // "Abrir no Architect" — salva no rascunho de trabalho e navega, conforme
-  // implementation_plan_corcierg.md (Bloco 3; deixouse de ser copy fake).
+  // implementation_plan_corcierg.md (Bloco 3; deixou de ser copy para o
+  // clipboard sem navegação). Não persiste ContentItem: o Architect trabalha
+  // sobre appState.draft e é lá que o conteúdo é guardado/approvado.
   const handleOpenInArchitect = async (draft: DraftArtifact) => {
     if (!ws) return;
     try {
-      const saved = await persistArtifactDraft(draft);
-      appState.setDraft({ item: saved.item, gate: saved.gate });
-      toast.success("Rascunho guardado e aberto no The Architect.");
+      const built = await buildDraftWithGate(draft);
+      appState.setDraft({ item: built.item, gate: built.gateResult });
+      toast.success("Rascunho aberto no The Architect (rascunho de trabalho).");
       appState.setPage("architect");
     } catch (e) {
-      toast.error(`Não foi possível abrir no Architect: ${e instanceof Error ? e.message : "erro inesperado"}`);
+      toast.error(`Não foi possível abrir no Architect: ${errMsg(e)}`);
     }
   };
 
@@ -286,6 +313,7 @@ export default function ConciergePage() {
       const kw = await appState.store.getKeywordProfile(ws.id);
       const rules = await appState.store.listRedactionRules(ws.id);
       const priority = kw?.priorityKeywords ?? [];
+      const keywords = [...priority, ...(kw?.differentiationKeywords ?? [])].slice(0, 6);
       const variations = hookVariationArtifacts({
         workspaceId: ws.id,
         story: attached
@@ -297,12 +325,11 @@ export default function ConciergePage() {
               categories: attached.categories,
             }
           : storyFromArtifact(source),
-        keywords: [...priority, ...(kw?.differentiationKeywords ?? [])].slice(0, 6).length
-          ? [...priority, ...(kw?.differentiationKeywords ?? [])].slice(0, 6)
-          : ["liderança", "estratégia"],
+        keywords: keywords.length ? keywords : ["liderança", "estratégia"],
         voice: ws.voice,
         redactionRules: rules,
       });
+      const approvedCount = variations.filter((v) => v.gateStatus === "approved").length;
 
       setMessages((prev) => [
         ...prev,
@@ -316,13 +343,13 @@ export default function ConciergePage() {
               ? `História anexada: "${attached.title}".`
               : "Sem história anexada: usei o texto do próprio rascunho como matéria-prima.",
             "Motor: content-engine offline (template_offline) — IA real pendente (CONC-01).",
-            "Cada variação foi validada pelo gate editorial do motor (RF-03) antes de chegar aqui.",
+            `Gate RF-03 corrido a cada variação: ${approvedCount}/3 aprovadas — o estado real está assinalado em cada cartão.`,
           ],
           drafts: variations,
         },
       ]);
     } catch (e) {
-      toast.error(`Não foi possível gerar variações: ${e instanceof Error ? e.message : "erro inesperado"}`);
+      toast.error(`Não foi possível gerar variações: ${errMsg(e)}`);
     } finally {
       setIsGenerating(false);
     }
@@ -347,15 +374,20 @@ export default function ConciergePage() {
 
     // Contextualização baseada no banco e no modo
     const attachedStory = stories.find((s) => s.id === selectedStoryId);
+    // Número do rascunho calculado AGORA, síncrono — dentro do setTimeout,
+    // `messages` seria o snapshot obsoleto do momento do envio (code-review).
+    const draftNumber = messages.filter((m) => m.draft).length + 1;
 
-    setTimeout(() => {
+    if (replyTimerRef.current) clearTimeout(replyTimerRef.current);
+    replyTimerRef.current = setTimeout(() => {
+      replyTimerRef.current = null;
       let responseContent = "";
       let draft: DraftArtifact | undefined;
       const thoughts: string[] = [];
 
       if (mode === "audit") {
-        thoughts.push("Auditoria de gancho ativada: analisando atrito cognitivo e primeiros 210 caracteres.");
-        thoughts.push("Avaliando adequação ao público ICP (Founders, CTOs, VPs).");
+        thoughts.push("Modo Auditoria de Hook — resposta de exemplo; sem motor ligado não há análise real do teu gancho (pendente CONC-01).");
+        thoughts.push("O gate RF-03 do motor é corrido quando persistires este rascunho (Calendário/Architect), não na resposta canned.");
 
         responseContent = `Auditei a estrutura de abertura proposta. O gancho tem boa carga emocional e cria curiosidade imediata, mas podemos maximizar o impacto removendo preliminares e indo direto ao conflito de decisão.\n\nAqui está a versão reestruturada de exemplo:`;
 
@@ -378,17 +410,18 @@ export default function ConciergePage() {
           rawText: [hook, ...body, cta, tags.join(" ")].join("\n\n"),
         };
       } else if (mode === "strategy") {
-        thoughts.push("Mapeando teses contrárias e pilares temáticos para a semana.");
-        thoughts.push(`Contexto integrado: ${attachedStory ? `História "${attachedStory.title}"` : "Banco de Histórias global"}.`);
-        thoughts.push("Projeção de cadência: 3 a 4 publicações estratégicas recomendadas.");
+        thoughts.push("Modo Estratégia & Teses — os três ângulos abaixo são texto fixo de demonstração, não análise do teu histórico de engajamento (CONC-01).");
+        thoughts.push(`Banco de Histórias real deste workspace: ${stories.length} história(s) carregada(s).`);
 
-        responseContent = `Com base nas tuas teses centrais e no histórico de engajamento do teu público, estruturei 3 ângulos complementares para a tua semana editorial:\n\n1. **A Dor Operacional**: O custo invisível de não padronizar processos antes da primeira ronda.\n2. **A Lição Contrária**: Por que métricas de vaidade adiam decisões cruciais de produto.\n3. **O Bastidor Real**: O framework exato que usámos para acelerar a entrega sem horas extras.`;
+        responseContent = `Três ângulos editoriais de exemplo para uma semana (texto de demonstração, ainda sem motor de IA):\n\n1. **A Dor Operacional**: O custo invisível de não padronizar processos antes da primeira ronda.\n2. **A Lição Contrária**: Por que métricas de vaidade adiam decisões cruciais de produto.\n3. **O Bastidor Real**: O framework exato que usámos para acelerar a entrega sem horas extras.`;
       } else {
         // Ghostwriting
-        thoughts.push(`História recuperada: ${attachedStory ? `"${attachedStory.title}"` : "Contexto editorial de liderança"}.`);
-        thoughts.push("Tom de voz aplicado: Direto, sem jargões inflacionados, estrutura de frases curtas.");
+        thoughts.push(attachedStory
+          ? `História anexada ao contexto: "${attachedStory.title}" — define o tema de trabalho; a prosa abaixo é o exemplo do catálogo offline até CONC-01.`
+          : "Sem história anexada — resposta do catálogo de exemplos offline.");
+        thoughts.push("Estrutura three_acts do Concierge; o gate RF-03 é corrido na persistência (Agendar/Architect), não na geração canned.");
 
-        responseContent = `Aqui está o rascunho completo elaborado a partir da tua tese, com o tom executivo característico do teu perfil:`;
+        responseContent = `Aqui está o rascunho de exemplo do catálogo offline, na estrutura three_acts que o Concierge usa para empacotar:`;
 
         const hook = "A maior mentira que contam aos líderes técnicos é que equipas seniores precisam de menos contexto.";
         const body = [
@@ -399,7 +432,7 @@ export default function ConciergePage() {
         const cta = "Como partilhas os números da empresa com a tua equipa técnica?";
         const tags = ["#lideranca", "#engenharia", "#cultura", "#scaleup"];
         draft = {
-          title: `Rascunho Editorial #${messages.length + 1}`,
+          title: `Rascunho Editorial #${draftNumber}`,
           format: "LinkedIn Post",
           viralScore: null, // FIXTURE-01: sem motor, sem número
           hook,
@@ -432,7 +465,12 @@ export default function ConciergePage() {
   };
 
   const handleResetSession = () => {
+    if (replyTimerRef.current) {
+      clearTimeout(replyTimerRef.current);
+      replyTimerRef.current = null;
+    }
     setMessages([]);
+    setIsGenerating(false);
   };
 
   /**
@@ -462,13 +500,21 @@ export default function ConciergePage() {
       }
 
       let linked = 0;
+      // Code-review (spec c2): os slots do motor caem na semana de geração —
+      // frequentemente 00:00 UTC de dias JÁ PASSADOS. Com conteúdo aprovado +
+      // entrada "scheduled", o ciclo de publicação (App.tsx, 60s) dispararia
+      // tudo no minuto seguinte. Ao aprovar, o pacote é reposicionado no
+      // futuro (amanhã em diante, 09:30) pelo mesmo helper partilhado (Bloco 4).
+      let slotIndex = 0;
       for (const entry of pkg.calendar) {
         const contentItemId = entry.storyId ? contentIdByStory.get(entry.storyId) ?? null : null;
+        const slot = computeScheduledSlot(new Date(), slotIndex + 1);
+        slotIndex += 1;
         await appState.store.upsertCalendarEntry({
           id: entry.id,
           workspaceId: ws.id,
-          scheduledFor: entry.scheduledFor,
-          weekKey: entry.weekKey,
+          scheduledFor: slot.scheduledFor,
+          weekKey: slot.weekKey,
           topic: entry.topic,
           status: contentItemId ? "scheduled" : "draft",
           contentItemId,
@@ -478,12 +524,24 @@ export default function ConciergePage() {
         if (contentItemId) linked += 1;
       }
 
+      // RF-06 no momento canónico: o uso conta quando a aprovação ÚNICA liberta
+      // o pacote para agendamento — abrir o separador ou regenerar não pode
+      // inflacionar a rotação de histórias (code-review spec c4).
+      try {
+        for (const storyId of pkg.metadata.usedStoryIds) {
+          await appState.store.registerStoryUse(storyId);
+        }
+        setStories(await appState.store.listStories(ws.id));
+      } catch (e) {
+        toast.error(`Pacote aprovado, mas não foi possível registar o uso das histórias (RF-06): ${errMsg(e)}`);
+      }
+
       setPkgApproval({ draftsSaved: approvedDrafts.length, calendarLinked: linked });
       toast.success(
         `Pacote aprovado: ${approvedDrafts.length} rascunhos guardados e ${pkg.calendar.length} temas no Calendário Editorial.`,
       );
     } catch (e) {
-      toast.error(`Falha ao aprovar o pacote: ${e instanceof Error ? e.message : "erro inesperado"}`);
+      toast.error(`Falha ao aprovar o pacote: ${errMsg(e)}`);
     } finally {
       setApproving(false);
     }
@@ -511,6 +569,17 @@ export default function ConciergePage() {
               <Zap className="h-3.5 w-3.5 text-outline" />
               Score Viral: {draft.viralScore === null ? "indisponível" : `${draft.viralScore}/100`}
             </span>
+            {draft.gateStatus && (
+              <span
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border font-semibold ${
+                  draft.gateStatus === "approved"
+                    ? "bg-success/15 text-success border-success/30"
+                    : "bg-warning/15 text-warning border-warning/30"
+                }`}
+              >
+                Gate RF-03: {draft.gateStatus === "approved" ? "aprovado" : "falhou"}
+              </span>
+            )}
           </div>
         </div>
 

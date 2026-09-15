@@ -79,6 +79,9 @@ describe("hookVariationArtifacts", () => {
       expect(v.rawText).toContain(v.hook);
       expect(typeof v.viralScore).toBe("number"); // score determinístico real
       expect(v.title).toMatch(/Variação/i);
+      // FIXTURE-01: o cartão mostra o estado REAL do gate (generateSingleDraft
+      // pode sair do loop de correção sem aprovação) — nunca claim de "validado".
+      expect(["approved", "failed"]).toContain(v.gateStatus);
     }
     // O número da história aparece na variação number_result.
     expect(variations.some((v) => v.hook.includes("5 dias"))).toBe(true);

@@ -53,11 +53,22 @@ describe("invariant weekKey ↔ scheduledFor (auditoria 09/15, ponto 10)", () =>
     const alvo = new Date(slot.scheduledFor);
     expect(alvo.getDay()).toBe(1); // segunda-feira
     expect([alvo.getFullYear(), alvo.getMonth(), alvo.getDate()]).toEqual([2026, 8, 21]);
-    // O invariant canónico: a semana da entrada é a semana do agendamento.
+    // Invariant canónico (write == read): a chave é exatamente a que o leitor
+    // (CalendarPage via formatWeekKey) vai calcular para este agendamento.
     expect(slot.weekKey).toBe(formatWeekKey(alvo));
-    // Para fusos realistas do produto (UTC-…+1), a chave é a segunda visível.
+    // Estrutural, determinístico em QUALQUER fuso: weekKey é sempre uma
+    // segunda-feira (UTC) da semana que contém o agendamento (UTC).
+    const wk = new Date(`${slot.weekKey}T00:00:00Z`);
+    expect(wk.getUTCDay()).toBe(1);
+    const diffDays = Math.floor((alvo.getTime() - wk.getTime()) / 86_400_000);
+    expect(diffDays).toBeGreaterThanOrEqual(0);
+    expect(diffDays).toBeLessThan(7);
+    // O literal documentado só vale até ao limite em que dias locais e UTC
+    // coincidem (UTC-11 … UTC+10); fora disso, a chave UTC pode pertencer à
+    // segunda anterior — daí a guarda, não uma omissão.
     if (Math.abs(alvo.getTimezoneOffset()) < 11 * 60) {
       expect(slot.weekKey).toBe("2026-09-21");
+      expect(slot.weekKey).not.toBe(formatWeekKey(sabado));
     }
   });
 
@@ -67,6 +78,10 @@ describe("invariant weekKey ↔ scheduledFor (auditoria 09/15, ponto 10)", () =>
     const alvo = new Date(slot.scheduledFor);
     expect([alvo.getFullYear(), alvo.getMonth(), alvo.getDate()]).toEqual([2026, 8, 17]); // quinta
     expect(slot.weekKey).toBe(formatWeekKey(alvo));
+    const wk = new Date(`${slot.weekKey}T00:00:00Z`);
+    expect(wk.getUTCDay()).toBe(1);
+    expect(alvo.getTime() - wk.getTime()).toBeGreaterThanOrEqual(0);
+    expect(alvo.getTime() - wk.getTime()).toBeLessThan(7 * 86_400_000);
     if (Math.abs(alvo.getTimezoneOffset()) < 11 * 60) {
       expect(slot.weekKey).toBe("2026-09-14");
     }

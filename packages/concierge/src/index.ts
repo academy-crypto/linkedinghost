@@ -86,11 +86,14 @@ export function generateConciergePackage(input: ConciergePackageInput): Concierg
     stories: input.stories,
     count: Math.min(3, input.stories.length),
   });
+  // suggestionsToCalendarEntries transporta o storyId de origem em cada entrada —
+  // é a chave que permite à aprovação em bloco ligar rascunho e tema sem joins
+  // posicionais.
   const calendar = suggestionsToCalendarEntries(
     input.workspaceId,
     input.weekKey,
     topicSuggestions,
-  ).map((entry, i) => ({ ...entry, storyId: topicSuggestions[i]?.storyId ?? null }));
+  );
 
   // 3. Rascunhos (com gate integrado)
   const count = input.draftCount ?? 5;

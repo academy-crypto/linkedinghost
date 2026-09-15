@@ -120,10 +120,30 @@ describe("ConciergePage — integridade da copy e estado vazio (Blocos 1 e 6)", 
     expect(screen.getByLabelText("Mensagem para o Concierge")).toBeTruthy();
     expect(screen.getByLabelText("Enviar mensagem")).toBeTruthy();
   });
+
+  it("numera rascunhos consecutivos sem saltos (fecho obsoleto do setTimeout, code-review)", async () => {
+    await seedWorkspace();
+    renderPage();
+
+    const composer = screen.getByLabelText("Mensagem para o Concierge");
+    const send = () => fireEvent.click(screen.getByLabelText("Enviar mensagem"));
+
+    fireEvent.change(composer, { target: { value: "Primeiro tema" } });
+    send();
+    await screen.findByText(/Rascunho Editorial #1/, undefined, { timeout: 4000 });
+    // Iniciais reais da sessão: "Ana Teste" → "AT" (não "AN" de slice(0,2)).
+    expect(screen.getByText("AT")).toBeTruthy();
+
+    fireEvent.change(composer, { target: { value: "Segundo tema" } });
+    send();
+    // Com o bug (messages.length lido dentro do timer) saía "#3".
+    await screen.findByText(/Rascunho Editorial #2/, undefined, { timeout: 4000 });
+    expect(screen.queryByText(/Rascunho Editorial #3/)).toBeNull();
+  });
 });
 
 describe("ConciergePage — Pacote em Bloco (Blocos 2 e 5)", () => {
-  it("gerar pacote regista uso das histórias (RF-06) e aprovar persiste rascunhos + calendário real", async () => {
+  it("aprovar persiste rascunhos + calendário real futuro e só então regista RF-06", async () => {
     const { store, ws } = await seedWorkspace();
     renderPage();
 
@@ -133,10 +153,10 @@ describe("ConciergePage — Pacote em Bloco (Blocos 2 e 5)", () => {
     // Decisão 0.4) com o motor determinístico.
     const approveBtn = await screen.findByText(/Aprovar pacote em bloco/, undefined, { timeout: 4000 });
 
-    // RF-06 (Bloco 5): cada história usada passou de 0x para 1x no banco.
+    // RF-06 SÓ conta na aprovação única: abrir o separador/gerar não pode
+    // inflacionar a rotação (code-review spec c4).
     const storiesAfterGen = await store.listStories(ws.id);
-    const usedAtLeastOnce = storiesAfterGen.filter((s) => s.reuseCount >= 1);
-    expect(usedAtLeastOnce.length).toBeGreaterThan(0);
+    expect(storiesAfterGen.every((s) => s.reuseCount === 0)).toBe(true);
 
     // Ainda nada persistido em Conteúdos/Calendário antes da aprovação.
     expect((await store.listContent(ws.id)).length).toBe(0);
@@ -153,6 +173,10 @@ describe("ConciergePage — Pacote em Bloco (Blocos 2 e 5)", () => {
       { timeout: 4000 },
     );
 
+    // RF-06 (Bloco 5): agora sim — cada história usada passou de 0x para 1x.
+    const storiesAfterApprove = await store.listStories(ws.id);
+    expect(storiesAfterApprove.filter((s) => s.reuseCount >= 1).length).toBeGreaterThan(0);
+
     // Bloco 2: rascunhos gateados → ContentItem `approved` (regressão CO1/R4
     // encerrada: saveDraft + aprovação explícita do utilizador).
     const contents = await store.listContent(ws.id);
@@ -163,32 +187,36 @@ describe("ConciergePage — Pacote em Bloco (Blocos 2 e 5)", () => {
     }
 
     // Bloco 2: calendário sugerido entra no calendário REAL, com o conteúdo
-    // da mesma história ligado (contentItemId), não só o título. Leitura pela
-    // semana correta de cada entrada (invariant Bloco 4):
-    const all = await store.listCalendarWeek(ws.id, await currentEntryWeekKey(store, ws.id));
-    expect(all.length).toBeGreaterThan(0);
-    const linked = all.filter((e) => e.contentItemId !== null);
+    // da mesma história ligado (contentItemId), não só o título.
+    const entries = await allEntryWeeks(store, ws.id);
+    expect(entries.length).toBeGreaterThan(0);
+    const linked = entries.filter((e) => e.contentItemId !== null);
     expect(linked.length).toBeGreaterThan(0);
     for (const e of linked) {
       const item = contents.find((c) => c.id === e.contentItemId);
       expect(item).toBeDefined();
       expect(item!.body.length).toBeGreaterThan(50); // conteúdo completo, não placeholder
       expect(e.weekKey).toBe(formatWeekKey(new Date(e.scheduledFor)));
+      // code-review spec c2: aprovar LIBERTA para agendamento futuro — nunca
+      // slots passados que o ciclo de 60s publicaria de imediato.
+      expect(new Date(e.scheduledFor).getTime()).toBeGreaterThan(Date.now() - 120_000);
     }
   }, 15000);
 });
 
-/** Descobre a weekKey da entrada criada pela aprovação (última semana do store). */
-async function currentEntryWeekKey(store: ReturnType<typeof useAppStore.getState>["store"], workspaceId: string): Promise<string> {
-  const week = formatWeekKey(new Date());
-  const entries = await store.listCalendarWeek(workspaceId, week);
-  if (entries.length > 0) return week;
-  // O pacote distribui temas pela semana do input; se a geração atravessar a
-  // meia-noite UTC entre criar e ler, tenta a semana anterior.
-  const prev = formatWeekKey(new Date(Date.now() - 7 * 24 * 60 * 60 * 1000));
-  const prevEntries = await store.listCalendarWeek(workspaceId, prev);
-  if (prevEntries.length > 0) return prev;
-  throw new Error("nenhuma entrada do pacote no calendário");
+/** Todas as entradas do workspace nas semanas em torno de agora (os slots
+ * repositionados podem atravessar a virada de semana). */
+async function allEntryWeeks(
+  store: ReturnType<typeof useAppStore.getState>["store"],
+  workspaceId: string,
+) {
+  const found: Awaited<ReturnType<typeof store.listCalendarWeek>> = [];
+  for (let w = -1; w <= 3; w += 1) {
+    const key = formatWeekKey(new Date(Date.now() + w * 7 * 24 * 60 * 60 * 1000));
+    found.push(...(await store.listCalendarWeek(workspaceId, key)));
+  }
+  if (found.length === 0) throw new Error("nenhuma entrada do pacote no calendário");
+  return found;
 }
 
 describe("ConciergePage — ações do chat (Blocos 3 e 4)", () => {
@@ -216,12 +244,15 @@ describe("ConciergePage — ações do chat (Blocos 3 e 4)", () => {
 
     // Bloco 4: a entrada é recuperável pela semana do SEU scheduledFor,
     // mesmo gerada num sábado (invariant provado em dates.test.ts).
-    const entryWeek = await currentEntryWeekKey(store, ws.id);
-    const entries = await store.listCalendarWeek(ws.id, entryWeek);
+    const entries = await allEntryWeeks(store, ws.id);
     expect(entries.length).toBe(1);
     expect(entries[0]!.contentItemId).toBe(item!.id);
     expect(entries[0]!.weekKey).toBe(formatWeekKey(new Date(entries[0]!.scheduledFor)));
-    expect(entries[0]!.status).toBe("scheduled");
+    // Domínio (entities/calendar.ts): "scheduled" exige conteúdo APROVADO.
+    // O rascunho do chat está em draft (RF-05 proíbe aprovação implícita),
+    // logo a entrada nasce "draft" — posição marcada, publicação bloqueada.
+    expect(entries[0]!.status).toBe("draft");
+    expect(new Date(entries[0]!.scheduledFor).getTime()).toBeGreaterThan(Date.now());
   }, 15000);
 
   it("Variação de Hook gera ganchos distintos com o motor local (não o canned repetido)", async () => {
