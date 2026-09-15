@@ -1,188 +1,220 @@
-# HANDOFF.md — Ghost Profile · Resíduo F1–F12 (Wayfinder)
+# HANDOFF.md — Ghost Profile · Do Wayfinder à produção: diagnóstico de reload, isolamento RLS provado, LINK-01 aplicado
 
-**Data:** 13 de Setembro de 2026
-**Estado:** WP-01 (F1 provado; F2 provado via fallback Resend; Brevo primário bloqueado por chave inativa). WP-02 e WP-05 sincronizados no master. Migração 20260913120000 aplicada no remoto (28/28). Edge Function notify redeployada (v5) com Brevo primário + Resend fallback. Suíte com 493 testes verdes.
-**Projeto:** Ghost Profile (`apps/desktop`, `packages/*`, `supabase/*`)
-**Mercado/produto:** ghostwriting LinkedIn pro mercado angolano
+**Data:** 15 de Setembro de 2026 (substitui a versão de 13/09; o ciclo Wayfinder WP-01→WP-09
+continua encerrado e documentado — este ficheiro traz o estado **verificado** do que aconteceu depois)
+**Projeto:** Ghost Profile (`apps/desktop`, `packages/*`, `supabase/*`) · Supabase `grpxjyubijnueirmoinp`
+**Estado verificado nesta data:**
 
----
-
-# 0. PRINCÍPIO CENTRAL
-
-> **Nada se declara fechado sem prova de runtime. "Está no código" não fecha nada.**
-
-Esta sessão inteira nasceu de um problema documental: um relatório de arquitetura descreveu
-como corrigidos achados que na verdade só existiam no repositório, não em produção — e as
-citações `file:line` desse relatório nem pertenciam à árvore de código certa. O `map.md` e os
-bilhetes que se seguiram existem pra não repetir esse erro. Qualquer sessão nova que continue
-este trabalho tem de manter essa disciplina: verificar antes de escrever "resolvido".
+- Migração `20260914000000_linkedin_profile_snapshot` **aplicada e verificada no remoto** (29/29, drift zero).
+- `linkedin-oauth-callback` **redeployada: v12 ACTIVE, updated 2026-09-15 10:36:52 UTC**.
+- Commits `7159df3` (DRAFT-01 E2E) e `f06a196` (docs+auditoria+MULTI-01) **em `origin/master`**.
+- Suite **pós-push: 452/452 unit** (desktop 187) · **E2E 4/4 Chromium real**.
+- **MULTI-01 FECHADO com prova em produção** (dois tenants reais via Admin API, zero resíduo).
+- **Emenda à ADR-0001 aceite e formalizada** (journal como cache de recuperação temporária).
+- Pendente humano: teste manual de sanidade do OAuth LinkedIn (instruções no fim do §6).
 
 ---
 
-# 1. CONTEXTO DO PRODUTO
+# 0. PRINCÍPIO CENTRAL (inalterado — e reforçado por esta sessão)
 
-Ghost Profile é uma app de ghostwriting para LinkedIn, desktop (Electron/Tauri) + web, com
-backend Supabase (Postgres + RLS + Vault + 4 Edge Functions Deno) e um monorepo de pacotes
-`@ghost/*` (`domain`, `content-engine`, `ai-gateway`, `analytics`, `concierge`, `linkedin`,
-`sync`, `local-store`). O projeto Supabase real é `grpxjyubijnueirmoinp` (`ghost_profile_linkedin`,
-região `eu-west-2`).
+> **Nada se declara fechado sem prova de runtime. "Está no código" não fecha nada.
+> E nenhuma citação `file:line`/hash é válida sem re-verificação contra o `HEAD` atual.**
 
-O trabalho desta sessão não foi escrever código diretamente — foi conduzir um mapa de decisões
-(convenção "wayfinder", ver `docs/wayfinder/README.md`) que resolveu o resíduo de uma auditoria
-de arquitetura anterior (F1 a F12), e depois acompanhar a execução real feita por um agente com
-MCP do Supabase ligado ao projeto.
-
----
-
-# 2. FICHEIROS A LER AO INICIAR NOVA SESSÃO (ordem sugerida)
-
-1. `docs/wayfinder/map.md` — o mapa, com a secção `Decisions so far` atualizada com as linhas
-   desta sessão (ver §4 abaixo — confirmar que todas entraram).
-2. `docs/wayfinder/README.md` — convenção do tracker local-markdown.
-3. `docs/wayfinder/tickets/WP-01-provar-producao-f1-f2.md` até `WP-09-diagnostico-403-workspace-member.md`
-   — todos fechados nesta sessão, cada um com secção `## Answer`. **Ler o WP-01 com atenção
-   especial**, é o único cujo fecho ainda depende de testes que talvez não tenham acontecido
-   antes desta sessão terminar (ver §5).
-4. `docs/adr/0001-persistencia-cloud-first.md` — a única ADR real do repo, decide cloud-first
-   e o destino do `local-store`.
-5. `docs/relatorio-estado-ghost-profile-v2-2026-09-12.md` — o censo que originou os bilhetes;
-   histórico, não fonte de verdade sobre o estado atual (o próprio WP-07, ainda por escrever,
-   é quem vai reconciliar isto).
-6. `docs/arquitetura-analise-integracoes-2026-09.md` e
-   `docs/plano-implementacao-faseado-ghost-profile-v2.md` — **desatualizados em vários pontos**
-   confirmados nesta sessão (ex: a arquitetura elogia a eliminação de duplicação via JSR — isso
-   nunca foi verdade em produção até este redeploy; o plano v2 tinha uma ordem sugerida que
-   contradizia o `blocked_by` dos próprios bilhetes). Não tratar como verdade sem checar contra
-   os bilhetes fechados.
-7. `supabase/functions/ai-gateway/index.ts`, `packages/ai-gateway/src/index.deno.ts`,
-   `packages/ai-gateway/src/prompts.ts` — o ponto de entrada Deno novo, criado nesta sessão.
-8. `supabase/functions/linkedin-publish/index.ts`, `packages/linkedin/src/index.deno.ts`.
-9. `tsconfig.base.json` — ganhou `"allowImportingTsExtensions": true` nesta sessão.
+Esta sessão proveu as duas faces do princípio: um relatório anterior dizia "E2E verde" contra
+uma UI que já não existia (baseline `2263273` tinha E2E **vermelho**), e um claim de threat-model
+("sem persistência no browser") estava falso desde que o cloud-first removeu o storage nativo.
+A Regra 8 foi reforçada por um caso novo: **história reescrita aposenta hashes** — os §§2/6/8 do
+relatório de diagnóstico citam commits (`123136e`…`0825057`) que deixaram de estar em `master`
+após a squash; o mapeamento antigo→novo está no §9 do relatório. Nunca citar hash antigo como
+prova sem `git merge-base --is-ancestor`.
 
 ---
 
-# 3. O QUE FOI DECIDIDO NESTA SESSÃO (resumo dos 9 bilhetes)
+# 1. CONTEXTO DO QUE ACONTECEU DESDE 13/09
 
-| Bilhete | Decisão |
+1. **Sessão de diagnóstico ponta-a-ponta (14/09):** causas do "a app recarrega e vai para o
+   dashboard", perda de formulário em F5, dados de perfil LinkedIn que nunca foram apanhados, e
+   números inventados apresentados como análise. Relatório completo com prova red→green por ID:
+   `docs/relatorio-diagnostico-reload-2026-09-14.md` (§§1–9).
+2. **Code-review de dois eixos** apanhou uma regressão de privacidade criada pela própria sessão
+   (LEAK-01) — fechada com `bindUser()`/`purgeOnLogout()`.
+3. **Segundo agente no mesmo checkout (14/09, 14:51–15:38):** ver §5.1 — incidente operacional,
+   com regra nova no Protocolo.
+4. **15/09:** aplicação em produção da migração LINK-01 + redeploy da function OAuth + push dos
+   commits pendentes + este HANDOFF reescrito contra estado verificado.
+
+---
+
+# 2. FICHEIROS A LER AO INICIAR NOVA SESSÃO (ordem)
+
+1. **Este HANDOFF** e `docs/relatorio-diagnostico-reload-2026-09-14.md` — §§8 e 9 em especial
+   (resposta ao code-review; auditoria do Agente 1; prova MULTI-01; mapeamento de hashes).
+2. `docs/adr/0001-persistencia-cloud-first.md` — inclui a **§Emenda (2026-09-14)**, aceite pelo
+   dono: journal do outbox = cache de recuperação temporária no browser, `bindUser()` +
+   `purgeOnLogout()` como salvaguardas formais contra fuga entre contas; "perda em F5 é aceite"
+   restringe-se a **estado não-cometido**. Triangulo perda/plaintext/ADR documentado lá.
+3. `docs/issue-tracker.md` — ciclo "2026-09-14" com todos os IDs, estados reais e a fila de
+   bilhetes abertos (LINK-01 de verificação manual, PROFILE-01, CONC-01, WS-MULTI-01,
+   CODE-SPLIT-01, REVIEW-P3, DRAFT-02).
+4. `docs/relatorio-agente-1-trabalho-concluido-2026-09-14.md` — handoff do outro agente
+   (MOCK-01 + onboarding persistido por uid); auditado, claims confirmados (relatório §9).
+5. `docs/linkedin-matriz-campos-escopos.md` — o que a API oficial expõe ou não (matriz
+   campo×scope×endpoint; linhas ⚠ ainda por confirmar no portal LinkedIn — tarefa humana).
+6. `docs/wayfinder/map.md` + bilhetes WP-01…WP-09 — **encerrados a 13/09**, contexto histórico.
+7. Código dos pontos quentes: `apps/desktop/src/lib/store.ts` (journal LEAK-01, `bindUser`,
+   `safeParse` do snapshot), `apps/desktop/src/App.tsx` (handler de auth events; ordem
+   `bindUser → setWorkspace(null) → resetOnboarding`), `apps/desktop/src/stores/onboarding.ts`
+   (`ghost.onboarding.v1:<uid>`), `apps/desktop/src/lib/authService.ts`.
+8. `supabase/functions/linkedin-oauth-callback/index.ts` — nota interna: o detector de colunas
+   do `check:deploy` lê o literal dentro de `.update({...})` — nada de comentários com padrão
+   `XX-01:` nem `const` entre `.from()` e o fim do objeto.
+
+---
+
+# 3. DECISÕES E FECHOS DESTES DOIS DIAS (cada um com prova, não intenção)
+
+| ID | Estado | Prova |
+|---|---|---|
+| RELOAD-01 (+b) | fechado | `App.authEvents.test.tsx` (6) + cenários F5 na spec E2E; cadeia em master: `9a2ba39` |
+| CLIENT-01 | fechado | singleton `getClient()`; contador no teste T6 |
+| OUTBOX-01 + **ADR-001 Emenda** | fechado, **conforme ADR emendada** | `outboxJournal.test.ts` (9); ADR §Emenda aceite 14/09 pelo dono |
+| LEAK-01 | fechado | dono ligado à instância + `bindUser`/`purgeOnLogout`; 4 testes red→green |
+| LINK-01 | código aplicado e **em produção** | migração `20260914000000` aplicada 15/09 (colunas `jsonb`/`timestamptz` verificadas via `information_schema`; 3 policies inalteradas; 3 CHECKs intactos; registada em `supabase_migrations.schema_migrations`); function **v12** deployada |
+| FIXTURE-01 / MOCK-01 | fechado (dois autores) | `indisponível`/tokens/null-scores; auditoria Agente 1 no relatório §9 |
+| E2E-02 | fechado | spec atual contra UI real; **4/4 Chromium executado hoje** em `f06a196` |
+| DIAG-01 | fechado | zero `catch {}` silenciosos; `[auth]`/`[appBoot]` distinguem erro vs ausência |
+| **MULTI-01** | **fechado com prova em produção** | ver §4 |
+| **DRAFT-01 (wizard)** | **fechado com prova** | persistência por uid (`b205a05`, Agente 1) + cenário E2E `7159df3`: preencher 2 campos do passo 1 → F5 → texto exato de volta; 4/4 |
+| **DRAFT-02 (Definições/Calendário)** | **ABERTO — zero trabalho começado** | autosave de inputs fora do wizard; bilhete no tracker. Não foi implementado; não declarar fechado |
+
+---
+
+# 4. MULTI-01 — PROVA DE ISOLAMENTO MULTI-TENANT (produção real, 14/09 ~15:30)
+
+Dois utilizadores reais temporários (`TEST_agent_a/b`) criados via **Admin API com
+auto-confirm** (o fluxo público de signup dava 429 de rate-limit de email; nunca se tocou em
+inquilinos reais). Probes com JWTs reais de cada lado:
+
+| Probe (B contra dados de A) | Resultado |
 |---|---|
-| WP-06 | Cloud-first. `local-store` arquivado (mover pra `attic/`). ADR-001 registada. |
-| WP-02 | Sincronizam: `keyword_profiles` (corrigir pull), `billing_request`, `credit_transaction`, `media_item`, `reference_document`, `subscription`, `post_engagement`, `audit_event`. Ficam locais por desenho: `story_suggestion`, `content_gate_result`. `integration_connection` (escrita) fica fora do outbox genérico por desenho de segurança (guarda CSRF/replay própria). Três entidades (`credit_transaction`, `post_engagement`, `reference_document`) precisam de mapeamento novo em `map.ts` antes de sincronizar. |
-| WP-03 | Detectar e avisar truncamento (não paginar), até haver sinal real de workspace passando de 1000 linhas. |
-| WP-04 | Aceitar a quota de BD como guarda real; rate-limit in-memory é só UX, não segurança. Comentário no código deve refletir isso. |
-| WP-05 | `redirect_uri` falha às claras sem `VITE_SUPABASE_URL` (mesmo padrão do erro de `client_id`). Chave canónica de workspace no localStorage é `ghost.workspace` (`appState.ts`); `ghost_current_workspace` migra e sai. |
-| WP-01 | Migração `20260912000000` **aplicada e verificada** (14 operações no CHECK, 27/27 migrações, drift zero). `ai-gateway` e `linkedin-publish` estavam a correr código de 15+ dias atrás, sem nenhum import `jsr:@ghost`. **Redeploy feito nesta sessão** (ver §5) — falta confirmar os testes de aceite finais. |
-| WP-08 | Nenhum pacote `@ghost/*` foi publicado de verdade no JSR (404 no registo público). Decisão: abandonar JSR como canal, usar import relativo direto a `packages/`. `check:deploy` deve ganhar checagem contra `jsr:@ghost`. |
-| WP-09 | Causa raiz do 403 "não és membro do workspace": código deployado antigo criava o cliente Supabase com a `anon key`, `auth.uid()` ficava `NULL`. Corrigido no código atual (cliente com Bearer JWT do usuário). Resolve junto com o redeploy, sem ticket de correção próprio. |
+| `GET workspaces` (lista e filtro por id do ws de A) | `200 []` — invisibilidade |
+| `PATCH workspaces` do ws de A | 0 linhas alteradas; nome de A confirmado intacto por GET |
+| `INSERT story_bank_items` no ws de A | **403 / sqlstate 42501** (RLS) |
+| `INSERT workspace_members` no ws de A (tentativa de escalada) | **403 / 42501** |
+| Controlo positivo: A insere/lê no próprio tenant | 201 / visível |
+| Invisibilidade inversa (A → ws recém-criado por B) | `[]` |
 
-**Ainda aberto:** só o **WP-07** (reconciliar arquitetura, plano v2, issue-tracker e commits com
-o código de hoje) — é o último bilhete, e **não deve ser escrito antes dos testes do §5
-passarem**, pra não repetir o erro de declarar "fechado" antes de provado.
+**Limpeza verificada a zero resíduo:** workspaces de teste apagados (cascade levou members e
+stories), utilizadores eliminados via Admin API; contagens finais iguais ao baseline (workspaces 3,
+stories 3, members 3, **TEST restantes 0**). Nota de arquivo corrigida: o projeto tem **6
+utilizadores reais** (a leitura "1" anterior era artefacto do shape da resposta do Admin API) e
+`workspace_members` **não tem coluna `id`** (PK composta). O claim de `docs/SECURITY.md:112`
+("12 testes RLS verdes") tem agora confirmação end-to-end em runtime.
 
----
-
-# 4. LINHAS QUE PRECISAM ESTAR NO `map.md` (`Decisions so far`)
-
-Confirmar que todas estas entraram, na ordem em que os bilhetes fecharam:
-
-```
-- WP-06 (12/09): cloud-first, local-store arquivado em attic/. Ver ADR-001. Desbloqueia WP-02.
-- WP-02 (12/09): sync para keyword_profiles/billing_request/credit_transaction/media_item/
-  reference_document/subscription/post_engagement/audit_event; local-por-desenho só
-  story_suggestion e content_gate_result; integration_connection escreve fora do outbox por
-  desenho de segurança. Desbloqueia WP-03.
-- WP-04 (12/09): aceita quota de BD como guarda real, rate-limit in-memory vira só UX. Sem ADR.
-- WP-05 (12/09): redirect_uri falha às claras sem VITE_SUPABASE_URL; ghost.workspace vira a
-  chave canónica, ghost_current_workspace migra e sai. Sem ADR.
-- WP-03 (12/09): detectar e avisar, não paginar por agora — checa se o SELECT bateu em 1000
-  linhas, avisa nomeando a coleção. Paginação real só se algum workspace real bater o limite.
-- WP-01 (12/09): migração 20260912000000 aplicada e verificada. ai-gateway/linkedin-publish
-  redeployados (ver §5 do HANDOFF). Desbloqueia WP-08.
-- WP-09 (12/09): 403 confirmado como cliente anon key sem JWT — resolvido pelo redeploy do
-  WP-01, sem ticket de correção próprio.
-- WP-08 (12/09): nenhum pacote @ghost/* foi publicado de verdade no JSR. Decisão: import
-  relativo em vez de JSR. check:deploy ganha checagem contra jsr:@ghost.
-```
-
-Se alguma faltar, é porque a sessão terminou antes de colar — colar agora, na ordem certa.
+**O que continua por provar:** multi-tab no mesmo browser com contas diferentes (localStorage
+partilhado — `ghost.workspace` é chave fixa por desenho WP-05; mitigado ao nível da app com
+purge no logout, não ao nível do storage).
 
 ---
 
-# 5. ESTADO REAL DO DEPLOY (confirmar isto primeiro, antes de qualquer outra coisa)
+# 5. ESTADO REAL DO DEPLOY (confirmado por comando, 15/09 ~11:30 UTC)
 
-## 5.1 O que já foi feito e verificado
+## 5.1 Incidente de concorrência entre dois agentes no mesmo checkout (lição operacional)
 
-- Migração `20260912000000` aplicada no projeto remoto, CHECK com as 14 operações confirmado
-  via `pg_get_constraintdef`.
-- Migração `20260913120000_credit_transactions_sync_policy.sql` **aplicada no projeto remoto**
-  em 13/09 via `supabase db push`. 28/28 migrações locais batem com o remoto, drift zero.
-  Verificado via SQL direto:
-  - Coluna `client_operation_id UUID UNIQUE` presente em `public.credit_transactions`.
-  - Policies `credit_transactions_insert` e `credit_transactions_update` presentes e ativas.
-- `ai-gateway`: redeployada, **versão 5**, `updated_at: 2026-09-12T13:11:00.894Z`. Ponto de
-  entrada Deno é `packages/ai-gateway/src/index.deno.ts`. Fix do 403, fix do F1 e rate limiter ativos.
-- `linkedin-publish`: redeployada, **versão 3**, `updated_at: 2026-09-12T13:07:36.981Z`. Ponto
-  de entrada Deno é `packages/linkedin/src/index.deno.ts`.
-- **Rotação de `AI_PROVIDER_API_KEY` (Groq)**: executada em 13/09. Secret no Supabase atualizado,
-  `vault.secrets` atualizado. Geração real de headline testada contra Groq (`openai/gpt-oss-120b`)
-  com sucesso (HTTP 200). `git grep gsk_` limpo em todo o repositório.
-- **WP-02 implementado e commitado (`5deff95`)**: 8 entidades sincronizadas, idempotência ponta
-  a ponta em `credit_transaction` com `clientOperationId` gerado em `deductCredits()`. Sincronizado com `origin/master`.
-- `notify`: redeployada, **versão 5**, `updated_at: 2026-09-13T13:18:55.324Z`. Implementada arquitetura de envio resiliente:
-  Brevo v3 API primária via `fetch` direto + Resend como fallback automático.
-  Módulo `supabase/functions/notify/mailer.ts` coberto por testes unitários (`apps/desktop/src/lib/notifyMailer.test.ts`)
-  com validação dos cenários de falha do Brevo, falha de ambos, e exceções de rede.
-- **F2 100% provado em produção (Brevo primário + Resend fallback, 13/09)**: Secrets aplicados via `supabase secrets set --env-file .env.secrets`.
-  Chamada real autenticada executada contra `https://grpxjyubijnueirmoinp.supabase.co/functions/v1/notify`.
-  A cadeia de alta disponibilidade foi provada em runtime nos dois cenários:
-  1. **Brevo Primário (provado)**: Após desbloqueio de IPs na Brevo, chamada respondeu HTTP 200 `{ "sent": true, "channel": "email", "provider": "brevo" }`.
-  2. **Resend Fallback (provado)**: Quando o primário foi barrado, o fallback automático para Resend foi acionado instantaneamente e entregou o email (HTTP 200 `{ "sent": true, "channel": "email", "provider": "resend" }`).
-- **WP-01 100% fechado**: F1 e F2 provados com evidência real de execução em produção.
-- **Qualidade do monorepo**: 493/493 testes passando em 9 pacotes; `pnpm run typecheck` com zero erros.
+Entre 14:51 e 15:38 de 14/09, dois agentes trabalharam **simultaneamente no mesmo diretório de
+trabalho**. Consequências reais observadas: (a) um `git commit` dum agente **consumiu o índice
+staged do outro** (um commit saiu com mensagem de um e conteúdo do outro); (b) o Agente 1
+reescreveu e **pushou** `master` a meio da reescrita de história que o Agente 2 estava a fazer,
+aposentando hashes citados em documentação; (c) hooks de pre-commit falhavam intermitemente por
+validarem working trees sujos alheios. Os dois agentes coordenaram-se sem destruir código, mas
+foi sorte operacional, não processo.
 
-## 5.2 Resíduo e Diagnóstico Atualizado (13/09)
+> **REGRA NOVA: um agente = um worktree (`git worktree add`) ou um checkout isolado. Nunca dois
+> agentes a partilhar índice/HEAD no mesmo diretório. Antes de qualquer push: `git fetch` +
+> comparar `origin/master` com a última observação. Hashes citados em docs só valem enquanto são
+> ancestrais de `master` (`git merge-base --is-ancestor`).**
 
-1. **Chave Antiga da Groq**:
-   - Chave nova ativa e testada. Revogação da chave antiga na consola da Groq (`console.groq.com/keys`)
-     pendente de clique humano pelo operador.
-2. **`linkedin-oauth-callback`**:
-   - Permanece versão 7 de 11/09. Teste de sanidade do fluxo OAuth pode ser realizado oportunamente.
+## 5.2 Migrações e schema
+
+- **29/29 migrações do repo aplicadas no remoto, drift zero** (`supabase migration list --linked`,
+  15/09). `20260914000000` aplicada hoje via `supabase db push --linked` (exit 0).
+- Verificação direta pós-push: `profile_snapshot jsonb` e `snapshot_synced_at timestamptz`, ambos
+  nullable, presentes em `public.integration_connections`; **3 policies** (insert/select/update,
+  nenhuma nova — herança confirmada); **3 CHECKs** intactos (provider/status/token_ref).
+- Nota de ferramenta: sondar PostgREST com **HEAD devolve 404 mesmo com tabela viva** — usar GET.
+
+## 5.3 Edge Functions (versões reais lidas de `supabase functions list`, 15/09)
+
+| Function | Versão | Atualizada (UTC) |
+|---|---|---|
+| `linkedin-oauth-callback` | **12** | 2026-09-15 10:36:52 (redeploy LINK-01) |
+| `ai-gateway` | 9 | 2026-09-12 13:11:00 (HANDOFF antigo dizia v5 — desatualizado) |
+| `linkedin-publish` | 7 | 2026-09-12 13:07:36 |
+| `notify` | 6 | 2026-09-13 13:18:55 |
+
+## 5.4 Git e suítes
+
+- `origin/master = f06a196`; cadeia da sessão de diagnóstico: `6e7a641`→`9a2ba39`→`8d02720`→
+  `b205a05`→`d6ec7d4`→`bec2112`→`554529e`→`7159df3`→`f06a196` (squash; cada commit da cadeia
+  foi validado isoladamente com `pnpm -r test` verde antes do push).
+- **Pós-push, execução real:** `pnpm -r test` **452/452** (domain 143, desktop 187, ai-gateway 55,
+  linkedin 22, content-engine 21, analytics 10, sync 10, concierge 4) · `playwright test` **4/4**.
+- Validação por commit da cadeia: `6e7a641` e `9a2ba39` (meus, da reconstrução da squash) foram
+  corridos isoladamente com `pnpm -r test` verde. Os commits do Agente 1 (`8d02720`, `b205a05`,
+  `d6ec7d4`, `bec2112`) **não** foram re-validados commit-a-commit — a cadeia completa está verde
+  no HEAD atual, mas não posso jurar por cada passo intermédio.
+- Flaky por vigiar em CI: uma única corrida de `pnpm -r test` deu 4 falhas em desktop
+  (cold-start); não reproduzida em 3 repetições — **não** declarado resolvido, declarado observado.
 
 ---
 
-# 6. PRÓXIMOS PASSOS PRIORITÁRIOS
+# 6. PRÓXIMOS PASSOS (por ordem de dependência)
 
-1. **Wayfinder Concluído (13/09)**: Todos os bilhetes (WP-01 a WP-09) foram fechados com prova de runtime real e documentação reconciliada (WP-07). O mapa `docs/wayfinder/map.md` está formalmente encerrado (`status: closed`).
-2. **Revogação Groq (humana)**: Operador revoga chave antiga da Groq em `console.groq.com/keys` quando desejar.
-3. **Prontidão de Construção**: Com a persistência cloud-first formalizada ([ADR-0001](docs/adr/0001-persistencia-cloud-first.md)), outbox completo para 8 entidades e provedores de IA e Email (Brevo + Resend) provados em produção, o terreno está 100% pronto e alinhado para a execução das Fases 4–7 do roadmap do produto.
+1. **Humano, agora possível — teste de sanidade OAuth LinkedIn** (não se testa por script; o
+   redeploy v12 está feito): na UI de Definições, ligar LinkedIn com uma conta de teste, concluir
+   o consentimento, e confirmar que a secção "Conexão LinkedIn" mostra sub/nome/foto/email com
+   **proveniência e data de apanha**. Reportar o que aparecer — é a verificação final do LINK-01
+   (código em produção, comportamento nunca observado end-to-end até hoje).
+2. **DRAFT-02** (autosave em Definições e Calendário) — **aberto, sem trabalho começado**;
+   precisa de nova autorização explícita para implementar.
+3. **Humano no portal LinkedIn:** confirmar as linhas ⚠ da matriz
+   `docs/linkedin-matriz-campos-escopos.md` (campos/scope efetivos na app real).
+4. **Humano:** revogação da chave antiga da Groq em `console.groq.com/keys` (fora do alcance do
+   agente mesmo com MCP — regra antiga mantida).
+5. Fila de produto no tracker: PROFILE-01 (tabela de perfil + hidratação do snapshot),
+   CONC-01 (concierge→ai-gateway), WS-MULTI-01 (`.limit(1)` sem `order()`), CODE-SPLIT-01,
+   REVIEW-P3 (dedup de storage helpers, inline-hex antigos), multi-tab isolado (depende de teste).
+6. CI: observar o flaky de cold-start §5.4 antes de confiar em "vermelho = regressão".
 
 ---
 
 # 7. PROTOCOLO PARA NOVA SESSÃO
 
-1. Ler este HANDOFF.md.
-2. Ler `docs/wayfinder/map.md` e confirmar que as linhas do §4 estão todas lá.
-3. Ler os 9 bilhetes fechados, na ordem do §3.
-4. Rever o resíduo do §5.2 antes de qualquer trabalho novo — não assumir que passaram só
-   porque o deploy teve sucesso.
-5. Se os testes passarem: atualizar o WP-01, escrever o WP-07, só depois abrir qualquer plano
-   de correção de código novo.
-6. Se algum teste falhar: não empurrar pra frente — o achado vira ticket próprio (mesmo padrão
-   do WP-09 nesta sessão), documentado com causa raiz antes de qualquer tentativa de correção.
-7. Toda ação com efeito de produção (deploy, `db push`, `secrets set`, rotação de credenciais,
-   publicação real no LinkedIn) continua exigindo autorização explícita do operador — nenhum
-   agente decide isso sozinho, mesmo tendo acesso técnico via MCP.
-8. Nenhuma citação `file:line` deve ser tratada como válida sem confirmar contra o `HEAD` atual
-   do repositório — é a lição mais cara desta auditoria inteira.
+1. Ler este HANDOFF e o relatório de diagnóstico §§8–9.
+2. **Confirmar este §5 contra o remoto antes de confiar nele** (a Regra 8 aplica-se ao próprio
+   HANDOFF): `supabase migration list --linked`, `supabase functions list`, `git log origin/master`.
+3. Se houver outro agente em ação neste repo: **parar e combinar worktrees** (§5.1) — um agente
+   por diretório de trabalho, sempre.
+4. Testes primeiro: `pnpm -r test` + `playwright test`; qualquer falha vira ticket próprio com
+   causa raiz antes de correção.
+5. Toda a ação com efeito de produção (deploy, `db push`, `secrets set`, OAuth real,
+   **push de história**) exige autorização explícita do operador — mesmo com credencial técnica
+   disponível. Reescrever história **pushada** é linha vermelha que nem a autorização genérica
+   cobre.
+6. Estados em docs só se mudam com evidência do comando, colada na própria linha.
 
 ---
 
-# 8. REGRAS DE OURO DESTA SESSÃO
+# 8. REGRAS DE OURO (herdadas + novas)
 
-1. Prova de runtime antes de "fechado" — sempre.
-2. Decisão de produto (cloud-first, o que sincroniza, o que fica local) não se infere, se
-   pergunta — quando a ambiguidade for real, parar e perguntar, não assumir.
-3. Ações com efeito externo são sempre humanas, mesmo com MCP disponível.
-4. Mensagem de commit descreve o que o commit contém de verdade — não o que se pretendia fazer.
-5. Um bilhete fecha com o que se encontrou, mesmo quando é pior do que a hipótese de trabalho —
-   o WP-01 é o exemplo: a resposta certa não foi "confirmado", foi "está pior do que
-   pensávamos, e aqui está exatamente o que falta".
+1. Prova de runtime antes de "fechado" — sempre. (MULTI-01: só fechou com os 403/`[]` da produção.)
+2. Decisão de produto não se infere, pergunta-se. (ADR-001: a emenda foi pedida, não assumida.)
+3. Ações com efeito externo são humanas. (Groq continua pendente de clique humano.)
+4. Mensagem de commit descreve o que o commit contém — não o que se pretendia. (A squash
+   `9a2ba39` declara abertamente os 4 IDs que contém e porquê.)
+5. Um bilhete fecha com o que se encontrou, mesmo pior que a hipótese. (LEAK-01 foi criado por
+   esta casa e fechado por esta casa, documentado como tal.)
+6. **Nova 15/09: um agente = um worktree.** Índice git partilhado é terreno de corrida; a
+   colisão de 14/09 consumiu um commit e aposentou hashes em tempo real.
+7. **Nova 15/09: hashes envelhecem.** Depois de qualquer reescrita de história, re-validar com
+   `merge-base --is-ancestor` toda e qualquer citação de commit em docs.
