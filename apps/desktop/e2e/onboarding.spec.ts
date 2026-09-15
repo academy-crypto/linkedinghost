@@ -13,6 +13,8 @@ import { test, expect } from "@playwright/test";
 
 async function loginAndCompleteOnboarding(page: import("@playwright/test").Page) {
   await page.goto("/");
+  // A landing pública é o primeiro ecrã sem sessão: o CTA abre o login.
+  await page.getByTestId("landing-start").first().click();
   await expect(page.getByRole("heading", { name: "Ghost Profile" })).toBeVisible();
   await page.getByTestId("login-email").fill("teste@exemplo.com");
   await page.getByTestId("login-password").fill("123456");
@@ -51,6 +53,21 @@ async function loginAndCompleteOnboarding(page: import("@playwright/test").Page)
   await expect(page.getByRole("status").filter({ hasText: /APPROVED/ }).first()).toBeVisible();
   await page.getByRole("button", { name: /Aceder ao Dashboard Editorial/i }).click();
 }
+
+test("LANDING-01: landing é o primeiro ecrã; 'Começar agora' abre o login e 'Voltar' regressa", async ({ page }) => {
+  await page.goto("/");
+  await expect(
+    page.getByRole("heading", { name: /Escreva no LinkedIn como o profissional que já é/ }),
+  ).toBeVisible();
+  // Sem sessão não pode haver ecrã de login nem dados da app:
+  await expect(page.getByTestId("login-email")).toBeHidden();
+  await page.getByRole("button", { name: "Começar agora" }).click();
+  await expect(page.getByTestId("login-email")).toBeVisible();
+  await page.getByTestId("login-back").click();
+  await expect(
+    page.getByRole("heading", { name: /Escreva no LinkedIn como o profissional que já é/ }),
+  ).toBeVisible();
+});
 
 test("fluxo completo: login, onboarding, gate aprovado, navegação", async ({ page }) => {
   await loginAndCompleteOnboarding(page);
@@ -97,6 +114,7 @@ test("DRAFT-01: valores em digitação sobrevivem ao F5 a meio do wizard", async
   // (b205a05) — este cenário prova o comportamento do ponto de vista do
   // utilizador, sem tocar em internals.
   await page.goto("/");
+  await page.getByTestId("landing-start").first().click();
   await page.getByTestId("login-email").fill("teste@exemplo.com");
   await page.getByTestId("login-password").fill("123456");
   await page.getByRole("button", { name: "Entrar", exact: true }).click();

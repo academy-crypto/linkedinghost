@@ -13,99 +13,44 @@
  */
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { act, render, cleanup, waitFor } from "@testing-library/react";
+import { createFakeSupabaseState, fakeSupabaseModule, type FakeSession } from "./testing/fakeSupabase";
 
 const WS_ID = "11111111-1111-4111-8111-111111111111";
 const USER_ID = "aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa";
 
-/** Estado partilhado do fake do supabase-js (sobrevive a vi.resetModules). */
-interface FakeState {
-  listeners: Array<(event: string, session: unknown) => void>;
-  session: {
-    access_token: string;
-    user: {
-      id: string;
-      email: string;
-      user_metadata: Record<string, unknown>;
-      app_metadata: Record<string, unknown>;
-    };
-  } | null;
+// Fake partilhado com App.preAuth.test.tsx (testing/fakeSupabase): cliente
+// 100 % local, sobrevive a vi.resetModules porque o `state` vive no módulo do
+// teste. Nenhum pedido de rede sai daqui: VITE_SUPABASE_URL aponta para
+// `example.invalid` (resolução DNS falha, todos os caminhos de erro são
+// apanhados pelo código de boot). O projeto real NUNCA é contactado.
+const state = createFakeSupabaseState();
+
+function emitAuth(event: string, session: FakeSession | null) {
+  state.emit(event, session);
 }
 
-const fake: FakeState = {
-  listeners: [],
-  session: {
-    access_token: "jwt-initial",
-    user: {
-      id: USER_ID,
-      email: "tester@example.test",
-      user_metadata: { full_name: "Tester Example" },
-      app_metadata: { provider: "email" },
-    },
-  },
-};
-
-function emitAuth(event: string, session: FakeState["session"]) {
-  for (const l of [...fake.listeners]) l(event, session);
-}
-
-// builder query compatível com o que o boot usa:
-// .select(cols).eq(a,b)[.eq(c,d)].limit(1) / .maybeSingle()
-function makeTableResponse(table: string) {
-  if (table === "workspace_members") return [{ workspace_id: WS_ID }];
-  if (table === "workspaces") {
-    return [
-      {
-        id: WS_ID,
-        name: "Workspace de Teste",
-        persona: "P2",
-        created_at: "2026-09-01T00:00:00.000Z",
-        updated_at: "2026-09-01T00:00:00.000Z",
-        ai_quota_monthly_tokens: 100000,
-        ai_quota_used_tokens: 123,
-      },
-    ];
-  }
-  return []; // todas as outras tabelas de hidratação → vazias
-}
-
-function makeQueryBuilder(table: string) {
-  const resolve = () => Promise.resolve({ data: makeTableResponse(table), error: null });
-  const qb: Record<string, unknown> = {};
-  qb.select = () => qb;
-  qb.eq = () => qb;
-  qb.limit = resolve;
-  qb.maybeSingle = () => Promise.resolve({ data: null, error: null });
-  qb.insert = () => qb;
-  qb.update = () => qb;
-  qb.delete = () => qb;
-  return qb;
-}
-
-vi.mock("@supabase/supabase-js", () => ({
-  createClient: () => {
-    (globalThis as unknown as { __createClientCalls: number }).__createClientCalls =
-      ((globalThis as unknown as { __createClientCalls?: number }).__createClientCalls ?? 0) + 1;
-    return {
-      auth: {
-        getSession: async () => ({ data: { session: fake.session } }),
-        onAuthStateChange: (cb: (event: string, session: unknown) => void) => {
-          fake.listeners.push(cb);
-          return {
-            data: { subscription: { unsubscribe: () => { fake.listeners = []; } } },
-          };
+/** Linhas que o fake devolve nos selects do arranque (membro + workspace). */
+function seedCloudWorkspace() {
+  state.rowsFor = (table: string) => {
+    if (table === "workspace_members") return [{ workspace_id: WS_ID }];
+    if (table === "workspaces") {
+      return [
+        {
+          id: WS_ID,
+          name: "Workspace de Teste",
+          persona: "P2",
+          created_at: "2026-09-01T00:00:00.000Z",
+          updated_at: "2026-09-01T00:00:00.000Z",
+          ai_quota_monthly_tokens: 100000,
+          ai_quota_used_tokens: 123,
         },
-        signOut: async () => {
-          fake.session = null;
-          emitAuth("SIGNED_OUT", null);
-        },
-        signInWithPassword: async () => ({ data: { session: fake.session, user: fake.session?.user ?? null }, error: null }),
-        signUp: async () => ({ data: { session: fake.session, user: fake.session?.user ?? null }, error: null }),
-      },
-      from: (table: string) => makeQueryBuilder(table),
-      rpc: async () => ({ data: null, error: null }),
-    };
-  },
-}));
+      ];
+    }
+    return []; // todas as outras tabelas de hidratação → vazias
+  };
+}
+
+vi.mock("@supabase/supabase-js", () => fakeSupabaseModule(state));
 
 function seedPersistedSession() {
   localStorage.setItem(
@@ -146,8 +91,8 @@ async function bootFreshApp() {
 beforeEach(() => {
   cleanup();
   localStorage.clear();
-  fake.listeners = [];
-  fake.session = {
+  state.listeners = [];
+  state.session = {
     access_token: "jwt-initial",
     user: {
       id: USER_ID,
@@ -159,6 +104,7 @@ beforeEach(() => {
   vi.stubEnv("VITE_SUPABASE_URL", "https://example.invalid");
   vi.stubEnv("VITE_SUPABASE_ANON_KEY", "fake-anon-key");
   vi.stubEnv("VITE_DEMO_MODE", "false");
+  seedCloudWorkspace();
   seedPersistedSession();
 });
 
@@ -174,8 +120,8 @@ describe("Sintoma reportado: a app salta sozinha para o dashboard durante ediç�
 
     // O supabase-js renova o token (acontece a cada ~h, em fundo, sem o
     // utilizador ter feito nada) e emite TOKEN_REFRESHED:
-    const refreshed = fake.session
-      ? { ...fake.session, access_token: "jwt-refreshed" }
+    const refreshed = state.session
+      ? { ...state.session, access_token: "jwt-refreshed" }
       : null;
     // Flush da cadeia assíncrona do handler (o fetch mock resolve em micros-
     // tasks; 300 ms é ordens de magnitude mais que o necessário). Sem este
@@ -198,7 +144,7 @@ describe("Sintoma reportado: a app salta sozinha para o dashboard durante ediç�
 
     act(() => useAppStore.getState().setPage("stories"));
 
-    const reSigned = fake.session ? { ...fake.session, access_token: "jwt-2" } : null;
+    const reSigned = state.session ? { ...state.session, access_token: "jwt-2" } : null;
     await act(async () => {
       emitAuth("SIGNED_IN", reSigned);
       await new Promise((r) => setTimeout(r, 300));
@@ -241,7 +187,7 @@ describe("Sintoma reportado: a app salta sozinha para o dashboard durante ediç�
     await waitFor(() => expect(useAppStore.getState().user).not.toBeNull());
 
     act(() => {
-      fake.session = null;
+      state.session = null;
       emitAuth("SIGNED_OUT", null);
     });
     await waitFor(() => expect(useAppStore.getState().user).toBeNull());
@@ -250,8 +196,8 @@ describe("Sintoma reportado: a app salta sozinha para o dashboard durante ediç�
 
   it("H4/CLIENT-01: signIn/signUp reutilizam o cliente singleton — nunca um createClient extra", async () => {
     await bootFreshApp();
-    await vi.waitFor(() => expect(fake.listeners.length).toBeGreaterThan(0), { timeout: 1000 });
-    const callsAtBoot = (globalThis as unknown as { __createClientCalls: number }).__createClientCalls ?? 0;
+    await vi.waitFor(() => expect(state.listeners.length).toBeGreaterThan(0), { timeout: 1000 });
+    const callsAtBoot = state.createClientCalls;
     expect(callsAtBoot).toBeGreaterThan(0);
 
     const { signIn, signUp } = await import("./lib/authService");
@@ -259,7 +205,7 @@ describe("Sintoma reportado: a app salta sozinha para o dashboard durante ediç�
     await signUp("tester@example.test", "palavra-passe");
     await signIn("tester@example.test", "palavra-passe");
 
-    const callsAfter = (globalThis as unknown as { __createClientCalls: number }).__createClientCalls ?? 0;
+    const callsAfter = state.createClientCalls;
     // Clientes extra emitem eventos de auth paralelos (BroadcastChannel) que
     // o AppShell lia como "login" — foi um dos gatilhos do salto p/ dashboard.
     expect(callsAfter).toBe(callsAtBoot);

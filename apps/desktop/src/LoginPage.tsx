@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowRight, CheckCircle2 } from "lucide-react";
+import { ArrowLeft, ArrowRight, CheckCircle2 } from "lucide-react";
 import { useAppStore, type SessionUser } from "./lib/appState";
 import { useOnboardingStore } from "./stores/onboarding";
 import { signIn, signUp, signInWithLinkedIn, hasSupabaseConfig, fetchWorkspaceFromCloud, hydrateFromCloud } from "./lib/authService";
@@ -9,8 +9,10 @@ import Icon from "./components/Icon";
  * Ecrã de autenticação (RF-01): nada é mostrado antes de iniciar sessão.
  * Com cloud configurada usa Supabase Auth (entrar / criar conta); em demo
  * (sem cloud), aceita qualquer email+password não vazios.
+ * `onBackToLanding` devolve o visitante à landing pública (chegou pelo CTA
+ * "Começar agora" e pode querer voltar sem perder o contexto).
  */
-export default function LoginPage() {
+export default function LoginPage({ onBackToLanding }: { onBackToLanding?: () => void }) {
   const [mode, setMode] = useState<"signin" | "signup">("signin");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -115,6 +117,17 @@ export default function LoginPage() {
   return (
     <div className="flex min-h-screen items-center justify-center bg-surface px-4">
       <main className="w-full max-w-md">
+        {onBackToLanding && (
+          <button
+            type="button"
+            onClick={onBackToLanding}
+            data-testid="login-back"
+            className="mb-6 inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-widest text-on-surface-variant transition-colors hover:text-primary"
+          >
+            <Icon icon={ArrowLeft} size={14} />
+            Voltar ao site
+          </button>
+        )}
         {/* Logo + título */}
         <div className="mb-10 flex flex-col items-center text-center">
           <img

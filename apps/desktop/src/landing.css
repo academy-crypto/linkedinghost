@@ -1,0 +1,239 @@
+/* ============================================================
+   Landing pública do Ghost Profile (ecrã pré-login).
+   Portada de `ghost-profile-01-editorial.html` para a app React.
+   Tudo vive sob `.landing` para não colidir com o tema dark da
+   aplicação (Tailwind/preflight). Tipografia e espaçamentos são
+   fluidos (clamp) para adaptar do telemóvel ao ecrã inteiro.
+   As fontes (Schibsted Grotesk, Source Serif 4, JetBrains Mono) são
+   self-hosted via @fontsource, importadas em LandingPage.tsx — o CSP
+   do Tauri (`font-src 'self' data:`) bloquearia o Google Fonts remoto.
+   ============================================================ */
+html:has(.landing) { scroll-behavior: smooth; color-scheme: light; }
+
+/* --- base ---------------------------------------------------------------- */
+.landing {
+  /* paleta editorial */
+  --canvas: #faf9f5; --card: #efe9de; --soft: #f5f0e8; --fio: #e2dad0; --fio-forte: #cfc5b8;
+  --tinta: #141413; --corpo: #3d3d3a; --fraco: #6c6a64; --acento: #cc785c; --acento-2: #a9583e;
+  --escuro: #181715; --escuro-2: #252320; --claro: #faf9f5; --claro-2: #a09d96;
+  background: var(--canvas);
+  color: var(--corpo);
+  font-family: 'Schibsted Grotesk', system-ui, sans-serif;
+  font-size: clamp(16px, 0.4vw + 15px, 17px);
+  line-height: 1.65;
+  -webkit-font-smoothing: antialiased;
+  min-height: 100svh;
+  position: relative;
+  /* contém o mix-blend-mode do grão e eventuais z-index internos */
+  isolation: isolate;
+  /* `clip` (não `hidden`) para conter a arte do hero sem criar
+     scroll-container — mantém o header sticky a colar no viewport. */
+  overflow-x: clip;
+}
+.landing, .landing *, .landing *::before, .landing *::after { box-sizing: border-box; }
+.landing p { margin: 0; }
+.landing a { color: inherit; }
+.landing h1, .landing h2, .landing h3 { margin: 0; }
+.landing .wrap { max-width: 1140px; margin: 0 auto; padding: 0 clamp(18px, 4vw, 26px); position: relative; }
+.landing .sec { padding: clamp(56px, 9vw, 112px) 0; position: relative; }
+.landing .sec-hero { padding-top: clamp(28px, 4vw, 70px); padding-bottom: clamp(44px, 9vw, 104px); }
+.landing .lede { margin-top: 18px; }
+.landing .nota { margin-top: 18px; font-size: 15px; }
+.landing section[id] { scroll-margin-top: 84px; }
+.landing .grao { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; mix-blend-mode: multiply; }
+.landing main, .landing header, .landing footer { position: relative; z-index: 2; }
+
+/* --- nav ------------------------------------------------------------------ */
+.landing header { position: sticky; top: 0; z-index: 40; }
+.landing .nav { height: 64px; display: flex; align-items: center; justify-content: space-between; }
+.landing .marca { display: flex; align-items: center; gap: 10px; text-decoration: none; font-size: 19px; }
+.landing .marca i { width: 27px; height: 27px; display: grid; place-items: center; font-size: 12px; font-style: normal; }
+.landing .nav nav { display: none; align-items: center; gap: clamp(16px, 2vw, 26px); font-size: 15px; }
+.landing .nav nav a { text-decoration: none; position: relative; padding-bottom: 3px; }
+.landing .nav nav a:not(.btn)::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; transform: scaleX(0); transform-origin: left; transition: transform .22s ease; }
+.landing .nav nav a:not(.btn):hover::after { transform: scaleX(1); }
+.landing .hamb { width: 40px; height: 38px; display: grid; place-items: center; cursor: pointer; background: none; }
+.landing #menu { display: none; }
+.landing #menu.aberto { display: block; }
+.landing #menu a { display: block; padding: 12px 0; text-decoration: none; }
+.landing #menu .menu-cta { padding: 16px 0; }
+
+/* --- botões ---------------------------------------------------------------- */
+.landing .btn { display: inline-flex; align-items: center; justify-content: center; min-height: 46px; padding: 10px 22px; text-decoration: none; font-family: inherit; font-size: 15px; font-weight: 500; cursor: pointer; text-align: center; transition: background-color .2s ease, color .2s ease, border-color .2s ease, transform .2s ease; }
+.landing .btn:hover { transform: translateY(-1px); }
+.landing .btn:active { transform: translateY(0); }
+.landing .btn-sm { min-height: 38px; padding: 6px 16px; font-size: 14px; }
+.landing .acoes { display: flex; flex-wrap: wrap; gap: clamp(10px, 1.6vw, 14px); margin-top: 30px; }
+@media (max-width: 480px) {
+  .landing .acoes .btn { flex: 1 1 100%; }
+}
+
+/* --- hero ------------------------------------------------------------------- */
+.landing .hero { display: grid; gap: clamp(36px, 5vw, 56px); }
+.landing .hero-art { position: relative; }
+.landing .arte-hero { position: absolute; width: 118%; height: auto; top: -9%; left: -9%; z-index: 0; pointer-events: none; stroke-width: 1; opacity: .85; }
+@media (max-width: 899px) { .landing .arte-hero { opacity: .45; } }
+.landing .painel { position: relative; z-index: 1; }
+.landing .painel-topo { display: flex; justify-content: space-between; gap: 12px; padding: 13px 20px; }
+.landing .painel-corpo { padding: 20px; }
+.landing .rot { font-size: 12px; letter-spacing: 1.5px; margin-top: 20px; }
+.landing .painel-corpo .rot:first-child { margin-top: 0; }
+.landing .forte { margin-top: 8px; }
+.landing .barra { height: 9px; margin: 9px 0; transform-origin: left; animation: gp-crescer .7s ease both; }
+.landing .b2 { width: 88%; animation-delay: .08s; }
+.landing .b3 { width: 62%; animation-delay: .16s; }
+@keyframes gp-crescer { from { transform: scaleX(.2); opacity: 0; } to { transform: scaleX(1); opacity: 1; } }
+.landing .gate { padding: 18px 20px; font-size: 13px; }
+.landing .gl { display: flex; justify-content: space-between; gap: 16px; padding: 4px 0; opacity: 0; transform: translateY(4px); }
+.landing .gate.visivel .gl { animation: gp-entra .45s ease forwards; animation-delay: calc(var(--i) * .13s); }
+@keyframes gp-entra { to { opacity: 1; transform: none; } }
+.landing .selo { display: inline-block; margin-top: 14px; font-size: 12px; letter-spacing: 1.4px; padding: 5px 10px; }
+
+/* --- listas ------------------------------------------------------------------ */
+.landing .lista { list-style: none; margin: 34px 0 0; padding: 0; }
+.landing .lista li { padding: 24px 0; display: grid; grid-template-columns: auto 1fr; gap: 20px; }
+.landing .chave { font-size: 13px; padding-top: 5px; min-width: 28px; }
+.landing .lista h3 + p { margin-top: 8px; max-width: 62ch; }
+
+/* --- cards --------------------------------------------------------------------- */
+.landing .cards { display: grid; gap: 18px; margin-top: 34px; }
+.landing .card { padding: 26px; transition: transform .25s ease, border-color .25s ease, background-color .25s ease; }
+.landing .card:hover { transform: translateY(-3px); }
+.landing .card h3 { margin-top: 14px; }
+.landing .card p { margin-top: 9px; }
+.landing .card-larga { display: grid; gap: 18px; }
+.landing .card-larga h3 { margin-top: 0; }
+.landing .ico { width: 26px; height: 26px; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; display: block; }
+
+/* --- técnico ---------------------------------------------------------------------- */
+.landing .consola { padding: 22px; font-size: clamp(11.5px, 2.6vw, 13px); line-height: 1.8; white-space: pre; overflow-x: auto; }
+.landing .metricas { display: grid; grid-template-columns: repeat(2, 1fr); gap: 26px; margin: 36px 0 0; padding: 26px 0; }
+.landing .metricas dt { font-size: 14px; }
+.landing .metricas dd { margin: 6px 0 0; font-size: clamp(28px, 3vw + 14px, 34px); }
+.landing .arte-wrap { margin-top: 30px; }
+.landing .arte-bloco, .landing .arte-rede { width: 100%; height: auto; stroke-width: 1; }
+.landing .arte-selo { width: 120px; height: 120px; max-width: 100%; stroke-width: 1.5; }
+
+/* --- faq ---------------------------------------------------------------------------- */
+.landing .faq button { width: 100%; display: flex; gap: 20px; justify-content: space-between; align-items: flex-start; background: none; padding: 22px 0; text-align: left; cursor: pointer; font: inherit; color: inherit; }
+.landing .painel-faq { display: none; padding-bottom: 24px; }
+.landing .painel-faq.aberto { display: block; }
+.landing .painel-faq p { max-width: 62ch; }
+
+/* --- rodapé ---------------------------------------------------------------------------- */
+.landing footer { padding: clamp(44px, 7vw, 64px) 0 32px; }
+.landing .rodape { display: grid; gap: 34px; }
+.landing footer ul { list-style: none; margin: 14px 0 0; padding: 0; }
+.landing footer li { padding: 4px 0; font-size: 15px; }
+.landing footer a { text-decoration: none; transition: color .2s ease; }
+.landing .mini { margin-top: 14px; font-size: 15px; max-width: 34ch; }
+.landing .fim { margin-top: 46px; padding-top: 20px; display: flex; flex-wrap: wrap; gap: 14px; justify-content: space-between; font-size: 14px; }
+
+/* --- revelação ---------------------------------------------------------------------------- */
+.landing .reveal { opacity: 0; transform: translateY(12px); transition: opacity .6s cubic-bezier(.2,.7,.3,1) var(--d, 0s), transform .6s cubic-bezier(.2,.7,.3,1) var(--d, 0s); }
+.landing .reveal.visivel { opacity: 1; transform: none; }
+
+/* --- tipografia e cor ------------------------------------------------------------------------ */
+.landing h1, .landing h2, .landing h3 { font-family: 'Source Serif 4', Copernicus, 'Tiempos Headline', serif; font-weight: 400; color: var(--tinta); letter-spacing: -.6px; }
+.landing h1 { font-size: clamp(34px, 3vw + 22px, 62px); line-height: 1.08; letter-spacing: clamp(-1.5px, -.06vw - .3px, -.6px); }
+.landing h2 { font-size: clamp(26px, 2vw + 18px, 44px); line-height: 1.14; letter-spacing: clamp(-1px, -.05vw - .1px, -.6px); }
+.landing h3 { font-size: clamp(18px, .4vw + 17px, 20px); letter-spacing: -.2px; line-height: 1.3; }
+.landing .et { font-family: 'JetBrains Mono', monospace; font-size: 12px; letter-spacing: 1.6px; color: var(--fraco); text-transform: lowercase; }
+.landing .lede { font-size: clamp(17px, .5vw + 16px, 19px); color: var(--corpo); max-width: 62ch; }
+.landing .nota, .landing .fraco, .landing .metricas dt { color: var(--fraco); }
+.landing header { background: rgba(250, 249, 245, .92); backdrop-filter: blur(8px); border-bottom: 1px solid transparent; transition: border-color .25s ease; }
+.landing header.desceu { border-bottom-color: var(--fio); }
+.landing .marca { color: var(--tinta); font-family: 'Source Serif 4', serif; }
+.landing .marca i { border: 1px solid var(--fio-forte); border-radius: 999px; font-family: 'JetBrains Mono', monospace; color: var(--fraco); }
+.landing .nav nav a { color: var(--corpo); }
+.landing .nav nav a:not(.btn)::after { background: var(--tinta); }
+.landing .hamb { border: 1px solid var(--fio); border-radius: 8px; color: var(--tinta); }
+.landing #menu { background: var(--canvas); border-bottom: 1px solid var(--fio); }
+.landing #menu a { border-bottom: 1px solid var(--fio); color: var(--corpo); }
+.landing .btn { background: var(--acento); color: #fff; border: 1px solid var(--acento); border-radius: 8px; }
+.landing .btn:hover { background: var(--acento-2); border-color: var(--acento-2); }
+.landing .btn2 { background: transparent; color: var(--tinta); border-color: var(--fio-forte); }
+.landing .btn2:hover { background: var(--card); border-color: var(--fio-forte); color: var(--tinta); }
+.landing .sec-b { background: var(--soft); }
+.landing .painel { background: var(--escuro); color: var(--claro); border-radius: 12px; box-shadow: 0 22px 50px -28px rgba(20, 20, 19, .55); }
+.landing .painel h3, .landing .painel .forte { color: var(--claro); }
+.landing .painel-topo { border-bottom: 1px solid rgba(250, 249, 245, .12); }
+.landing .et-mono { font-family: 'JetBrains Mono', monospace; font-size: 12px; color: var(--claro-2); }
+.landing .estado { color: #e0a184; }
+.landing .rot { font-family: 'JetBrains Mono', monospace; color: var(--claro-2); text-transform: lowercase; }
+.landing .forte { color: var(--claro); }
+.landing .barra { background: var(--escuro-2); border-radius: 999px; }
+.landing .gate { border-top: 1px solid rgba(250, 249, 245, .12); font-family: 'JetBrains Mono', monospace; color: var(--claro); }
+.landing .gate .fraco { color: var(--claro-2); }
+.landing .selo { border: 1px solid rgba(250, 249, 245, .25); border-radius: 999px; color: var(--claro-2); font-family: 'JetBrains Mono', monospace; }
+.landing .lista li { border-top: 1px solid var(--fio); }
+.landing .lista li:last-child { border-bottom: 1px solid var(--fio); }
+.landing .chave { font-family: 'JetBrains Mono', monospace; color: var(--acento); }
+.landing .card { background: var(--card); border: 1px solid var(--fio); border-radius: 12px; }
+.landing .card:hover { border-color: var(--fio-forte); }
+.landing .ico { color: var(--tinta); }
+.landing .card-mod .ico { color: var(--fraco); }
+.landing .sec-dark { background: var(--escuro); color: var(--claro-2); --fio: #33302c; --fio-forte: #4a463f; --acento: #cc785c; }
+.landing .sec-dark h2, .landing .sec-dark h3 { color: var(--claro); }
+.landing .sec-dark .et { color: #8a857d; }
+.landing .sec-dark .lede { color: var(--claro-2); }
+.landing .sec-dark .card { background: var(--escuro-2); border-color: #33302c; }
+.landing .sec-dark .card:hover { border-color: #4a463f; }
+.landing .consola { background: #121110; border: 1px solid #33302c; border-radius: 12px; font-family: 'JetBrains Mono', monospace; color: #d6d2ca; }
+.landing .metricas { border-top: 1px solid #33302c; border-bottom: 1px solid #33302c; }
+.landing .metricas dt { color: #8a857d; }
+.landing .metricas dd { font-family: 'JetBrains Mono', monospace; color: var(--acento); }
+.landing .sec-cta { background: var(--acento); color: #fff; }
+.landing .sec-cta h2, .landing .sec-cta .et { color: #fff; }
+.landing .sec-cta .et { opacity: .75; }
+.landing .sec-cta .lede { color: rgba(255, 255, 255, .92); }
+.landing .arte-selo { color: #fff; opacity: .85; }
+.landing .btn-cta { background: var(--canvas); color: var(--tinta); border-color: var(--canvas); }
+.landing .btn-cta:hover { background: var(--card); border-color: var(--card); }
+.landing .btn-cta2 { background: transparent; color: #fff; border-color: rgba(255, 255, 255, .55); }
+.landing .btn-cta2:hover { background: rgba(255, 255, 255, .12); border-color: #fff; }
+.landing .faq { border-bottom: 1px solid var(--fio); }
+.landing .faq button { border-top: 1px solid var(--fio); }
+.landing .faq h3 { font-size: clamp(17px, .4vw + 16px, 18px); }
+.landing .sinal { font-family: 'JetBrains Mono', monospace; color: var(--acento); }
+.landing footer { background: var(--escuro); color: var(--claro-2); }
+.landing footer h2 { font-family: 'Schibsted Grotesk', sans-serif; font-size: 14px; font-weight: 600; color: var(--claro); }
+.landing footer .marca { color: var(--claro); }
+.landing footer .marca i { border-color: rgba(250, 249, 245, .3); color: var(--claro-2); }
+.landing footer a:hover { color: var(--claro); }
+.landing .fim { border-top: 1px solid #33302c; color: #8a857d; }
+.landing a:focus-visible, .landing button:focus-visible { outline: 2px solid var(--acento); outline-offset: 3px; border-radius: 4px; }
+.landing .sec-dark a:focus-visible, .landing footer a:focus-visible, .landing .sec-cta a:focus-visible,
+.landing .sec-dark button:focus-visible, .landing footer button:focus-visible, .landing .sec-cta button:focus-visible { outline-color: var(--canvas); }
+
+/* --- pontos de rutura -------------------------------------------------------------------------- */
+@media (min-width: 640px) {
+  /* meio-termo entre 1 coluna no telemóvel e a grelha final no desktop */
+  .landing .cards.tres, .landing .cards.dois-cards { grid-template-columns: repeat(2, 1fr); }
+}
+@media (min-width: 900px) {
+  .landing .nav nav { display: flex; }
+  .landing .hamb { display: none; }
+  /* o menu mobile não pode ficar "aberto" por detrás do nav no desktop */
+  .landing #menu { display: none !important; }
+  .landing .hero { grid-template-columns: 1.08fr .92fr; align-items: start; }
+  .landing .dois { display: grid; grid-template-columns: 5fr 7fr; gap: 58px; }
+  .landing .dois.alinha { align-items: center; }
+  .landing .cards.tres { grid-template-columns: repeat(3, 1fr); }
+  .landing .cards.dois-cards { grid-template-columns: repeat(2, 1fr); }
+  .landing .lista.par { display: grid; grid-template-columns: repeat(2, 1fr); column-gap: 52px; }
+  .landing .metricas { grid-template-columns: repeat(4, 1fr); }
+  .landing .rodape { grid-template-columns: 1.4fr 1fr 1fr 1fr; gap: 42px; }
+  .landing .cta-lado { display: flex; align-items: center; gap: 28px; }
+}
+@media (min-width: 1600px) {
+  .landing .wrap { max-width: 1240px; }
+}
+
+/* --- movimento reduzido ---------------------------------------------------------------------------- */
+@media (prefers-reduced-motion: reduce) {
+  html:has(.landing) { scroll-behavior: auto; }
+  .landing *, .landing *::before, .landing *::after { animation: none !important; transition: none !important; }
+  .landing .reveal { opacity: 1; transform: none; }
+  .landing .barra, .landing .gl { opacity: 1; transform: none; }
+}

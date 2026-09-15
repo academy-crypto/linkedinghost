@@ -6,6 +6,7 @@ import { publishToLinkedIn } from "./lib/publishService";
 import { notifyPublishCycle } from "./lib/notifications";
 import { startAutoSync } from "./lib/syncService";
 import Sidebar from "./components/Sidebar";
+import LandingPage from "./LandingPage";
 import LoginPage from "./LoginPage";
 import OnboardingPage from "./OnboardingPage";
 import DashboardPage from "./DashboardPage";
@@ -28,7 +29,9 @@ import { ToastProvider } from "./components/ToastProvider";
 /**
  * Shell da aplicação (dark-only GHOST).
  * RF-01: nenhum dado é mostrado sem sessão autenticada.
- * - Sem utilizador → LoginPage (sem sidebar).
+ * - Sem utilizador → LandingPage pública (primeiro ecrã da plataforma);
+ *   "Começar agora"/"Testar grátis" → LoginPage. O ecrã pré-login é só
+ *   marketing: nenhum dado do tenant aparece antes da autenticação.
  * - Utilizador sem workspace → OnboardingPage (sem sidebar).
  * - Utilizador + workspace → shell com Sidebar colapsável + conteúdo.
  */
@@ -49,6 +52,14 @@ function AppShell() {
   const setWorkspace = useAppStore((s) => s.setWorkspace);
   const store = useAppStore((s) => s.store);
   const [userSsi, setUserSsi] = useState<number | null>(null);
+  // Ecrã pré-login: a landing é a porta de entrada; só depois do CTA
+  // ("Começar agora" / "Testar grátis") é que se abre o login. Após um
+  // sign-out explícito mantém-se o ecrã de login (utilizador já pediu
+  // entrar nesta visita) — a landing volta a ser a porta num boot novo.
+  const [preAuthScreen, setPreAuthScreen] = useState<"landing" | "login">("landing");
+  // Primeira verificação assíncrona de sessão terminada (OAuth/restore).
+  // Sem ela, um F5 com sessão válida pintaria a landing antes do dashboard.
+  const [sessaoVerificada, setSessaoVerificada] = useState(false);
 
   useEffect(() => {
     if (!workspace) {
@@ -89,45 +100,53 @@ function AppShell() {
     // 1. Verifica se estamos a voltar de um redirect OAuth do LinkedIn
     // (handleOAuthCallback devolve algo só com ?code=/#access_token= no URL).
     void (async () => {
-      const oauthUser = await handleOAuthCallback();
-      if (cancelled) return;
-      if (oauthUser) {
-        setUser(oauthUser);
-        // LEAK-01: o store pode ter nascido sem esta sessão (anon/estado
-        // anterior) — ligá-lo ao dono antes de enfileirar/hidratar.
-        store.bindUser(oauthUser.id);
-        try {
-          const ws = await fetchWorkspaceFromCloud(oauthUser);
-          if (!cancelled && ws) {
-            await hydrateFromCloud(ws.id, store);
-            setWorkspace(ws);
-            setPage("dashboard");
-          }
-          // Se não tem workspace na cloud, fica no onboarding (conta nova).
-        } catch (e) {
-          console.warn("[appBoot] OAuth: falha ao carregar workspace — permanece no onboarding:", e);
-        }
-        return; // não precisa de restoreSession se já temos o user do OAuth
-      }
-
-      // 2. Valida/atualiza sessão Supabase existente (token pode ter expirado).
-      const restored = await restoreSession();
-      if (cancelled) return;
-      if (restored && (!user || user.id !== restored.id || !user.accessToken)) {
-        setUser(restored);
-        store.bindUser(restored.id); // LEAK-01 (mesma razão do caminho OAuth)
-        try {
-          const ws = await fetchWorkspaceFromCloud(restored);
-          if (!cancelled && ws) {
-            await hydrateFromCloud(ws.id, store);
-            setWorkspace(ws);
-            if (useAppStore.getState().page === "onboarding" && !isRecalibrating) {
+      try {
+        const oauthUser = await handleOAuthCallback();
+        if (cancelled) return;
+        if (oauthUser) {
+          setUser(oauthUser);
+          // LEAK-01: o store pode ter nascido sem esta sessão (anon/estado
+          // anterior) — ligá-lo ao dono antes de enfileirar/hidratar.
+          store.bindUser(oauthUser.id);
+          try {
+            const ws = await fetchWorkspaceFromCloud(oauthUser);
+            if (!cancelled && ws) {
+              await hydrateFromCloud(ws.id, store);
+              setWorkspace(ws);
               setPage("dashboard");
             }
+            // Se não tem workspace na cloud, fica no onboarding (conta nova).
+          } catch (e) {
+            console.warn("[appBoot] OAuth: falha ao carregar workspace — permanece no onboarding:", e);
           }
-        } catch (e) {
-          console.warn("[appBoot] restoreSession: falha ao carregar workspace da cloud:", e);
+          return; // não precisa de restoreSession se já temos o user do OAuth
         }
+
+        // 2. Valida/atualiza sessão Supabase existente (token pode ter expirado).
+        const restored = await restoreSession();
+        if (cancelled) return;
+        if (restored && (!user || user.id !== restored.id || !user.accessToken)) {
+          setUser(restored);
+          store.bindUser(restored.id); // LEAK-01 (mesma razão do caminho OAuth)
+          try {
+            const ws = await fetchWorkspaceFromCloud(restored);
+            if (!cancelled && ws) {
+              await hydrateFromCloud(ws.id, store);
+              setWorkspace(ws);
+              if (useAppStore.getState().page === "onboarding" && !isRecalibrating) {
+                setPage("dashboard");
+              }
+            }
+          } catch (e) {
+            console.warn("[appBoot] restoreSession: falha ao carregar workspace da cloud:", e);
+          }
+        }
+      } finally {
+        // A landing só se pinta depois desta primeira verificação de sessão:
+        // num F5 com sessão válida não há flash de ecrã de marketing entre o
+        // reload e o dashboard (as verificações assíncronas seguintes —
+        // restore, eventos — tratam do resto).
+        if (!cancelled) setSessaoVerificada(true);
       }
     })();
 
@@ -213,10 +232,15 @@ function AppShell() {
   }, [user?.id, workspace?.id]);
 
   // RF-01: exigir autenticação antes de mostrar qualquer dado.
+  // Sem sessão, o ecrã é sempre público: landing → (CTA) → login.
   if (!user) {
+    if (!sessaoVerificada) return null; // ainda a verificar sessão no arranque
+    if (preAuthScreen === "landing") {
+      return <LandingPage onStart={() => setPreAuthScreen("login")} />;
+    }
     return (
       <div className="min-h-screen bg-surface text-on-surface">
-        <LoginPage />
+        <LoginPage onBackToLanding={() => setPreAuthScreen("landing")} />
       </div>
     );
   }

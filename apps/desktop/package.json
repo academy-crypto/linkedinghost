@@ -19,6 +19,8 @@
     "@fontsource/hanken-grotesk": "^5.3.0",
     "@fontsource/jetbrains-mono": "^5.3.0",
     "@fontsource/libre-caslon-text": "^5.3.0",
+    "@fontsource/schibsted-grotesk": "^5.3.0",
+    "@fontsource/source-serif-4": "^5.3.0",
     "@ghost/ai-gateway": "workspace:*",
     "@ghost/analytics": "workspace:*",
     "@ghost/concierge": "workspace:*",

@@ -1,0 +1,82 @@
+// @vitest-environment jsdom
+/**
+ * Gate pré-login do AppShell: sem sessão, o primeiro ecrã é a landing
+ * pública; o CTA "Começar agora" leva ao LoginPage e o "Voltar ao site"
+ * devolve à landing. Nenhum dado de tenant existe nestes ecrãs (RF-01).
+ * Seam: `App` com o fake partilhado de supabase-js (mesma técnica de
+ * App.authEvents.test.tsx) a devolver sessão vazia.
+ */
+import { describe, it, expect, beforeEach, vi } from "vitest";
+import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { createFakeSupabaseState, fakeSupabaseModule } from "./testing/fakeSupabase";
+
+const state = createFakeSupabaseState();
+
+vi.mock("@supabase/supabase-js", () => fakeSupabaseModule(state));
+
+beforeEach(() => {
+  cleanup();
+  localStorage.clear();
+  state.listeners = [];
+  state.session = null;
+  state.createClientCalls = 0;
+  vi.stubEnv("VITE_SUPABASE_URL", "https://example.invalid");
+  vi.stubEnv("VITE_SUPABASE_ANON_KEY", "fake-anon-key");
+  vi.stubEnv("VITE_DEMO_MODE", "false");
+});
+
+async function bootFreshApp() {
+  vi.resetModules();
+  const App = (await import("./App")).default;
+  const utils = render(<App />);
+  return { container: utils.container, getByText: utils.getByText, unmount: utils.unmount };
+}
+
+const landingVisivel = (container: HTMLElement) =>
+  Boolean(container.querySelector("h1")?.textContent?.includes("Escreva no LinkedIn"));
+
+async function abrirLogin(container: HTMLElement, getByText: (name: string) => HTMLElement) {
+  await waitFor(() => expect(landingVisivel(container)).toBe(true));
+  fireEvent.click(getByText("Começar agora"));
+  await waitFor(() => expect(container.querySelector('[data-testid="login-email"]')).toBeTruthy());
+}
+
+describe("AppShell: landing → login → landing sem sessão", () => {
+  it("boot sem sessão mostra a landing como primeiro ecrã", async () => {
+    const { container, unmount } = await bootFreshApp();
+    await waitFor(() => expect(landingVisivel(container)).toBe(true));
+    // Nada do shell autenticado nem do ecrã de login:
+    expect(container.querySelector('[data-testid="login-email"]')).toBeNull();
+    unmount();
+  });
+
+  it("CTA de início redireciona para o ecrã de login", async () => {
+    const { container, getByText, unmount } = await bootFreshApp();
+    await abrirLogin(container, getByText);
+    expect(landingVisivel(container)).toBe(false); // landing fora do DOM
+    unmount();
+  });
+
+  it("'Voltar ao site' devolve à landing sem perder a página", async () => {
+    const { container, getByText, unmount } = await bootFreshApp();
+    await abrirLogin(container, getByText);
+    fireEvent.click(getByText("Voltar ao site"));
+    await waitFor(() => expect(landingVisivel(container)).toBe(true));
+    unmount();
+  });
+
+  it("SIGNED_OUT não atira o visitante de volta à landing a meio do login", async () => {
+    // Comportamento intencional e documentado no AppShell: a landing é a
+    // porta de entrada num boot novo; quem já pediu o login nesta visita
+    // fica no login (eventos de sessão não re-montam o marketing).
+    const { container, getByText, unmount } = await bootFreshApp();
+    await abrirLogin(container, getByText);
+    await act(async () => {
+      state.emit("SIGNED_OUT", null);
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    expect(container.querySelector('[data-testid="login-email"]')).toBeTruthy();
+    expect(landingVisivel(container)).toBe(false);
+    unmount();
+  });
+});
