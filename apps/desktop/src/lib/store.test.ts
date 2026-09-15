@@ -869,12 +869,15 @@ describe("MemoryStore", () => {
         mime: "image/jpeg",
         originalName: "foto.jpg",
         size: 5000,
-        localPath: "/data/foto.jpg",
       });
 
       const upsertEntry = store.pendingOutbox.find((o) => o.entity === "media_item" && o.entityId === media.id);
       expect(upsertEntry).toBeDefined();
       expect(upsertEntry!.operation).toBe("upsert");
+      // MEDIA-02: o payload sincronizado não leva localPath nenhum — bytes de
+      // ficheiro (ou o seu prefixo base64) nunca viajam para o journal/cloud.
+      expect(upsertEntry!.payload).not.toHaveProperty("localPath");
+      expect(JSON.stringify(upsertEntry!.payload)).not.toMatch(/data:/);
 
       store.removeMediaItem(media.id);
       const deleteEntry = store.pendingOutbox
@@ -882,6 +885,28 @@ describe("MemoryStore", () => {
         .pop();
       expect(deleteEntry).toBeDefined();
       expect(deleteEntry!.operation).toBe("delete");
+    });
+
+    it("MEDIA-04: entrada que falha OUTBOX_MAX_ATTEMPTS vezes sai para deadOutbox e deixa de ser re-enviada", async () => {
+      const store = new MemoryStore();
+      const ws = await store.createWorkspace({ name: "Conta Poison", persona: "P1" });
+      await store.createMediaItem({
+        workspaceId: ws.id,
+        kind: "post_image",
+        mime: "image/png",
+        originalName: "x.png",
+        size: 10,
+      });
+      const src = store.asOutboxSource();
+      const entry = store.pendingOutbox.find((o) => o.entity === "media_item")!;
+      // 8 falhas (OUTBOX_MAX_ATTEMPTS) → dead-letter; pending() deixa de a ver.
+      for (let i = 0; i < 8; i++) {
+        await src.markFailed(entry.id, "new row violates check constraint original_name");
+      }
+      expect(store.deadOutbox.some((d) => d.id === entry.id)).toBe(true);
+      const remaining = await src.pending(100);
+      expect(remaining.some((o) => o.id === entry.id)).toBe(false);
+      expect(store.deadOutbox.find((d) => d.id === entry.id)!.error).toMatch(/check constraint/);
     });
 
     it("createReferenceDocument e removeReferenceDocument disparam enqueue", async () => {

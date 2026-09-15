@@ -8,7 +8,7 @@
 
 begin;
 
-select plan(30);
+select plan(34);
 
 truncate auth.users cascade;
 truncate public.workspaces cascade;
@@ -418,6 +418,50 @@ select is(
   'negativo: bob não vê o contacto de alice com os novos campos'
 );
 select tests.clear_authentication();
+
+-- ------------------------------------------------------------
+-- 28)-31) MEDIA-07: media_items com RLS positiva E negativa (invariante
+-- PLR: toda a tabela com RLS tem teste nos dois sentidos). A coluna
+-- local_path depende agora do DEFAULT 'pending' (migração
+-- 20260915150000) — o insert sem a coluna tem de funcionar.
+-- ------------------------------------------------------------
+select tests.authenticate_as('alice@example.com');
+insert into public.media_items (workspace_id, kind, mime, original_name, size)
+values (
+  (select id from public.workspaces where name = 'ws-alice'),
+  'avatar',
+  'image/png',
+  'avatar.png',
+  69
+);
+select is(
+  (select count(*)::int from public.media_items),
+  1,
+  'positivo: alice vê o seu próprio item de media'
+);
+select is(
+  (select local_path from public.media_items where original_name = 'avatar.png'),
+  'pending',
+  'positivo: local_path usa o DEFAULT sem conteúdo de ficheiro (MEDIA-02)'
+);
+select tests.clear_authentication();
+
+select tests.authenticate_as('bob@example.com');
+select is(
+  (select count(*)::int from public.media_items),
+  0,
+  'negativo: bob não vê a media de alice'
+);
+-- Update/delete alheios não encontram a linha (USING da política filtra-a
+-- antes da escrita): a media de alice é intocável por não-membros.
+update public.media_items set size = 99999 where original_name = 'avatar.png';
+delete from public.media_items where original_name = 'avatar.png';
+select tests.clear_authentication();
+select is(
+  (select size from public.media_items where original_name = 'avatar.png'),
+  69,
+  'negativo: update/delete de bob não tocaram na media de alice'
+);
 
 select * from finish();
 rollback;

@@ -39,7 +39,15 @@ export async function runSync(store: AppStore, user?: SessionUser | null): Promi
       : new DemoGateway();
     const engine = new SyncEngine(outbox, gateway);
     const result = await engine.runOnce();
-    return { sent: result.sent, failed: result.failed, demo };
+    return {
+      sent: result.sent,
+      failed: result.failed,
+      demo,
+      // MEDIA-04: a primeira mensagem de erro viaja até à UI (lastSync) —
+      // até aqui as falhas de flush existiam só no objeto de retorno e
+      // morriam ignoradas.
+      error: result.errors[0]?.message,
+    };
   } catch (err) {
     return {
       sent: 0,
