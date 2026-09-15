@@ -8,7 +8,7 @@
 
 begin;
 
-select plan(30);
+select plan(41);
 
 truncate auth.users cascade;
 truncate public.workspaces cascade;
@@ -418,6 +418,115 @@ select is(
   'negativo: bob não vê o contacto de alice com os novos campos'
 );
 select tests.clear_authentication();
+
+-- ------------------------------------------------------------
+-- 28)-31) MEDIA-07: media_items com RLS positiva E negativa (invariante
+-- PLR: toda a tabela com RLS tem teste nos dois sentidos). A coluna
+-- local_path depende agora do DEFAULT 'pending' (migração
+-- 20260915150000) — o insert sem a coluna tem de funcionar.
+-- ------------------------------------------------------------
+select tests.authenticate_as('alice@example.com');
+insert into public.media_items (workspace_id, kind, mime, original_name, size)
+values (
+  (select id from public.workspaces where name = 'ws-alice'),
+  'avatar',
+  'image/png',
+  'avatar.png',
+  69
+);
+select is(
+  (select count(*)::int from public.media_items),
+  1,
+  'positivo: alice vê o seu próprio item de media'
+);
+select is(
+  (select local_path from public.media_items where original_name = 'avatar.png'),
+  'pending',
+  'positivo: local_path usa o DEFAULT sem conteúdo de ficheiro (MEDIA-02)'
+);
+select tests.clear_authentication();
+
+select tests.authenticate_as('bob@example.com');
+select is(
+  (select count(*)::int from public.media_items),
+  0,
+  'negativo: bob não vê a media de alice'
+);
+-- Update/delete alheios não encontram a linha (USING da política filtra-a
+-- antes da escrita): a media de alice é intocável por não-membros.
+update public.media_items set size = 99999 where original_name = 'avatar.png';
+delete from public.media_items where original_name = 'avatar.png';
+select tests.clear_authentication();
+select is(
+  (select size from public.media_items where original_name = 'avatar.png'),
+  69,
+  'negativo: update/delete de bob não tocaram na media de alice'
+);
+
+-- ------------------------------------------------------------
+-- 32)-38) Galeria (post_media, migração 20260915170000) + bucket "media"
+-- (migração 20260915160000): RLS positiva e negativa na junção, e presença
+-- das 5 políticas de storage — incluindo a RESTRICTIVA que fecha a brecha
+-- das políticas default owner-based do Supabase. O EFEITO das políticas de
+-- storage sobre objetos é provado à parte pelo smoke REST remoto (a bucket
+-- real não existe no template local até à migração).
+-- ------------------------------------------------------------
+select tests.authenticate_as('alice@example.com');
+insert into public.post_media (workspace_id, post_id, media_id, position)
+values (
+  (select id from public.workspaces where name = 'ws-alice'),
+  (select id from public.content_items where topic = 'Liderança em equipas'),
+  (select id from public.media_items where original_name = 'avatar.png'),
+  0
+);
+select is(
+  (select count(*)::int from public.post_media),
+  1,
+  'positivo: alice anexa imagem à galeria do seu post'
+);
+select is(
+  (select position from public.post_media
+   where media_id = (select id from public.media_items where original_name = 'avatar.png')),
+  0,
+  'positivo: position grava a ordem da galeria'
+);
+select tests.clear_authentication();
+
+select tests.authenticate_as('bob@example.com');
+select is(
+  (select count(*)::int from public.post_media),
+  0,
+  'negativo: bob não vê a galeria de alice'
+);
+-- Sem linha visível, o UPDATE não apanha nada (mesmo padrão media_items).
+update public.post_media set position = 99;
+select tests.clear_authentication();
+select is(
+  (select count(*)::int from public.post_media where position = 99),
+  0,
+  'negativo: update de bob não reordenou a galeria de alice'
+);
+
+select is(
+  (select count(*)::int from storage.buckets
+   where id = 'media' and public = false and file_size_limit = 10485760),
+  1,
+  'storage: bucket "media" privada com teto de 10 MiB (decisão 0.3 de 15/09)'
+);
+select is(
+  (select count(*)::int from pg_policies
+   where schemaname = 'storage' and tablename = 'objects'
+     and policyname in ('media_members_select','media_members_insert','media_members_update','media_members_delete')),
+  4,
+  'storage: 4 políticas permissivas de membros na bucket media'
+);
+select is(
+  (select count(*)::int from pg_policies
+   where schemaname = 'storage' and tablename = 'objects'
+     and policyname = 'media_objects_workspace_scoped' and permissive::text = 'RESTRICTIVE'),
+  1,
+  'storage: política RESTRICTIVA que restringe a bucket media a membros'
+);
 
 select * from finish();
 rollback;

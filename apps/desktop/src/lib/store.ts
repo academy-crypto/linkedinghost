@@ -30,6 +30,7 @@ import type {
   BillingCycle,
   MediaItem,
   MediaKind,
+  PostMedia,
   WorkspaceMember,
   WorkspaceRole,
   Subscription,
@@ -185,16 +186,32 @@ export interface AppStore {
   ): Promise<WorkspaceMember>;
 
   // Media upload (avatar, imagens, comprovativos)
+  /**
+   * MEDIA-02: o input já não aceita `localPath` com conteúdo. A store guarda um
+   * placeholder opaco local (`pending:<id>`), e o payload sincronizado OMITE o
+   * campo — bytes de ficheiro nunca entram no journal localStorage nem no
+   * Postgres. O destino real é `remoteUrl` via Supabase Storage (MEDIA-01,
+   * decidido 15/09: repositório de assets).
+   */
   createMediaItem(input: {
     workspaceId: string;
     kind: MediaKind;
     mime: string;
     originalName: string;
     size: number;
-    localPath: string;
   }): Promise<MediaItem>;
   listMediaItems(workspaceId: string): Promise<MediaItem[]>;
   removeMediaItem(id: string): void;
+  /** Bloco 2 (MEDIA-01): liga o media_item ao objeto no Storage (caminho do objeto). */
+  setMediaRemoteUrl(id: string, objectPath: string): void;
+  /**
+   * Galeria (junção post↔media, decisão 15/09): reescreve o conjunto de
+   * media_ids ordenados de um post. Enfileira delete das linhas antigas +
+   * upsert das novas com position 0..n. Duplicados são descartados (o DB tem
+   * unique (post_id, media_id)).
+   */
+  setPostMedia(workspaceId: string, postId: string, mediaIds: string[]): Promise<PostMedia[]>;
+  listPostMedia(postId: string): Promise<PostMedia[]>;
 
   // Engagement (v0.3 — input manual de interações em posts publicados)
   /** Regista uma leitura de interações de um post publicado (manual). */
@@ -233,6 +250,7 @@ export interface AppStore {
   hydrateKeywordProfiles(items: KeywordProfile[]): void;
   hydrateBillingRequests(items: BillingRequest[]): void;
   hydrateMediaItems(items: MediaItem[]): void;
+  hydratePostMedia(items: PostMedia[]): void;
   hydrateReferenceDocuments(items: ReferenceDocument[]): void;
   hydratePostEngagements(items: PostEngagement[]): void;
   hydrateCreditTransactions(items: CreditTransaction[]): void;
@@ -249,6 +267,8 @@ export interface AppStore {
 
   /** Número de operações pendentes no outbox (Fase 5 — auto-sync). */
   readonly outboxCount: number;
+  /** MEDIA-04: entradas que esgotaram as tentativas de flush (visíveis na UI). */
+  readonly deadOutbox: ReadonlyArray<OutboxDeadLetter>;
 
   /** Adaptador para o motor de sync (@ghost/sync). */
   asOutboxSource(): OutboxSource;
@@ -312,6 +332,14 @@ function getStoredSessionUser(): { id: string; email?: string; name?: string } |
  */
 const OUTBOX_JOURNAL_PREFIX = "ghost.outbox.v1:";
 const OUTBOX_JOURNAL_CAP = 500;
+/** MEDIA-04: tentativas máximas de flush por entrada antes de sair para a lista morta. */
+const OUTBOX_MAX_ATTEMPTS = 8;
+/** Cap da lista morta mantida em memória para superfície de erro na UI. */
+const OUTBOX_DEAD_CAP = 50;
+
+export interface OutboxDeadLetter extends PendingOperation {
+  error: string;
+}
 
 function journalStorage(): Storage | null {
   try {
@@ -374,9 +402,12 @@ export class MemoryStore implements AppStore {
   private creditTransactions: CreditTransaction[] = [];
   private members = new Map<string, WorkspaceMember>();
   private mediaItems = new Map<string, MediaItem>();
+  private postMedia = new Map<string, PostMedia>();
   private subscriptions = new Map<string, Subscription>();
   private auditEvents: AuditEvent[] = [];
   private outbox: PendingOperation[] = [];
+  /** MEDIA-04: entradas que falharam OUTBOX_MAX_ATTEMPTS vezes (fora da fila). */
+  private outboxDead: OutboxDeadLetter[] = [];
   private outboxSent = new Map<string, string>(); // id -> error | "" (sent)
   private outboxAttempts = new Map<string, number>();
   /**
@@ -448,9 +479,11 @@ export class MemoryStore implements AppStore {
     this.creditTransactions = [];
     this.members.clear();
     this.mediaItems.clear();
+    this.postMedia.clear();
     this.subscriptions.clear();
     this.auditEvents = [];
     this.outbox = [];
+    this.outboxDead = [];
     this.outboxSent.clear();
     this.outboxAttempts.clear();
   }
@@ -487,11 +520,26 @@ export class MemoryStore implements AppStore {
         // entradas, as pendentes genuínas passavam a nunca ser lidas
         // (starvation do slice(0,100)).
         this.outbox = this.outbox.filter((o) => o.id !== id);
+        this.outboxAttempts.delete(id);
         this.persistOutboxJournal();
       },
       markFailed: async (id: string, error: string) => {
         this.outboxSent.set(id, error);
-        this.outboxAttempts.set(id, (this.outboxAttempts.get(id) ?? 0) + 1);
+        const attempts = (this.outboxAttempts.get(id) ?? 0) + 1;
+        this.outboxAttempts.set(id, attempts);
+        // MEDIA-04: cap de retries. Sem cap, uma entrada rejeitada pelo DB
+        // (ex.: original_name > CHECK 300) era re-tentada para sempre e, com
+        // >100 entradas, faminta o resto da fila (pending().slice(0,100)).
+        // Ao atingir o cap sai da fila para a lista morta, visível na UI.
+        if (attempts >= OUTBOX_MAX_ATTEMPTS) {
+          const dead = this.outbox.find((o) => o.id === id);
+          this.outbox = this.outbox.filter((o) => o.id !== id);
+          this.outboxAttempts.delete(id);
+          if (dead) {
+            this.outboxDead = [...this.outboxDead, { ...dead, error }].slice(-OUTBOX_DEAD_CAP);
+          }
+          this.persistOutboxJournal();
+        }
       },
     };
   }
@@ -499,6 +547,11 @@ export class MemoryStore implements AppStore {
   /** Número de entradas ainda não sincronizadas. */
   get outboxCount(): number {
     return this.outbox.filter((o) => !this.outboxSent.has(o.id)).length;
+  }
+
+  /** MEDIA-04: lista morta — entradas rejeitadas após OUTBOX_MAX_ATTEMPTS. */
+  get deadOutbox(): ReadonlyArray<OutboxDeadLetter> {
+    return this.outboxDead;
   }
 
   private outboxListeners = new Set<() => void>();
@@ -1219,23 +1272,30 @@ export class MemoryStore implements AppStore {
     mime: string;
     originalName: string;
     size: number;
-    localPath: string;
   }): Promise<MediaItem> {
     const now = new Date().toISOString();
+    const id = crypto.randomUUID();
     const item: MediaItem = {
-      id: crypto.randomUUID(),
+      id,
       workspaceId: input.workspaceId,
       kind: input.kind,
       mime: input.mime,
       originalName: input.originalName,
       size: input.size,
-      localPath: input.localPath,
+      // MEDIA-02: placeholder opaco — NUNCA conteúdo do ficheiro (nem prefixo
+      // de data URL). Fica só em memória local; o payload sincronizado nem o
+      // inclui (a coluna local_path leva DEFAULT 'pending' na cloud).
+      localPath: `pending:${id}`,
       remoteUrl: null,
       createdAt: now,
       updatedAt: now,
     };
     this.mediaItems.set(item.id, item);
-    this.enqueue("upsert", "media_item", item.id, item as unknown as Record<string, unknown>);
+    // MEDIA-02: o enqueue não leva localPath — bytes de ficheiro não entram
+    // no journal localStorage nem no Postgres (decisão 0.2, 15/09).
+    const syncPayload: Record<string, unknown> = { ...item };
+    delete syncPayload.localPath;
+    this.enqueue("upsert", "media_item", item.id, syncPayload);
     return item;
   }
 
@@ -1247,7 +1307,68 @@ export class MemoryStore implements AppStore {
 
   removeMediaItem(id: string): void {
     this.mediaItems.delete(id);
+    // Bloco 2 (galeria): o DB faz ON DELETE CASCADE em post_media; local é
+    // preciso espelhar — e enfileirar o delete das junções para a cloud não
+    // ficar com linhas órfãs apontadas para um asset removido.
+    for (const row of [...this.postMedia.values()]) {
+      if (row.mediaId !== id) continue;
+      this.postMedia.delete(row.id);
+      this.enqueue("delete", "post_media", row.id, {});
+    }
     this.enqueue("delete", "media_item", id, {});
+  }
+
+  /** Bloco 2 (MEDIA-01): aponta o asset para o objeto no Storage (caminho, não URL público). */
+  setMediaRemoteUrl(id: string, objectPath: string): void {
+    const cur = this.mediaItems.get(id);
+    if (!cur) return;
+    const updated: MediaItem = { ...cur, remoteUrl: objectPath, updatedAt: new Date().toISOString() };
+    this.mediaItems.set(id, updated);
+    const syncPayload: Record<string, unknown> = { ...updated };
+    delete syncPayload.localPath; // MEDIA-02: nunca sincronizar o placeholder local
+    this.enqueue("upsert", "media_item", id, syncPayload);
+  }
+
+  async setPostMedia(workspaceId: string, postId: string, mediaIds: string[]): Promise<PostMedia[]> {
+    // 1. Remove o conjunto atual do post (delete por linha — flush REST é por-entrada).
+    for (const row of [...this.postMedia.values()]) {
+      if (row.postId !== postId) continue;
+      this.postMedia.delete(row.id);
+      this.enqueue("delete", "post_media", row.id, {});
+    }
+    // 2. Reescreve ordenado; duplicados fora (único (post_id, media_id) no DB),
+    //    refs a media inexistente ignoradas.
+    const seen = new Set<string>();
+    const now = new Date().toISOString();
+    const rows: PostMedia[] = [];
+    let position = 0;
+    for (const mediaId of mediaIds) {
+      if (seen.has(mediaId) || !this.mediaItems.has(mediaId)) continue;
+      seen.add(mediaId);
+      const row: PostMedia = {
+        id: crypto.randomUUID(),
+        workspaceId,
+        postId,
+        mediaId,
+        position: position++,
+        createdAt: now,
+        updatedAt: now,
+      };
+      this.postMedia.set(row.id, row);
+      rows.push(row);
+      this.enqueue("upsert", "post_media", row.id, row as unknown as Record<string, unknown>);
+    }
+    return rows;
+  }
+
+  async listPostMedia(postId: string): Promise<PostMedia[]> {
+    return [...this.postMedia.values()]
+      .filter((r) => r.postId === postId)
+      .sort((a, b) => a.position - b.position);
+  }
+
+  hydratePostMedia(items: PostMedia[]): void {
+    for (const item of items) this.postMedia.set(item.id, item);
   }
 
   async recordEngagement(

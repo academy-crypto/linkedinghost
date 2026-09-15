@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useAppStore } from "./lib/appState";
 import { runSync } from "./lib/syncService";
 import { DraftEditor } from "./components/DraftEditor";
+import { MediaGalleryPicker } from "./components/MediaGalleryPicker";
 import { PublishDialog } from "./components/PublishDialog";
 import {
   CheckCircle2,
@@ -168,11 +169,25 @@ export default function DashboardPage() {
             <button
               onClick={() => void handleSync()}
               disabled={syncing}
-              title="Clique para sincronizar com Supabase Cloud"
-              className="flex items-center gap-1.5 rounded-full border border-secondary/30 bg-secondary/10 px-2.5 py-0.5 font-mono text-[11px] text-secondary transition-all hover:bg-secondary/20"
+              title={
+                appState.lastSync && appState.lastSync.failed > 0
+                  ? `Última sincronização falhou (${appState.lastSync.failed}): ${appState.lastSync.error ?? "ver consola"}`
+                  : "Clique para sincronizar com Supabase Cloud"
+              }
+              className={`flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[11px] transition-all ${
+                appState.lastSync && appState.lastSync.failed > 0
+                  ? "border-error/40 bg-error/10 text-error hover:bg-error/20"
+                  : "border-secondary/30 bg-secondary/10 text-secondary hover:bg-secondary/20"
+              }`}
             >
-              <span className={`h-1.5 w-1.5 rounded-full bg-secondary ${syncing ? "animate-spin" : "animate-pulse"}`} />
-              {syncing ? "A Sincronizar..." : "RF-01 Sync Ativo"}
+              <span className={`h-1.5 w-1.5 rounded-full ${syncing ? "animate-spin" : "animate-pulse"} ${
+                appState.lastSync && appState.lastSync.failed > 0 ? "bg-error" : "bg-secondary"
+              }`} />
+              {syncing
+                ? "A Sincronizar..."
+                : appState.lastSync && appState.lastSync.failed > 0
+                  ? `Sync: ${appState.lastSync.failed} falha${appState.lastSync.failed > 1 ? "s" : ""}`
+                  : "RF-01 Sync Ativo"}
             </button>
           </div>
           <p className="mt-1 font-sans text-sm text-on-surface-variant">
@@ -441,6 +456,12 @@ export default function DashboardPage() {
                             Concluir Edição
                           </button>
                         </div>
+                        {/* Bloco 2: galeria/carrossel — várias imagens por post,
+                            ordem = seleção (junção post_media). */}
+                        <MediaGalleryPicker
+                          workspaceId={draft.item.workspaceId}
+                          postId={draft.item.id}
+                        />
                       </div>
                     ) : (
                       <div className="mb-4 space-y-2 rounded-xl border border-outline-variant/20 bg-surface-container p-4">

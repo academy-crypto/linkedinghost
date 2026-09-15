@@ -891,12 +891,15 @@ describe("MemoryStore", () => {
         mime: "image/jpeg",
         originalName: "foto.jpg",
         size: 5000,
-        localPath: "/data/foto.jpg",
       });
 
       const upsertEntry = store.pendingOutbox.find((o) => o.entity === "media_item" && o.entityId === media.id);
       expect(upsertEntry).toBeDefined();
       expect(upsertEntry!.operation).toBe("upsert");
+      // MEDIA-02: o payload sincronizado não leva localPath nenhum — bytes de
+      // ficheiro (ou o seu prefixo base64) nunca viajam para o journal/cloud.
+      expect(upsertEntry!.payload).not.toHaveProperty("localPath");
+      expect(JSON.stringify(upsertEntry!.payload)).not.toMatch(/data:/);
 
       store.removeMediaItem(media.id);
       const deleteEntry = store.pendingOutbox
@@ -904,6 +907,100 @@ describe("MemoryStore", () => {
         .pop();
       expect(deleteEntry).toBeDefined();
       expect(deleteEntry!.operation).toBe("delete");
+    });
+
+    it("MEDIA-04: entrada que falha OUTBOX_MAX_ATTEMPTS vezes sai para deadOutbox e deixa de ser re-enviada", async () => {
+      const store = new MemoryStore();
+      const ws = await store.createWorkspace({ name: "Conta Poison", persona: "P1" });
+      await store.createMediaItem({
+        workspaceId: ws.id,
+        kind: "post_image",
+        mime: "image/png",
+        originalName: "x.png",
+        size: 10,
+      });
+      const src = store.asOutboxSource();
+      const entry = store.pendingOutbox.find((o) => o.entity === "media_item")!;
+      // 8 falhas (OUTBOX_MAX_ATTEMPTS) → dead-letter; pending() deixa de a ver.
+      for (let i = 0; i < 8; i++) {
+        await src.markFailed(entry.id, "new row violates check constraint original_name");
+      }
+      expect(store.deadOutbox.some((d) => d.id === entry.id)).toBe(true);
+      const remaining = await src.pending(100);
+      expect(remaining.some((o) => o.id === entry.id)).toBe(false);
+      expect(store.deadOutbox.find((d) => d.id === entry.id)!.error).toMatch(/check constraint/);
+    });
+
+    it("MEDIA-01 galeria: setPostMedia grava linhas ordenadas e enfileira upsert por linha", async () => {
+      const store = new MemoryStore();
+      const ws = await store.createWorkspace({ name: "Conta Galeria", persona: "P1" });
+      const a = await store.createMediaItem({ workspaceId: ws.id, kind: "post_image", mime: "image/png", originalName: "a.png", size: 10 });
+      const b = await store.createMediaItem({ workspaceId: ws.id, kind: "post_image", mime: "image/jpeg", originalName: "b.jpg", size: 10 });
+      const postId = crypto.randomUUID();
+
+      const rows = await store.setPostMedia(ws.id, postId, [b.id, a.id, b.id, "media-inexistente"]);
+      // Duplicados e refs mortas fora; ordem de seleção = position.
+      expect(rows.map((r) => r.mediaId)).toEqual([b.id, a.id]);
+      expect(rows.map((r) => r.position)).toEqual([0, 1]);
+      const listed = await store.listPostMedia(postId);
+      expect(listed.map((r) => r.mediaId)).toEqual([b.id, a.id]);
+      for (const r of rows) {
+        const entry = store.pendingOutbox.find((o) => o.entity === "post_media" && o.entityId === r.id);
+        expect(entry?.operation).toBe("upsert");
+        expect(entry?.payload.postId).toBe(postId);
+      }
+    });
+
+    it("MEDIA-01 galeria: reescrever a galeria enfileira delete das linhas antigas antes dos upserts", async () => {
+      const store = new MemoryStore();
+      const ws = await store.createWorkspace({ name: "Conta Galeria2", persona: "P1" });
+      const a = await store.createMediaItem({ workspaceId: ws.id, kind: "post_image", mime: "image/png", originalName: "a.png", size: 10 });
+      const b = await store.createMediaItem({ workspaceId: ws.id, kind: "post_image", mime: "image/png", originalName: "b.png", size: 10 });
+      const postId = crypto.randomUUID();
+
+      const primeiras = await store.setPostMedia(ws.id, postId, [a.id, b.id]);
+      const seguintes = await store.setPostMedia(ws.id, postId, [b.id]);
+
+      expect(seguintes.map((r) => r.mediaId)).toEqual([b.id]);
+      const ops = store.pendingOutbox.filter((o) => o.entity === "post_media");
+      // As duas primeiras linhas são eliminadas (substituição); fica só b em position 0.
+      expect(ops.filter((o) => o.operation === "delete").map((o) => o.entityId).sort()).toEqual(
+        [...primeiras.map((r) => r.id)].sort(),
+      );
+      const restantes = await store.listPostMedia(postId);
+      expect(restantes.length).toBe(1);
+      expect(restantes[0]?.position).toBe(0);
+    });
+
+    it("MEDIA-01 galeria: removeMediaItem cascata para as linhas de junção (local + outbox)", async () => {
+      const store = new MemoryStore();
+      const ws = await store.createWorkspace({ name: "Conta Galeria3", persona: "P1" });
+      const a = await store.createMediaItem({ workspaceId: ws.id, kind: "post_image", mime: "image/png", originalName: "a.png", size: 10 });
+      const postId = crypto.randomUUID();
+      const [row] = await store.setPostMedia(ws.id, postId, [a.id]);
+
+      store.removeMediaItem(a.id);
+
+      expect(await store.listPostMedia(postId)).toEqual([]);
+      const delJoin = store.pendingOutbox
+        .filter((o) => o.entity === "post_media" && o.entityId === row!.id)
+        .pop();
+      expect(delJoin?.operation).toBe("delete");
+    });
+
+    it("MEDIA-01: setMediaRemoteUrl guarda caminho do objeto e sincroniza sem localPath", async () => {
+      const store = new MemoryStore();
+      const ws = await store.createWorkspace({ name: "Conta Remote", persona: "P1" });
+      const a = await store.createMediaItem({ workspaceId: ws.id, kind: "post_image", mime: "image/png", originalName: "a.png", size: 10 });
+
+      store.setMediaRemoteUrl(a.id, `${ws.id}/${a.id}.png`);
+
+      const listed = (await store.listMediaItems(ws.id))[0];
+      expect(listed?.remoteUrl).toBe(`${ws.id}/${a.id}.png`);
+      const entry = store.pendingOutbox.filter((o) => o.entity === "media_item" && o.entityId === a.id).pop()!;
+      expect(entry.operation).toBe("upsert");
+      expect(entry.payload.remoteUrl).toBe(`${ws.id}/${a.id}.png`);
+      expect(entry.payload).not.toHaveProperty("localPath");
     });
 
     it("createReferenceDocument e removeReferenceDocument disparam enqueue", async () => {

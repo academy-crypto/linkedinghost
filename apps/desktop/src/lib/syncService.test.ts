@@ -68,12 +68,24 @@ describe("syncService (Fase 5 — Auto-Sync debounced & periódico)", () => {
     const store = new MemoryStore();
     await store.upsertContact(makeContact("c-r", "ws-1", "Real Contact"));
 
-    const summary = await runSync(store, realUser);
-    // O env tem Supabase configurado, logo demo=false
-    expect(summary.demo).toBe(false);
-    // Não lança excepção mesmo que a chamada falhe
-    expect(typeof summary.sent).toBe("number");
-    expect(typeof summary.failed).toBe("number");
+    // SYNCENV-01: antes este teste dependia do .env não-rastreado do checkout
+    // ("o env tem Supabase configurado") — partia em worktrees limpos e em CI.
+    // Agora emula a configuração explicitamente com uma URL inatingível:
+    // demo=false pelo config presente, gateway falha, runSync degrada sem lançar.
+    vi.stubEnv("VITE_SUPABASE_URL", "http://127.0.0.1:9");
+    vi.stubEnv("VITE_SUPABASE_ANON_KEY", "sync-test-placeholder-key");
+    try {
+      const summary = await runSync(store, realUser);
+      expect(summary.demo).toBe(false);
+      // Não lança excepção mesmo que a chamada falhe
+      expect(typeof summary.sent).toBe("number");
+      expect(typeof summary.failed).toBe("number");
+      // MEDIA-04: a primeira mensagem de erro chega ao summary (superfície UI).
+      expect(summary.failed).toBe(1);
+      expect(typeof summary.error).toBe("string");
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("triggerDebouncedSync agrupa mutações e sincroniza após debounce", async () => {
