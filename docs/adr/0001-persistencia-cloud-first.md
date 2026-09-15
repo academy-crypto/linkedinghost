@@ -1,6 +1,7 @@
 # ADR-001 — Persistência é cloud-first; `local-store` arquivado
 
-**Status:** Aceite — 2026-09-12
+**Status:** Aceite — 2026-09-12 · **Emendada — 2026-09-14** (ver §Emenda; decisão do
+dono do projeto registada em `docs/wayfinder/tickets/ADR001-AMEND-journal-outbox.md`)
 **Decide:** WP-06 (`docs/wayfinder/tickets/WP-06-destino-do-local-store.md`)
 
 ## Contexto
@@ -48,6 +49,36 @@ decisão terá de ser revista, e o pacote arquivado é o ponto de partida natura
 2. **Intermédio via IndexedDB/OPFS no browser** — rejeitada: resolveria a perda em F5 sem exigir
    Rust, mas cria uma segunda fonte de verdade local sem resolver sincronização entre
    dispositivos, que é o problema que mais importa para um produto usado em desktop e web.
+
+## Emenda (2026-09-14) — journal de recuperação temporária do outbox
+
+O parágrafo da Decisão que diz "o que não estiver coberto por sync perde-se num F5,
+e isso é um comportamento aceite" passa a ler-se com esta exceção formalizada:
+
+**Uma fila de outbox ainda não aplicada no Postgres pode sobreviver a um F5 como
+*cache de recuperação temporária* no `localStorage` do browser**
+(`ghost.outbox.v1:<user-id>`, implementado em OUTBOX-01/LEAK-01,
+`apps/desktop/src/lib/store.ts`). A alternativa 2 ("IndexedDB/OPFS como segunda
+fonte de verdade") continua rejeitada; o journal não é segunda fonte de verdade
+porque:
+
+1. **Não é lido como estado** — é apenas re-hidratado no arranque do mesmo dono, e
+   cada entrada desaparece com `markSent` quando a cloud a confirma.
+2. **É chaveado pelo dono da fila ligado à instância do store**, nunca pela sessão
+   existente à hora da escrita (lição LEAK-01: a app é singleton e sobrevive a
+   trocas de conta sem reload).
+3. **`bindUser()` limpa a memória e soca o journal na troca de dono**;
+   **`purgeOnLogout()` apaga o journal no logout explícito** — salvaguardas
+   formais contra fuga entre contas, aceites pelo dono do projeto como condição da
+   emenda.
+
+Custos reconhecidos desta exceção: os payloads do journal são **plaintext** no
+browser (decisão consciente para browser de utilizador único; a alternativa —
+persistir só identificadores — era impossível, porque operações nunca sincronizadas
+não existem na cloud para reconstituir). Em Tauri com webview partilhada o risco
+fica apontado no `docs/threat-model.md` §4. "Perda em F5 é aceite" passa a aplicar-se
+apenas a **estado não-cometido à store** (valores em digitação, ecrãs voláteis) —
+as mutações já cometidas e enfileiradas têm direito a sobreviver.
 
 ## Nota sobre numeração
 

@@ -65,17 +65,26 @@ editorial, geração de conteúdo com gate de validação e gestão de contactos
 - **Trigger `content_gate_guard`**: é `security definer` e executa como dono da
   tabela. Confirmar que não permite elevar privilégios (só faz `select` em
   `content_gate_results`).
-- **`MemoryStore` (browser dev/E2E)**: em memória, sem persistência — não guarda
-  dados entre sessões, pelo que não há dados sensíveis em repouso no browser. A
-  persistência real é SQLite cifrado no lado Rust/Tauri (Fase 2/3) usando o
-  schema do `@ghost/local-store`; o contrato `AppStore` é o mesmo.
+- **`MemoryStore` (browser dev/E2E)** — **revisto 2026-09-14 (LEAK-01)**: o texto
+  original ("em memória, sem persistência… SQLite cifrado no lado Rust") deixou de
+  ser verdade quando o cloud-first (ADR-001) removeu o adapter nativo: hoje vivem
+  em `localStorage` **sem cifra** — `ghost.session` ( identidade), `ghost.workspace`
+  (nome/persona/quota) e `ghost.outbox.v1:<uid>` (OUTBOX-01: fila de transporte com
+  payloads de conteúdo/histórias). Risco aceito apenas porque o alvo é browser de
+  utilizador único; os mitigations aplicados: chave por dono ligado à store (nunca
+  pela sessão à hora da escrita), `bindUser` a limpar memória na troca de conta, e
+  `purgeOnLogout` a apagar o journal no logout explícito. Fica por avaliar (bilhete):
+  cifrar ou encurtar payloads em Tauri (webview partilhada) e decisão ADR sobre o
+  clause "perda em F5 é aceite" da ADR-001.
 - **Gerador offline determinístico (Fase 1)**: sem chamadas de IA — nenhum token
   consumido e nenhum endpoint de IA exposto (T-04 não aplicável nesta fase).
 - **Sync outbox → Supabase (Fase 2)**: o `SyncEngine` envia upserts com
   `onConflict: "id"` — idempotente na cloud, nunca duplica por chave. O
   `SupabaseGateway` usa a chave anon (pública); a autenticação é feita por
-  sessão (RF-01). Os payloads do outbox local são cifrados em repouso antes de
-  saírem do dispositivo.
+  sessão (RF-01). **Correção LEAK-01**: não existe cifra "em repouso no
+  dispositivo" — os payloads do journal local são plaintext no localStorage do
+  browser (ver bullet `MemoryStore`); o transporte até ao Postgres é HTTPS e o
+  repouso na cloud segue RLS/ATREST do projeto.
 - **Auth demo (Fase 2)**: sem Supabase configurado, a UI corre com sessão local
   (demo) — nenhum dado sai do dispositivo. Com `VITE_SUPABASE_URL`, a mesma
   interface passa a usar Supabase Auth real (RF-01 mantido em ambos os modos).

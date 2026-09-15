@@ -440,6 +440,20 @@ Se ≥3 palavras começam por maiúscula → aviso "Título em title case".
 9. Progresso → ver maturidade e coaching ✅
 10. Definições → alterar keywords e guardar ✅
 
+**Cobertura automatizada (E2E-02, reescrito 2026-09-14 contra a UI pós-`acadf27`)**:
+os passos 1–3 + navegação Calendário/Histórias/Leads correm em
+`apps/desktop/e2e/onboarding.spec.ts` em modo demo (sem rede). Nota de
+realidade: os passos 4–7 e 9–10 **não são cobertos pelo Playwright** — o
+botão do dashboard chama-se "RF-01 Sync Ativo" (não "Sincronizar") e a
+página de Contactos só é alcançável por CTA dentro do Progresso (a sidebar
+pós-`acadf27` navega para "Leads & CRM Social") — manter como teste manual
+até bilhete de automatização. **Novos cenários automatizados obrigatórios de
+regressão** (adicionados nesta sessão): `F5 recupera o ecrã` (RELOAD-01) e
+`sessão demo sobrevive ao F5`; a nível unit, a troca de conta sem reload
+tem de limpar a store e o journal do tenant anterior (LEAK-01,
+`outboxJournal.test.ts`) e os eventos de auth não podem navegar
+(`App.authEvents.test.tsx`).
+
 ### 14.2. Validação negativa
 
 | Teste | Resultado esperado |

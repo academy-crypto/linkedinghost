@@ -433,3 +433,93 @@ server-side para LinkedIn/Resend; design system GHOST.
 5. **Bug adjacente (por abrir, a pedido do operador):** `authService.ts:326` reconstrói Workspace cloud com o default em vez de ler `row.ai_quota_monthly_tokens`.
 
 **Commits da sessão:** 44 (todos locais; **nada foi feito push**).
+
+---
+
+## Ciclo 2026-09-14 — sessão de diagnóstico ponta-a-ponta (reload/perda de trabalho/perfil/LinkedIn)
+
+Baseline `2263273` (435/435 unit verdes; **E2E já vermelho nesse ponto** — spec
+pré-rebuild `acadf27`, nunca verde contra a UI atual; os 435 são só unit). Ver
+`docs/relatorio-diagnostico-reload-2026-09-14.md` para o relatório completo.
+
+| ID | Problema | Prioridade | Commits | Estado |
+|---|---|---:|---|---|
+| RELOAD-01 | Qualquer evento de auth (`TOKEN_REFRESHED`/`INITIAL_SESSION`/`SIGNED_IN` repetido) corria o caminho "novo login" → `hydrateFromCloud` + `setPage("dashboard")` incondicional: app "saltava sozinha" para o dashboard a meio de formulário | P0 | `123136e`+`8db97d7` | **resolvido** (provado red→green: `App.authEvents.test.tsx` + 2 cenários Playwright "RELOAD-01"; nota: o commit original ficou só com `pnpm-lock.yaml` por `git add` incompleto — código real em `8db97d7`) |
+| RELOAD-01b | `handleOAuthCallback` devolvia sessão em qualquer F5 (não só pós-OAuth) + `page` era volátil (Zustand sem persist) → boot sempre onboarding→dashboard | P0 | `123136e`+`8db97d7` | **resolvido** (gate por `?code=`/`#access_token=`; `ghost.page` persistido; teste T3 + E2E) |
+| CLIENT-01 | `signIn`/`signUp` criavam `createClient` por chamada além do singleton → cross-talk BroadcastChannel, eventos duplicados do mesmo utilizador | P1 | `a1c0c2f` | **resolvido** (T6 contador `createClient`) |
+| OUTBOX-01 | Outbox = array volátil em memória: mutações <2s antes de F5/fecho **perdiam-se**; `markSent` não removia entradas → starvation `slice(0,100)` + re-envio infinito | P0 | `9e5f985` | **resolvido** (journal de transporte `ghost.outbox.v1:<uid>` por utilizador + `markSent` filtra) — tensão com ADR-001 **resolvida: emenda aceite pelo dono do projeto a 2026-09-14**, formalizada na ADR-001 §Emenda com `bindUser`/`purgeOnLogout` como salvaguardas |
+| LEAK-01 | *regressão de privacidade criada por OUTBOX-01, apanhada no code-review*: journal resolvia a chave pela sessão **à hora da escrita** e o `MemoryStore` singleton nunca era limpo → fila de A (payloads pessoais) regravada na chave de B em troca de conta sem reload; B via a memória de A | P0 (privacidade) | `0825057` | **resolvido** (dono ligado à instância; `bindUser()` limpa memória + soca journal do dono novo nos 3 caminhos de identidade do AppShell; `purgeOnLogout()` apaga rasto; snapshot JSONB validado por `safeParse`; 4 testes red→green; desktop 185/185) |
+| LINK-01 | A app **nunca apanhava dados de perfil do LinkedIn** — o callback só guardava o token; nenhum endpoint `/v2/userinfo` era chamado. "Dados oficiais não aparecem" = nunca entraram no sistema | P1 | `82e35e9` + ronda revisão | **parcial** (snapshot `sub/name/picture/email` + `locale`/`emailVerified` reais extraídos pelo `getMe` + coluna + UI com proveniência/`indisponível` + matriz em `docs/linkedin-matriz-campos-escopos.md`; ronda 2: reconexão com `/v2/userinfo` falhado deixa de **apagar** o último snapshot bom — campos omitidos do update). **Verificação exige ação humana**: `supabase db push` da migração `20260914000000` + redeploy `linkedin-oauth-callback` + OAuth manual |
+| FIXTURE-01 | Concierge apresentava texto canned com estatísticas inventadas (`viralScore 92`, "retenção 118%") como análise real; Analytics prometia "Claude 3.7"; `stories.length || 14`; `getLinkedInConnection` maquiava erro de cloud como memória velha | P1 (invariante §1) | `5c1cd41` + ronda revisão | **resolvido** — ronda 1: banners "Modo demonstração", copy verdadeira, warns; ronda 2 (review): `impressions ?? 1420` (+3) → `metricOrUnavailable`/`indisponível`, `viralScore → null`, palavras calculadas do texto real, tokens `warning`/`accent`; CONC-01 liga o motor de verdade |
+| E2E-02 | Spec E2E obsoleta contra a UI de `acadf27` → o único browser-check estava morto silenciosamente (pre-existing red; os claims "E2E verde" do tracker eram anteriores ao rebuild) | P2 | `5c1cd41` | **resolvido** (spec reescrita contra locators reais + regressões F5; **4/4 Chromium real** — versão em master após handoff inclui cenário DRAFT-01 `7159df3`; executada por mim contra `b205a05`, que o Agente 1 nunca tinha corrido) |
+| DIAG-01 | `fetchWorkspaceFromCloud` convertia **qualquer erro** (RLS 42501, rede, schema) em `null` silencioso — idêntico a "não tens workspace"; os 3 `catch {}` do AppShell engoliam rejeições de hidratação sem uma linha na consola | P1 | `20841c7` | **resolvido** (distinção erro vs ausência com `console.warn [auth]/[appBoot]`; zero `catch {}` vazios em `apps/desktop/src`) |
+| MOCK-01 | *(Agente 1, 14:51–15:12)* Dashboard/Sidebar com SSI/tokens/engajamento hardcoded; onboarding sem isolamento por uid | P1 (invariante §1) | `b205a05` | **resolvido pelo Agente 1 e AUDITADO por mim (15:4x)**: invariâncias verificadas no código (ver §9 do relatório); testes deles verdes em execução isolada e na suite completa |
+
+**Verificação cumulativa da sessão (execução real):** **addendum 15:4x — números
+finais pós-handoff: `pnpm -r test` 452/452 (desktop 187) · `playwright test`
+4/4 Chromium real · a história foi REESCRITA E PUSHADA pelo Agente 1 às ~15:12:
+os hashes desta tabela são os da cadeia ORIGINAL (perderam-se `123136e`…`e4dee3f`
+não-squashados); o mapeamento original→`master` está no relatório §9. Uma corrida
+de `pnpm -r test` deu 4 falhas cold-start, não reproduzidas em 3 corridas —
+vigiar em CI.** · ~~450/450 (desktop 185) · `playwright test` 3 passed~~ (pré-handoff) ·
+`pnpm run check:deploy` 4/4 · `pnpm --filter @ghost/desktop build` OK (nota:
+chunk 1.08MB → bilhete CODE-SPLIT-01) · scan do bundle: zero markers de
+service_role/secret · pre-commit guardrails em todos os commits. **Notas do
+code-review:** (a) o hook corre contra o *working tree*; a história final
+reescrita não tem HEADs intermédios partidos — cada commit da cadeia em
+`master` foi validado isoladamente; (b) disciplina "um ID por commit" violada
+em `5c1cd41` (2 IDs) — reconhecido, resolvido pela squash; (c) tooling
+PowerShell `Set-Content` corrompeu encoding UTF-8 de 2 ficheiros durante a
+sessão — detetado, restaurado e reaplicado limpo; lição: nunca regravar
+ficheiros via `Get-Content`/`Set-Content` PS5.1.
+
+**Bloqueios com prova — um FOI DESTRANCADO e PROVADO no mesmo dia (addendum §9 do relatório):**
+- **MULTI-01 → RESOLVIDO (15:3x, via Admin API com auto-confirm, sem tocar no
+  fluxo de email que dava 429):** dois tenants reais `TEST_agent_a/b`; probes —
+  B não vê nem altera nada de A (list `[]`, PATCH 0 linhas, INSERT story/membership
+  **403/42501**), A vê/insere os seus (positivo), ws de B invisível a A. Cleanup
+  provado ao detalhe: `TEST_*` = 0 restantes; 3 workspaces reais dos amigos
+  intactos (6 utilizadores reais no total — a contagem "1" de ontem era artefacto
+  do shape da lista Admin API). Restringe-se agora o teste por provar a
+  multi-tab no mesmo browser, não a isolamento de dados.
+- **TAURI-01**: sem toolchain Rust neste ambiente — sobrevida da sessão ao fechar
+  a webview Tauri (sem storage adapter nativo; só `localStorage` do WebView) é
+  hipótese **viva e não testada**.
+
+**Bilhetes a abrir (fila da próxima sessão):**
+1. ~~**MULTI-01**~~ **FEITO a 2026-09-14** (via Admin API + auto-confirm em vez
+   de dashboard; prova completa no relatório §9; zero resíduos TEST_*).
+2. **LINK-01b** (P1): aplicar migração `20260914000000` + redeploy da Edge Function
+   + OAuth manual numa conta dev; confirmar linhas ⚠ da matriz no portal LinkedIn.
+3. **PROFILE-01** (P1): `Profile`/`ProfileAudit` só vivem em memória — não há tabela
+   nem hidratação; e o onboarding alimenta a auditoria com `headline: ""` stub → o
+   "perfil do utilizador autenticado" nunca é o real. Precisa tabela + leitura do
+   snapshot LinkedIn + hidratação.
+4. **DRAFT-01** (P1, Fase 3 da missão) → **wizard RESOLVIDO a 2026-09-14**:
+   persistência por uid em `ghost.onboarding.v1:<uid>` (`b205a05`, Agente 1) +
+   prova E2E do utilizador a meio-digitação sobreviver ao F5 (`7159df3`, 4/4).
+   **DRAFT-02 (novo resíduo)**: autosave nos inputs de Definições (keywords/
+   persona) e Calendário — mesmo padrão, outros ecrãs.
+5. **CONC-01** (P1): concierge → `ai-gateway` (remoção dos banners de demo).
+6. **WS-MULTI-01** (P2): `fetchWorkspaceFromCloud` usa `.limit(1)` **sem `order()`**
+   → multi-workspace = hidratação não-determinística (revelado ao verificar o
+   bug de quota pré-existente, esse sim já corrigido em DATA-02).
+7. **CODE-SPLIT-01** (P3): bundle 1.08MB — dynamic import por página.
+8. **ADR001-AMEND** — **RESOLVIDO a 2026-09-14**: emenda aceite pelo dono do
+   projeto e formalizada na ADR-001 (§Emenda); bilhete fechado em
+   `docs/wayfinder/tickets/ADR001-AMEND-journal-outbox.md`.
+9. **REVIEW-P3** (dívida assumada do code-review): dedup de
+   `journalStorage`/`getStoredSessionUser` vs storage canónico (WP-05);
+   inline-hex pré-existentes de `acadf27` → design tokens; multi-tab com contas
+   diferentes por provar (depende de MULTI-01).
+
+**Aguarda decisão humana (atualizado 15:4x):** push dos commits locais novos
+(`7159df3` test(DRAFT-01) + o docs deste addendum) — os restantes 17 já estão
+em `origin/master` desde o handoff; **`supabase db push` da migração
+`20260914000000` (SQL colado no chat, à espera de leitura)**; redeploy da Edge
+Function (autorizado em sequência ao push); OAuth manual na UI (o dono testa);
+confirmação das linhas ⚠ da matriz no portal LinkedIn. Ficheiros não-nossos no
+working tree preservados sem touch (`resend email.md`; `apps/desktop/resumo.md`
+apareceu entretanto — também não é meu; `docs.zip` agora ignorado via `b205a05`).
+
+**Commits desta sessão (diagnóstico + revisão):** 14 (todos locais; **nada foi feito push**). Nota: `origin/master..HEAD` tem 17 — 3 são anteriores a esta sessão. À margem: `docs.zip` foi adicionado ao `.gitignore` por mão externa à sessão (14:21) e ficou por commitar — tal como `docs.zip`/`resend email.md`, não é nosso.
