@@ -1,17 +1,28 @@
-# HANDOFF.md — Ghost Profile · Do Wayfinder à produção: diagnóstico de reload, isolamento RLS provado, LINK-01 aplicado
+# HANDOFF.md — Ghost Profile · Ciclo 15/09 noite: Concierge encerrado, Media em produção, merge `fix/media` no master
 
-**Data:** 15 de Setembro de 2026 (substitui a versão de 13/09; o ciclo Wayfinder WP-01→WP-09
-continua encerrado e documentado — este ficheiro traz o estado **verificado** do que aconteceu depois)
+**Data:** 15 de Setembro de 2026 — ciclo da tarde/noite (Concierge + Media + Landing)
 **Projeto:** Ghost Profile (`apps/desktop`, `packages/*`, `supabase/*`) · Supabase `grpxjyubijnueirmoinp`
 **Estado verificado nesta data:**
 
-- Migração `20260914000000_linkedin_profile_snapshot` **aplicada e verificada no remoto** (29/29, drift zero).
-- `linkedin-oauth-callback` **redeployada: v12 ACTIVE, updated 2026-09-15 10:36:52 UTC**.
-- Commits `7159df3` (DRAFT-01 E2E) e `f06a196` (docs+auditoria+MULTI-01) **em `origin/master`**.
-- Suite **pós-push: 452/452 unit** (desktop 187) · **E2E 4/4 Chromium real**.
-- **MULTI-01 FECHADO com prova em produção** (dois tenants reais via Admin API, zero resíduo).
-- **Emenda à ADR-0001 aceite e formalizada** (journal como cache de recuperação temporária).
-- Pendente humano: teste manual de sanidade do OAuth LinkedIn (instruções no fim do §6).
+- **`origin/master = 171e438`** (merge `fix/media`) — local e remoto em sync. Os 9 commits
+  não-enviados foram reescritos com autor `academialucitec` **sem alterar conteúdo** (árvore
+  byte-idêntica `edb65de5…`, provado por hash de árvore contra `refs/backup/pre-author-rewrite`);
+  o merge mantém os dois pais. Cadeia atual: `f2c2604` (docs HANDOFF 49d28d2 reautorado) →
+  `bb689a8` (Media blocos 1/4/5/6) → `d72980b`+`d4b7d6e`+`154d0b1` (Concierge Blocos 1–6 + docs
+  + ronda de revisão) → `b0ec233` (docs da ronda) → `aea9541` (Media blocos 2+3) → `cbd0546`
+  (Landing) → `171e438` (merge). **Hashes desta linha substituem os antigos `bf3575e…`/`cf9f191`
+  — aposenta-os com `merge-base --is-ancestor` antes de citar.**
+- Concierge: auditoria 2026-09-15 encerrada (CONC-AUD-01 no tracker); suite completa verde na
+  árvore mesclada (`pnpm -r test` exit 0 nas 8 suites; desktop 27 ficheiros; concierge 6/6).
+- Media: blocos 1/4/5/6 e 2/3 no master; **3 migrações aplicadas no remoto pelo agente Media**
+  (`20260915150000`/`160000`/`170000` — bucket privado `media` + `post_media`), com smoke RLS
+  remoto não-destrutivo (`supabase/tests/manual/rls-smoke-remote.sql`, 12 checks) que fechou um
+  buraco real das policies default do Supabase contra pastas alheias.
+- LinkedIn/OAuth: LINK-01 mantém-se **pendente de teste humano** (fim do §6) — nada nesta
+  sessão o verificou.
+- **Por commitar:** movência de docs para `docs/` (5 ficheiros da raiz + cópias novas) e
+  ficheiros soltos à espera de decisão (`apps/desktop/resumo.md`, `resend email.md`,
+  `ghost-profile-01-editorial.html`).
 
 ---
 
@@ -42,6 +53,15 @@ prova sem `git merge-base --is-ancestor`.
    com regra nova no Protocolo.
 4. **15/09:** aplicação em produção da migração LINK-01 + redeploy da function OAuth + push dos
    commits pendentes + este HANDOFF reescrito contra estado verificado.
+5. **15/09 tarde/noite — três sessões concorrentes (regra §5.1 violada de novo, sem destruição
+   desta vez):** (a) **Concierge**: plano de correção da auditoria `docs/auditoria-2026-09-15-
+   modulo-concierge.md`, Blocos 0–7, code-review two-axis e respetiva ronda de correção
+   (CONC-AUD-01 no tracker); (b) **Media**: `docs/auditoria-2026-09-15-modulo-media.md` →
+   galeria multi-imagem por post + storage real no Supabase, em branch `fix/media` com as 3
+   migrações aplicadas no remoto; (c) **Landing**: página editorial pré-login. O merge
+   `fix/media → master` (fechado pela sessão Concierge, `171e438`) não teve conflitos; os pontos
+   de contacto (`store.ts`, `store.test.ts`, `CalendarPage.tsx`) foram validados na árvore
+   mesclada com a suite completa.
 
 ---
 
@@ -86,6 +106,9 @@ prova sem `git merge-base --is-ancestor`.
 | **MULTI-01** | **fechado com prova em produção** | ver §4 |
 | **DRAFT-01 (wizard)** | **fechado com prova** | persistência por uid (`b205a05`, Agente 1) + cenário E2E `7159df3`: preencher 2 campos do passo 1 → F5 → texto exato de volta; 4/4 |
 | **DRAFT-02 (Definições/Calendário)** | **ABERTO — zero trabalho começado** | autosave de inputs fora do wizard; bilhete no tracker. Não foi implementado; não declarar fechado |
+| **CONC-AUD-01 (Concierge, auditoria 09/15)** | **fechado com prova** | Blocos 1–6 em `d72980b`/`154d0b1`, docs Bloco 7 `d4b7d6e`/`b0ec233`; testes dedicados: concierge 6/6, dates 11/11 (invariant semana com relógio fixo a 2026-09-19), conciergeFlow 4/4, ConciergePage.test.tsx 5/5 (aprovação única RF-05, RF-06 na aprovação, agenda `draft`, numeração sem fecho obsoleto). Decisões de produto registadas no PRD §14; créditos em CONC-01 |
+| **MEDIA (auditoria 09/15, blocos 1–6)** | **blocos feitos; docs/E2E próprios pendentes (bloco 7 + 0.4)** | `bb689a8`+`aea9541`; migrações `20260915{15,16,17}0000` aplicadas no remoto; smoke RLS remoto 12 checks; desktop vitest verde na árvore mesclada. **Falta prova humana**: upload browser→bucket com sessão confirmada (precisa `service_role` ou desligar verificação de email temporariamente) |
+| **LANDING (página editorial pré-login)** | fechado (novo ecrã) | `cbd0546` + `LandingPage.test.tsx`; não substitui verificação E2E da app autenticada |
 
 ---
 
@@ -137,7 +160,13 @@ foi sorte operacional, não processo.
 ## 5.2 Migrações e schema
 
 - **29/29 migrações do repo aplicadas no remoto, drift zero** (`supabase migration list --linked`,
-  15/09). `20260914000000` aplicada hoje via `supabase db push --linked` (exit 0).
+  15/09 manhã). `20260914000000` aplicada via `supabase db push --linked` (exit 0). **Ciclo Media
+  (15/09 tarde) adicionou e aplicou mais 3** no mesmo projeto: `20260915150000` (placeholder
+  `media.local_path`), `20260915160000` (bucket `media` privado + policies, incl. RESTRICTIVA que
+  fecha o buraco das default do Supabase sobre pastas de outros workspaces), `20260915170000`
+  (`post_media` com FKs cascade + RLS; sem `UNIQUE(post_id, position)` por decisão documentada —
+  o flush REST do outbox não sobrevive a swaps intermédios). **Re-confirmar contagem com
+  `supabase migration list --linked` no início da próxima sessão** (esperado: 32/32).
 - Verificação direta pós-push: `profile_snapshot jsonb` e `snapshot_synced_at timestamptz`, ambos
   nullable, presentes em `public.integration_connections`; **3 policies** (insert/select/update,
   nenhuma nova — herança confirmada); **3 CHECKs** intactos (provider/status/token_ref).
@@ -154,15 +183,19 @@ foi sorte operacional, não processo.
 
 ## 5.4 Git e suítes
 
-- `origin/master = f06a196`; cadeia da sessão de diagnóstico: `6e7a641`→`9a2ba39`→`8d02720`→
-  `b205a05`→`d6ec7d4`→`bec2112`→`554529e`→`7159df3`→`f06a196` (squash; cada commit da cadeia
-  foi validado isoladamente com `pnpm -r test` verde antes do push).
-- **Pós-push, execução real:** `pnpm -r test` **452/452** (domain 143, desktop 187, ai-gateway 55,
-  linkedin 22, content-engine 21, analytics 10, sync 10, concierge 4) · `playwright test` **4/4**.
-- Validação por commit da cadeia: `6e7a641` e `9a2ba39` (meus, da reconstrução da squash) foram
-  corridos isoladamente com `pnpm -r test` verde. Os commits do Agente 1 (`8d02720`, `b205a05`,
-  `d6ec7d4`, `bec2112`) **não** foram re-validados commit-a-commit — a cadeia completa está verde
-  no HEAD atual, mas não posso jurar por cada passo intermédio.
+- **Atualizado 15/09 noite: `origin/master = 171e438`** (este ficheiro). A cadeia de 14/09
+  (`6e7a641`→…→`f06a196`) continua válida e ancestral; sobre ela entraram os 9 commits do ciclo
+  da tarde (Concierge → `f2c2604`…`b0ec233`, Media `bb689a8`/`aea9541`, Landing `cbd0546`, merge
+  `171e438`), **reautorados para `academialucitec` e pushados**. A reescrita não alterou
+  conteúdo (árvore `edb65de5…` idêntica à pré-reescrita, backup `refs/backup/pre-author-rewrite`
+  = `b36499d`). Os hashes originais do ciclo (`bf3575e`, `c9d05d1`, `4ca44fe`, `6948e51`,
+  `cf9f191`, `b36499d`, `49d28d2`, `e43950f`, `b380ecc`) **deixaram de ser ancestrais de
+  `master`** — usar sempre os novos ao citar.
+- **Suite verde na árvore mesclada (execução real desta sessão):** `pnpm -r build` 0 erros,
+  typecheck desktop 0 erros, `pnpm test` exit 0 nas 8 suites (desktop 27 ficheiros; domain 143;
+  concierge 6/6; content-engine 21/21; store 41 com o novo teste do outbox). O claim anterior de
+  452/452 continua histórico; a contagem atual é maior (novos testes Concierge+Media+Landing).
+- **Playwright NÃO foi re-corrido pós-merge** — tratar como por validar (passo 1 de §6).
 - Flaky por vigiar em CI: uma única corrida de `pnpm -r test` deu 4 falhas em desktop
   (cold-start); não reproduzida em 3 repetições — **não** declarado resolvido, declarado observado.
 
@@ -170,6 +203,17 @@ foi sorte operacional, não processo.
 
 # 6. PRÓXIMOS PASSOS (por ordem de dependência)
 
+0. **Imediatamente possível (agente):** (a) commitar a movência dos docs para `docs/` (5
+   ficheiros; decidir se `apps/desktop/resumo.md`, `resend email.md` e
+   `ghost-profile-01-editorial.html` entram no repo ou são ignorados); (b) `playwright test`
+   completo contra o master mesclado — o E2E **não** foi revalidado pós-merge nem pós-Landing;
+   (c) `supabase migration list --linked` para confirmar 32/32 no remoto.
+0b. **Agente Media (próximo turno dele):** Bloco 7 (docs/tracker do módulo Media) e 0.4 (guia
+   de testes + `media.spec.ts`) — schema `post↔media` estável, é sequela direta do `aea9541`.
+0c. **Humano (Luciano):** para a prova final browser→bucket do Media, facultar ao agente a
+   chave `service_role` **ou** desligar temporariamente a verificação de email no signup —
+   sem uma das duas, o upload real com sessão confirmada fica por observar (as policies de
+   servidor já têm 12 checks no remoto).
 1. **Humano, agora possível — teste de sanidade OAuth LinkedIn** (não se testa por script; o
    redeploy v12 está feito): na UI de Definições, ligar LinkedIn com uma conta de teste, concluir
    o consentimento, e confirmar que a secção "Conexão LinkedIn" mostra sub/nome/foto/email com
