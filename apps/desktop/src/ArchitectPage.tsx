@@ -35,6 +35,7 @@ import {
 } from "lucide-react";
 import type { PersonaType, StoryBankItem } from "@ghost/domain";
 import { PERSONA_PRESETS } from "@ghost/domain";
+import { computeScheduledSlot } from "./lib/dates";
 
 type ToneStyle = "thought_leader" | "contrarian" | "analytical" | "storyteller" | "tactical";
 
@@ -218,22 +219,12 @@ Concordas? O que mudarias no processo de integração da tua equipa hoje?
   const handleScheduleInCalendar = async () => {
     if (!ws || !draftBody.trim()) return;
     try {
-      const now = new Date();
-      now.setDate(now.getDate() + 1);
-      now.setHours(9, 30, 0, 0);
-
-      const weekKey = (() => {
-        const d = new Date(now);
-        const day = d.getDay();
-        const monday = new Date(d);
-        monday.setDate(d.getDate() - (day === 0 ? 6 : day - 1));
-        return monday.toISOString().slice(0, 10);
-      })();
+      const { scheduledFor, weekKey } = computeScheduledSlot(new Date(), 1);
 
       await appState.store.upsertCalendarEntry({
         id: crypto.randomUUID(),
         workspaceId: ws.id,
-        scheduledFor: now.toISOString(),
+        scheduledFor,
         weekKey,
         topic: coreIdea.slice(0, 80) || "Publicação Executiva The Architect",
         status: "scheduled",

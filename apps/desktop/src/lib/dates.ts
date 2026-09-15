@@ -24,6 +24,28 @@ export function formatWeekKey(date: Date = new Date()): string {
   return mondayOfWeek(date).toISOString().slice(0, 10);
 }
 
+/**
+ * Calcula um slot de agendamento (data alvo + weekKey) a partir de `from`,
+ * `daysAhead` dias depois à hora dada. O `weekKey` é SEMPRE derivado do
+ * `scheduledFor` com o mesmo cálculo (formatWeekKey) que a vista Semana usa
+ * para filtrar — é o invariant que evita entradas "invisíveis" quando o
+ * agendamento cai noutra semana (bug de sábado/domingo, auditoria 09/15).
+ */
+export function computeScheduledSlot(
+  from: Date = new Date(),
+  daysAhead = 2,
+  hour = 9,
+  minute = 30,
+): { scheduledFor: string; weekKey: string } {
+  const target = new Date(from);
+  target.setDate(target.getDate() + daysAhead);
+  target.setHours(hour, minute, 0, 0);
+  return {
+    scheduledFor: target.toISOString(),
+    weekKey: formatWeekKey(target),
+  };
+}
+
 /** Formata YYYY-MM-DD para data local legível (pt-PT). */
 export function formatDate(iso: string): string {
   const d = new Date(iso);

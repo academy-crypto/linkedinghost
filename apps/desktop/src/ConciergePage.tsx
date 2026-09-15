@@ -1,7 +1,15 @@
 import { useEffect, useState, useRef } from "react";
 import { useAppStore } from "./lib/appState";
+import { useToast } from "./components/ToastProvider";
 import { generateConciergePackage, type ConciergePackage } from "@ghost/concierge";
-import type { StoryBankItem } from "@ghost/domain";
+import { runGate, type StoryBankItem } from "@ghost/domain";
+import {
+  artifactToContentItem,
+  hookVariationArtifacts,
+  storyFromArtifact,
+  type DraftArtifact,
+} from "./lib/conciergeFlow";
+import { computeScheduledSlot, formatDate, formatWeekKey } from "./lib/dates";
 import {
   Sparkles,
   Brain,
@@ -24,22 +32,12 @@ import {
   Zap,
 } from "lucide-react";
 
-interface DraftArtifact {
-  title: string;
-  format: string;
-  words: number;
-  /**
-   * FIXTURE-01: `null` enquanto não existir motor real — um score inventado
-   * a /100 pareceria uma medição que nunca aconteceu (invariante: dado
-   * desconhecido é "indisponível"). CONC-01 liga o ai-gateway.
-   */
-  viralScore: number | null;
-  hook: string;
-  body: string[];
-  cta: string;
-  tags: string[];
-  rawText: string;
-}
+/**
+ * REVIEW-P3 (docs/issue-tracker.md): os inline-hex deste ficheiro (#252320,
+ * #38342e, #1f1e1b, #181715, #34322e, #e8a55a, #5db872, #cf7a5e) são dívida
+ * já bilhetada em REVIEW-P3 → design tokens. Citados aqui como parte do
+ * módulo Concierge (auditoria 09/15, Bloco 6) para não duplicar trabalho.
+ */
 
 interface ChatMessage {
   id: string;
@@ -48,11 +46,14 @@ interface ChatMessage {
   content: string;
   thoughtItems?: string[];
   draft?: DraftArtifact;
+  /** Mais do que um cartão de artefacto (ex: variações de hook). */
+  drafts?: DraftArtifact[];
 }
 
 export default function ConciergePage() {
   const appState = useAppStore();
   const ws = appState.workspace;
+  const toast = useToast();
 
   // Visualização ativa: Chat Conversacional vs Pacote Mensal em Bloco
   const [activeTab, setActiveTab] = useState<"chat" | "package">("chat");
@@ -71,64 +72,24 @@ export default function ConciergePage() {
   const [scheduledId, setScheduledId] = useState<string | null>(null);
   const chatBottomRef = useRef<HTMLDivElement>(null);
 
-  // Mensagens iniciais do canvas editorial
-  const [messages, setMessages] = useState<ChatMessage[]>([
-    {
-      id: "msg-1",
-      role: "user",
-      timestamp: "Hoje às 10:24",
-      content:
-        "Quero transformar a minha última experiência com a recusa do contrato governamental de 250k€ num post sobre posicionamento de produto e foco implacável.",
-    },
-    {
-      id: "msg-2",
-      role: "concierge",
-      timestamp: "Hoje às 10:25",
-      content:
-        "Excelente ângulo. Esta história tem todos os elementos de alto dwell time: uma quantia contra-intuitiva de recusar, o conflito entre faturação rápida versus dívida de produto, e a validação empírica posterior.\n\nDesenvolvi o primeiro rascunho estruturado com o framework Gancho / Conflito Operacional / Lição Contrária, respeitando a tua cadência de parágrafos diretos:",
-      thoughtItems: [
-        'Recuperada a história "Dizer não a um contrato de 250k€" do Banco de Histórias (#04).',
-        "Persona executiva ativa: tom afirmativo, pragmático, anti-ego, sem chavões de coaching.",
-        "Identificado gancho de tensão por contraste numérico (250k vs. 3x ARR subsequente).",
-        "Conformidade com o Gate Editorial RF-03 validada com sucesso.",
-      ],
-      draft: {
-        title: "Rascunho Editorial #01",
-        format: "LinkedIn Longform",
-        words: 184,
-        viralScore: null, // FIXTURE-01: sem motor, sem número
-        hook: "Recusar 250.000€ foi a decisão mais aterrorizante da minha carreira de fundador.",
-        body: [
-          "Era um contrato governamental chave-na-mão. Dinheiro limpo no banco. Mas vinha com um asterisco silencioso: exigir 6 meses de personalização brutal que desviaria toda a equipa do nosso roadmap central.",
-          "A maioria das empresas não morre de fome. Morre de indigestão.",
-          'Dizer "sim" àqueles 250k resolveria a ansiedade de caixa daquele trimestre, mas transformar-nos-ia numa software house de aluguer, sepultando o produto SaaS que tínhamos prometido construir.',
-          "Dissemos não.",
-          "Dezoito meses depois, o produto padronizado no qual focámos triplicou o nosso ARR.",
-        ],
-        cta: "Foco não é escolher o que fazer. Foco é suportar o desconforto visceral de dizer não a oportunidades lucrativas que não pertencem ao teu destino.",
-        tags: ["#lideranca", "#posicionamento", "#saas", "#founders"],
-        rawText: `Recusar 250.000€ foi a decisão mais aterrorizante da minha carreira de fundador.
-
-Era um contrato governamental chave-na-mão. Dinheiro limpo no banco. Mas vinha com um asterisco silencioso: exigir 6 meses de personalização brutal que desviaria toda a equipa do nosso roadmap central.
-
-A maioria das empresas não morre de fome. Morre de indigestão.
-
-Dizer "sim" àqueles 250k resolveria a ansiedade de caixa daquele trimestre, mas transformar-nos-ia numa software house de aluguer, sepultando o produto SaaS que tínhamos prometido construir.
-
-Dissemos não.
-
-Dezoito meses depois, o produto padronizado no qual focámos triplicou o nosso ARR.
-
-Foco não é escolher o que fazer. Foco é suportar o desconforto visceral de dizer não a oportunidades lucrativas que não pertencem ao teu destino.
-
-#lideranca #posicionamento #saas #founders`,
-      },
-    },
-  ]);
+  // Conversa começa vazia — estado vazio real, sem seed inventado
+  // (auditoria 09/15, Bloco 6: a antiga conversa seed do contrato de 250k€
+  // mostrava ao P4 uma interação que ele nunca teve).
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
 
   // Estado do Pacote Mensal em Bloco
   const [pkg, setPkg] = useState<ConciergePackage | null>(null);
   const [pkgLoading, setPkgLoading] = useState(false);
+  const [approving, setApproving] = useState(false);
+  const [pkgApproval, setPkgApproval] = useState<{ draftsSaved: number; calendarLinked: number } | null>(null);
+
+  const nowLabel = () =>
+    `Hoje às ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
+
+  // Identidade real da sessão (corrige o "Luciano"/"LA" hardcoded, Bloco 1)
+  const displayName = appState.user?.name?.trim() || ws?.name?.trim() || "";
+  const userInitials =
+    (appState.user?.name || appState.user?.email || "").trim().slice(0, 2).toUpperCase() || "GP";
 
   // Carrega histórias reais do workspace
   useEffect(() => {
@@ -143,21 +104,19 @@ Foco não é escolher o que fazer. Foco é suportar o desconforto visceral de di
             setSelectedStoryId(first.id);
           }
         }
-      } catch {
-        // silencia
+      } catch (e) {
+        // Bloco 6: nada de catch silencioso — o utilizador precisa de saber
+        // que o contexto real falhou, senão o chat corre sem histórias.
+        toast.error(`Não foi possível carregar o Banco de Histórias: ${e instanceof Error ? e.message : "erro inesperado"}`);
       }
     })();
   }, [ws?.id]);
 
-  // Gerar pacote mensal
-  const weekKey = (() => {
-    const d = new Date();
-    const day = (d.getDay() + 6) % 7;
-    const monday = new Date(d);
-    monday.setDate(d.getDate() - day);
-    return monday.toISOString().slice(0, 10);
-  })();
+  // Semana corrente — cálculo partilhado com a vista Semana do Calendário
+  // (dates.ts; corrige a duplicação local auditoria 09/15, Bloco 4).
+  const weekKey = formatWeekKey(new Date());
 
+  // Gerar pacote mensal
   const generatePackage = async () => {
     if (!ws) return;
     setPkgLoading(true);
@@ -194,6 +153,24 @@ Foco não é escolher o que fazer. Foco é suportar o desconforto visceral de di
         weekKey,
       });
       setPkg(result);
+      setPkgApproval(null);
+
+      // RF-06 (Bloco 5): o pacote consumiu histórias → regista o uso, com o
+      // mesmo `registerStoryUse` que o StoriesPage já usa. Os ids vêm do
+      // motor (metadata.usedStoryIds), para não duplicar o critério de
+      // ordenação na UI.
+      try {
+        for (const storyId of result.metadata.usedStoryIds) {
+          await appState.store.registerStoryUse(storyId);
+        }
+        setStories(await appState.store.listStories(ws.id));
+      } catch (e) {
+        toast.error(`Pacote gerado, mas não foi possível registar o uso das histórias (RF-06): ${e instanceof Error ? e.message : "erro inesperado"}`);
+      }
+    } catch (e) {
+      // Bloco 6: a geração deixa de falhar em silêncio.
+      setPkg(null);
+      toast.error(`Não foi possível gerar o pacote: ${e instanceof Error ? e.message : "erro inesperado"}`);
     } finally {
       setPkgLoading(false);
     }
@@ -217,34 +194,142 @@ Foco não é escolher o que fazer. Foco é suportar o desconforto visceral de di
     setTimeout(() => setCopiedId(null), 2500);
   };
 
-  // Inserir rascunho no Calendário Editorial
+  /**
+   * Guarda um rascunho do chat como ContentItem real com gate EFETIVAMENTE
+   * corrido (runGate). Base partilhada por "Inserir no Calendário" e "Abrir
+   * no Architect" (Blocos 3): o conteúdo completo persiste, não só o título.
+   */
+  const persistArtifactDraft = async (draft: DraftArtifact) => {
+    if (!ws) throw new Error("sem workspace ativo");
+    const item = artifactToContentItem(draft, ws.id);
+    const [kw, rules] = await Promise.all([
+      appState.store.getKeywordProfile(ws.id),
+      appState.store.listRedactionRules(ws.id),
+    ]);
+    const gateResult = runGate({
+      content: item,
+      keywordProfile: { priorityKeywords: kw?.priorityKeywords ?? [] },
+      redactionRules: rules,
+      language: ws.voice.language ?? "pt-PT",
+    });
+    return appState.store.saveDraft({ item, gateResult, correctionIterations: 0 });
+  };
+
+  // Inserir rascunho no Calendário Editorial — persiste o CONTEÚDO (novo
+  // ContentItem ligado via contentItemId) e deriva o weekKey do scheduledFor
+  // com o helper partilhado (Blocos 3+4; auditoria 09/15 pontos 4 e 10).
   const handleInsertInCalendar = async (draft: DraftArtifact, id: string) => {
     if (!ws) return;
     try {
-      const scheduledDate = new Date();
-      scheduledDate.setDate(scheduledDate.getDate() + 2); // daqui a 2 dias às 09:30
-      scheduledDate.setHours(9, 30, 0, 0);
+      const saved = await persistArtifactDraft(draft);
+      const slot = computeScheduledSlot(new Date(), 2);
 
       await appState.store.upsertCalendarEntry({
         id: crypto.randomUUID(),
         workspaceId: ws.id,
-        scheduledFor: scheduledDate.toISOString(),
-        weekKey: weekKey,
-        topic: draft.title,
-        status: "draft",
-        contentItemId: null,
+        scheduledFor: slot.scheduledFor,
+        weekKey: slot.weekKey,
+        topic: saved.item.topic,
+        status: "scheduled",
+        contentItemId: saved.item.id,
         publishedAt: null,
         publishError: null,
       });
 
       setScheduledId(id);
       setTimeout(() => setScheduledId(null), 3000);
-    } catch {
-      // continua
+      toast.success("Rascunho completo guardado e agendado no Calendário (daqui a 2 dias, 09:30).");
+    } catch (e) {
+      // Bloco 6: feedback visível; nunca mostrar "Agendado" sobre falha.
+      toast.error(`Falha ao agendar no Calendário: ${e instanceof Error ? e.message : "erro inesperado"}`);
     }
   };
 
-  // Enviar nova mensagem para o Concierge
+  // "Abrir no Architect" — salva no rascunho de trabalho e navega, conforme
+  // implementation_plan_corcierg.md (Bloco 3; deixouse de ser copy fake).
+  const handleOpenInArchitect = async (draft: DraftArtifact) => {
+    if (!ws) return;
+    try {
+      const saved = await persistArtifactDraft(draft);
+      appState.setDraft({ item: saved.item, gate: saved.gate });
+      toast.success("Rascunho guardado e aberto no The Architect.");
+      appState.setPage("architect");
+    } catch (e) {
+      toast.error(`Não foi possível abrir no Architect: ${e instanceof Error ? e.message : "erro inesperado"}`);
+    }
+  };
+
+  /**
+   * "Variação de Hook" — gera variações REAIS com o motor local
+   * (content-engine, estruturas de hook distintas), a partir da história
+   * anexada ou, sem história, do próprio texto em ecrã. O ideal (IA real via
+   * ai-gateway) fica para CONC-01; isto já não devolve canned repetido
+   * (Bloco 3, auditoria 09/15 ponto 6).
+   */
+  const handleHookVariations = async (source: DraftArtifact) => {
+    if (!ws || isGenerating) return;
+    const attached = stories.find((s) => s.id === selectedStoryId);
+
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: `msg-${Date.now()}`,
+        role: "user",
+        timestamp: nowLabel(),
+        content: `Gerar variações de gancho para: "${source.hook}"`,
+      },
+    ]);
+    setInputMessage("");
+    setIsGenerating(true);
+
+    try {
+      const kw = await appState.store.getKeywordProfile(ws.id);
+      const rules = await appState.store.listRedactionRules(ws.id);
+      const priority = kw?.priorityKeywords ?? [];
+      const variations = hookVariationArtifacts({
+        workspaceId: ws.id,
+        story: attached
+          ? {
+              title: attached.title,
+              context: attached.context,
+              fact: attached.fact,
+              number: attached.number,
+              categories: attached.categories,
+            }
+          : storyFromArtifact(source),
+        keywords: [...priority, ...(kw?.differentiationKeywords ?? [])].slice(0, 6).length
+          ? [...priority, ...(kw?.differentiationKeywords ?? [])].slice(0, 6)
+          : ["liderança", "estratégia"],
+        voice: ws.voice,
+        redactionRules: rules,
+      });
+
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `msg-${Date.now() + 1}`,
+          role: "concierge",
+          timestamp: nowLabel(),
+          content: `Gerei três variações de gancho com o motor local determinístico, a partir ${attached ? `da história "${attached.title}"` : "do próprio rascunho"}: estruturas Número & Resultado, Pergunta Provocatória e Contradição.`,
+          thoughtItems: [
+            attached
+              ? `História anexada: "${attached.title}".`
+              : "Sem história anexada: usei o texto do próprio rascunho como matéria-prima.",
+            "Motor: content-engine offline (template_offline) — IA real pendente (CONC-01).",
+            "Cada variação foi validada pelo gate editorial do motor (RF-03) antes de chegar aqui.",
+          ],
+          drafts: variations,
+        },
+      ]);
+    } catch (e) {
+      toast.error(`Não foi possível gerar variações: ${e instanceof Error ? e.message : "erro inesperado"}`);
+    } finally {
+      setIsGenerating(false);
+    }
+  };
+
+  // Enviar nova mensagem para o Concierge (respostas canned — modo demo
+  // até CONC-01; copy honesta, sem claims de IA/gate/persona, Bloco 1)
   const handleSendMessage = (textToSend?: string) => {
     const text = (textToSend ?? inputMessage).trim();
     if (!text || isGenerating) return;
@@ -252,7 +337,7 @@ Foco não é escolher o que fazer. Foco é suportar o desconforto visceral de di
     const userMsg: ChatMessage = {
       id: `msg-${Date.now()}`,
       role: "user",
-      timestamp: `Hoje às ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`,
+      timestamp: nowLabel(),
       content: text,
     };
 
@@ -271,80 +356,64 @@ Foco não é escolher o que fazer. Foco é suportar o desconforto visceral de di
       if (mode === "audit") {
         thoughts.push("Auditoria de gancho ativada: analisando atrito cognitivo e primeiros 210 caracteres.");
         thoughts.push("Avaliando adequação ao público ICP (Founders, CTOs, VPs).");
-        thoughts.push("Verificado Gate RF-03: ausência de chavões, autenticidade e precisão factual.");
 
-        responseContent = `Auditei a estrutura de abertura proposta. O gancho tem boa carga emocional e cria curiosidade imediata, mas podemos maximizar o impacto removendo preliminares e indo direto ao conflito de decisão.\n\nAqui está a versão reestruturada com pontuação de retenção otimizada:`;
+        responseContent = `Auditei a estrutura de abertura proposta. O gancho tem boa carga emocional e cria curiosidade imediata, mas podemos maximizar o impacto removendo preliminares e indo direto ao conflito de decisão.\n\nAqui está a versão reestruturada de exemplo:`;
 
+        const hook = "O erro mais comum ao escalar: confundir faturação bruta com direção estratégica.";
+        const body = [
+          "Quando começámos, cada pedido de cliente parecia uma validação inegável.",
+          "Nem todo o dinheiro é dinheiro bom: clientes desalinhados consomem o suporte de que a equipa precisa para o produto.",
+          "Com critérios rígidos de não-aceitação perdem-se leads no topo do funil, mas ganha-se foco no roadmap.",
+        ];
+        const cta = "Qual foi o cliente que vos ensinou a dizer 'não'?";
+        const tags = ["#estrategia", "#founders", "#escala", "#saas"];
         draft = {
           title: "Auditoria & Refinamento de Gancho",
           format: "Gancho Editorial de Alto Dwell Time",
-          words: 142,
           viralScore: null, // FIXTURE-01: sem motor, sem número
-          hook: "90% das empresas de tecnologia cometem o mesmo erro ao escalar: confundir faturamento bruto com direção estratégica.",
-          body: [
-            "Quando começámos, cada pedido de cliente parecia uma validação inegociável.",
-            "A realidade é dura: nem todo o dinheiro é dinheiro bom. Clientes desalinhados drenam até 4x mais suporte do que clientes no vosso perfil ideal.",
-            "Ao estabelecer critérios rígidos de não-aceitação, perdemos 15% de leads no topo do funil, mas a retenção líquida após 12 meses subiu para 118%.",
-          ],
-          cta: "Qual foi o cliente que vos ensinou a dizer 'não'?",
-          tags: ["#estrategia", "#founders", "#escala", "#saas"],
-          rawText: `90% das empresas de tecnologia cometem o mesmo erro ao escalar: confundir faturamento bruto com direção estratégica.
-
-Quando começámos, cada pedido de cliente parecia uma validação inegociável.
-
-A realidade é dura: nem todo o dinheiro é dinheiro bom. Clientes desalinhados drenam até 4x mais suporte do que clientes no vosso perfil ideal.
-
-Ao estabelecer critérios rígidos de não-aceitação, perdemos 15% de leads no topo do funil, mas a retenção líquida após 12 meses subiu para 118%.
-
-Qual foi o cliente que vos ensinou a dizer 'não'?
-
-#estrategia #founders #escala #saas`,
+          hook,
+          body,
+          cta,
+          tags,
+          rawText: [hook, ...body, cta, tags.join(" ")].join("\n\n"),
         };
       } else if (mode === "strategy") {
         thoughts.push("Mapeando teses contrárias e pilares temáticos para a semana.");
         thoughts.push(`Contexto integrado: ${attachedStory ? `História "${attachedStory.title}"` : "Banco de Histórias global"}.`);
         thoughts.push("Projeção de cadência: 3 a 4 publicações estratégicas recomendadas.");
 
-        responseContent = `Com base nas tuas teses centrais e no histórico de engajamento do teu público, estruturei 3 ângulos complementares para a tua semana editorial:\n\n1. **A Dor Operacional**: O custo invisível de não padronizar processos antes da primeira ronda.\n2. **A Lição Contrária**: Por que métricas de vaidade adiam decisões cruciais de produto.\n3. **O Bastidor Real**: O framework exato que usámos para triplicar a velocidade de entrega sem horas extras.`;
+        responseContent = `Com base nas tuas teses centrais e no histórico de engajamento do teu público, estruturei 3 ângulos complementares para a tua semana editorial:\n\n1. **A Dor Operacional**: O custo invisível de não padronizar processos antes da primeira ronda.\n2. **A Lição Contrária**: Por que métricas de vaidade adiam decisões cruciais de produto.\n3. **O Bastidor Real**: O framework exato que usámos para acelerar a entrega sem horas extras.`;
       } else {
         // Ghostwriting
         thoughts.push(`História recuperada: ${attachedStory ? `"${attachedStory.title}"` : "Contexto editorial de liderança"}.`);
         thoughts.push("Tom de voz aplicado: Direto, sem jargões inflacionados, estrutura de frases curtas.");
-        thoughts.push("Gate Editorial RF-03: Aprovado sem restrições.");
 
         responseContent = `Aqui está o rascunho completo elaborado a partir da tua tese, com o tom executivo característico do teu perfil:`;
 
+        const hook = "A maior mentira que contam aos líderes técnicos é que equipas seniores precisam de menos contexto.";
+        const body = [
+          "Na verdade, engenheiros seniores são os que mais sofrem quando a liderança comunica apenas o 'o quê' em vez do 'porquê'.",
+          "Sem contexto profundo sobre o modelo de negócio, até o melhor desenvolvedor constrói a solução certa para o problema errado.",
+          "Quando a liderança partilha as métricas do negócio com a engenharia, as propostas técnicas começam a chegar com justificação de impacto.",
+        ];
+        const cta = "Como partilhas os números da empresa com a tua equipa técnica?";
+        const tags = ["#lideranca", "#engenharia", "#cultura", "#scaleup"];
         draft = {
           title: `Rascunho Editorial #${messages.length + 1}`,
           format: "LinkedIn Post",
-          words: 168,
           viralScore: null, // FIXTURE-01: sem motor, sem número
-          hook: "A maior mentira que contam aos líderes técnicos é que equipas seniores precisam de menos contexto.",
-          body: [
-            "Na verdade, engenheiros seniores são os que mais sofrem quando a liderança comunica apenas o 'o quê' em vez do 'porquê'.",
-            "Sem contexto profundo sobre o modelo de negócio, até o melhor desenvolvedor constrói a solução certa para o problema errado.",
-            "Implementámos reuniões mensais de métricas financeiras com toda a engenharia. Em 60 dias, as propostas de refatoração passaram a ter justificativa de impacto em margem e ROI.",
-          ],
-          cta: "Como partilhas os números da empresa com a tua equipa técnica?",
-          tags: ["#lideranca", "#engenharia", "#cultura", "#scaleup"],
-          rawText: `A maior mentira que contam aos líderes técnicos é que equipas seniores precisam de menos contexto.
-
-Na verdade, engenheiros seniores são os que mais sofrem quando a liderança comunica apenas o 'o quê' em vez do 'porquê'.
-
-Sem contexto profundo sobre o modelo de negócio, até o melhor desenvolvedor constrói a solução certa para o problema errado.
-
-Implementámos reuniões mensais de métricas financeiras com toda a engenharia. Em 60 dias, as propostas de refatoração passaram a ter justificativa de impacto em margem e ROI.
-
-Como partilhas os números da empresa com a tua equipa técnica?
-
-#lideranca #engenharia #cultura #scaleup`,
+          hook,
+          body,
+          cta,
+          tags,
+          rawText: [hook, ...body, cta, tags.join(" ")].join("\n\n"),
         };
       }
 
       const conciergeMsg: ChatMessage = {
         id: `msg-${Date.now() + 1}`,
         role: "concierge",
-        timestamp: `Hoje às ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`,
+        timestamp: nowLabel(),
         content: responseContent,
         thoughtItems: thoughts,
         draft,
@@ -364,6 +433,161 @@ Como partilhas os números da empresa com a tua equipa técnica?
 
   const handleResetSession = () => {
     setMessages([]);
+  };
+
+  /**
+   * Jornada 3 (PRD §7): "aprovação única libera o pacote para agendamento".
+   * Guarda os rascunhos com gate aprovado como conteúdo `approved` e envia os
+   * temas sugeridos para o Calendário real, ligando cada entrada ao rascunho
+   * da mesma história (metadata storyId ↔ storyBankItemId). Bloco 2 da
+   * auditoria 09/15 — regressão CO1/R4 encerrada.
+   */
+  const handleApprovePackage = async () => {
+    if (!ws || !pkg) return;
+    setApproving(true);
+    try {
+      const approvedDrafts = pkg.drafts.filter((d) => d.gateResult.status === "approved");
+      const contentIdByStory = new Map<string, string>();
+      for (const d of approvedDrafts) {
+        const saved = await appState.store.saveDraft({
+          item: d.item,
+          gateResult: d.gateResult,
+          correctionIterations: d.correctionIterations,
+        });
+        // RF-05: aprovação explícita do utilizador, depois do gate RF-03.
+        await appState.store.updateContentStatus(saved.item.id, "approved");
+        if (d.item.storyBankItemId) {
+          contentIdByStory.set(d.item.storyBankItemId, saved.item.id);
+        }
+      }
+
+      let linked = 0;
+      for (const entry of pkg.calendar) {
+        const contentItemId = entry.storyId ? contentIdByStory.get(entry.storyId) ?? null : null;
+        await appState.store.upsertCalendarEntry({
+          id: entry.id,
+          workspaceId: ws.id,
+          scheduledFor: entry.scheduledFor,
+          weekKey: entry.weekKey,
+          topic: entry.topic,
+          status: contentItemId ? "scheduled" : "draft",
+          contentItemId,
+          publishedAt: null,
+          publishError: null,
+        });
+        if (contentItemId) linked += 1;
+      }
+
+      setPkgApproval({ draftsSaved: approvedDrafts.length, calendarLinked: linked });
+      toast.success(
+        `Pacote aprovado: ${approvedDrafts.length} rascunhos guardados e ${pkg.calendar.length} temas no Calendário Editorial.`,
+      );
+    } catch (e) {
+      toast.error(`Falha ao aprovar o pacote: ${e instanceof Error ? e.message : "erro inesperado"}`);
+    } finally {
+      setApproving(false);
+    }
+  };
+
+  const draftCards = (msg: ChatMessage) => {
+    const cards = [
+      ...(msg.draft ? [[msg.id, msg.draft] as const] : []),
+      ...(msg.drafts ?? []).map((d, i) => [`${msg.id}-${i + 1}`, d] as const),
+    ];
+    return cards.map(([cardId, draft]) => (
+      <div key={cardId} className="rounded-xl border border-outline-variant bg-[#1f1e1b] shadow-xl overflow-hidden">
+        {/* Top Header do Artefato */}
+        <div className="px-5 py-3 border-b border-outline-variant/60 bg-surface-container flex items-center justify-between flex-wrap gap-2">
+          <div className="flex items-center gap-2">
+            <span className="w-2 h-2 rounded-full bg-primary" />
+            <span className="font-mono text-xs uppercase tracking-wider text-on-surface font-semibold">
+              {draft.title}
+            </span>
+            <span className="text-outline text-xs font-mono">· {draft.format}</span>
+          </div>
+          <div className="flex items-center gap-3 text-xs font-mono text-outline">
+            <span>{draft.rawText.trim().split(/\s+/).length} palavras</span>
+            <span className="inline-flex items-center gap-1 text-outline font-medium">
+              <Zap className="h-3.5 w-3.5 text-outline" />
+              Score Viral: {draft.viralScore === null ? "indisponível" : `${draft.viralScore}/100`}
+            </span>
+          </div>
+        </div>
+
+        {/* Conteúdo do Post com Tipografia Newsreader Serif */}
+        <div className="p-6 font-serif text-[16px] leading-relaxed text-on-surface/95 space-y-3.5 select-text border-l-2 border-primary/50 ml-4 my-2">
+          <p className="font-semibold text-on-surface text-[17px] leading-snug">
+            {draft.hook}
+          </p>
+          {draft.body.map((paragraph, pIdx) => (
+            <p key={pIdx}>{paragraph}</p>
+          ))}
+          <p className="text-primary font-medium">{draft.cta}</p>
+
+          <div className="pt-2 text-xs font-mono text-outline tracking-wider flex flex-wrap gap-2">
+            {draft.tags.map((tag) => (
+              <span key={tag} className="text-outline hover:text-primary transition-colors">
+                {tag}
+              </span>
+            ))}
+          </div>
+        </div>
+
+        {/* Barra de Ações Rápidas do Rascunho */}
+        <div className="px-5 py-3 bg-surface-container/70 border-t border-outline-variant/60 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => void handleInsertInCalendar(draft, cardId)}
+              disabled={scheduledId === cardId}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-primary text-on-primary font-sans font-semibold text-xs hover:bg-[#cf7a5e] transition-all shadow-[0_0_16px_rgba(204,120,92,0.2)]"
+            >
+              {scheduledId === cardId ? (
+                <>
+                  <Check className="h-3.5 w-3.5" />
+                  <span>Agendado no Calendário!</span>
+                </>
+              ) : (
+                <>
+                  <CalendarPlus className="h-3.5 w-3.5" />
+                  <span>Inserir no Calendário Editorial</span>
+                </>
+              )}
+            </button>
+
+            <button
+              onClick={() => void handleOpenInArchitect(draft)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-surface-container border border-outline-variant text-on-surface hover:bg-surface-container-high transition-colors font-sans text-xs"
+            >
+              <Compass className="h-3.5 w-3.5" />
+              <span>Abrir no Architect</span>
+            </button>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => void handleHookVariations(draft)}
+              className="inline-flex items-center gap-1 text-outline hover:text-on-surface text-xs font-sans px-2.5 py-1 rounded transition-colors"
+            >
+              <Sparkles className="h-3 w-3" />
+              <span>Variação de Hook</span>
+            </button>
+
+            <button
+              onClick={() => handleCopyDraft(draft.rawText, cardId)}
+              className="text-outline hover:text-on-surface p-1.5 rounded transition-colors"
+              title="Copiar texto completo"
+              aria-label="Copiar texto completo do rascunho"
+            >
+              {copiedId === cardId ? (
+                <Check className="h-4 w-4 text-[#5db872]" />
+              ) : (
+                <Copy className="h-4 w-4" />
+              )}
+            </button>
+          </div>
+        </div>
+      </div>
+    ));
   };
 
   return (
@@ -412,8 +636,8 @@ Como partilhas os números da empresa com a tua equipa técnica?
           </div>
 
           {/* Thinking Engine Pill — HONESTIDADE (FIXTURE-01): o concierge
-              ainda NÃO chama o ai-gateway; as respostas são fixas. Prometer
-              um modelo aqui seria mais um dado inventado na UI. */}
+              ainda NÃO chama o ai-gateway; as respostas do chat são fixas.
+              O pacote em bloco já corre o motor local determinístico. */}
           <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-full bg-surface-container border border-outline-variant/40 text-xs">
             <span className="relative flex h-2 w-2">
               <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-warning opacity-75"></span>
@@ -426,6 +650,7 @@ Como partilhas os números da empresa com a tua equipa técnica?
             onClick={handleResetSession}
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-sans text-on-surface-variant hover:text-on-surface bg-surface-container border border-outline-variant/40 hover:bg-surface-container-high transition-colors"
             title="Limpar conversa e iniciar nova sessão"
+            aria-label="Limpar conversa e iniciar nova sessão"
           >
             <RotateCcw className="h-3.5 w-3.5" />
             <span className="hidden md:inline">Nova Sessão</span>
@@ -440,13 +665,13 @@ Como partilhas os números da empresa com a tua equipa técnica?
           <div className="flex-1 overflow-y-auto px-4 md:px-8 py-6 space-y-6 scroll-smooth pb-44">
             <div className="max-w-4xl mx-auto flex flex-col gap-6">
               {/* FIXTURE-01: aviso permanente enquanto o concierge não chama
-                  o ai-gateway — as respostas/pontuações são exemplos fixos,
+                  o ai-gateway — as respostas do chat são exemplos fixos,
                   nunca análise da atividade real do workspace. */}
               <div
                 role="status"
                 className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 font-mono text-[11px] text-warning"
               >
-                Modo demonstração: as respostas, pontuações e métricas geradas abaixo são texto de exemplo —
+                Modo demonstração: as respostas abaixo são texto de exemplo —
                 não análise dos teus dados. A ligação ao motor de IA (ai-gateway) está pendente.
               </div>
               {/* Warm Welcome Greeting Card (Editorial Tone) */}
@@ -458,11 +683,10 @@ Como partilhas os números da empresa com a tua equipa técnica?
                   </div>
                   <div className="flex-1">
                     <h2 className="font-serif text-xl md:text-2xl text-on-surface font-semibold">
-                      Olá, {ws?.name ?? "Luciano"}. Qual é a tese ou história que queres explorar hoje?
+                      Olá{displayName ? `, ${displayName}` : ""}. Qual é a tese ou história que queres explorar hoje?
                     </h2>
                     <p className="mt-1 font-sans text-xs md:text-sm text-outline leading-relaxed max-w-2xl">
-                      Estou sincronizado com a tua persona{" "}
-                      <strong className="text-on-surface">P2 (Executivo Tecnológico Pragmático)</strong> e com as{" "}
+                      Estou sincronizado com as{" "}
                       <strong className="text-on-surface">{stories.length} histórias</strong> registadas no teu Banco de Histórias.
                     </p>
 
@@ -518,6 +742,15 @@ Como partilhas os números da empresa com a tua equipa técnica?
               </div>
 
               {/* Feed de Mensagens */}
+              {messages.length === 0 && !isGenerating && (
+                // Bloco 6: estado vazio real do chat (era conversa seed fake).
+                <div className="rounded-2xl border border-dashed border-outline-variant/60 bg-surface-container-low/40 p-6 text-center space-y-1.5">
+                  <Compass className="h-6 w-6 text-outline mx-auto" />
+                  <p className="font-sans text-sm text-on-surface-variant">
+                    Ainda não há conversa. Começa com um dos pontos de partida acima — ou escreve no campo em baixo.
+                  </p>
+                </div>
+              )}
               {messages.map((msg) => {
                 if (msg.role === "user") {
                   return (
@@ -529,7 +762,7 @@ Como partilhas os números da empresa com a tua equipa técnica?
                         <span className="font-mono text-outline text-[11px] mt-1.5 mr-1">{msg.timestamp}</span>
                       </div>
                       <div className="w-8 h-8 rounded-full bg-surface-container-high border border-outline-variant flex items-center justify-center shrink-0 text-xs font-semibold text-primary">
-                        LA
+                        {userInitials}
                       </div>
                     </div>
                   );
@@ -569,105 +802,8 @@ Como partilhas os números da empresa com a tua equipa técnica?
                         {msg.content}
                       </div>
 
-                      {/* Post Draft Artifact Card (Editorial Preview) */}
-                      {msg.draft && (
-                        <div className="rounded-xl border border-outline-variant bg-[#1f1e1b] shadow-xl overflow-hidden">
-                          {/* Top Header do Artefato */}
-                          <div className="px-5 py-3 border-b border-outline-variant/60 bg-surface-container flex items-center justify-between flex-wrap gap-2">
-                            <div className="flex items-center gap-2">
-                              <span className="w-2 h-2 rounded-full bg-primary" />
-                              <span className="font-mono text-xs uppercase tracking-wider text-on-surface font-semibold">
-                                {msg.draft.title}
-                              </span>
-                              <span className="text-outline text-xs font-mono">· {msg.draft.format}</span>
-                            </div>
-                            <div className="flex items-center gap-3 text-xs font-mono text-outline">
-                              <span>{msg.draft.rawText.trim().split(/\s+/).length} palavras</span>
-                              <span className="inline-flex items-center gap-1 text-outline font-medium">
-                                <Zap className="h-3.5 w-3.5 text-outline" />
-                                Score Viral: {msg.draft.viralScore === null ? "indisponível" : `${msg.draft.viralScore}/100`}
-                              </span>
-                            </div>
-                          </div>
-
-                          {/* Conteúdo do Post com Tipografia Newsreader Serif */}
-                          <div className="p-6 font-serif text-[16px] leading-relaxed text-on-surface/95 space-y-3.5 select-text border-l-2 border-primary/50 ml-4 my-2">
-                            <p className="font-semibold text-on-surface text-[17px] leading-snug">
-                              {msg.draft.hook}
-                            </p>
-                            {msg.draft.body.map((paragraph, pIdx) => (
-                              <p key={pIdx}>{paragraph}</p>
-                            ))}
-                            <p className="text-primary font-medium">{msg.draft.cta}</p>
-
-                            <div className="pt-2 text-xs font-mono text-outline tracking-wider flex flex-wrap gap-2">
-                              {msg.draft.tags.map((tag) => (
-                                <span key={tag} className="text-outline hover:text-primary transition-colors">
-                                  {tag}
-                                </span>
-                              ))}
-                            </div>
-                          </div>
-
-                          {/* Barra de Ações Rápidas do Rascunho */}
-                          <div className="px-5 py-3 bg-surface-container/70 border-t border-outline-variant/60 flex flex-wrap items-center justify-between gap-3">
-                            <div className="flex items-center gap-2">
-                              <button
-                                onClick={() => handleInsertInCalendar(msg.draft!, msg.id)}
-                                disabled={scheduledId === msg.id}
-                                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-primary text-on-primary font-sans font-semibold text-xs hover:bg-[#cf7a5e] transition-all shadow-[0_0_16px_rgba(204,120,92,0.2)]"
-                              >
-                                {scheduledId === msg.id ? (
-                                  <>
-                                    <Check className="h-3.5 w-3.5" />
-                                    <span>Agendado no Calendário!</span>
-                                  </>
-                                ) : (
-                                  <>
-                                    <CalendarPlus className="h-3.5 w-3.5" />
-                                    <span>Inserir no Calendário Editorial</span>
-                                  </>
-                                )}
-                              </button>
-
-                              <button
-                                onClick={() => {
-                                  // Abre no Architect se desejado
-                                  handleCopyDraft(msg.draft!.rawText, msg.id);
-                                }}
-                                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-surface-container border border-outline-variant text-on-surface hover:bg-surface-container-high transition-colors font-sans text-xs"
-                              >
-                                <Compass className="h-3.5 w-3.5" />
-                                <span>Abrir no Architect</span>
-                              </button>
-                            </div>
-
-                            <div className="flex items-center gap-2">
-                              <button
-                                onClick={() =>
-                                  handleSendMessage(`Gerar 2 variações alternativas de gancho para o post: "${msg.draft!.hook}"`)
-                                }
-                                className="inline-flex items-center gap-1 text-outline hover:text-on-surface text-xs font-sans px-2.5 py-1 rounded transition-colors"
-                              >
-                                <Sparkles className="h-3 w-3" />
-                                <span>Variação de Hook</span>
-                              </button>
-
-                              <button
-                                onClick={() => handleCopyDraft(msg.draft!.rawText, msg.id)}
-                                className="text-outline hover:text-on-surface p-1.5 rounded transition-colors"
-                                title="Copiar texto completo"
-                              >
-                                {copiedId === msg.id ? (
-                                  <Check className="h-4 w-4 text-[#5db872]" />
-                                ) : (
-                                  <Copy className="h-4 w-4" />
-                                )}
-                              </button>
-                            </div>
-                          </div>
-                        </div>
-                      )}
+                      {/* Post Draft Artifact Card(s) (Editorial Preview) */}
+                      <div className="space-y-4">{draftCards(msg)}</div>
                     </div>
                   </div>
                 );
@@ -737,8 +873,10 @@ Como partilhas os números da empresa com a tua equipa técnica?
                   <div className="flex items-center gap-2">
                     {stories.length > 0 ? (
                       <div className="flex items-center gap-1 text-[11px] font-mono text-tertiary">
-                        <BookmarkCheck className="h-3.5 w-3.5 text-tertiary" />
+                        <BookmarkCheck className="h-3.5 w-3.5 text-tertiary" aria-hidden="true" />
                         <select
+                          id="concierge-story-select"
+                          aria-label="História anexada ao contexto"
                           value={selectedStoryId}
                           onChange={(e) => setSelectedStoryId(e.target.value)}
                           className="bg-transparent border-none text-xs font-mono text-tertiary focus:ring-0 cursor-pointer p-0"
@@ -762,6 +900,8 @@ Como partilhas os números da empresa com a tua equipa técnica?
                 {/* Text Input Box */}
                 <div className="flex items-end gap-2 pt-2 px-2 pb-1">
                   <textarea
+                    id="concierge-composer"
+                    aria-label="Mensagem para o Concierge"
                     value={inputMessage}
                     onChange={(e) => setInputMessage(e.target.value)}
                     onKeyDown={handleKeyDown}
@@ -775,6 +915,7 @@ Como partilhas os números da empresa com a tua equipa técnica?
                       disabled={!inputMessage.trim() || isGenerating}
                       className="w-10 h-10 rounded-xl bg-primary hover:bg-[#cf7a5e] disabled:opacity-40 text-on-primary flex items-center justify-center transition-all shadow-[0_0_16px_rgba(204,120,92,0.25)] cursor-pointer"
                       title="Enviar mensagem (Enter)"
+                      aria-label="Enviar mensagem"
                     >
                       <ArrowUp className="h-5 w-5" />
                     </button>
@@ -782,11 +923,13 @@ Como partilhas os números da empresa com a tua equipa técnica?
                 </div>
               </div>
 
-              {/* Bottom Footer Microcopy */}
+              {/* Bottom Footer Microcopy — honesta: não há IA ligada (Bloco 1;
+                  a afirmação "Claude 3.7 Sonnet" foi removida enquanto
+                  CONC-01 não ligar o motor real). */}
               <div className="flex items-center justify-between px-3 pt-2 text-[11px] text-outline font-sans">
                 <span className="flex items-center gap-1">
                   <Zap className="h-3 w-3 text-tertiary" />
-                  Alimentado por Claude 3.7 Sonnet com contexto em tempo real do teu Banco de Histórias e persona P2.
+                  Motor de exemplo (sem IA ligada) — as ações locais usam o motor determinístico do pacote.
                 </span>
                 <span className="font-mono text-[10px] uppercase tracking-widest hidden md:inline">
                   Shift + Enter para nova linha
@@ -796,22 +939,43 @@ Como partilhas os números da empresa com a tua equipa técnica?
           </div>
         </div>
       ) : (
-        /* PACOTE MENSAL EM BLOCO (CONCIERGE TRADICIONAL RESTILIZADO) */
+        /* PACOTE MENSAL EM BLOCO (JORNADA 3 — REVISÃO E APROVAÇÃO EM BLOCO) */
         <div className="flex-1 overflow-y-auto px-6 py-6 space-y-6">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between flex-wrap gap-3">
             <div>
               <h2 className="font-serif text-xl font-bold text-on-surface">Pacote Editorial Mensal</h2>
-              <p className="font-mono text-xs text-outline">Semana de {new Date(weekKey).toLocaleDateString()}</p>
+              <p className="font-mono text-xs text-outline">Semana de {formatDate(weekKey)}</p>
             </div>
-            <button
-              onClick={() => void generatePackage()}
-              disabled={pkgLoading}
-              className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-on-primary font-sans text-xs font-semibold hover:bg-[#cf7a5e] transition-all shadow-sm disabled:opacity-50"
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${pkgLoading ? "animate-spin" : ""}`} />
-              {pkgLoading ? "A gerar pacote..." : "Regenerar Pacote"}
-            </button>
+            <div className="flex items-center gap-2.5">
+              {/* Jornada 3: aprovação única libera o pacote para agendamento */}
+              {pkg && !pkgApproval && (
+                <button
+                  onClick={() => void handleApprovePackage()}
+                  disabled={approving || pkg.metadata.draftsApproved === 0}
+                  title={pkg.metadata.draftsApproved === 0 ? "Nenhum rascunho passou no gate — regenera o pacote" : undefined}
+                  className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-tertiary/90 text-on-primary font-sans text-xs font-semibold hover:bg-tertiary transition-all shadow-sm disabled:opacity-50"
+                >
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  {approving ? "A aprovar..." : `Aprovar pacote em bloco (${pkg.metadata.draftsApproved})`}
+                </button>
+              )}
+              <button
+                onClick={() => void generatePackage()}
+                disabled={pkgLoading}
+                className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-on-primary font-sans text-xs font-semibold hover:bg-[#cf7a5e] transition-all shadow-sm disabled:opacity-50"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${pkgLoading ? "animate-spin" : ""}`} />
+                {pkgLoading ? "A gerar pacote..." : "Regenerar Pacote"}
+              </button>
+            </div>
           </div>
+
+          {pkgApproval && (
+            <div role="status" className="rounded-xl border border-tertiary/30 bg-tertiary/10 px-4 py-3 font-mono text-xs text-tertiary">
+              Pacote aprovado: {pkgApproval.draftsSaved} rascunhos guardados como aprovados ·{" "}
+              {pkgApproval.calendarLinked} temas ligados a conteúdo no Calendário Editorial.
+            </div>
+          )}
 
           {pkgLoading && (
             <div className="flex items-center justify-center p-12 rounded-2xl bg-surface-container border border-outline-variant/30">
@@ -889,13 +1053,20 @@ Como partilhas os números da empresa com a tua equipa técnica?
 
               {/* Calendário da Semana */}
               <div className="rounded-2xl border border-outline-variant/30 bg-surface-container p-6">
-                <h3 className="font-serif text-lg font-semibold text-on-surface mb-4">Temas Sugeridos para o Calendário</h3>
+                <div className="flex items-center justify-between mb-4">
+                  <h3 className="font-serif text-lg font-semibold text-on-surface">Temas Sugeridos para o Calendário</h3>
+                  {pkgApproval && (
+                    <span className="font-mono text-[10px] uppercase tracking-wider text-tertiary">
+                      ✓ enviados para o Calendário Editorial
+                    </span>
+                  )}
+                </div>
                 <div className="divide-y divide-outline-variant/20">
                   {pkg.calendar.map((c) => (
                     <div key={c.id} className="py-3 flex items-center justify-between text-sm">
                       <span className="text-on-surface font-medium">{c.topic}</span>
                       <span className="font-mono text-xs text-outline">
-                        {new Date(c.scheduledFor).toLocaleDateString()}
+                        {formatDate(c.scheduledFor)}
                       </span>
                     </div>
                   ))}
@@ -907,6 +1078,12 @@ Como partilhas os números da empresa com a tua equipa técnica?
                 <h3 className="font-serif text-lg font-semibold text-on-surface mb-4">
                   Rascunhos Gerados em Bloco ({pkg.drafts.length})
                 </h3>
+                {pkg.metadata.draftsApproved === 0 && (
+                  <p className="font-sans text-xs text-outline mb-3">
+                    Nenhum rascunho passou no gate — a aprovação em bloco só guarda conteúdo validado (RF-03).
+                    Regenera o pacote ou melhora o perfil/keywords.
+                  </p>
+                )}
                 <div className="space-y-4">
                   {pkg.drafts.map((d) => {
                     const approved = d.gateResult.status === "approved";
@@ -917,15 +1094,20 @@ Como partilhas os números da empresa com a tua equipa técnica?
                       >
                         <div className="flex items-center justify-between flex-wrap gap-2">
                           <span className="font-serif font-semibold text-on-surface">{d.item.topic}</span>
-                          <span
-                            className={`inline-flex items-center gap-1 font-mono text-[10px] uppercase tracking-wider px-2 py-0.5 rounded-full font-bold ${
-                              approved
-                                ? "bg-[#5db872]/20 text-[#5db872] border border-[#5db872]/30"
-                                : "bg-[#e8a55a]/20 text-[#e8a55a] border border-[#e8a55a]/30"
-                            }`}
-                          >
-                            {approved ? <CheckCircle2 className="h-3 w-3" /> : <AlertTriangle className="h-3 w-3" />}
-                            Gate: {d.gateResult.status.toUpperCase()}
+                          <span className="flex items-center gap-2">
+                            {pkgApproval && approved && (
+                              <span className="font-mono text-[10px] uppercase tracking-wider text-tertiary">✓ guardado</span>
+                            )}
+                            <span
+                              className={`inline-flex items-center gap-1 font-mono text-[10px] uppercase tracking-wider px-2 py-0.5 rounded-full font-bold ${
+                                approved
+                                  ? "bg-[#5db872]/20 text-[#5db872] border border-[#5db872]/30"
+                                  : "bg-[#e8a55a]/20 text-[#e8a55a] border border-[#e8a55a]/30"
+                              }`}
+                            >
+                              {approved ? <CheckCircle2 className="h-3 w-3" /> : <AlertTriangle className="h-3 w-3" />}
+                              Gate: {d.gateResult.status.toUpperCase()}
+                            </span>
                           </span>
                         </div>
                         <p className="font-sans text-xs text-outline leading-relaxed line-clamp-3">

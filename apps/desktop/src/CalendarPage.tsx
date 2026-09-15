@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useAppStore } from "./lib/appState";
 import { useToast } from "./components/ToastProvider";
 import { suggestCalendarTopics, generateFirstDraft } from "@ghost/content-engine";
+import { formatWeekKey } from "./lib/dates";
 import { generateDraftWithAI } from "./lib/generateAi";
 import { PublishDialog } from "./components/PublishDialog";
 import {
@@ -74,13 +75,11 @@ export default function CalendarPage() {
   const [isDrawerOpen, setIsDrawerOpen] = useState(true);
   const [publishingItem, setPublishingItem] = useState<ContentItem | null>(null);
 
-  const weekKey = useMemo(() => {
-    const d = new Date(currentDate);
-    const day = d.getDay();
-    const monday = new Date(d);
-    monday.setDate(d.getDate() - (day === 0 ? 6 : day - 1));
-    return monday.toISOString().slice(0, 10);
-  }, [currentDate]);
+  // Bloco 4 (auditoria 09/15 / R22): o cálculo da semana vem do helper
+  // partilhado de lib/dates.ts — é o MESMO que as páginas que escrevem
+  // entradas usam (Concierge/Architect via computeScheduledSlot),
+  // garantindo o invariant write == read do filtro listCalendarWeek.
+  const weekKey = useMemo(() => formatWeekKey(currentDate), [currentDate]);
 
   // Carregar calendário e conteúdos da semana
   useEffect(() => {

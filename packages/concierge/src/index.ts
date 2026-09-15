@@ -40,12 +40,24 @@ export interface PackageDraft {
   correctionIterations: number;
 }
 
+/**
+ * Entrada de calendário sugerida pelo pacote. Além do `Omit<CalendarEntry,
+ * timestamps>` (pronto para `store.upsertCalendarEntry`), traz `storyId`: a
+ * história que originou o tema — é a chave que permite à aprovação em bloco
+ * ligar o rascunho aprovado à entrada correspondente (Jornada 3, PRD §7).
+ */
+export type PackageCalendarSuggestion = Omit<CalendarEntry, "createdAt" | "updatedAt"> & {
+  storyId: string | null;
+};
+
 export interface ConciergePackage {
   audit: ProfileAudit;
-  calendar: Omit<CalendarEntry, "createdAt" | "updatedAt">[];
+  calendar: PackageCalendarSuggestion[];
   drafts: PackageDraft[];
   metadata: {
     storiesUsed: number;
+    /** Ids das histórias efetivamente usadas, na ordem de uso (RF-06). */
+    usedStoryIds: string[];
     draftsApproved: number;
     draftsFailed: number;
     generatedAt: string;
@@ -74,12 +86,17 @@ export function generateConciergePackage(input: ConciergePackageInput): Concierg
     stories: input.stories,
     count: Math.min(3, input.stories.length),
   });
-  const calendar = suggestionsToCalendarEntries(input.workspaceId, input.weekKey, topicSuggestions);
+  const calendar = suggestionsToCalendarEntries(
+    input.workspaceId,
+    input.weekKey,
+    topicSuggestions,
+  ).map((entry, i) => ({ ...entry, storyId: topicSuggestions[i]?.storyId ?? null }));
 
   // 3. Rascunhos (com gate integrado)
   const count = input.draftCount ?? 5;
   const sortedStories = [...input.stories].sort((a, b) => a.reuseCount - b.reuseCount);
   const drafts: PackageDraft[] = [];
+  const usedStoryIds: string[] = [];
   const keywords = [
     ...(input.keywordProfile.priorityKeywords ?? []),
     ...(input.keywordProfile.differentiationKeywords ?? []),
@@ -95,11 +112,17 @@ export function generateConciergePackage(input: ConciergePackageInput): Concierg
       voice: input.voice,
       redactionRules: input.redactionRules,
     });
+    // Proveniência: o item sabe de que história veio — é a chave que liga o
+    // rascunho aprovado à entrada de calendário na aprovação em bloco.
+    const item: ContentItem = { ...generated.item, storyBankItemId: story.id };
     drafts.push({
-      item: generated.item,
+      item,
       gateResult: generated.gateResult,
       correctionIterations: generated.correctionIterations,
     });
+    // RF-06: o pacote usou esta história; a UI regista o uso (registerStoryUse)
+    // com esta lista em vez de duplicar o critério de ordenação do motor.
+    usedStoryIds.push(story.id);
   }
 
   const approved = drafts.filter((d) => d.gateResult.status === "approved").length;
@@ -111,10 +134,11 @@ export function generateConciergePackage(input: ConciergePackageInput): Concierg
     drafts,
     metadata: {
       storiesUsed: usedCount,
+      usedStoryIds,
       draftsApproved: approved,
       draftsFailed: failed,
       generatedAt: now,
-      version: "1.0.0",
+      version: "1.1.0",
     },
   };
 }

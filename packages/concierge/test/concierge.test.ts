@@ -83,7 +83,7 @@ describe("generateConciergePackage", () => {
     expect(pkg.drafts.length).toBeGreaterThan(0);
     expect(pkg.metadata.storiesUsed).toBe(pkg.drafts.length);
     expect(pkg.metadata.generatedAt).toBeTruthy();
-    expect(pkg.metadata.version).toBe("1.0.0");
+    expect(pkg.metadata.version).toBe("1.1.0");
   });
 
   it("usa as histórias menos usadas primeiro", () => {
@@ -115,6 +115,45 @@ describe("generateConciergePackage", () => {
     });
     expect(pkg.drafts).toHaveLength(3);
     expect(pkg.metadata.storiesUsed).toBe(3);
+  });
+
+  it("expõe as histórias usadas no pacote (RF-06) e liga cada rascunho à história de base", () => {
+    const pkg = generateConciergePackage({
+      workspaceId: WS,
+      profile,
+      keywordProfile,
+      stories,
+      voice,
+      weekKey: "2026-03-30",
+      draftCount: 2,
+    });
+    // As mesmas histórias dos rascunhos, na ordem de uso — é o que permite
+    // ao fluxo concierge chamar `registerStoryUse` (RF-06) sem duplicar o
+    // critério de ordenação do motor na UI.
+    expect(pkg.metadata.usedStoryIds).toEqual(["s1", "s4"]);
+    // Proveniência: cada item gerado sabe de que história veio — é a chave
+    // que liga o rascunho aprovado à entrada de calendário correspondente.
+    expect(pkg.drafts[0]!.item.storyBankItemId).toBe("s1");
+    expect(pkg.drafts[1]!.item.storyBankItemId).toBe("s4");
+  });
+
+  it("liga cada sugestão de calendário à história que a originou (Bloco 2 — aprovação em bloco)", () => {
+    const pkg = generateConciergePackage({
+      workspaceId: WS,
+      profile,
+      keywordProfile,
+      stories,
+      voice,
+      weekKey: "2026-04-06",
+    });
+    // Sugestões partem das histórias menos usadas (s1, s4, s2); a ordem do
+    // calendário coincide com a das sugestões.
+    expect(pkg.calendar[0]!.storyId).toBe("s1");
+    expect(pkg.calendar[1]!.storyId).toBe("s4");
+    expect(pkg.calendar[2]!.storyId).toBe("s2");
+    for (const c of pkg.calendar) {
+      expect(c.status).toBe("draft");
+    }
   });
 
   it("regista contagem de aprovados no gate (RF-03)", () => {
