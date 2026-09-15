@@ -30,6 +30,7 @@ import type {
   BillingCycle,
   MediaItem,
   MediaKind,
+  PostMedia,
   WorkspaceMember,
   WorkspaceRole,
   Subscription,
@@ -201,6 +202,16 @@ export interface AppStore {
   }): Promise<MediaItem>;
   listMediaItems(workspaceId: string): Promise<MediaItem[]>;
   removeMediaItem(id: string): void;
+  /** Bloco 2 (MEDIA-01): liga o media_item ao objeto no Storage (caminho do objeto). */
+  setMediaRemoteUrl(id: string, objectPath: string): void;
+  /**
+   * Galeria (junção post↔media, decisão 15/09): reescreve o conjunto de
+   * media_ids ordenados de um post. Enfileira delete das linhas antigas +
+   * upsert das novas com position 0..n. Duplicados são descartados (o DB tem
+   * unique (post_id, media_id)).
+   */
+  setPostMedia(workspaceId: string, postId: string, mediaIds: string[]): Promise<PostMedia[]>;
+  listPostMedia(postId: string): Promise<PostMedia[]>;
 
   // Engagement (v0.3 — input manual de interações em posts publicados)
   /** Regista uma leitura de interações de um post publicado (manual). */
@@ -239,6 +250,7 @@ export interface AppStore {
   hydrateKeywordProfiles(items: KeywordProfile[]): void;
   hydrateBillingRequests(items: BillingRequest[]): void;
   hydrateMediaItems(items: MediaItem[]): void;
+  hydratePostMedia(items: PostMedia[]): void;
   hydrateReferenceDocuments(items: ReferenceDocument[]): void;
   hydratePostEngagements(items: PostEngagement[]): void;
   hydrateCreditTransactions(items: CreditTransaction[]): void;
@@ -390,6 +402,7 @@ export class MemoryStore implements AppStore {
   private creditTransactions: CreditTransaction[] = [];
   private members = new Map<string, WorkspaceMember>();
   private mediaItems = new Map<string, MediaItem>();
+  private postMedia = new Map<string, PostMedia>();
   private subscriptions = new Map<string, Subscription>();
   private auditEvents: AuditEvent[] = [];
   private outbox: PendingOperation[] = [];
@@ -466,6 +479,7 @@ export class MemoryStore implements AppStore {
     this.creditTransactions = [];
     this.members.clear();
     this.mediaItems.clear();
+    this.postMedia.clear();
     this.subscriptions.clear();
     this.auditEvents = [];
     this.outbox = [];
@@ -1289,7 +1303,68 @@ export class MemoryStore implements AppStore {
 
   removeMediaItem(id: string): void {
     this.mediaItems.delete(id);
+    // Bloco 2 (galeria): o DB faz ON DELETE CASCADE em post_media; local é
+    // preciso espelhar — e enfileirar o delete das junções para a cloud não
+    // ficar com linhas órfãs apontadas para um asset removido.
+    for (const row of [...this.postMedia.values()]) {
+      if (row.mediaId !== id) continue;
+      this.postMedia.delete(row.id);
+      this.enqueue("delete", "post_media", row.id, {});
+    }
     this.enqueue("delete", "media_item", id, {});
+  }
+
+  /** Bloco 2 (MEDIA-01): aponta o asset para o objeto no Storage (caminho, não URL público). */
+  setMediaRemoteUrl(id: string, objectPath: string): void {
+    const cur = this.mediaItems.get(id);
+    if (!cur) return;
+    const updated: MediaItem = { ...cur, remoteUrl: objectPath, updatedAt: new Date().toISOString() };
+    this.mediaItems.set(id, updated);
+    const syncPayload: Record<string, unknown> = { ...updated };
+    delete syncPayload.localPath; // MEDIA-02: nunca sincronizar o placeholder local
+    this.enqueue("upsert", "media_item", id, syncPayload);
+  }
+
+  async setPostMedia(workspaceId: string, postId: string, mediaIds: string[]): Promise<PostMedia[]> {
+    // 1. Remove o conjunto atual do post (delete por linha — flush REST é por-entrada).
+    for (const row of [...this.postMedia.values()]) {
+      if (row.postId !== postId) continue;
+      this.postMedia.delete(row.id);
+      this.enqueue("delete", "post_media", row.id, {});
+    }
+    // 2. Reescreve ordenado; duplicados fora (único (post_id, media_id) no DB),
+    //    refs a media inexistente ignoradas.
+    const seen = new Set<string>();
+    const now = new Date().toISOString();
+    const rows: PostMedia[] = [];
+    let position = 0;
+    for (const mediaId of mediaIds) {
+      if (seen.has(mediaId) || !this.mediaItems.has(mediaId)) continue;
+      seen.add(mediaId);
+      const row: PostMedia = {
+        id: crypto.randomUUID(),
+        workspaceId,
+        postId,
+        mediaId,
+        position: position++,
+        createdAt: now,
+        updatedAt: now,
+      };
+      this.postMedia.set(row.id, row);
+      rows.push(row);
+      this.enqueue("upsert", "post_media", row.id, row as unknown as Record<string, unknown>);
+    }
+    return rows;
+  }
+
+  async listPostMedia(postId: string): Promise<PostMedia[]> {
+    return [...this.postMedia.values()]
+      .filter((r) => r.postId === postId)
+      .sort((a, b) => a.position - b.position);
+  }
+
+  hydratePostMedia(items: PostMedia[]): void {
+    for (const item of items) this.postMedia.set(item.id, item);
   }
 
   async recordEngagement(

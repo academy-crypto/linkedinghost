@@ -4,15 +4,22 @@ import { useAppStore } from "./lib/appState";
 import { Button, Card, CardHeader, EmptyState, LoadingState, PageHeader } from "./components/ui";
 import Icon from "./components/Icon";
 import type { MediaItem, MediaKind } from "@ghost/domain";
+import {
+  deleteMediaFile,
+  mediaCloudAvailable,
+  signMediaPaths,
+  uploadMediaFile,
+} from "./lib/mediaStorage";
 
 /**
  * Media — registo local de ficheiros (avatar, imagens de posts, comprovativos).
  *
  * MEDIA-02 (auditoria 15/09, decisão 0.2): o upload NÃO lê nem persiste bytes
- * do ficheiro. Até existir storage real (MEDIA-01 — Supabase Storage, decisão
- * 0.1 de 15/09), guardamos só metadados validados; o `localPath` interno é um
- * placeholder opaco que nunca sincroniza. Nada de data URLs no journal nem no
- * Postgres. Preview real liga-se a `remoteUrl` quando o bucket existir.
+ * no journal/estado — o `localPath` é placeholder opaco e não sincroniza.
+ * Bloco 2 (15/09): com cloud real (não-demo) os bytes vão diretamente para a
+ * bucket privada "media" do Supabase Storage (File → SDK, sem FileReader);
+ * `remoteUrl` fica o caminho do objeto e o preview usa signed URLs (Bloco 3).
+ * Em demo mode permanece metadado-only, com aviso honesto na UI.
  */
 
 const KIND_LABELS: Record<MediaKind, string> = {
@@ -81,6 +88,25 @@ export default function MediaPage() {
   // nenhuma até aqui — MEDIA-05).
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
   const confirmTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Bloco 3: preview real via signed URLs (bucket privada, expira 120s).
+  const [signedUrls, setSignedUrls] = useState<Map<string, string>>(new Map());
+  const cloud = mediaCloudAvailable();
+
+  useEffect(() => {
+    if (!cloud) return;
+    const paths = [...new Set(items.map((m) => m.remoteUrl).filter((p): p is string => !!p))];
+    if (paths.length === 0) {
+      setSignedUrls(new Map());
+      return;
+    }
+    let cancelled = false;
+    signMediaPaths(paths).then((map) => {
+      if (!cancelled) setSignedUrls(map);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [items, cloud]);
 
   const lastSync = appState.lastSync;
 
@@ -110,7 +136,7 @@ export default function MediaPage() {
     setError(null);
     setUploading(true);
     try {
-      // MEDIA-02: nenhum FileReader, nenhum data URL — só metadados.
+      // MEDIA-02: nenhum FileReader, nenhum data URL — só metadados no registo.
       const item = await appState.store.createMediaItem({
         workspaceId: ws.id,
         kind,
@@ -118,7 +144,19 @@ export default function MediaPage() {
         originalName: file.name,
         size: file.size,
       });
-      setItems((prev) => [item, ...prev]);
+      let record = item;
+      if (cloud) {
+        // Bloco 2: bytes File → Storage diretamente (nunca tocam localStorage).
+        // Falha de upload não perde o registo: metadado fica, erro é visível.
+        try {
+          const path = await uploadMediaFile(item, file);
+          appState.store.setMediaRemoteUrl(item.id, path);
+          record = { ...item, remoteUrl: path };
+        } catch (e) {
+          setError(`Registado como metadado, mas o envio para o armazenamento falhou: ${(e as Error).message}`);
+        }
+      }
+      setItems((prev) => [record, ...prev]);
       setFile(null);
       // O browser mantém o nome selecionado no input; sem limpar, o utilizador
       // não pode escolher o mesmo ficheiro duas vezes.
@@ -132,9 +170,12 @@ export default function MediaPage() {
   };
 
   const handleRemove = (id: string) => {
+    const item = items.find((m) => m.id === id);
     appState.store.removeMediaItem(id);
     setItems((prev) => prev.filter((m) => m.id !== id));
     setConfirmingId(null);
+    // Bloco 2: limpar também o objeto no Storage (melhor-esforço, nunca lança).
+    if (item?.remoteUrl && cloud) void deleteMediaFile(item.remoteUrl);
   };
 
   const askRemove = (id: string) => {
@@ -211,7 +252,9 @@ export default function MediaPage() {
         </div>
         <p className="mt-2 text-[11px] text-on-surface-variant">
           Formatos aceites: PNG, JPEG, WebP, GIF{kind === "comprovativo" || kind === "other" ? " e PDF" : ""} · máximo {formatSize(MAX_BYTES)}.
-          {" "}O ficheiro fica registado como metadado até existir armazenamento cloud (Media Library v2).
+          {" "}{cloud
+            ? "O ficheiro é enviado para o armazenamento cloud (Supabase Storage) e os metadados sincronizam; nada de bytes fica no journal local."
+            : "Modo demo: só metadados são registados, o ficheiro não sai do dispositivo (armazenamento cloud desligado)."}
         </p>
         {error && (
           <p className="mt-2 border border-outline-variant border-l-[3px] border-error bg-surface-container-high px-3 py-2 text-sm text-on-surface-variant" role="alert">
@@ -229,17 +272,26 @@ export default function MediaPage() {
         ) : (
           <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
             {items.map((m) => (
-              <li key={m.id} className="border border-outline-variant bg-surface p-2">
-                {/* MEDIA-03: ícone genérico até haver remoteUrl (preview real no
-                    Bloco 3, depois do storage do Bloco 2). */}
-                <div className="mb-1 flex h-20 items-center justify-center bg-surface-container">
-                  <Icon icon={m.mime.startsWith("image/") ? ImageIcon : FileText} size={28} className="text-on-surface-variant" />
+              <li key={m.id} className="border border-outline-variant bg-surface p-2" data-testid={`media-card-${m.id}`}>
+                {/* Bloco 3 (MEDIA-03): preview real quando há objeto no Storage;
+                    sem ele (demo/antes do upload) mantém-se o ícone. */}
+                <div className="mb-1 flex h-20 items-center justify-center bg-surface-container overflow-hidden">
+                  {m.remoteUrl && signedUrls.get(m.remoteUrl) ? (
+                    <img
+                      src={signedUrls.get(m.remoteUrl)}
+                      alt={m.originalName}
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    <Icon icon={m.mime.startsWith("image/") ? ImageIcon : FileText} size={28} className="text-on-surface-variant" />
+                  )}
                 </div>
                 <div className="truncate text-xs font-medium text-on-surface" title={m.originalName}>
                   {m.originalName}
                 </div>
                 <div className="text-[11px] text-on-surface-variant">
                   {KIND_LABELS[m.kind]} · {formatSize(m.size)}
+                  {m.remoteUrl ? " · ☁ storage" : ""}
                 </div>
                 <div className="mt-1 flex items-center justify-between">
                   <span className="bg-surface-container px-1.5 py-0.5 text-[10px] text-on-surface-variant">{m.mime.split("/")[1] ?? m.mime}</span>

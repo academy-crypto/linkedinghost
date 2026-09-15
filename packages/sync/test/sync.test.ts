@@ -77,6 +77,7 @@ describe("map (camelCase → snake_case)", () => {
     expect(tableFor("credit_transaction")).toBe("credit_transactions");
     expect(tableFor("post_engagement")).toBe("post_engagements");
     expect(tableFor("reference_document")).toBe("reference_documents");
+    expect(tableFor("post_media")).toBe("post_media"); // MEDIA-01 galeria
     expect(() => tableFor("nao_existe")).toThrow(/desconhecida/);
   });
 });
@@ -113,6 +114,52 @@ describe("SyncEngine", () => {
     expect(result.sent).toBe(1);
     expect(gateway.deletes).toEqual([{ table: "contacts", id: "ct1" }]);
     expect(gateway.upserts).toHaveLength(0);
+  });
+
+  it("MEDIA-01 galeria: post_media faz flush upsert+delete para a tabela homónima em snake_case", async () => {
+    const outbox = new FakeOutbox();
+    const rowId = "33333333-3333-4333-8333-333333333333";
+    const postId = "44444444-4444-4444-8444-444444444444";
+    const mediaId = "55555555-5555-4555-8555-555555555555";
+    outbox.entries = [
+      {
+        id: "pm-1",
+        operation: "upsert",
+        entity: "post_media",
+        entityId: rowId,
+        payload: {
+          id: rowId,
+          workspaceId: WS,
+          postId,
+          mediaId,
+          position: 0,
+          createdAt: "2026-09-15T15:00:00Z",
+          updatedAt: "2026-09-15T15:00:00Z",
+        },
+      },
+      {
+        id: "pm-2",
+        operation: "delete",
+        entity: "post_media",
+        entityId: mediaId,
+        payload: {},
+      },
+    ];
+    const gateway = new FakeGateway();
+    const engine = new SyncEngine(outbox, gateway);
+
+    const result = await engine.runOnce();
+
+    expect(result.sent).toBe(2);
+    expect(gateway.upserts[0]?.table).toBe("post_media");
+    expect(gateway.upserts[0]?.row).toMatchObject({
+      id: rowId,
+      workspace_id: WS,
+      post_id: postId,
+      media_id: mediaId,
+      position: 0,
+    });
+    expect(gateway.deletes).toEqual([{ table: "post_media", id: mediaId }]);
   });
 
   it("marca como falhado e regista o erro quando a cloud falha", async () => {
@@ -203,8 +250,7 @@ describe("SyncEngine", () => {
     expect(gateway.upserts[1]?.row.client_operation_id).toBe(clientOpId);
   });
 
-  it("duas credit_transactions distintas preservam client_operation_ids diferentes", async () => {
-    const outbox = new FakeOutbox();
+  it("duas credit_transactions distintas preservam client_operation_ids diferentes", async () => {    const outbox = new FakeOutbox();
     const op1 = "11111111-1111-4111-8111-111111111111";
     const op2 = "22222222-2222-4222-8222-222222222222";
     outbox.entries = [

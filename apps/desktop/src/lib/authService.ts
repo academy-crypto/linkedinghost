@@ -13,6 +13,7 @@ import type {
   KeywordProfile,
   BillingRequest,
   MediaItem,
+  PostMedia,
   ReferenceDocument,
   PostEngagement,
   CreditTransaction,
@@ -409,6 +410,7 @@ export interface HydrationResult {
     keywordProfiles: number;
     billingRequests: number;
     mediaItems: number;
+    postMedia: number;
     referenceDocuments: number;
     postEngagements: number;
     creditTransactions: number;
@@ -432,6 +434,7 @@ export interface HydrationResult {
  * - keyword_profiles (F4: pull de palavras-chave)
  * - billing_requests
  * - media_items
+ * - post_media (galeria/carrossel post↔media)
  * - reference_documents
  * - post_engagements
  * - credit_transactions
@@ -458,6 +461,7 @@ export async function hydrateFromCloud(workspaceId: string, store: AppStore): Pr
       keywordProfiles: 0,
       billingRequests: 0,
       mediaItems: 0,
+      postMedia: 0,
       referenceDocuments: 0,
       postEngagements: 0,
       creditTransactions: 0,
@@ -485,6 +489,7 @@ export async function hydrateFromCloud(workspaceId: string, store: AppStore): Pr
     creditTxRes,
     subscriptionsRes,
     auditEventsRes,
+    postMediaRes,
   ] = await Promise.allSettled([
     c.from("story_bank_items").select("*").eq("workspace_id", workspaceId),
     c.from("content_items").select("*").eq("workspace_id", workspaceId),
@@ -501,6 +506,7 @@ export async function hydrateFromCloud(workspaceId: string, store: AppStore): Pr
     c.from("credit_transactions").select("*").eq("workspace_id", workspaceId),
     c.from("subscriptions").select("*").eq("workspace_id", workspaceId),
     c.from("audit_events").select("*").eq("workspace_id", workspaceId),
+    c.from("post_media").select("*").eq("workspace_id", workspaceId),
   ]);
 
   // 1. Stories
@@ -738,6 +744,24 @@ export async function hydrateFromCloud(workspaceId: string, store: AppStore): Pr
     result.counts.mediaItems = items.length;
   } else if (mediaItemsRes.status === "fulfilled" && mediaItemsRes.value.error) {
     result.errors.push(`media_items: ${mediaItemsRes.value.error.message}`);
+  }
+
+  // 10b. Post ↔ Media (galeria/carrossel)
+  if (postMediaRes.status === "fulfilled" && !postMediaRes.value.error && postMediaRes.value.data) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const items: PostMedia[] = postMediaRes.value.data.map((row: any) => ({
+      id: row.id,
+      workspaceId: row.workspace_id,
+      postId: row.post_id,
+      mediaId: row.media_id,
+      position: Number(row.position ?? 0),
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    }));
+    store.hydratePostMedia(items);
+    result.counts.postMedia = items.length;
+  } else if (postMediaRes.status === "fulfilled" && postMediaRes.value.error) {
+    result.errors.push(`post_media: ${postMediaRes.value.error.message}`);
   }
 
   // 11. Reference Documents (WP-02)

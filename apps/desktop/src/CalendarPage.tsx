@@ -16,7 +16,7 @@ import {
   Globe,
   HelpCircle,
   History,
-  Layers,
+  ImageIcon,
   List,
   MessageSquare,
   MoreHorizontal,
@@ -26,13 +26,12 @@ import {
   Share2,
   ShieldCheck,
   Smartphone,
-  Sparkles,
   ThumbsUp,
   TrendingUp,
   X,
   Zap,
 } from "lucide-react";
-import type { StoryBankItem, CalendarEntry, ContentItem, ContentGateResult, ContentStatus } from "@ghost/domain";
+import type { StoryBankItem, CalendarEntry, ContentItem, ContentGateResult, ContentStatus, MediaItem } from "@ghost/domain";
 
 type ViewMode = "month" | "week" | "list";
 type StatusFilter = "all" | "scheduled" | "draft" | "approved" | "published";
@@ -73,6 +72,27 @@ export default function CalendarPage() {
   const [selectedPost, setSelectedPost] = useState<CalendarDayItem | null>(null);
   const [isDrawerOpen, setIsDrawerOpen] = useState(true);
   const [publishingItem, setPublishingItem] = useState<ContentItem | null>(null);
+  // Bloco 2: galeria real do post aberto no painel (substitui o cartão
+  // decorativo "Infográfico Executivo" — MEDIA-06: promessa vs entrega).
+  const [selectedMedia, setSelectedMedia] = useState<MediaItem[]>([]);
+  const selectedContentId = selectedPost?.contentItem?.id;
+  useEffect(() => {
+    if (!selectedContentId || !ws) {
+      setSelectedMedia([]);
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      const rows = await appState.store.listPostMedia(selectedContentId);
+      const all = await appState.store.listMediaItems(ws.id);
+      if (cancelled) return;
+      const byId = new Map(all.map((m) => [m.id, m]));
+      setSelectedMedia(rows.map((r) => byId.get(r.mediaId)).filter((m): m is MediaItem => !!m));
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedContentId, ws?.id]);
 
   const weekKey = useMemo(() => {
     const d = new Date(currentDate);
@@ -877,23 +897,33 @@ export default function CalendarPage() {
                   </p>
                 </div>
 
-                {/* Media Attachment Card */}
+                {/* Galeria real do post (junção post_media) — era um infográfico
+                    decorativo falso em 14/09; agora mostra os assets anexados. */}
                 <div className="flex flex-col gap-2 rounded-lg border border-outline-variant/60 bg-surface-container-lowest p-3">
                   <div className="flex items-center justify-between font-mono text-[11px] text-outline">
                     <span className="flex items-center gap-1">
-                      <Sparkles className="h-3 w-3" /> Infográfico Executivo
+                      <ImageIcon className="h-3 w-3" /> Galeria ({selectedMedia.length})
                     </span>
-                    <span>1080 x 1350 px</span>
+                    <span data-testid="calendar-gallery-count">{selectedMedia.length} imagem(ns)</span>
                   </div>
-                  <div className="flex h-28 flex-col items-center justify-center rounded-md border border-outline-variant/40 bg-gradient-to-br from-surface-container to-surface-container-high p-3 text-center">
-                    <Layers className="mb-1 h-6 w-6 text-secondary" />
-                    <span className="font-serif text-sm font-medium text-on-surface">
-                      O Ciclo de Autonomia Executiva
-                    </span>
-                    <span className="font-mono text-[10px] text-outline">
-                      Ghost Profile Research • Edição #42
-                    </span>
-                  </div>
+                  {selectedMedia.length === 0 ? (
+                    <p className="py-2 text-center font-mono text-[10px] text-outline" role="status">
+                      Sem imagens anexadas — seleciona na Media em "Editar Rascunho" (Dashboard).
+                    </p>
+                  ) : (
+                    <div className="flex flex-wrap gap-1.5">
+                      {selectedMedia.map((m, i) => (
+                        <span
+                          key={m.id}
+                          className="flex max-w-[140px] items-center gap-1 rounded border border-outline-variant/40 bg-surface-container px-1.5 py-0.5 font-mono text-[10px] text-on-surface-variant"
+                          title={m.originalName}
+                        >
+                          <span className="font-bold text-primary">{i + 1}</span>
+                          <span className="truncate">{m.originalName}</span>
+                        </span>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
                 {/* Social Reactions Bar */}

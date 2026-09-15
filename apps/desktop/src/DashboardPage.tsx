@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useAppStore } from "./lib/appState";
 import { runSync } from "./lib/syncService";
 import { DraftEditor } from "./components/DraftEditor";
+import { MediaGalleryPicker } from "./components/MediaGalleryPicker";
 import { PublishDialog } from "./components/PublishDialog";
 import {
   CheckCircle2,
@@ -455,6 +456,12 @@ export default function DashboardPage() {
                             Concluir Edição
                           </button>
                         </div>
+                        {/* Bloco 2: galeria/carrossel — várias imagens por post,
+                            ordem = seleção (junção post_media). */}
+                        <MediaGalleryPicker
+                          workspaceId={draft.item.workspaceId}
+                          postId={draft.item.id}
+                        />
                       </div>
                     ) : (
                       <div className="mb-4 space-y-2 rounded-xl border border-outline-variant/20 bg-surface-container p-4">

@@ -20,6 +20,7 @@ export const ENTITY_TABLES: Record<string, string> = {
   subscription: "subscriptions", // SYNC: estado do plano contratado (evita que F5 faça utilizador parecer sem plano ativo)
   billing_request: "billing_requests", // SYNC: histórico de pedidos de mudança de plano (evita que F5 faça utilizador perder comprovativo)
   media_item: "media_items", // SYNC: metadados de assets (imagens/vídeos/comprovativos) anexados
+  post_media: "post_media", // SYNC: linhas de junção post↔media (galeria/carrossel; posição = ordem de apresentação)
   audit_event: "audit_events", // SYNC: log de auditoria de segurança (existe justamente para não desaparecer)
   // IDEMPOTÊNCIA MITIGADA (WP-02): credit_transaction é ledger de créditos (dinheiro).
   // Mitigada via client_operation_id (UUID gerado na criação com constraint UNIQUE no banco)
