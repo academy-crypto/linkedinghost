@@ -90,3 +90,25 @@ test("RELOAD-01b: sessão demo sobrevive ao F5 sem repetir login", async ({ page
   // Sem sessão restaurada veríamos o ecrã de login:
   await expect(page.getByRole("heading", { name: "Ghost Profile" })).toBeHidden();
 });
+
+test("DRAFT-01: valores em digitação sobrevivem ao F5 a meio do wizard", async ({ page }) => {
+  // O pedido original da Fase 3: perder trabalho = perder o que já foi
+  // escrito, não só o ecrã. O store de onboarding persiste por uid
+  // (b205a05) — este cenário prova o comportamento do ponto de vista do
+  // utilizador, sem tocar em internals.
+  await page.goto("/");
+  await page.getByTestId("login-email").fill("teste@exemplo.com");
+  await page.getByTestId("login-password").fill("123456");
+  await page.getByRole("button", { name: "Entrar", exact: true }).click();
+  await expect(page.getByRole("heading", { name: /Define a tua Voz Executiva/i })).toBeVisible();
+
+  await page.getByPlaceholder(/A minha marca/i).fill("Marca persistida ao F5");
+  await page.getByPlaceholder(/Gestores de equipa técnica/i).fill("CTOs industriais");
+
+  await page.reload();
+  await expect(page.getByRole("heading", { name: /Define a tua Voz Executiva/i })).toBeVisible({
+    timeout: 10_000,
+  });
+  await expect(page.getByPlaceholder(/A minha marca/i)).toHaveValue("Marca persistida ao F5");
+  await expect(page.getByPlaceholder(/Gestores de equipa técnica/i)).toHaveValue("CTOs industriais");
+});
