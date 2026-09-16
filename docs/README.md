@@ -102,26 +102,26 @@ O projeto encontra-se na **Fase 7 — Escala Ghost (v0.3)**, com todas as funda�
 | **1** | **MVP & Módulos Core** | ✅ Concluída | Onboarding, Profile Architect, Content Engine, Content Gate, Calendário e Stories funcionais. |
 | **2** | **Cloud & Multi-Tenant** | ✅ Concluída | Supabase Auth, isolamento RLS multi-workspace positivo e negativo, sincronização de dados. |
 | **3** | **IA Segura & Quotas** | ✅ Concluída | Edge Function `ai-gateway`, quotas e auditoria em BD, prompts versionados, suporte a Groq e OpenAI. |
-| **4** | **Integrações Oficiais** | ️ Parcial | OAuth 2.0 do LinkedIn (PKCE + `state` persistido), publicação direta via `POST /rest/posts` e tokens no Vault estão **implementados no código**. O agendamento depende de timer do renderer (sem cron server-side) e, em 2026-09-17, o schema `public` do remoto estava vazio — ver §4.2 |
+| **4** | **Integrações Oficiais** | ️ Parcial | OAuth 2.0 do LinkedIn (PKCE + `state` persistido), publicação direta via `POST /rest/posts` e tokens no Vault estão **implementados no código**, e as 23 tabelas do remoto estão confirmadas (ver §4.2). O agendamento depende de timer do renderer — **não há cron server-side** (Fase 1 do plano de correção) |
 | **5** | **Modo Concierge & Monetização** | ✅ Concluída | Geração e revisão em bloco de rascunhos para C-Levels; controlo e histórico de créditos. |
 | **6** | **Qualidade, Hardening & Wayfinder** | ✅ Concluída | Resolução integral dos achados F1 a F12 (WP-01 a WP-09). Eliminação total de dados fictícios. |
 | **7** | **Escala Ghost (v0.3)** | 🚀 **Ativa** | Ecrã de Progresso & SSI ativo, motor de coaching de autoridade diário, CRM de prioridades (`Contact.priority`) e escala estratégica. |
 
 ### 4.2 Provas de Runtime & Homologação em Produção (13/09/2026)
 
-> **⚠️ Corrigido em 2026-09-17.** A sonda read-only de 2026-09-17 ao projeto
-> `grpxjyubijnueirmoinp` **desmente a primeira linha desta secção**: o schema
-> `public` não tem tabelas (28/28 sondadas devolvem `PGRST205`), embora o Auth e
-> as Edge Functions estejam ativos. As afirmações abaixo descrevem um estado
-> anterior do ambiente e **não devem ser usadas como prova atual**.
-> Evidência e método: `docs/research/verificacao-remoto-passo-0-2026-09-17.md`.
+> **Revisto em 2026-09-17.** Uma primeira verificação nesta data concluiu, por erro de método do
+> próprio comando, que o schema `public` estava vazio — conclusão **retratada**. A sonda corrigida
+> confirma **23 tabelas, todas presentes e expostas via PostgREST**, com as RLS ativas. O erro e a sua
+> causa raiz estão documentados em
+> `docs/research/verificacao-remoto-passo-0-2026-09-17.md` (secção "RETRATAÇÃO"). O que muda em relação
+> ao texto original está anotado linha a linha abaixo.
 
-- **Schema & Migrações:** ️ **NÃO SE CONFIRMA.** Era "28/28 migrações aplicadas no Supabase com zero drift (`db push`)". Em 2026-09-17 nenhuma tabela de `public` existe no remoto. Ação necessária: aplicar as migrações e repetir a sonda.
-- **Geração de IA em Produção:** Edge Function `ai-gateway` confirmada **deployed** em 2026-09-17 (responde 401 `token inválido` a pedido sem JWT). O consumo real de tokens e o CHECK constraint de 14 operações **dependem das tabelas** `ai_runs`/`workspaces` e ficam **não confirmados** até as migrações serem aplicadas.
+- **Schema & Migrações:** **CONFIRMADO no que respeita a tabelas.** As 23 tabelas do schema `public` respondem via PostgREST (22 com `200`, `workspace_members` com `42703` por não ter coluna `id` — o que confirma a sua forma). Ressalva de contagem: o repositório tem **32 ficheiros de migration** e o remoto **23 tabelas**, porque 9 migrations não criam tabelas (colunas, policies, funções RLS, helpers de Vault, índices). "28/28 migrações" e "23/23 tabelas" contam coisas diferentes.
+- **Geração de IA em Produção:** Edge Function `ai-gateway` confirmada **deployed** em 2026-09-17 (401 a pedido sem JWT), e as tabelas `ai_runs`/`workspaces` existem. O consumo real de tokens e o CHECK constraint de 14 operações continuam **não confirmados em runtime** — exigem sessão autenticada, que não estava disponível.
 - **Notificações em Produção:** Edge Function `notify` confirmada **deployed** em 2026-09-17 (401 a pedido sem JWT). Os envios reais documentados abaixo não foram re-verificados nesta data.
   - **Brevo Primário:** Resposta HTTP 200 `{ "sent": true, "provider": "brevo" }` após liberação de credenciais.
   - **Resend Fallback:** Acionamento automático e envio confirmado `{ "sent": true, "provider": "resend" }` em cenário de indisponibilidade primária.
-- **Suíte de Testes Automatizados:** era "435 testes". Medição de 2026-09-17: **215 testes em 27 ficheiros, todos verdes** (`pre-commit` do commit `bee7340`). O número de 435 está desatualizado.
+- **Suíte de Testes Automatizados:** era "435 testes". Medição de 2026-09-17: **218 testes em 28 ficheiros, todos verdes** (após o teste de regressão da Fase 0.1). O número de 435 está desatualizado.
 - **Checagem Estática:** `pnpm run typecheck` e `deployChecklist` correm no `pre-commit` e passaram em 2026-09-17.
 
 ---

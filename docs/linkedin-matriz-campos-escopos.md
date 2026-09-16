@@ -11,8 +11,10 @@ fonte). Nenhum dado nesta matriz foi inventado para preencher UI.
 > desta matriz contradiziam o código e foram corrigidas: (1) o refresh de token
 > **existe** e é automático (§1, caminho C); (2) `locale` **está** mapeado e
 > persistido (§2); (3) o estado do remoto era dado como "pendente de ação humana"
-> e a sonda de 2026-09-17 provou que é pior — **o schema `public` está vazio**,
-> ver `docs/research/verificacao-remoto-passo-0-2026-09-17.md`.
+> — a sonda de 2026-09-17 confirmou que **está aplicado** (§5), embora uma primeira
+> versão dessa sonda tenha concluído o contrário por erro de método do próprio
+> comando. A retratação está em
+> `docs/research/verificacao-remoto-passo-0-2026-09-17.md`.
 
 **Regra de exibição (invariante PLR/PRD):** campo sem fonte oficial autorizada
 aparece na UI como **`indisponível`** — nunca como número ou texto inventado.
@@ -22,7 +24,7 @@ aparece na UI como **`indisponível`** — nunca como número ou texto inventado
 | Caminho | Onde | O que rende | Limitação conhecida |
 |---|---|---|---|
 | A — Login via Supabase (`linkedin_oidc`) | `authService.signInWithLinkedIn` | Identidade do utilizador Supabase (`user_metadata`: nome, foto, e-mail, `sub`) | Não dá token para publicar; nada persistido em `integration_connections`. **Provider confirmado ativo no projeto remoto** (`auth/v1/settings` → `linkedin_oidc: true`, sonda de 2026-09-17) |
-| B — Ligação via OAuth próprio + Edge Function | `linkedinConnect.ts` → `linkedin-oauth-callback` | Token no Vault (publicação) + snapshot `/v2/userinfo` (LINK-01) | Função **deployed** no remoto (sonda 2026-09-17); a escrita do snapshot depende das tabelas, que **não existem no remoto** — ver §5 |
+| B — Ligação via OAuth próprio + Edge Function | `linkedinConnect.ts` → `linkedin-oauth-callback` | Token no Vault (publicação) + snapshot `/v2/userinfo` (LINK-01) | Função **deployed** e tabelas **presentes** no remoto (sonda corrigida de 2026-09-17 — ver §5). A escrita do snapshot tem onde ser gravada; o que falta é a prova de ponta a ponta com conta real |
 | C — Publicação | `linkedin-publish` (usa token do Vault + `getMe` para o `author` urn) | Publicação com aprovação humana (RF-05) | **Refresh automático implementado** (`linkedin-publish/index.ts:91-115` e `tryRefreshToken` em `:158-238`, com `grant_type=refresh_token`, reescrita no Vault e marcação `expired`). Residual: o refresh só corre quando o token está a menos de 5 minutos de expirar (`:92`), e uma falha de refresh obriga o utilizador a reconectar |
 
 ## 2. Matriz de campos
@@ -67,24 +69,31 @@ aparece na UI como **`indisponível`** — nunca como número ou texto inventado
   conta de dev confirmada).
 - Verificação portal a portal das linhas ⚠️.
 
-## 5. Estado do ambiente remoto (sonda de 2026-09-17)
+## 5. Estado do ambiente remoto (sonda de 2026-09-17, corrigida)
 
-Medição read-only contra o projeto `grpxjyubijnueirmoinp`. Detalhe completo e
-método: `docs/research/verificacao-remoto-passo-0-2026-09-17.md`.
+Medição read-only contra o projeto `grpxjyubijnueirmoinp`. Detalhe completo, método e a retratação de
+uma primeira medição errada: `docs/research/verificacao-remoto-passo-0-2026-09-17.md`.
+
+> **Nota de retratação.** Uma primeira versão desta secção afirmava que o schema `public` não tinha
+> tabelas, com base num `PGRST205` em todas as sondas. Era um **erro de método**: o comando em
+> PowerShell interpolava mal o nome da tabela (`"$t?select=..."` é lido como a variável `$t?select`),
+> pelo que os pedidos iam **sem tabela nenhuma**. A sonda corrigida confirma o oposto.
 
 | Sonda | Resultado |
 |---|---|
 | `GET /auth/v1/health` | 200 · GoTrue v2.197.0 |
-| `GET /auth/v1/settings` | 200 · `linkedin_oidc: true`, `email: true` |
-| `GET /rest/v1/<tabela>` (28 tabelas, incl. `workspaces`, `integration_connections`) | **404 `PGRST205` em todas** |
-| Controlo negativo (nome inventado) | 404 `PGRST205` — **igual**, o que prova que o remoto responde às tabelas reais como a um nome inexistente |
+| `GET /auth/v1/settings` | 200 · `linkedin_oidc: true`, `email: true` → **provider OIDC do LinkedIn ativo** |
+| `GET /rest/v1/<tabela>` (23 tabelas do schema, incl. `workspaces`, `integration_connections`) | **200 em 22**; `workspace_members` em **400 `42703`** porque não tem coluna `id` (chave primária composta) — o que **confirma** a tabela |
+| Controlo negativo (nome inventado) | 404 `PGRST205` com `hint: "Perhaps you meant the table 'public.contacts'"` → catálogo carregado |
 | Edge Functions `ai-gateway`, `linkedin-publish`, `notify` | 401 `token inválido` → deployed, a validar auth |
 | Edge Function `linkedin-oauth-callback` | 400 `faltam code/state` → deployed |
 | Edge Function `publish-scheduled` | 404 → não existe (Fase 1) |
 
-**Leitura:** o Auth e as Edge Functions estão vivos, mas o schema `public` **não
-tem tabelas**. O `profile_snapshot` de LINK-01 não pode ser gravado até as
-migrations serem aplicadas. A afirmação anterior de `docs/issue-tracker.md:400`
-("22/22 tabelas OK via anon/PostgREST") **não se confirma** hoje; como a sonda
-usa o mesmo método e inclui controlo negativo, a medição de 2026-09-17 é a que
-vale.
+**Leitura:** o schema está íntegro, as RLS estão ativas (0 linhas devolvidas ao cliente anónimo é o
+comportamento correto) e o `profile_snapshot` de LINK-01 tem onde ser gravado. O que continua **não
+confirmado em runtime** é o ciclo OAuth de ponta a ponta e o consumo real de tokens — exigem sessão
+autenticada.
+
+**Divergência repo↔remoto por explicar:** `story_suggestions.idempotency_key` existe no remoto mas
+**não** na migration `20260102000000_story_bank_items.sql` do repo, e nenhuma migration do repo a
+adiciona. Verificar antes de escrever migrations novas.
