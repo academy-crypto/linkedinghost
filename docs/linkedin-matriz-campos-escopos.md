@@ -94,6 +94,10 @@ comportamento correto) e o `profile_snapshot` de LINK-01 tem onde ser gravado. O
 confirmado em runtime** é o ciclo OAuth de ponta a ponta e o consumo real de tokens — exigem sessão
 autenticada.
 
-**Divergência repo↔remoto por explicar:** `story_suggestions.idempotency_key` existe no remoto mas
-**não** na migration `20260102000000_story_bank_items.sql` do repo, e nenhuma migration do repo a
-adiciona. Verificar antes de escrever migrations novas.
+**Comparação repo↔remoto:** o esquema remoto corresponde **exatamente** ao que as 32 migrations do repo
+produzem (23 tabelas, mesmas colunas e tipos). Não há divergência.
+
+**Nota para a Fase 1:** a única verificação de role server-side que existe no sistema é
+`public.is_workspace_approver` (`20260906000000_billing_rbac_and_credits_ledger.sql:11`), usada só na
+policy de `billing_requests`. A publicação não usa nada equivalente, apesar de
+`workspace_members.role` incluir `approver`.

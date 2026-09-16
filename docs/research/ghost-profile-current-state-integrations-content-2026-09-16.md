@@ -88,8 +88,11 @@ logo não houve colisão de nome).
   `x-restli-id` real). **Continua não confirmado em runtime.**
 - Um primeiro `INSERT` real em `ai_runs` com operação `generate_headline` (caminho do fix
   `20260912000000`). **Continua não confirmado em runtime.**
-- Divergência repo↔remoto nova: `story_suggestions.idempotency_key` existe no remoto mas não na
-  migration do repo, e nenhuma migration do repo a adiciona.
+- **Comparação repo↔remoto feita depois desta auditoria: correspondência exata.** O esquema remoto
+  bate com o que as 32 migrations produzem (23 tabelas, mesmas colunas e tipos). *(Uma nota anterior
+  neste ficheiro afirmava uma divergência em `story_suggestions.idempotency_key`; era falso — a coluna
+  está declarada em `20260102000000_story_bank_items.sql:34`, e o erro veio de ler o ficheiro só em
+  parte.)*
 
 ---
 
@@ -782,10 +785,9 @@ Não implementar nada. As três verificações de maior impacto para a próxima 
 3. **Reproduzir em runtime os comportamentos que a copy esconde:** (a) `PublishDialog` em modo demo marcando um post como
    publicado — **corrigido no commit `d525e75`, com teste de regressão**; (b) comportamento do ciclo de agendamento com o
    app fechado, para confirmar que nenhuma publicação ocorre (prova da ausência de scheduler server-side) — **pendente**.
-4. **Explicar a divergência repo↔remoto:** `story_suggestions.idempotency_key` existe no remoto mas não
-   na migration `20260102000000_story_bank_items.sql` do repo nem em nenhuma outra. Pode ser trabalho
-   manual no remoto ou uma migration fora do repo — verificar antes de escrever migrations novas, para
-   não colidir.
+4. ~~**Explicar a divergência repo↔remoto**~~ → **verificado e inexistente**: `story_suggestions.idempotency_key`
+   está declarada na migration do repo (`20260102000000_story_bank_items.sql:34`). O esquema remoto
+   corresponde exatamente às migrations. Nada a investigar.
 
 ---
 
@@ -823,16 +825,16 @@ Varredura de `apps/desktop/src` (78 ficheiros TS/TSX, incluindo todas as página
   investiguei este ponto em profundidade por estar fora das 10 perguntas.
 - **Contradições que ficam por resolver** (registadas, não arbitradas): `docs/PRD-Motor-Ghost-Profile-v1.2.md:51` e
   `docs/threat-model.md:54` vs `App.tsx:203-223` (publicação automática); `MediaPage.tsx:17-22`
-  vs `docs/auditoria-2026-09-15-modulo-media.md:33` (bytes no journal); e a nova divergência
-  repo↔remoto em `story_suggestions.idempotency_key`. **Resolvidas depois:** o refresh automático
+  vs `docs/auditoria-2026-09-15-modulo-media.md:33` (bytes no journal). **Resolvidas depois:** o refresh automático
   (`docs/linkedin-matriz-campos-escopos.md` foi corrigido no commit `0fb68a6`) e a contagem
   22 tabelas vs 32 migrations (reconciliada: 9 migrations não criam tabelas).
 - **Os seis subagentes de investigação paralela lançados nesta sessão falharam antes de produzir output**; a investigação foi
   conduzida diretamente pelo agente principal, pelo que a cobertura de cada pergunta é a que está citada acima e não uma
   varredura exaustiva independente.
 - **Correção de um erro desta auditoria:** a conclusão "o remoto pode não ter as tabelas" era **falsa**. Uma sonda inicial de
-  2026-09-17 pareceu confirmá-la, mas falhou por bug de interpolação no próprio comando; a sonda corrigida provou o contrário.
-  Detalhe em `docs/research/verificacao-remoto-passo-0-2026-09-17.md` (secção "RETRATAÇÃO").
+  2026-09-17 pareceu confirmá-la, mas falhou por bug de interpolação no próprio comando; a sonda corrigida provou o contrário
+  (23 tabelas presentes, `linkedin_oidc` ativo, 4 funções deployed). Detalhe em
+  `docs/research/verificacao-remoto-passo-0-2026-09-17.md` (secção "RETRATAÇÃO").
 
 ---
 

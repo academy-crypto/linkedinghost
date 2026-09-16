@@ -140,18 +140,45 @@ diferentes, e nenhum dos dois estava a mentir sobre tabelas.
 
 ## O que fica por verificar (não confirmado em runtime)
 
-1. **Divergência repo↔remoto por explicar.** `story_suggestions.idempotency_key` existe no esquema
-   remoto (fornecido pelo operador) mas a migration `20260102000000_story_bank_items.sql` do repo declara
-   essa tabela **sem** essa coluna, e não encontrei nenhuma migration no repo que a adicione. Pode ser
-   alteração manual no remoto ou uma migration ausente do repo. **É o único ponto em que o repo e o
-   remoto não batem certo** — vale investigar antes de escrever migrations novas.
-2. Versão deployed de cada Edge Function (`supabase functions list`) e as suas env vars
+Estas verificações **exigem sessão autenticada ou acesso ao painel** e não foram feitas:
+
+1. Versão deployed de cada Edge Function (`supabase functions list`) e as suas env vars
    (`SUPABASE_SERVICE_ROLE_KEY`, `AI_PROVIDER_API_KEY`, `LINKEDIN_CLIENT_ID`, `LINKEDIN_CLIENT_SECRET`).
-3. Primeiro `INSERT` real em `ai_runs` para as operações adicionadas em `20260912000000`.
-4. Ciclo OAuth completo de ponta a ponta (autorizar → callback → `/v2/userinfo` → publicação com
+2. Primeiro `INSERT` real em `ai_runs` para as operações adicionadas em `20260912000000`.
+3. Ciclo OAuth completo de ponta a ponta (autorizar → callback → `/v2/userinfo` → publicação com
    `x-restli-id` real).
-5. Disponibilidade de `pg_cron` / `pg_net` para a Fase 1:
+4. Disponibilidade de `pg_cron` / `pg_net` para a Fase 1:
    `select * from pg_available_extensions where name in ('pg_cron','pg_net');`
+
+### Divergência repo↔remoto: verificada e INEXISTENTE
+
+Numa primeira revisão deste documento afirmei que `story_suggestions.idempotency_key` existia no remoto
+mas não em nenhuma migration do repo. **Era falso, e o erro foi meu outra vez — mas de outro tipo.**
+
+A migration `20260102000000_story_bank_items.sql:34` declara exatamente:
+
+```sql
+idempotency_key text not null check (char_length(idempotency_key) between 1 and 50),
+...
+unique (workspace_id, idempotency_key)
+```
+
+O ficheiro tem 81 linhas; eu tinha lido apenas as primeiras 20-45 e concluí ausência a partir de uma
+leitura parcial. **Ler parte de um ficheiro e inferir o todo é o mesmo erro de raciocínio que produziu a
+retratação principal deste documento, com outra roupa.** Registo-o aqui porque a lição é a mesma: uma
+conclusão de ausência exige uma busca exaustiva, não uma leitura parcial.
+
+**Resultado da comparação completa:** o esquema remoto fornecido pelo operador corresponde
+**exatamente** ao que as migrations do repo produzem — 23 tabelas, colunas com os mesmos nomes e tipos,
+incluindo `profile_snapshot`/`snapshot_synced_at` em `integration_connections`, as colunas `tier` /
+`connection_phase` / `last_dm_at` / `comment_activity_started_at` / `linkedin_ssi_relevance` / `priority`
+em `contacts`, e `saves` / `long_comments` / `replied_within_90min` em `post_engagements`.
+**Não há divergência a explicar.**
+
+Confirmação adicional que a colagem do operador permitiu: a função `public.is_workspace_approver`
+(definida em `20260906000000_billing_rbac_and_credits_ledger.sql:11`) existe e é usada na policy de
+`billing_requests`. É a **única verificação de role server-side do sistema** e é relevante para a Fase 1:
+hoje a publicação não usa nada equivalente, apesar de `workspace_members.role` incluir `approver`.
 
 ---
 
