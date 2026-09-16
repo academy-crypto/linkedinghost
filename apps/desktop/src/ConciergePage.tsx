@@ -754,9 +754,15 @@ export default function ConciergePage() {
                     <h2 className="font-serif text-xl md:text-2xl text-on-surface font-semibold">
                       Olá{displayName ? `, ${displayName}` : ""}. Qual é a tese ou história que queres explorar hoje?
                     </h2>
+                    {/* Fase 0.5 (honestidade da copy): dizia "Estou sincronizado com as N
+                        histórias". O número é real, mas o chat NÃO lê o Banco de Histórias
+                        para responder — as respostas são fixas (ver avisos abaixo, linhas do
+                        "Modo demonstração"). "Sincronizado" prometia análise que não existe. */}
                     <p className="mt-1 font-sans text-xs md:text-sm text-outline leading-relaxed max-w-2xl">
-                      Estou sincronizado com as{" "}
+                      Tens{" "}
                       <strong className="text-on-surface">{stories.length} histórias</strong> registadas no teu Banco de Histórias.
+                      Neste modo de demonstração o chat não as analisa — responde com exemplos fixos. O pacote em bloco usa o
+                      motor determinístico local sobre elas.
                     </p>
 
                     {/* Prompt Starter Chips */}

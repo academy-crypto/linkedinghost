@@ -102,20 +102,27 @@ O projeto encontra-se na **Fase 7 — Escala Ghost (v0.3)**, com todas as funda�
 | **1** | **MVP & Módulos Core** | ✅ Concluída | Onboarding, Profile Architect, Content Engine, Content Gate, Calendário e Stories funcionais. |
 | **2** | **Cloud & Multi-Tenant** | ✅ Concluída | Supabase Auth, isolamento RLS multi-workspace positivo e negativo, sincronização de dados. |
 | **3** | **IA Segura & Quotas** | ✅ Concluída | Edge Function `ai-gateway`, quotas e auditoria em BD, prompts versionados, suporte a Groq e OpenAI. |
-| **4** | **Integrações Oficiais** | ✅ Concluída | Handshake OAuth 2.0 do LinkedIn, publicação direta via API e gestão de tokens no Vault. |
+| **4** | **Integrações Oficiais** | ️ Parcial | OAuth 2.0 do LinkedIn (PKCE + `state` persistido), publicação direta via `POST /rest/posts` e tokens no Vault estão **implementados no código**. O agendamento depende de timer do renderer (sem cron server-side) e, em 2026-09-17, o schema `public` do remoto estava vazio — ver §4.2 |
 | **5** | **Modo Concierge & Monetização** | ✅ Concluída | Geração e revisão em bloco de rascunhos para C-Levels; controlo e histórico de créditos. |
 | **6** | **Qualidade, Hardening & Wayfinder** | ✅ Concluída | Resolução integral dos achados F1 a F12 (WP-01 a WP-09). Eliminação total de dados fictícios. |
 | **7** | **Escala Ghost (v0.3)** | 🚀 **Ativa** | Ecrã de Progresso & SSI ativo, motor de coaching de autoridade diário, CRM de prioridades (`Contact.priority`) e escala estratégica. |
 
 ### 4.2 Provas de Runtime & Homologação em Produção (13/09/2026)
-Ao contrário de declarações meramente teóricas, a estabilidade da plataforma está comprovada por testes de execução no ambiente remoto `grpxjyubijnueirmoinp`:
-- **Schema & Migrações:** 28/28 migrações aplicadas no Supabase com zero drift (`db push`).
-- **Geração de IA em Produção:** Edge Function `ai-gateway` v5 com chave Groq ativa, gerando headlines reais e contabilizando consumo de tokens sem falhas de constraint (CHECK constraint de 14 operações validado).
-- **Notificações em Produção:** Edge Function `notify` v5 testada ao vivo em ambos os canais:
+
+> **⚠️ Corrigido em 2026-09-17.** A sonda read-only de 2026-09-17 ao projeto
+> `grpxjyubijnueirmoinp` **desmente a primeira linha desta secção**: o schema
+> `public` não tem tabelas (28/28 sondadas devolvem `PGRST205`), embora o Auth e
+> as Edge Functions estejam ativos. As afirmações abaixo descrevem um estado
+> anterior do ambiente e **não devem ser usadas como prova atual**.
+> Evidência e método: `docs/research/verificacao-remoto-passo-0-2026-09-17.md`.
+
+- **Schema & Migrações:** ️ **NÃO SE CONFIRMA.** Era "28/28 migrações aplicadas no Supabase com zero drift (`db push`)". Em 2026-09-17 nenhuma tabela de `public` existe no remoto. Ação necessária: aplicar as migrações e repetir a sonda.
+- **Geração de IA em Produção:** Edge Function `ai-gateway` confirmada **deployed** em 2026-09-17 (responde 401 `token inválido` a pedido sem JWT). O consumo real de tokens e o CHECK constraint de 14 operações **dependem das tabelas** `ai_runs`/`workspaces` e ficam **não confirmados** até as migrações serem aplicadas.
+- **Notificações em Produção:** Edge Function `notify` confirmada **deployed** em 2026-09-17 (401 a pedido sem JWT). Os envios reais documentados abaixo não foram re-verificados nesta data.
   - **Brevo Primário:** Resposta HTTP 200 `{ "sent": true, "provider": "brevo" }` após liberação de credenciais.
   - **Resend Fallback:** Acionamento automático e envio confirmado `{ "sent": true, "provider": "resend" }` em cenário de indisponibilidade primária.
-- **Suíte de Testes Automatizados:** **435 testes unitários e de integração verdes (0 falhas)** cobrindo os 8 pacotes/apps.
-- **Checagem Estática:** `pnpm run typecheck` e `deployChecklist` passando com 100% de sucesso.
+- **Suíte de Testes Automatizados:** era "435 testes". Medição de 2026-09-17: **215 testes em 27 ficheiros, todos verdes** (`pre-commit` do commit `bee7340`). O número de 435 está desatualizado.
+- **Checagem Estática:** `pnpm run typecheck` e `deployChecklist` correm no `pre-commit` e passaram em 2026-09-17.
 
 ---
 

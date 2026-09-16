@@ -106,6 +106,49 @@ export default function AnalyticsPage() {
     void load();
   }, [ws?.id, days]);
 
+  /**
+   * Fase 0.5 (honestidade da copy): o botão "Exportar Relatório" anunciava um
+   * relatório executivo em PDF/JSON que nunca era produzido — só mostrava um
+   * toast. Exporta de facto o que existe: a agregação já calculada nesta página,
+   * em JSON, e diz explicitamente o que NÃO inclui. PDF não é gerado (não existe
+   * motor de exportação no repositório).
+   */
+  const handleExportJson = () => {
+    if (!data) {
+      toast.error("Sem dados carregados para exportar.");
+      return;
+    }
+    const payload = {
+      exportedAt: new Date().toISOString(),
+      workspaceId: ws?.id ?? null,
+      periodDays: days,
+      // Proveniência: o consumidor do ficheiro tem de saber o que está a ler.
+      dataSources: {
+        aggregations: "calculadas localmente sobre o store da workspace (packages/analytics)",
+        engagements: "registados manualmente pelo utilizador no Dashboard (post_engagements)",
+        linkedinApi: "nenhuma — a API oficial não expõe métricas por post para perfis pessoais",
+      },
+      metrics: data.metrics,
+      posts: data.posts,
+      contacts: data.contacts,
+      leads: data.leads,
+      ai: data.ai,
+      series: data.series,
+    };
+    try {
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `ghost-analytics-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      toast.success("Relatório exportado em JSON (dados agregados desta página).");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Falha ao exportar o relatório.");
+    }
+  };
+
   // Mapa de engagements mais recentes por post
   const engagementsByPost = useMemo(() => {
     const map = new Map<string, PostEngagement>();
@@ -202,13 +245,11 @@ export default function AnalyticsPage() {
 
           <button
             type="button"
-            onClick={() => {
-              toast.info("A exportar relatório executivo em PDF/JSON...");
-            }}
+            onClick={handleExportJson}
             className="inline-flex items-center gap-1.5 rounded-xl border border-outline-variant/40 bg-surface-container px-3.5 py-2 font-sans text-xs font-medium text-on-surface hover:bg-surface-container-high transition-colors"
           >
             <FileDown className="h-3.5 w-3.5 text-outline" />
-            <span>Exportar Relatório</span>
+            <span>Exportar dados (JSON)</span>
           </button>
 
           <button

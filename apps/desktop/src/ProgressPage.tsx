@@ -120,7 +120,17 @@ export default function ProgressPage() {
   const [loading, setLoading] = useState(false);
   const [ssi, setSsi] = useState("");
   const [nomination, setNomination] = useState(false);
-  const [linkedInConnected, setLinkedInConnected] = useState<boolean | null>(null);
+  /**
+   * Fase 0.5 (honestidade da copy): guardar só um booleano não distinguia
+   * "ligado" de "ligado mas com token caducado". O rótulo dizia "Publicação
+   * direta ativa via API" mesmo quando `linkedin-publish` recusaria publicar
+   * (`linkedin-publish/index.ts` marca `expired` e exige reconexão).
+   * Guardamos o estado do token para o rótulo poder ser verdadeiro.
+   */
+  const [linkedIn, setLinkedIn] = useState<{
+    connected: boolean;
+    tokenValid: boolean;
+  } | null>(null);
   const [coaching, setCoaching] = useState<{
     recommendations: MaturityRecommendation[];
     source: "ai" | "deterministic";
@@ -189,7 +199,13 @@ export default function ProgressPage() {
       void recalc(prefs.selfReportedSSI, prefs.selfNominationSubmitted);
     });
     void appState.store.getLinkedInConnection(ws.id).then((c) => {
-      setLinkedInConnected(c !== null && c.status === "connected");
+      const connected = c !== null && c.status === "connected";
+      // Margem de 5 minutos, igual à que `linkedin-publish` usa para decidir
+      // renovar (`linkedin-publish/index.ts:92`): abaixo disso o token está
+      // efetivamente em risco de falhar.
+      const expiresMs = c?.expiresAt ? new Date(c.expiresAt).getTime() : null;
+      const tokenValid = connected && (expiresMs === null || Date.now() < expiresMs - 5 * 60_000);
+      setLinkedIn({ connected, tokenValid });
     });
     void appState.store.listMaturitySnapshots(ws.id).then(setSnapshots);
   }, [ws?.id]);
@@ -270,11 +286,13 @@ export default function ProgressPage() {
           </div>
 
           <div className="flex items-center gap-2 text-xs text-[#8e897f] font-mono">
-            <span className={`w-1.5 h-1.5 rounded-full ${linkedInConnected ? "bg-[#77d7ca]" : "bg-[#e8a55a]"}`} />
+            <span className={`w-1.5 h-1.5 rounded-full ${linkedIn?.tokenValid ? "bg-[#77d7ca]" : "bg-[#e8a55a]"}`} />
             <span>
-              {linkedInConnected
+              {linkedIn?.tokenValid
                 ? "Sincronizado via Supabase Vault · LinkedIn Ativo"
-                : "Modo Local / Demonstração · Supabase Ativo"}
+                : linkedIn?.connected
+                  ? "LinkedIn ligado, token caducado · Supabase Ativo"
+                  : "Modo Local / Demonstração · Supabase Ativo"}
             </span>
           </div>
         </div>
@@ -1071,14 +1089,16 @@ export default function ProgressPage() {
           {/* ESTADO DA LIGAÇÃO LINKEDIN (INFORMATIVO) */}
           <section className="bg-[#181715]/40 border border-[#2e2b27]/60 rounded-xl p-4 flex items-center justify-between text-xs">
             <div className="flex items-center gap-3">
-              <span className={`w-2 h-2 rounded-full ${linkedInConnected ? "bg-[#77d7ca]" : "bg-[#e8a55a]"}`} />
+              <span className={`w-2 h-2 rounded-full ${linkedIn?.tokenValid ? "bg-[#77d7ca]" : "bg-[#e8a55a]"}`} />
               <div>
                 <span className="font-medium text-[#ded9d2]">
-                  {linkedInConnected === null
+                  {linkedIn === null
                     ? "A verificar ligação LinkedIn..."
-                    : linkedInConnected
-                      ? "LinkedIn Conectado — Publicação direta ativa via API."
-                      : "LinkedIn Não Conectado — Operando em modo rascunho e demonstração."}
+                    : !linkedIn.connected
+                      ? "LinkedIn Não Conectado — Operando em modo rascunho e demonstração."
+                      : linkedIn.tokenValid
+                        ? "LinkedIn conectado — publicação direta disponível (API oficial, com a tua confirmação)."
+                        : "LinkedIn conectado mas token caducado — publicar vai falhar até reconectares."}
                 </span>
                 <p className="text-[11px] text-[#706b62] mt-0.5">
                   A ligação é independente da maturidade e não bloqueia nenhum critério da Escala Ghost.

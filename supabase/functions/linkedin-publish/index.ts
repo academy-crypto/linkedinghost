@@ -9,7 +9,9 @@
 //  1. Exige autenticação (Bearer JWT válido).
 //  2. Exige ser membro do workspace (is_workspace_member) — RLS-consistente.
 //  3. Só publica se houver ligação LinkedIn `connected` com token no Vault.
-//  4. Recusa token expirado (falha fechada; sem refresh automático — ver tracker).
+//  4. Recusa token expirado E tenta refresh automático antes de desistir — se o
+//     refresh falhar, marca a ligação como `expired` e pede reconexão (Fase 0.6:
+//     este comentário dizia "sem refresh automático", contradizendo tryRefreshToken).
 //  5. Erros do provedor são genéricos ao cliente (detalhe só no log do servidor).
 //  6. Nunca fabrica sucesso: só devolve `success:true` com o `x-restli-id` real.
 //
