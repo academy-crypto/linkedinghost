@@ -746,7 +746,7 @@ export default function DashboardPage() {
           item={publishingItem}
           accessToken={user?.accessToken}
           onClose={() => setPublishingItem(null)}
-          onPublished={(id) => {
+          onPublishedReal={(id) => {
             appState.store.updateContentStatus(id, "published").then((updated) => {
               setItems((prev) => prev.map((i) => (i.id === updated.id ? updated : i)));
             });

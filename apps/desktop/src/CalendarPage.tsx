@@ -1012,8 +1012,7 @@ export default function CalendarPage() {
           item={publishingItem}
           accessToken={user?.accessToken}
           onClose={() => setPublishingItem(null)}
-          onPublished={async (id) => {
-            const now = new Date().toISOString();
+          onPublishedReal={async (id) => {
             await appState.store.updateContentStatus(id, "published");
             setPublishingItem(null);
           }}

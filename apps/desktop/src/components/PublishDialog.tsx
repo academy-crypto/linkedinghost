@@ -12,13 +12,18 @@ import { AlertTriangle, CheckCircle2, Send } from "lucide-react";
  * A publicação é server-side (Edge Function `linkedin-publish`): o diálogo só
  * passa o JWT da sessão; o token LinkedIn nunca chega ao cliente (PLR §4).
  * Sem sessão, mostra o modo demo e não publica nada.
+ *
+ * Fase 0.1 (correção): em modo demo o diálogo chamava `onPublished(item.id)`,
+ * o que fazia o item ficar `published` na store e — via outbox — na cloud, sem
+ * nada ter saído para o LinkedIn. O único caminho que pode marcar publicado é a
+ * resposta confirmada de `linkedin-publish` (que exige o `x-restli-id` real).
  */
 export function PublishDialog({
   item,
   accessToken,
   authorUrn,
   onClose,
-  onPublished,
+  onPublishedReal,
 }: {
   item: ContentItem;
   /** JWT da sessão Supabase; omisso = modo demo (sem sessão). O token LinkedIn nunca chega aqui. */
@@ -26,11 +31,12 @@ export function PublishDialog({
   /** URN do autor (urn:li:person:...); omisso, resolvido server-side via /userinfo. */
   authorUrn?: string;
   onClose: () => void;
-  onPublished: (id: string) => void;
+  /** Só é chamado quando o LinkedIn confirmou a publicação (ID real devolvido). */
+  onPublishedReal: (id: string) => void;
 }) {
   const [confirmed, setConfirmed] = useState(false);
   const [publishing, setPublishing] = useState(false);
-  const [result, setResult] = useState<{ kind: "success" | "demo"; message: string } | null>(null);
+  const [result, setResult] = useState<{ kind: "success" | "simulated"; message: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const demo = !accessToken;
@@ -41,21 +47,16 @@ export function PublishDialog({
     try {
       const res = await publishToLinkedIn(item, true, accessToken, authorUrn);
       if (res.success && res.demo) {
-        // Demo: simula localmente para permitir testar o fluxo (v0.3).
-        onPublished(item.id);
+        // Fase 0.1: NÃO chamar onPublishedReal. O item continua `draft`/`approved`
+        // — marcar `published` aqui era dado falso que chegava à cloud.
         setResult({
-          kind: "demo",
+          kind: "simulated",
           message:
-            "Publicado em modo de demonstração (simulado localmente — nada enviado à API). O post ficou marcado como publicado para testares o fluxo.",
+            "Simulado em modo de demonstração: nada foi enviado ao LinkedIn e este conteúdo NÃO foi marcado como publicado. Liga a conta LinkedIn (OAuth) para publicar de verdade.",
         });
       } else if (res.success) {
         setResult({ kind: "success", message: "Publicado no LinkedIn com sucesso!" });
-        onPublished(res.id!);
-      } else if (res.demo) {
-        setResult({
-          kind: "demo",
-          message: "Modo de demonstração: nada foi publicado. Liga o LinkedIn (OAuth) para publicar de verdade.",
-        });
+        onPublishedReal(res.id!);
       } else {
         setError(res.error ?? "Erro ao publicar");
       }
@@ -147,10 +148,10 @@ export function PublishDialog({
               variant="cta"
               onClick={() => void handlePublish()}
               disabled={!confirmed || publishing}
-              aria-label={demo ? "Publicar em modo de demonstração" : "Publicar no LinkedIn"}
+              aria-label={demo ? "Simular publicação em modo de demonstração" : "Publicar no LinkedIn"}
             >
               <Icon icon={Send} className="mr-1.5" />
-              {publishing ? "A publicar..." : demo ? "Publicar (demo)" : "Publicar"}
+              {publishing ? "A publicar..." : demo ? "Simular (não publica)" : "Publicar"}
             </Button>
           )}
         </div>
