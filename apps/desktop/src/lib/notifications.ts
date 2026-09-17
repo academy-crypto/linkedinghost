@@ -87,7 +87,11 @@ export async function sendNotification(
 
 /**
  * Notifica o resultado de um ciclo de publicação.
- * Chamado pelo scheduler após `runPublishCycle`.
+ *
+ * Nota da Fase 1: este caminho perdeu o chamador em produção quando o ciclo de
+ * publicação saiu do renderer — corre server-side em `publish-scheduled`, que
+ * notifica por outra via. Mantém-se testado para o caso de a app voltar a
+ * publicar localmente.
  */
 export function notifyPublishCycle(
   result: { published: number; errors: number },

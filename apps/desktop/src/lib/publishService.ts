@@ -9,7 +9,7 @@ import type { ContentItem } from "@ghost/domain";
  * token do Vault e contacta a API do LinkedIn.
  *
  * Sem `VITE_SUPABASE_URL` ou sem token de sessão → modo demo (não publica de
- * verdade; devolve `demo:true` para o scheduler tratar como não-publicado).
+ * verdade; devolve `demo:true` para o chamador tratar como não-publicado).
  *
  * Fase 0.2 (plano de correção) — o contrato mudou e é mais estrito:
  *  - o cliente envia `contentItemId`, NÃO o corpo do post. O texto publicado vem

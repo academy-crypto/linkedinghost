@@ -212,10 +212,14 @@ function AppShell() {
   // aqui, e é o que deve continuar, é a publicação com um utilizador à frente —
   // o `PublishDialog`, que fala com `linkedin-publish` sob JWT.
   //
-  // `@ghost/desktop/src/lib/scheduler.ts` (`runPublishCycle`, `findDueEntries`)
-  // mantém-se: é a implementação testada do ciclo e o utilizador pode voltar a
-  // precisar dela se a app um dia voltar a publicar localmente. O que deixou de
-  // existir é o timer a chamá-la sozinho.
+  // O módulo `@ghost/desktop/src/lib/scheduler.ts` (`runPublishCycle`,
+  // `findDueEntries`) foi REMOVIDO: depois de o timer sair, ficou sem chamador
+  // nenhum em produção — só o próprio teste o importava — e código sem chamador
+  // é código que mente sobre estar vivo. O ciclo vive agora inteiramente em
+  // `supabase/functions/publish-scheduled`, sobre a lógica partilhada de
+  // `supabase/functions/_shared/publish.ts`. Se a app voltar a publicar
+  // localmente, o caminho é reutilizar essa lógica partilhada, não ressuscitar
+  // uma segunda implementação do ciclo.
 
   // Auto-sync outbox → cloud (Fase 5): reage a mutações (debounced 2s) e verifica periodicamente (60s).
   useEffect(() => {
