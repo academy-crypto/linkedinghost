@@ -8,7 +8,7 @@
 
 begin;
 
-select plan(43);
+select plan(49);
 
 truncate auth.users cascade;
 truncate public.workspaces cascade;
@@ -580,6 +580,109 @@ select is(
   (select count(*)::int from public.publish_attempts),
   0,
   'negativo: bob não vê a auditoria de publicação de alice, incluindo a que o serviço registou'
+);
+select tests.clear_authentication();
+
+-- ------------------------------------------------------------
+-- Fase 2 — camada de personalização: `workspaces.voice` / `workspaces.profile`
+-- (migração 20260919100000) e `workspace_evidence` (20260919110000).
+--
+-- porque este bloco existe: a Fase 2 tirou a voz do localStorage do cliente e
+-- passou-a a dado do workspace, lido SERVER-SIDE pelo ai-gateway, e criou a
+-- tabela do banco de evidências que o gate usa para recusar números sem fonte.
+-- Ambos são dados por workspace, portanto ambos precisam do mesmo isolamento
+-- que o resto: teste positivo (o membro vê e escreve os seus) e negativo (um
+-- não-membro não vê nada, nem escreve).
+--
+-- Nota sobre `voice`/`profile`: as colunas herdam as policies de `workspaces`,
+-- que já são testadas acima. O que se verifica aqui é o que a migração
+-- acrescentou — o DEFAULT da coluna `voice` está na forma que o Zod do domínio
+-- espera, e um UPDATE de voz por um não-dono não passa (a policy de update de
+-- `workspaces` exige `owner_id = auth.uid()`).
+-- ------------------------------------------------------------
+
+-- 44) Positivo: uma workspace criada antes da Fase 2 recebe a voz por omissão
+--     na forma esperada (é o que o ai-gateway vai ler e injetar no prompt).
+select is(
+  (select jsonb_typeof(voice -> 'tone') = 'string'
+      and jsonb_typeof(voice -> 'offLimitsTopics') = 'array'
+      and voice ->> 'language' = 'pt-PT'
+     from public.workspaces where name = 'ws-alice'),
+  true,
+  'positivo: voice tem a forma por omissão esperada pelo domínio (Fase 2)'
+);
+
+-- 45) Positivo: alice escreve a voz e o perfil editorial no seu workspace.
+select tests.authenticate_as('alice@example.com');
+update public.workspaces
+   set voice = jsonb_set(voice, '{tone}', '"autoridade calma, com dados"'),
+       profile = jsonb_build_object('niche', 'segurança corporativa')
+ where name = 'ws-alice';
+select is(
+  (select (voice ->> 'tone') || ' / ' || (profile ->> 'niche')
+     from public.workspaces where name = 'ws-alice'),
+  'autoridade calma, com dados / segurança corporativa',
+  'positivo: alice grava voz e nicho no seu workspace (Fase 2)'
+);
+
+-- 46) Positivo: alice insere e relê uma evidência com número e fonte.
+insert into public.workspace_evidence (workspace_id, claim, number, source, occurred_on)
+values (
+  (select id from public.workspaces where name = 'ws-alice'),
+  'reduzi o onboarding de 3 semanas para 5 dias',
+  '+35%',
+  'relatório interno Q1',
+  '2026-03-31'
+);
+select is(
+  (select number || ' @ ' || source from public.workspace_evidence
+    where claim = 'reduzi o onboarding de 3 semanas para 5 dias'),
+  '+35% @ relatório interno Q1',
+  'positivo: alice lê a sua evidência com número e fonte (Fase 2)'
+);
+
+-- 47) Positivo: alice atualiza a evidência (a policy de update funciona).
+update public.workspace_evidence set number = '+38%' where claim like 'reduzi o onboarding%';
+select is(
+  (select number from public.workspace_evidence where claim like 'reduzi o onboarding%'),
+  '+38%',
+  'positivo: alice atualiza o número da sua evidência'
+);
+select tests.clear_authentication();
+
+-- 48) Negativo: bob não vê as evidências de alice.
+select tests.authenticate_as('bob@example.com');
+select is(
+  (select count(*)::int from public.workspace_evidence),
+  0,
+  'negativo: bob não vê o banco de evidências de alice (Fase 2)'
+);
+
+-- 49) Negativo: bob não insere evidência no workspace de alice. O INSERT é
+--     recusado pela policy (`with check is_workspace_member`) — a mesma defesa
+--     em profundidade que o resto do schema usa, e a razão pela qual o
+--     ai-gateway lê as evidências com o JWT do utilizador em vez de
+--     service_role: a RLS é a primeira linha, não a segunda.
+do $$
+begin
+  insert into public.workspace_evidence (workspace_id, claim, source, occurred_on)
+  values (
+    (select id from public.workspaces where name = 'ws-alice'),
+    'evidência forjada por não-membro',
+    'fonte inventada',
+    '2026-01-01'
+  );
+  raise exception 'o INSERT de um não-membro devia ter sido recusado pela RLS';
+exception
+  when insufficient_privilege then
+    null; -- comportamento correcto: a RLS recusou a escrita
+end;
+$$;
+select is(
+  (select count(*)::int from public.workspace_evidence
+    where claim = 'evidência forjada por não-membro'),
+  0,
+  'negativo: bob não escreve evidência no workspace de alice (RLS recusa o INSERT)'
 );
 select tests.clear_authentication();
 

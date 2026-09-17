@@ -35,8 +35,10 @@ import type {
   WorkspaceRole,
   Subscription,
   AuditEvent,
+  ProfileSnapshot,
+  WorkspaceEvidence,
 } from "@ghost/domain";
-import { getPersonaPreset, computeMaturity, MATURITY_VERSION, DEFAULT_AI_QUOTA_MONTHLY_TOKENS, DEFAULT_VOICE_CONFIG, PLANS, type MaturityInput } from "@ghost/domain";
+import { getPersonaPreset, computeMaturity, MATURITY_VERSION, DEFAULT_AI_QUOTA_MONTHLY_TOKENS, DEFAULT_VOICE_CONFIG, DEFAULT_PROFILE_SNAPSHOT, PLANS, ProfileSnapshotSchema, VoiceConfigSchema, type MaturityInput } from "@ghost/domain";
 import { auditProfile, type GeneratedDraft } from "@ghost/content-engine";
 import { computeWorkspaceAnalytics, type WorkspaceAnalytics } from "@ghost/analytics";
 import { getSupabaseClient } from "./authService";
@@ -51,16 +53,41 @@ import { getStoredWorkspace, saveStoredWorkspace } from "./workspaceStorage";
  */
 export interface AppStore {
   // Workspaces
-  createWorkspace(input: { name: string; persona: PersonaType; voice?: Partial<VoiceConfig>; selfReportedSSI?: number | null; ownerId?: string }): Promise<Workspace>;
+  createWorkspace(input: { name: string; persona: PersonaType; voice?: Partial<VoiceConfig>; profile?: Partial<ProfileSnapshot>; selfReportedSSI?: number | null; ownerId?: string }): Promise<Workspace>;
   getWorkspace(id: string): Promise<Workspace | null>;
-  /** Atualiza nome, persona e voz da conta (ecrã Definições — T6.2.1). */
-  updateWorkspace(id: string, patch: { name?: string; persona?: PersonaType; voice?: Partial<VoiceConfig> }): Promise<Workspace>;
+  /**
+   * Atualiza nome, persona, voz e perfil editorial da conta (ecrã Definições —
+   * T6.2.1). Fase 2: `profile` (nicho, público prioritário, frases banidas)
+   * passa a ser editável aqui pela mesma razão que a voz — é dado do workspace,
+   * não configuração local do browser.
+   */
+  updateWorkspace(id: string, patch: { name?: string; persona?: PersonaType; voice?: Partial<VoiceConfig>; profile?: Partial<ProfileSnapshot> }): Promise<Workspace>;
   /**
    * Re-hidrata o workspace na memória a partir do localStorage.
    * Necessário porque o MemoryStore perde dados ao recarregar a página,
    * mas o appState restaura o workspace do localStorage para routing.
    */
   hydrateWorkspace(ws: Workspace): void;
+
+  // Banco de evidências (Fase 2)
+  /**
+   * Regista uma evidência citável (claim + número + fonte + data). É a fonte de
+   * verdade contra a qual o gate recusa números sem fonte registada — sem isto,
+   * "usa um número real" é um convite a métrica inventada.
+   */
+  createEvidence(input: {
+    workspaceId: string;
+    claim: string;
+    number?: string | null;
+    source: string;
+    date: string;
+  }): Promise<WorkspaceEvidence>;
+  listEvidence(workspaceId: string): Promise<WorkspaceEvidence[]>;
+  updateEvidence(
+    id: string,
+    patch: { claim?: string; number?: string | null; source?: string; date?: string },
+  ): Promise<WorkspaceEvidence>;
+  removeEvidence(id: string): Promise<void>;
 
   // Stories
   createStory(input: { workspaceId: string; title: string; context: string; fact: string; number?: string; categories: StoryBankItem["categories"]; sensitive?: boolean }): Promise<StoryBankItem>;
@@ -264,6 +291,8 @@ export interface AppStore {
   hydrateMediaItems(items: MediaItem[]): void;
   hydratePostMedia(items: PostMedia[]): void;
   hydrateReferenceDocuments(items: ReferenceDocument[]): void;
+  /** Fase 2: banco de evidências vindo da cloud (pull no arranque/login). */
+  hydrateEvidence(items: WorkspaceEvidence[]): void;
   hydratePostEngagements(items: PostEngagement[]): void;
   hydrateCreditTransactions(items: CreditTransaction[]): void;
   hydrateSubscriptions(items: Subscription[]): void;
@@ -416,6 +445,8 @@ export class MemoryStore implements AppStore {
   private mediaItems = new Map<string, MediaItem>();
   private postMedia = new Map<string, PostMedia>();
   private subscriptions = new Map<string, Subscription>();
+  /** Fase 2: banco de evidências por workspace (claim + número + fonte + data). */
+  private evidence = new Map<string, WorkspaceEvidence>();
   private auditEvents: AuditEvent[] = [];
   private outbox: PendingOperation[] = [];
   /** MEDIA-04: entradas que falharam OUTBOX_MAX_ATTEMPTS vezes (fora da fila). */
@@ -597,13 +628,15 @@ export class MemoryStore implements AppStore {
     }
   }
 
-  async createWorkspace(input: { name: string; persona: PersonaType; voice?: Partial<VoiceConfig>; selfReportedSSI?: number | null; ownerId?: string }): Promise<Workspace> {
+  async createWorkspace(input: { name: string; persona: PersonaType; voice?: Partial<VoiceConfig>; profile?: Partial<ProfileSnapshot>; selfReportedSSI?: number | null; ownerId?: string }): Promise<Workspace> {
     const voice: VoiceConfig = { ...DEFAULT_VOICE_CONFIG, ...input.voice };
+    const profile: ProfileSnapshot = { ...DEFAULT_PROFILE_SNAPSHOT, ...input.profile };
     const ws: Workspace = {
       id: crypto.randomUUID(),
       name: input.name,
       persona: input.persona,
       voice,
+      profile,
       // Quota mensal padrão por conta (Plano Free). O quotaLoader devolve o
       // mesmo valor (DEFAULT_AI_QUOTA_MONTHLY_TOKENS) em load().
       aiQuotaMonthlyTokens: DEFAULT_AI_QUOTA_MONTHLY_TOKENS,
@@ -614,13 +647,19 @@ export class MemoryStore implements AppStore {
     this.workspaces.set(ws.id, ws);
     // SYNC-01: registar no outbox para o workspace sincronizar na cloud.
     // Payload projetado nas colunas reais de `workspaces`. DATA-02: a quota
-    // passa a ser incluída (as colunas existem desde 20260908000000); voice
-    // continua local (sem coluna). toDbRow faz camelCase→snake_case
-    // (aiQuotaMonthlyTokens → ai_quota_monthly_tokens).
+    // passa a ser incluída (as colunas existem desde 20260908000000).
+    //
+    // FASE 2: `voice` e `profile` passam a ser ENVIADOS. Antes, `voice` era
+    // deliberadamente omitido deste payload ("voice continua local (sem
+    // coluna)") e vivia só no localStorage — perdia-se fora desse browser e o
+    // ai-gateway, que corre no servidor, não tinha de onde a ler. As colunas
+    // existem desde 20260919100000. toDbRow faz camelCase→snake_case.
     this.enqueue("upsert", "workspace", ws.id, {
       id: ws.id,
       name: ws.name,
       persona: ws.persona,
+      voice: ws.voice,
+      profile: ws.profile,
       ownerId: input.ownerId,
       aiQuotaMonthlyTokens: ws.aiQuotaMonthlyTokens,
       aiQuotaUsedTokens: ws.aiQuotaUsedTokens,
@@ -666,9 +705,22 @@ export class MemoryStore implements AppStore {
     return ws ?? null;
   }
 
-  hydrateWorkspace(ws: Workspace): void {
+    hydrateWorkspace(ws: Workspace): void {
     if (!this.workspaces.has(ws.id)) {
-      this.workspaces.set(ws.id, ws);
+      // FASE 2: normalizar voz e perfil na entrada. Um workspace que vem do
+      // localStorage (gravado por uma versão anterior a esta fase) pode não ter
+      // `profile` nenhum, e um que venha da cloud pode ter JSONB escrito por
+      // fora. Sem esta normalização, o prompt do ai-gateway seria montado a
+      // partir de um objeto a meio — e a UI leria `ws.profile.niche` sobre
+      // `undefined`.
+      const voiceParsed = VoiceConfigSchema.safeParse(ws.voice);
+      const profileParsed = ProfileSnapshotSchema.safeParse(ws.profile);
+      const normalized: Workspace = {
+        ...ws,
+        voice: voiceParsed.success ? voiceParsed.data : { ...DEFAULT_VOICE_CONFIG },
+        profile: profileParsed.success ? profileParsed.data : { ...DEFAULT_PROFILE_SNAPSHOT },
+      };
+      this.workspaces.set(ws.id, normalized);
       // Re-criar keyword profile da persona se não existir
       if (!this.keywordProfiles.has(ws.id)) {
         const preset = getPersonaPreset(ws.persona);
@@ -688,7 +740,7 @@ export class MemoryStore implements AppStore {
 
   async updateWorkspace(
     id: string,
-    patch: { name?: string; persona?: PersonaType; voice?: Partial<VoiceConfig> },
+    patch: { name?: string; persona?: PersonaType; voice?: Partial<VoiceConfig>; profile?: Partial<ProfileSnapshot> },
   ): Promise<Workspace> {
     let ws = this.workspaces.get(id);
     if (!ws) {
@@ -704,6 +756,9 @@ export class MemoryStore implements AppStore {
       name: patch.name ?? ws.name,
       persona: patch.persona ?? ws.persona,
       voice: patch.voice ? { ...ws.voice, ...patch.voice } : ws.voice,
+      profile: patch.profile
+        ? { ...(ws.profile ?? DEFAULT_PROFILE_SNAPSHOT), ...patch.profile }
+        : ws.profile,
       updatedAt: new Date().toISOString(),
     };
     this.workspaces.set(id, updated);
@@ -711,15 +766,98 @@ export class MemoryStore implements AppStore {
     if (stored && stored.id === id) {
       saveStoredWorkspace(updated);
     }
-    // SYNC-02: sincronizar alterações de nome/persona (payload projetado nas
-    // colunas reais de `workspaces`; owner_id não muda, voice/quota são locais).
+    // SYNC-02: sincronizar alterações de nome/persona/voz/perfil (payload
+    // projetado nas colunas reais de `workspaces`; owner_id não muda).
+    //
+    // FASE 2: `voice` e `profile` entram neste payload. É esta linha que faz a
+    // diferença entre "a voz do utilizador é dado do workspace" e "a voz do
+    // utilizador é o que estiver naquele browser".
     this.enqueue("update", "workspace", id, {
       id,
       name: updated.name,
       persona: updated.persona,
+      voice: updated.voice,
+      profile: updated.profile,
       updatedAt: updated.updatedAt,
     });
     return updated;
+  }
+
+  // ---- Banco de evidências (Fase 2) ----
+
+  async createEvidence(input: {
+    workspaceId: string;
+    claim: string;
+    number?: string | null;
+    source: string;
+    date: string;
+  }): Promise<WorkspaceEvidence> {
+    const now = new Date().toISOString();
+    const evidence: WorkspaceEvidence = {
+      id: crypto.randomUUID(),
+      workspaceId: input.workspaceId,
+      claim: input.claim,
+      number: input.number ?? null,
+      source: input.source,
+      date: input.date,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.evidence.set(evidence.id, evidence);
+    // O payload vai em snake_case EXPLÍCITO: o campo do domínio chama-se `date`
+    // (é uma data) e a coluna chama-se `occurred_on` (porque `date` é um tipo
+    // reservado em SQL e uma coluna com esse nome é uma armadilha em qualquer
+    // query futura). O `camelToSnake` genérico não sabe disto, portanto a
+    // tradução é feita aqui e não por adivinhação.
+    this.enqueue("upsert", "workspace_evidence", evidence.id, {
+      id: evidence.id,
+      workspace_id: evidence.workspaceId,
+      claim: evidence.claim,
+      number: evidence.number,
+      source: evidence.source,
+      occurred_on: evidence.date,
+      created_at: evidence.createdAt,
+      updated_at: evidence.updatedAt,
+    });
+    return evidence;
+  }
+
+  async listEvidence(workspaceId: string): Promise<WorkspaceEvidence[]> {
+    return [...this.evidence.values()]
+      .filter((e) => e.workspaceId === workspaceId)
+      .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+  }
+
+  async updateEvidence(
+    id: string,
+    patch: { claim?: string; number?: string | null; source?: string; date?: string },
+  ): Promise<WorkspaceEvidence> {
+    const existing = this.evidence.get(id);
+    if (!existing) throw new Error("evidência não encontrada");
+    const updated: WorkspaceEvidence = {
+      ...existing,
+      claim: patch.claim ?? existing.claim,
+      number: patch.number === undefined ? existing.number : patch.number,
+      source: patch.source ?? existing.source,
+      date: patch.date ?? existing.date,
+      updatedAt: new Date().toISOString(),
+    };
+    this.evidence.set(id, updated);
+    this.enqueue("update", "workspace_evidence", id, {
+      id: updated.id,
+      workspace_id: updated.workspaceId,
+      claim: updated.claim,
+      number: updated.number,
+      source: updated.source,
+      occurred_on: updated.date,
+      updated_at: updated.updatedAt,
+    });
+    return updated;
+  }
+
+  async removeEvidence(id: string): Promise<void> {
+    this.evidence.delete(id);
+    this.enqueue("delete", "workspace_evidence", id, { id });
   }
 
   async createStory(input: { workspaceId: string; title: string; context: string; fact: string; number?: string; categories: StoryBankItem["categories"]; sensitive?: boolean }): Promise<StoryBankItem> {
@@ -1825,6 +1963,10 @@ export class MemoryStore implements AppStore {
 
   hydrateReferenceDocuments(items: ReferenceDocument[]): void {
     for (const item of items) this.referenceDocuments.set(item.id, item);
+  }
+
+  hydrateEvidence(items: WorkspaceEvidence[]): void {
+    for (const item of items) this.evidence.set(item.id, item);
   }
 
   hydratePostEngagements(items: PostEngagement[]): void {

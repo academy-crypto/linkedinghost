@@ -65,7 +65,7 @@ describe("generateWithValidation — regeneração com feedback (RF-1.2)", () =>
     expect(out.text).toContain("texto limpo");
     expect(out.violations).toEqual([]);
     expect(provider.call).toBe(1);
-    expect(out.promptVersion).toBe("1.0.0");
+    expect(out.promptVersion).toBe("1.1.0");
     expect(out.run.status).toBe("succeeded");
   });
 

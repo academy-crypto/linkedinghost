@@ -5,7 +5,7 @@ describe("prompts — novas operações Fase B (RF-4.3/4.4)", () => {
   // 1. Gerador de conexão fria (Tier 2)
   it("generate_cold_connection tem template versionado com sistema de DM", () => {
     const p = promptFor("generate_cold_connection");
-    expect(p.version).toBe("1.0.0");
+    expect(p.version).toBe("1.1.0");
     expect(p.system).toContain("conexão fria");
     // Referencia a regra de escrita: sem palavras banidas, sem travessões, sem transições IA
     expect(p.system).toMatch(/sem palavras banidas|banned|palavras.*proibidas/i);
@@ -18,7 +18,7 @@ describe("prompts — novas operações Fase B (RF-4.3/4.4)", () => {
       topic: "Liderança em equipas",
       insight: "Aprendi a delegar com uma equipa pequena",
     });
-    expect(version).toBe("1.0.0");
+    expect(version).toBe("1.1.0");
     expect(system).toContain("conexão fria");
     expect(user).toContain("Ana Silva");
     expect(user).toContain("Liderança");
@@ -27,7 +27,7 @@ describe("prompts — novas operações Fase B (RF-4.3/4.4)", () => {
   // 2. Follow-up pós-comentário aprovado
   it("generate_follow_up tem template versionado com regras de DM", () => {
     const p = promptFor("generate_follow_up");
-    expect(p.version).toBe("1.0.0");
+    expect(p.version).toBe("1.1.0");
     expect(p.system).toContain("follow-up");
     // DM regra: nunca abrir com "grato pela conexão"
     expect(p.system).toMatch(/grato pela conexão|nunca.*abrir/i);
@@ -46,7 +46,7 @@ describe("prompts — novas operações Fase B (RF-4.3/4.4)", () => {
   // 3. DM pós-conexão (48h)
   it("generate_post_connect_dm tem template versionado com regras de DM", () => {
     const p = promptFor("generate_post_connect_dm");
-    expect(p.version).toBe("1.0.0");
+    expect(p.version).toBe("1.1.0");
     expect(p.system).toContain("48h");
     expect(p.system).toMatch(/grato pela conexão|nunca.*abrir.*grato/i);
   });
@@ -64,7 +64,7 @@ describe("prompts — novas operações Fase B (RF-4.3/4.4)", () => {
   // 4. Conversão like/comentário → DM
   it("generate_dm_conversion tem template versionado com regras de DM", () => {
     const p = promptFor("generate_dm_conversion");
-    expect(p.version).toBe("1.0.0");
+    expect(p.version).toBe("1.1.0");
     expect(p.system).toMatch(/converte|conversão/i);
     expect(p.system).toMatch(/grato pela conexão|nunca.*abrir.*grato/i);
   });
@@ -82,7 +82,7 @@ describe("prompts — novas operações Fase B (RF-4.3/4.4)", () => {
   // 5. Comentário estratégico (por tipo de post)
   it("generate_strategic_comment tem template versionado com regras de comentário", () => {
     const p = promptFor("generate_strategic_comment");
-    expect(p.version).toBe("1.0.0");
+    expect(p.version).toBe("1.1.0");
     expect(p.system).toContain("comentário estratégico");
     // Regras de humanização: sem estrutura fixa de 3 partes, sem citação isolada, sem máximas
     expect(p.system).toMatch(/sem estrutura fixa|sem.*3 partes|sem.*citação.*isolada|sem.*máximas/i);
@@ -106,10 +106,10 @@ describe("prompts — novas operações Fase B (RF-4.3/4.4)", () => {
 describe("listPromptVersions — Fase B", () => {
   it("inclui todas as 5 novas operações", () => {
     const v = listPromptVersions();
-    expect(v.generate_cold_connection).toBe("1.0.0");
-    expect(v.generate_follow_up).toBe("1.0.0");
-    expect(v.generate_post_connect_dm).toBe("1.0.0");
-    expect(v.generate_dm_conversion).toBe("1.0.0");
-    expect(v.generate_strategic_comment).toBe("1.0.0");
+    expect(v.generate_cold_connection).toBe("1.1.0");
+    expect(v.generate_follow_up).toBe("1.1.0");
+    expect(v.generate_post_connect_dm).toBe("1.1.0");
+    expect(v.generate_dm_conversion).toBe("1.1.0");
+    expect(v.generate_strategic_comment).toBe("1.1.0");
   });
 });

@@ -20,7 +20,17 @@
 // (a verificação de JWT é feita aqui explicitamente para 401 claro).
 
 import { createClient } from "jsr:@supabase/supabase-js@2";
-import { buildMessages, type AiOperation } from "../../../packages/ai-gateway/src/index.deno.ts";
+import {
+  buildMessages,
+  workspacePromptProfile,
+  type AiOperation,
+} from "../../../packages/ai-gateway/src/index.deno.ts";
+// O gate de evidência vive no pacote (não no domínio) porque este ficheiro
+// corre sob Deno e `@ghost/domain` não resolve em runtime — ver o cabeçalho de
+// packages/ai-gateway/src/evidenceGate.ts, que explica a paridade com o gate
+// canónico do domínio e como é verificada.
+import { unsupportedNumbersMessage } from "../../../packages/ai-gateway/src/evidenceGate.ts";
+import { evaluateEvidence } from "../../../packages/ai-gateway/src/evidenceVerdict.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SUPABASE_ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY")!;
@@ -121,10 +131,13 @@ Deno.serve(async (req: Request) => {
     return json({ error: "não és membro deste workspace" }, 403, cors);
   }
 
-  // 3) Quota ANTES do primeiro token.
+  // 3) Quota ANTES do primeiro token, e perfil editorial na mesma leitura
+  //    (Fase 2): nicho, tom, frases banidas, público alvo, nível de carreira.
+  //    Vem do servidor e não das `variables` do cliente por desenho — ver a
+  //    nota em packages/ai-gateway/src/profileContext.ts.
   const { data: ws } = await userClient
     .from("workspaces")
-    .select("ai_quota_monthly_tokens, ai_quota_used_tokens")
+    .select("ai_quota_monthly_tokens, ai_quota_used_tokens, persona, voice, profile")
     .eq("id", body.workspaceId)
     .single();
   const monthly = Number(ws?.ai_quota_monthly_tokens ?? 0);
@@ -132,6 +145,17 @@ Deno.serve(async (req: Request) => {
   if (monthly <= 0 || used >= monthly) {
     return json({ error: "quota esgotada ou não configurada" }, 429, cors);
   }
+
+  // 3b) Banco de evidências do workspace (Fase 2). RLS de `workspace_evidence`
+  //     restringe ao membro; a leitura usa o JWT do utilizador, nunca service_role.
+  const { data: evidenceRows } = await userClient
+    .from("workspace_evidence")
+    .select("claim, number, source, occurred_on")
+    .eq("workspace_id", body.workspaceId)
+    .order("occurred_on", { ascending: false })
+    .limit(50);
+
+  const promptProfile = workspacePromptProfile(ws, evidenceRows);
 
   // 4) Idempotência por chave (persistida em ai_runs).
   let runId: string | null = null;
@@ -175,7 +199,12 @@ Deno.serve(async (req: Request) => {
 
   let messages: { system: string; user: string; version: string };
   try {
-    messages = buildMessages(body.operation as AiOperation, body.variables);
+    // Fase 2: o perfil lido do workspace entra no system do prompt. Sem isto,
+    // o `GENERATION_SYSTEM` continuaria a pedir "tom definido pelo utilizador"
+    // sem que nada do utilizador chegasse ao modelo.
+    messages = buildMessages(body.operation as AiOperation, body.variables, {
+      profile: promptProfile.context,
+    });
   } catch {
     return json({ error: `operação desconhecida ou inválida: ${body.operation}` }, 400, cors);
   }
@@ -220,6 +249,61 @@ Deno.serve(async (req: Request) => {
 
   // 6) Atualizar AiRun com o resultado real e aplicar quota.
   const completedAt = new Date().toISOString();
+
+  // 5d) Gate de evidência (Fase 2): recusar números citados sem evidência
+  //     registada. É a defesa que não depende da boa vontade do modelo — o
+  //     prompt diz-lhe para só usar números do banco de evidências, mas um
+  //     prompt é uma instrução, não uma garantia, e o modelo produz um número
+  //     plausível sempre que lhe pedem um.
+  //
+  //     A decisão vive em `evaluateEvidence` (pacote) e não aqui, para poder
+  //     ser provada em CI sem Deno nem base de dados: verifica o texto do modelo
+  //     E o que o cliente enviou nas `variables` — um número inventado a
+  //     montante do modelo é igualmente inventado quando aparece no post.
+  //
+  //     O AiRun é fechado ANTES de recusar, com os tokens reais: a chamada ao
+  //     provedor aconteceu e a quota tem de a refletir. Um run queimado em
+  //     silêncio já foi um bug real deste repositório (ver a migration
+  //     20260912000000) e não se repete aqui.
+  const verdict = evaluateEvidence(
+    completion.text,
+    body.variables,
+    promptProfile.evidence,
+  );
+  const unsupportedNumbers = verdict.unsupportedNumbers;
+
+  if (unsupportedNumbers.length > 0) {
+    await userClient
+      .from("ai_runs")
+      .update({
+        status: "failed",
+        input_tokens: completion.inputTokens,
+        output_tokens: completion.outputTokens,
+        completed_at: completedAt,
+        error: unsupportedNumbersMessage(unsupportedNumbers),
+      })
+      .eq("id", runId);
+
+    if (adminClient) {
+      const chargedUsed = used + completion.inputTokens + completion.outputTokens;
+      await adminClient
+        .from("workspaces")
+        .update({ ai_quota_used_tokens: chargedUsed })
+        .eq("id", body.workspaceId);
+    }
+
+    return json(
+      {
+        error: unsupportedNumbersMessage(unsupportedNumbers),
+        code: "unsupported_evidence",
+        unsupportedNumbers,
+        runId,
+      },
+      422,
+      cors,
+    );
+  }
+
   await userClient
     .from("ai_runs")
     .update({
@@ -242,7 +326,23 @@ Deno.serve(async (req: Request) => {
     return json({ error: "falha ao aplicar a quota" }, 500, cors);
   }
 
-  return json({ text: completion.text, runId, promptVersion: messages.version }, 200, cors);
+  // Avisos do perfil: uma voz ou evidência malformada não impede a geração,
+  // mas fica registada. Sem isto, o utilizador (e quem depurar) nunca saberia
+  // que a personalização não foi aplicada — falharia em silêncio.
+  if (promptProfile.warnings.length > 0) {
+    console.warn(`ai-gateway: avisos de perfil (ws ${body.workspaceId}):`, promptProfile.warnings);
+  }
+
+  return json(
+    {
+      text: completion.text,
+      runId,
+      promptVersion: messages.version,
+      profileWarnings: promptProfile.warnings,
+    },
+    200,
+    cors,
+  );
 });
 
 async function callProvider(

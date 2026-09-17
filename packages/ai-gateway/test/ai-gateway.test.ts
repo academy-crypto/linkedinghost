@@ -17,16 +17,19 @@ describe("prompts", () => {
     });
     expect(system).toContain("Ghost Profile");
     expect(user).toContain("Liderança");
-    expect(version).toBe("1.0.0");
+    // Fase 2: generate_content passa a consumir o perfil do workspace → 1.1.0.
+    expect(version).toBe("1.1.0");
   });
 
   it("listPromptVersions devolve todas as operações", () => {
     const v = listPromptVersions();
+    // Sem perfil do utilizador no prompt → versão mantém-se 1.0.0.
     expect(v.audit_profile).toBe("1.0.0");
-    expect(v.generate_content).toBe("1.0.0");
     expect(v.suggest_story).toBe("1.0.0");
-    expect(v.generate_calendar).toBe("1.0.0");
-    expect(v.concierge_package).toBe("1.0.0");
+    // Consomem o perfil do workspace (Fase 2) → 1.1.0.
+    expect(v.generate_content).toBe("1.1.0");
+    expect(v.generate_calendar).toBe("1.1.0");
+    expect(v.concierge_package).toBe("1.1.0");
   });
 
   it("maturity_coaching tem template próprio com formato de saída", () => {
@@ -165,7 +168,7 @@ describe("AiGateway", () => {
     expect(result.text).toContain("[resposta mock]");
     expect(result.run.model).toBe("mock-v1");
     expect(result.run.status).toBe("succeeded");
-    expect(result.promptVersion).toBe("1.0.0");
+    expect(result.promptVersion).toBe("1.1.0");
     expect(quotaLoader.save).toHaveBeenCalled();
     expect(runStore.updateStatus).toHaveBeenCalledWith(
       result.run.id,

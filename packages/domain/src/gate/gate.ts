@@ -8,10 +8,12 @@ import type { KeywordProfile } from "../entities/redaction.js";
 import type { RedactionRule } from "../entities/redaction.js";
 import { hasValidHook } from "./hooks.js";
 import { getForbiddenClichés } from "./cliches.js";
+import { EVIDENCE_GATE_CHECK_KEY, findUnsupportedNumbers, unsupportedNumbersMessage } from "./evidence.js";
 import { BANNED_TRANSITIONS, BANNED_PUNCTUATION, isTitleCase } from "../writing/rules.js";
+import type { PromptEvidence } from "../entities/evidence.js";
 
 /** Versão desta implementação do gate. Persistida em cada ContentGateResult. */
-export const GATE_VERSION = "0.3.0";
+export const GATE_VERSION = "0.4.0";
 
 /**
  * Entrada para a validação. O gate é puro: recebe o ContentItem gerado, o
@@ -34,6 +36,14 @@ export interface GateInput {
   employerReferenceLevel?: 0 | 1 | 2;
   /** Nomes de empregadores proibidos em conteúdo público (RF-5.1). */
   blockedEmployerNames?: string[];
+  /**
+   * Banco de evidências do workspace (Fase 2). Quando presente, o gate verifica
+   * que nenhum número citado no texto está fora dele — é a defesa contra
+   * métrica inventada pelo modelo. Omitido (`undefined`) = verificação não se
+   * aplica (chamadores que ainda não têm evidências carregadas); lista vazia =
+   * verificação ativa e nenhum número é autorizado.
+   */
+  evidence?: PromptEvidence[];
 }
 
 /** Mínimo de keywords do KeywordProfile exigidas no texto (PLR secção 3). */
@@ -305,6 +315,22 @@ export function runGate(input: GateInput): ContentGateResult {
       ? "Título em title case (maiúscula em cada palavra) — usa frase normal."
       : "Título em frase normal.",
   });
+
+  // 12. Números com evidência registada (Fase 2) — só corre quando o chamador
+  //     forneceu o banco de evidências do workspace. Bloqueante: um número sem
+  //     fonte é uma afirmação que o utilizador não pode defender em público, e
+  //     o gate é o último ponto antes da publicação onde isso é verificável.
+  if (input.evidence !== undefined) {
+    const unsupported = findUnsupportedNumbers(fullText, input.evidence);
+    const evidenceOk = unsupported.length === 0;
+    checks.push({
+      key: EVIDENCE_GATE_CHECK_KEY,
+      passed: evidenceOk,
+      message: evidenceOk
+        ? "Todos os números citados têm evidência registada."
+        : unsupportedNumbersMessage(unsupported),
+    });
+  }
 
   return buildGateResult(content.id, checks, GATE_VERSION);
 }

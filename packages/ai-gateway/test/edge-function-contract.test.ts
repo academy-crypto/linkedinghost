@@ -100,7 +100,13 @@ describe("contrato Edge Function ↔ pacotes do monorepo (Fase 7 / P2)", () => {
         const template = promptFor(op);
         expect(template.system.trim().length, `prompt de sistema para ${op}`).toBeGreaterThan(10);
         const msg = buildMessages(op, { topic: "test", story: "test", contact: "test" });
-        expect(msg.system).toBe(template.system);
+        // Fase 2: o system deixa de ser cravado no template. As operações que
+        // consomem o perfil do workspace recebem o bloco por ACRÉSCIMO — o
+        // template original tem de continuar lá, textualmente intacto. Isto
+        // trava a regressão que interessa: trocar o prompt do motor pelo do
+        // utilizador (o que apagaria as regras universais do produto) ou
+        // deixar o perfil entrar por `variables`.
+        expect(msg.system).toContain(template.system);
         expect(msg.user.length, `prompt de user para ${op}`).toBeGreaterThan(0);
         expect(msg.version).toBe(template.version);
       }

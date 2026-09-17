@@ -28,6 +28,11 @@ export const ENTITY_TABLES: Record<string, string> = {
   credit_transaction: "credit_transactions", // SYNC: ledger de créditos de IA (idempotente via client_operation_id)
   post_engagement: "post_engagements", // SYNC: métricas manuais autorreportadas de engajamento em posts
   reference_document: "reference_documents", // SYNC: documentos de referência de contexto/voz para geração de IA
+  // Fase 2: banco de evidências (claim + número + fonte + data). Sincroniza
+  // porque é a fonte de verdade que o ai-gateway lê para injetar no prompt e
+  // contra a qual o gate recusa números sem fonte — se vivesse só no browser,
+  // o servidor não teria como saber o que o utilizador pode afirmar.
+  workspace_evidence: "workspace_evidence",
 };
 
 export function camelToSnake(key: string): string {

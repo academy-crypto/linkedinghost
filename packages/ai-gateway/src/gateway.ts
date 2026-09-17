@@ -1,5 +1,5 @@
 import type { AiOperation, AiRun, Workspace } from "@ghost/domain";
-import { buildMessages, type PromptTemplate } from "./prompts.js";
+import { buildMessages, type BuildMessagesOptions, type PromptTemplate } from "./prompts.js";
 import { checkQuotaAvailable, estimateTokens, applyQuota, type WorkspaceQuota } from "./quota.js";
 import { createRunIdempotent, type AiRunStore, type NewAiRun } from "./aiRun.js";
 import type { AiProvider, ProviderFactory } from "./providers.js";
@@ -44,9 +44,10 @@ export class AiGateway {
   /**
    * Executa uma operação de IA.
    * @param workspace — workspace da conta (contém quota).
-   * @param input — dados da operação.
-   * @param variables — variáveis do prompt (topic, story, keywords, etc.).
-   * @param idempotencyKey — opcional, evita duplicação.
+   * @param input — dados da operação (operação, `variables` do prompt e chave de idempotência).
+   * @param options — Fase 2: perfil editorial do workspace, injetado no system do
+   *   prompt. Parâmetro próprio e não `variables`, porque `variables` é texto
+   *   livre do chamador e a personalização não pode depender disso.
    */
   async run(
     workspace: Workspace,
@@ -55,6 +56,7 @@ export class AiGateway {
       variables: Record<string, string>;
       idempotencyKey?: string;
     },
+    options?: BuildMessagesOptions,
   ): Promise<AiGatewayResult> {
     // 1. Rate limit — janela deslizante (requisições/min e /dia) antes de qualquer trabalho.
     if (this.rateLimiter) {
@@ -75,8 +77,8 @@ export class AiGateway {
       throw new Error(`ai-gateway: ${quotaCheck.reason}`);
     }
 
-    // 2. Prompt versionado.
-    const { system, user, version } = buildMessages(input.operation, input.variables);
+    // 2. Prompt versionado (com o perfil do workspace, quando fornecido).
+    const { system, user, version } = buildMessages(input.operation, input.variables, options);
 
     // 3. Provedor de IA (chave server-side, nunca no cliente).
     const provider = this.providerFactory(input.operation);

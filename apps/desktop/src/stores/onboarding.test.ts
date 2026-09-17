@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { useOnboardingStore, setOnboardingStorageAdapter } from "./onboarding";
+import {
+  formatBannedFramings,
+  parseBannedFramings,
+  setOnboardingStorageAdapter,
+  useOnboardingStore,
+} from "./onboarding";
+import type { Workspace } from "@ghost/domain";
 
 function createMockStorage(): Storage {
   const map = new Map<string, string>();
@@ -121,5 +127,88 @@ describe("onboarding store", () => {
     useOnboardingStore.getState().resetOnboarding();
     expect(mockStorage.getItem("ghost.onboarding.v1:user-gamma") ?? "").not.toContain("Marca Gamma");
     expect(useOnboardingStore.getState().name).toBe("");
+  });
+
+  // ---- Fase 2: camada de dados do motor ----
+
+  it("Fase 2: as frases banidas são escritas por linha e guardadas como lista limpa", () => {
+    expect(parseBannedFramings("guru\nhustle\n\n  guru  \nmindset")).toEqual([
+      "guru",
+      "hustle",
+      "mindset",
+    ]);
+    expect(parseBannedFramings("")).toEqual([]);
+  });
+
+  it("Fase 2: preloadFromWorkspace traz nicho, público prioritário e frases banidas", () => {
+    const ws = {
+      id: "11111111-1111-4111-8111-111111111111",
+      name: "Conta A",
+      persona: "P3",
+      voice: {
+        tone: "autoridade calma",
+        audience: "decisores de tecnologia",
+        language: "pt-PT",
+        volume: "medium",
+        preferredHook: null,
+        offLimitsTopics: [],
+      },
+      profile: {
+        niche: "segurança corporativa",
+        audiencePriority: "CISOs de empresas cotadas",
+        bannedFramings: ["guru", "hustle"],
+        vocabulary: [],
+        evidence: [],
+      },
+      aiQuotaMonthlyTokens: 100_000,
+      aiQuotaUsedTokens: 0,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    } as Workspace;
+
+    useOnboardingStore.getState().preloadFromWorkspace(ws);
+    const s = useOnboardingStore.getState();
+    expect(s.isRecalibrating).toBe(true);
+    expect(s.niche).toBe("segurança corporativa");
+    // O público prioritário manda sobre a descrição genérica da voz.
+    expect(s.audiencePriority).toBe("CISOs de empresas cotadas");
+    expect(s.goals).toBe("CISOs de empresas cotadas");
+    expect(formatBannedFramings(parseBannedFramings(s.bannedFramings))).toBe("guru\nhustle");
+  });
+
+  it("Fase 2: sem perfil (conta anterior à fase) o preload não inventa valores", () => {
+    const ws = {
+      id: "22222222-2222-4222-8222-222222222222",
+      name: "Conta Antiga",
+      persona: "P2",
+      voice: {
+        tone: "direto",
+        audience: "gestores",
+        language: "pt-PT",
+        volume: "medium",
+        preferredHook: null,
+        offLimitsTopics: [],
+      },
+      aiQuotaMonthlyTokens: 100_000,
+      aiQuotaUsedTokens: 0,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    } as Workspace;
+
+    useOnboardingStore.getState().preloadFromWorkspace(ws);
+    const s = useOnboardingStore.getState();
+    expect(s.niche).toBe("");
+    expect(s.bannedFramings).toBe("");
+    // E cai na descrição da voz, que é o que a conta tinha.
+    expect(s.audiencePriority).toBe("");
+    expect(s.goals).toBe("gestores");
+  });
+
+  it("Fase 2: o nível de carreira (persona P1–P5) cruza com o nicho livre", () => {
+    useOnboardingStore.getState().setAccount("Conta", "P5", "Imprensa", "institucional");
+    useOnboardingStore.setState({ niche: "porta-voz de saúde pública" });
+    const s = useOnboardingStore.getState();
+    expect(s.persona).toBe("P5");
+    expect(s.niche).toBe("porta-voz de saúde pública");
   });
 });

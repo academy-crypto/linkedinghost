@@ -19,8 +19,15 @@ import type {
   CreditTransaction,
   Subscription,
   AuditEvent,
+  WorkspaceEvidence,
 } from "@ghost/domain";
-import { DEFAULT_AI_QUOTA_MONTHLY_TOKENS, DEFAULT_VOICE_CONFIG } from "@ghost/domain";
+import {
+  DEFAULT_AI_QUOTA_MONTHLY_TOKENS,
+  DEFAULT_PROFILE_SNAPSHOT,
+  DEFAULT_VOICE_CONFIG,
+  ProfileSnapshotSchema,
+  VoiceConfigSchema,
+} from "@ghost/domain";
 
 /**
  * Autenticação (RF-01): nada é mostrado sem sessão.
@@ -371,9 +378,15 @@ export async function fetchWorkspaceFromCloud(user: SessionUser): Promise<Worksp
   const memberWsId = members[0]!.workspace_id as string;
 
   // 2. Carregar o workspace
+  // FASE 2: `voice` e `profile` entram no select. Antes eram reconstruídos com
+  // `{ ...DEFAULT_VOICE_CONFIG }` — a voz configurada pelo utilizador ficava
+  // só no localStorage e uma conta aberta noutro browser (ou depois de limpar o
+  // perfil) reaparecia com a voz neutra, sem que nada o dissesse.
   const { data: wsRows, error: wErr } = await c
     .from("workspaces")
-    .select("id, name, persona, created_at, updated_at, ai_quota_monthly_tokens, ai_quota_used_tokens")
+    .select(
+      "id, name, persona, voice, profile, created_at, updated_at, ai_quota_monthly_tokens, ai_quota_used_tokens",
+    )
     .eq("id", memberWsId)
     .limit(1);
   if (wErr) {
@@ -383,11 +396,22 @@ export async function fetchWorkspaceFromCloud(user: SessionUser): Promise<Worksp
   if (!wsRows || wsRows.length === 0) return null;
 
   const row = wsRows[0]!;
+  // Tolerância deliberada: uma coluna JSONB corrompida não pode impedir o
+  // utilizador de entrar. Cai para o valor por omissão do domínio, que é
+  // exatamente o que uma conta criada antes desta migração tem.
+  const voice = VoiceConfigSchema.safeParse(row.voice);
+  const profile = ProfileSnapshotSchema.safeParse(row.profile);
+  if (!voice.success || !profile.success) {
+    console.warn(
+      `[auth] voice/profile malformados no workspace ${memberWsId.slice(0, 8)}… — usados os valores por omissão`,
+    );
+  }
   return {
     id: row.id,
     name: row.name,
     persona: row.persona as Workspace["persona"],
-    voice: { ...DEFAULT_VOICE_CONFIG },
+    voice: voice.success ? voice.data : { ...DEFAULT_VOICE_CONFIG },
+    profile: profile.success ? profile.data : { ...DEFAULT_PROFILE_SNAPSHOT },
     // DATA-02: ler a quota real da cloud; fallback ao default/0 cobre linhas
     // antigas criadas antes da migração 20260908000000_workspace_quota.
     aiQuotaMonthlyTokens: Number(row.ai_quota_monthly_tokens ?? DEFAULT_AI_QUOTA_MONTHLY_TOKENS),
@@ -416,6 +440,8 @@ export interface HydrationResult {
     creditTransactions: number;
     subscriptions: number;
     auditEvents: number;
+    /** Fase 2: evidências citáveis (claim + número + fonte + data). */
+    evidence: number;
   };
   errors: string[];
 }
@@ -440,6 +466,7 @@ export interface HydrationResult {
  * - credit_transactions
  * - subscriptions
  * - audit_events
+ * - workspace_evidence (Fase 2: banco de evidências citáveis)
  *
  * Estratégia de resolução de conflitos:
  * A cloud é a fonte de verdade na inicialização e login. Registos com o mesmo ID
@@ -467,6 +494,7 @@ export async function hydrateFromCloud(workspaceId: string, store: AppStore): Pr
       creditTransactions: 0,
       subscriptions: 0,
       auditEvents: 0,
+      evidence: 0,
     },
     errors: [],
   };
@@ -490,6 +518,7 @@ export async function hydrateFromCloud(workspaceId: string, store: AppStore): Pr
     subscriptionsRes,
     auditEventsRes,
     postMediaRes,
+    evidenceRes,
   ] = await Promise.allSettled([
     c.from("story_bank_items").select("*").eq("workspace_id", workspaceId),
     c.from("content_items").select("*").eq("workspace_id", workspaceId),
@@ -507,6 +536,10 @@ export async function hydrateFromCloud(workspaceId: string, store: AppStore): Pr
     c.from("subscriptions").select("*").eq("workspace_id", workspaceId),
     c.from("audit_events").select("*").eq("workspace_id", workspaceId),
     c.from("post_media").select("*").eq("workspace_id", workspaceId),
+    // Fase 2: banco de evidências. É a fonte de verdade dos números que o
+    // conteúdo pode afirmar — o ai-gateway lê-o server-side e o gate recusa
+    // qualquer número citado que não conste daqui.
+    c.from("workspace_evidence").select("*").eq("workspace_id", workspaceId),
   ]);
 
   // 1. Stories
@@ -762,6 +795,27 @@ export async function hydrateFromCloud(workspaceId: string, store: AppStore): Pr
     result.counts.postMedia = items.length;
   } else if (postMediaRes.status === "fulfilled" && postMediaRes.value.error) {
     result.errors.push(`post_media: ${postMediaRes.value.error.message}`);
+  }
+
+  // 10c. Banco de evidências (Fase 2). A coluna é `occurred_on` (o campo do
+  // domínio chama-se `date`, porque `date` em SQL é um tipo e uma coluna com
+  // esse nome é uma armadilha); a tradução é explícita aqui, não adivinhada.
+  if (evidenceRes.status === "fulfilled" && !evidenceRes.value.error && evidenceRes.value.data) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const items: WorkspaceEvidence[] = evidenceRes.value.data.map((row: any) => ({
+      id: row.id,
+      workspaceId: row.workspace_id,
+      claim: row.claim,
+      number: row.number ?? null,
+      source: row.source,
+      date: row.occurred_on,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    }));
+    store.hydrateEvidence(items);
+    result.counts.evidence = items.length;
+  } else if (evidenceRes.status === "fulfilled" && evidenceRes.value.error) {
+    result.errors.push(`workspace_evidence: ${evidenceRes.value.error.message}`);
   }
 
   // 11. Reference Documents (WP-02)

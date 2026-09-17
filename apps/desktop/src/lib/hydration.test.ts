@@ -27,6 +27,8 @@ const h = vi.hoisted(() => {
     credit_transactions: { data: [], error: null },
     subscriptions: { data: [], error: null },
     audit_events: { data: [], error: null },
+    // Fase 2: banco de evidências citáveis.
+    workspace_evidence: { data: [], error: null },
   };
 
   const makeQuery = (table: string): FakeQuery => {

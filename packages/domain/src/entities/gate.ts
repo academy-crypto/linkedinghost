@@ -16,6 +16,8 @@ export const GateCheckKeySchema = z.enum([
   "no_forbidden_transitions", // transições proibidas (BANNED_TRANSITIONS)
   "no_dashes", // travessões proibidos (BANNED_PUNCTUATION)
   "no_title_case", // title case — aviso não bloqueante (RF-1.1)
+  // Fase 2 — personalização: nenhum número citado fora do banco de evidências.
+  "evidence_sourced",
 ]);
 export type GateCheckKey = z.infer<typeof GateCheckKeySchema>;
 

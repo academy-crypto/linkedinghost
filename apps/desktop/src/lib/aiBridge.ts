@@ -32,6 +32,12 @@ export type AiBridgeErrorCode =
   | "unauthorized"
   | "forbidden"
   | "bad_request"
+  /**
+   * Fase 2: o servidor recusou o texto porque afirma números sem evidência
+   * registada. Código próprio (e não `bad_request`) porque não é um pedido mal
+   * formado: é o gate a funcionar, e o chamador tem de o apresentar como tal.
+   */
+  | "unsupported_evidence"
   | "server_error"
   | "network";
 
@@ -39,9 +45,18 @@ export type AiResult =
   /** Sem VITE_SUPABASE_URL ou sem token → o chamador usa o caminho offline. */
   | { status: "offline"; reason: "no_env" | "no_token" }
   /** Sucesso: texto gerado pela Edge Function. */
-  | { status: "ok"; text: string; runId: string; promptVersion: string }
-  /** Falha mapeada (quota, auth, rede, servidor...). */
-  | { status: "error"; code: AiBridgeErrorCode; message: string };
+  | { status: "ok"; text: string; runId: string; promptVersion: string; profileWarnings?: string[] }
+  /**
+   * Falha mapeada (quota, auth, rede, servidor...).
+   * `unsupportedNumbers` só existe para `code: "unsupported_evidence"` e é o
+   * que permite dizer ao utilizador QUAIS números recusar/registar.
+   */
+  | {
+      status: "error";
+      code: AiBridgeErrorCode;
+      message: string;
+      unsupportedNumbers?: string[];
+    };
 
 function supabaseUrl(): string | undefined {
   return import.meta.env?.VITE_SUPABASE_URL as string | undefined;
@@ -88,7 +103,7 @@ export async function generateWithAiBridge(input: AiBridgeInput): Promise<AiResu
   }
 
   if (!resp.ok) {
-    return mapHttpError(resp.status, await readErrorMessage(resp));
+    return mapHttpError(resp.status, await readErrorBody(resp));
   }
 
   let body: unknown;
@@ -112,31 +127,64 @@ export async function generateWithAiBridge(input: AiBridgeInput): Promise<AiResu
     text: response.data.text,
     runId: response.data.runId,
     promptVersion: response.data.promptVersion,
+    profileWarnings: response.data.profileWarnings,
   };
 }
 
 /** Mapeia o status HTTP da Edge Function para um erro tipado. */
-function mapHttpError(status: number, message: string): AiResult {
+function mapHttpError(
+  status: number,
+  body: { message: string; unsupportedNumbers?: string[] },
+): AiResult {
   if (status === 429) {
-    return { status: "error", code: "quota", message: `ai-gateway: quota esgotada — ${message}` };
+    return { status: "error", code: "quota", message: `ai-gateway: quota esgotada — ${body.message}` };
   }
   if (status === 401) {
-    return { status: "error", code: "unauthorized", message: `ai-gateway: não autorizado — ${message}` };
+    return { status: "error", code: "unauthorized", message: `ai-gateway: não autorizado — ${body.message}` };
   }
   if (status === 403) {
-    return { status: "error", code: "forbidden", message: `ai-gateway: acesso negado — ${message}` };
+    return { status: "error", code: "forbidden", message: `ai-gateway: acesso negado — ${body.message}` };
+  }
+  // Fase 2: recusa do gate de evidência. Verificado antes do ramo genérico 4xx
+  // porque o significado é diferente: não é um pedido inválido, é o servidor a
+  // recusar um texto que afirma números sem fonte registada.
+  if (status === 422 && body.unsupportedNumbers) {
+    return {
+      status: "error",
+      code: "unsupported_evidence",
+      message: body.message,
+      unsupportedNumbers: body.unsupportedNumbers,
+    };
   }
   if (status >= 400 && status < 500) {
-    return { status: "error", code: "bad_request", message: `ai-gateway: pedido inválido (HTTP ${status}) — ${message}` };
+    return { status: "error", code: "bad_request", message: `ai-gateway: pedido inválido (HTTP ${status}) — ${body.message}` };
   }
-  return { status: "error", code: "server_error", message: `ai-gateway: erro do servidor (HTTP ${status}) — ${message}` };
+  return { status: "error", code: "server_error", message: `ai-gateway: erro do servidor (HTTP ${status}) — ${body.message}` };
 }
 
-async function readErrorMessage(resp: Response): Promise<string> {
+/**
+ * Lê o corpo de erro. Para além da mensagem, reconhece a recusa do gate de
+ * evidência (`unsupported_evidence`), que traz a lista de números em falta —
+ * sem ela, o cliente só podia dizer "recusado", sem dizer porquê.
+ */
+async function readErrorBody(
+  resp: Response,
+): Promise<{ message: string; unsupportedNumbers?: string[] }> {
+  let body: unknown;
   try {
-    const body = (await resp.json()) as { error?: unknown };
-    return typeof body?.error === "string" ? body.error : String(body?.error ?? "");
+    body = await resp.json();
   } catch {
-    return "";
+    return { message: "" };
   }
+  const failure = body as { error?: unknown; code?: unknown; unsupportedNumbers?: unknown };
+  const message = typeof failure?.error === "string" ? failure.error : String(failure?.error ?? "");
+  if (failure?.code === "unsupported_evidence" && Array.isArray(failure.unsupportedNumbers)) {
+    return {
+      message,
+      unsupportedNumbers: failure.unsupportedNumbers.filter(
+        (n): n is string => typeof n === "string",
+      ),
+    };
+  }
+  return { message };
 }

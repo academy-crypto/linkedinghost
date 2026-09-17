@@ -34,11 +34,19 @@ describe("MemoryStore", () => {
     expect(entry).toBeDefined();
     expect(entry!.operation).toBe("upsert");
     // DATA-02: payload com as colunas reais de `workspaces` — a quota passou a
-    // ser incluída (as colunas existem desde 20260908000000); voice continua local.
+    // ser incluída (as colunas existem desde 20260908000000).
+    //
+    // FASE 2: `voice` e `profile` passaram a ser ENVIADOS. Antes, este teste
+    // fixava o contrário ("voice continua local") — e esse era o bug: a voz
+    // configurada pelo utilizador vivia só no localStorage e o ai-gateway, que
+    // corre no servidor, não tinha de onde a ler. As colunas existem desde a
+    // migração 20260919100000.
     expect(entry!.payload).toEqual({
       id: ws.id,
       name: "Conta Sync",
       persona: "P2",
+      voice: ws.voice,
+      profile: ws.profile,
       ownerId: "user-abc",
       aiQuotaMonthlyTokens: ws.aiQuotaMonthlyTokens,
       aiQuotaUsedTokens: ws.aiQuotaUsedTokens,
@@ -62,8 +70,66 @@ describe("MemoryStore", () => {
     const pushes = store.pendingOutbox.filter((o) => o.entity === "workspace");
     const upd = pushes[pushes.length - 1]!;
     expect(upd.operation).toBe("update");
-    expect(Object.keys(upd.payload).sort()).toEqual(["id", "name", "persona", "updatedAt"]);
+    // FASE 2: `voice` e `profile` entram no push projetado — é esta linha que
+    // faz a voz do utilizador ser dado do workspace em vez de estado do
+    // browser. O conjunto tem de continuar a ser só colunas reais da tabela.
+    expect(Object.keys(upd.payload).sort()).toEqual([
+      "id",
+      "name",
+      "persona",
+      "profile",
+      "updatedAt",
+      "voice",
+    ]);
     expect(upd.payload.name).toBe("Renomeada");
+  });
+
+  it("Fase 2: a voz endurecida no update sobrevive ao push (é dado do workspace)", async () => {
+    const store = new MemoryStore();
+    const ws = await store.createWorkspace({ name: "Conta Voz", persona: "P3" });
+    await store.updateWorkspace(ws.id, {
+      voice: { tone: "autoridade calma, com dados" },
+      profile: { niche: "segurança corporativa" },
+    });
+    const upd = store.pendingOutbox
+      .filter((o) => o.entity === "workspace" && o.operation === "update")
+      .pop();
+    const payload = upd!.payload as { voice: { tone: string }; profile: { niche: string } };
+    expect(payload.voice.tone).toBe("autoridade calma, com dados");
+    expect(payload.profile.niche).toBe("segurança corporativa");
+  });
+
+  it("Fase 2: o banco de evidências sincroniza com a coluna occurred_on", async () => {
+    const store = new MemoryStore();
+    const ws = await store.createWorkspace({ name: "Conta Ev", persona: "P3" });
+    const evidence = await store.createEvidence({
+      workspaceId: ws.id,
+      claim: "reduzi o onboarding de 3 semanas para 5 dias",
+      number: "+35%",
+      source: "relatório interno Q1",
+      date: "2026-03-31",
+    });
+    const entry = store.pendingOutbox.find(
+      (o) => o.entity === "workspace_evidence" && o.entityId === evidence.id,
+    );
+    expect(entry).toBeDefined();
+    // A coluna chama-se `occurred_on` (o campo do domínio chama-se `date`, por
+    // ser uma data — e porque `date` em SQL é um tipo). A tradução é explícita,
+    // e este teste é o que impede alguém de a "simplificar" para `date` e
+    // escrever numa coluna que não existe.
+    expect(entry!.payload).toEqual({
+      id: evidence.id,
+      workspace_id: ws.id,
+      claim: "reduzi o onboarding de 3 semanas para 5 dias",
+      number: "+35%",
+      source: "relatório interno Q1",
+      occurred_on: "2026-03-31",
+      created_at: evidence.createdAt,
+      updated_at: evidence.updatedAt,
+    });
+
+    // E é o mesmo dado que o gate do cliente vai usar.
+    expect(await store.listEvidence(ws.id)).toEqual([evidence]);
   });
 
   it("upsertCalendarEntry e markCalendarPublished fazem push de calendar_entry (SYNC-02)", async () => {

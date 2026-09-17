@@ -210,14 +210,14 @@ describe("runGate — cada check reprova isoladamente", () => {
     expect(check?.passed).toBe(true);
   });
 
-  it("regista gate_version 0.3.0 no resultado (bump da Fase B)", () => {
+  it("regista gate_version 0.4.0 no resultado (bump da Fase 2 — evidência)", () => {
     const result = runGate({
       content: makeItem(),
       keywordProfile: keywords,
       redactionRules,
       language: "pt-PT",
     });
-    expect(result.gateVersion).toBe("0.3.0");
+    expect(result.gateVersion).toBe("0.4.0");
   });
 
   it("max_hashtags reprova com mais de 5 hashtags", () => {

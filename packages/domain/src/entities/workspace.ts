@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { EvidenceRefSchema } from "./evidence.js";
 
 /**
  * Personas do produto (PRD secção 4).
@@ -6,6 +7,24 @@ import { z } from "zod";
  */
 export const PersonaTypeSchema = z.enum(["P1", "P2", "P3", "P4", "P5"]);
 export type PersonaType = z.infer<typeof PersonaTypeSchema>;
+
+/**
+ * Rótulos legíveis do nível de carreira (P1–P5).
+ *
+ * A PERSONA (P1–P5) é o esqueleto que o produto já tinha e que continua a
+ * governar presets de keywords, volume e sensibilidade. O que a Fase 2
+ * acrescenta é cruzá-la com o NICHO, que passa a ser campo livre do
+ * utilizador — o mesmo P3 é "diretor de segurança" ou "diretor clínico", e era
+ * isso que o motor universal não conseguia distinguir. Daí os rótulos viverem
+ * aqui, como dados, e não no texto dos prompts.
+ */
+export const CAREER_LEVEL_LABELS: Record<PersonaType, string> = {
+  P1: "Início de carreira",
+  P2: "Gestor de nível médio",
+  P3: "Diretor / especialista sénior",
+  P4: "C-level / fundador / marca",
+  P5: "Porta-voz institucional",
+};
 
 /**
  * Volume de publicação esperado para a conta (afeta o calendário editorial).
@@ -58,6 +77,53 @@ export const VoiceConfigSchema = z.object({
 export const DEFAULT_AI_QUOTA_MONTHLY_TOKENS = 100_000;
 
 /**
+ * Perfil editorial do workspace (Fase 2 — camada de dados do roadmap
+ * `novas-features.md` §1). É o que o `ai-gateway` lê server-side e injeta no
+ * prompt do motor, em vez de depender só das `variables` livres do cliente.
+ *
+ * Campos, com a razão de estar de cada um:
+ *  - `niche` — o Topic DNA. O que o utilizador quer que o conteúdo cheire.
+ *  - `audiencePriority` — público alvo prioritário (distinto de
+ *    `voice.audience`, que é a descrição genérica e sem ordem; aqui é a quem
+ *    se fala PRIMEIRO).
+ *  - `bannedFramings` — frases e ENQUADRAMENTOS banidos: não são só palavras
+ *    proibidas (isso já existe em `voice.offLimitsTopics` e nas regras de
+ *    redação), são ângulos que o utilizador recusa ("case study disfarçado de
+ *    lição", "humble brag"). É o que faltava para o motor universal servir
+ *    perfis que não querem o registo habitual de LinkedIn.
+ *  - `vocabulary` — vocabulário que o utilizador quer evitar (complementa o
+ *    catálogo BANNED_WORDS, que é universal).
+ *  - `evidence` — subconjunto do banco de evidências injetado no prompt. Sem
+ *    isto o modelo não tem onde se apoiar para cumprir a exigência de "caso
+ *    real ou número" e inventa.
+ *
+ * Todos opcionais por desenho: um workspace que exista antes desta migração
+ * continua válido (parse tolerante, sem quebra de dados já gravados).
+ */
+export const ProfileSnapshotSchema = z.object({
+  /** Nicho / Topic DNA, campo livre do utilizador. */
+  niche: z.string().max(200).default(""),
+  /** Público alvo prioritário. */
+  audiencePriority: z.string().max(300).default(""),
+  /** Frases e enquadramentos banidos. */
+  bannedFramings: z.array(z.string().min(1).max(120)).max(50).default([]),
+  /** Vocabulário a evitar, além do catálogo universal. */
+  vocabulary: z.array(z.string().min(1).max(120)).max(50).default([]),
+  /** Evidências injetáveis no prompt, no seu estado por omissão. */
+  evidence: z.array(EvidenceRefSchema).max(50).default([]),
+});
+export type ProfileSnapshot = z.infer<typeof ProfileSnapshotSchema>;
+
+/** Perfil por omissão: vazio e explícito, para o onboarding preencher. */
+export const DEFAULT_PROFILE_SNAPSHOT: ProfileSnapshot = {
+  niche: "",
+  audiencePriority: "",
+  bannedFramings: [],
+  vocabulary: [],
+  evidence: [],
+};
+
+/**
  * Uma conta (workspace) do Ghost Profile.
  * Todas as entidades de dados do utilizador estão isoladas por workspace_id
  * (RF-02) e protegidas por RLS com teste positivo e negativo.
@@ -67,6 +133,16 @@ export const WorkspaceSchema = z.object({
   name: z.string().min(1).max(120),
   persona: PersonaTypeSchema,
   voice: VoiceConfigSchema,
+  /**
+   * Perfil editorial (Fase 2). Opcional e não com default: um `Workspace`
+   * construído por código antigo (ou por um cliente que ainda não conhece o
+   * campo) continua a ser um `Workspace` válido. Transformá-lo em obrigatório
+   * obrigaria a tocar em todos os construtores do produto para adicionar um
+   * campo que a maioria não tem o que lá pôr — e um campo obrigatório que se
+   * preenche com vazio é pior do que um campo ausente, porque esconde a
+   * diferença entre "não configurado" e "configurado em branco".
+   */
+  profile: ProfileSnapshotSchema.optional(),
   /** Quota mensal de tokens de IA (usada pelo ai-gateway — PLR secção 4; default unificado — ver DEFAULT_AI_QUOTA_MONTHLY_TOKENS). */
   aiQuotaMonthlyTokens: z.number().int().nonnegative().default(DEFAULT_AI_QUOTA_MONTHLY_TOKENS),
   aiQuotaUsedTokens: z.number().int().nonnegative().default(0),

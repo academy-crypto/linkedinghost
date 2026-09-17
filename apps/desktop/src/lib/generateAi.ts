@@ -1,5 +1,6 @@
 import { AiGateway, MockProvider, type ProviderFactory } from "@ghost/ai-gateway";
-import { runGate, type ContentItem, type ContentGateResult, type RedactionRule, type StoryBankItem, type VoiceConfig, type Workspace } from "@ghost/domain";
+import type { ProfileContextInput } from "@ghost/ai-gateway";
+import { runGate, type ContentItem, type ContentGateResult, type PromptEvidence, type RedactionRule, type StoryBankItem, type VoiceConfig, type Workspace } from "@ghost/domain";
 import { generateFirstDraft } from "@ghost/content-engine";
 import { generateWithAiBridge } from "./aiBridge";
 import { refreshWorkspaceQuota } from "./authService";
@@ -58,6 +59,41 @@ export async function generateDraftWithAI(
     .map((r) => `${r.forbiddenTerm} → ${r.substituteTerm}`)
     .join("; ");
 
+  // FASE 2: o banco de evidências do workspace alimenta o gate de números. O
+  // SERVIDOR faz esta mesma verificação por conta própria (não confia no
+  // cliente); aqui é repetida para que o caminho offline, o fallback
+  // determinístico e a UI local concordem com o servidor em vez de existirem
+  // duas verdades sobre o mesmo rascunho. Uma evidência por ler não pode
+  // partir a geração — daí a degradação para lista vazia com aviso.
+  let evidence: PromptEvidence[] = [];
+  try {
+    evidence = (await store.listEvidence(workspace.id)).map((e) => ({
+      claim: e.claim,
+      number: e.number,
+      source: e.source,
+      date: e.date,
+    }));
+  } catch (err) {
+    console.warn("[generateAi] banco de evidências indisponível — gate corre sem ele:", err);
+  }
+
+  // FASE 2: perfil editorial para o prompt. No caminho do servidor é ele que
+  // monta o bloco a partir da BD (o cliente não o pode forjar); no caminho
+  // local/offline é este objeto que mantém o prompt equivalente.
+  const profileContext: ProfileContextInput = {
+    persona: workspace.persona,
+    niche: workspace.profile?.niche ?? "",
+    tone: workspace.voice.tone,
+    audience: workspace.profile?.audiencePriority || workspace.voice.audience,
+    language: workspace.voice.language,
+    bannedFramings: [
+      ...(workspace.profile?.bannedFramings ?? []),
+      ...(workspace.profile?.vocabulary ?? []),
+    ],
+    outsideTopics: workspace.voice.offLimitsTopics,
+    evidence,
+  };
+
   // 1. Caminho Principal: Chamada à Edge Function ai-gateway se houver accessToken
   if (accessToken) {
     const bridgeRes = await generateWithAiBridge({
@@ -100,7 +136,16 @@ export async function generateDraftWithAI(
         keywordProfile: { priorityKeywords: input.keywords },
         redactionRules: (input.redactionRules ?? []).filter((r) => r.isActive),
         language: input.voice.language ?? "pt-PT",
+        evidence,
       });
+
+      // Avisos de perfil (voz/evidência malformada na BD): a geração fez-se,
+      // mas o perfil foi parcialmente ignorado. Fica registado em vez de
+      // desaparecer — falhar em silêncio na personalização é indistinguível de
+      // "a personalização não existe", que era exatamente o problema da Fase 2.
+      if (bridgeRes.profileWarnings?.length) {
+        console.warn("[generateAi] avisos de perfil do servidor:", bridgeRes.profileWarnings);
+      }
 
       // Sincronizar quota consumida no servidor em segundo plano
       void refreshWorkspaceQuota(workspace.id);
@@ -110,6 +155,34 @@ export async function generateDraftWithAI(
         gateResult,
         correctionIterations: 0,
         source: "ai",
+      };
+    }
+
+    // Recusa determinística do servidor (Fase 2): o texto afirmava números sem
+    // evidência registada. NÃO é indisponibilidade — apresentar isto como
+    // "servidor offline" seria mentir ao utilizador sobre o que aconteceu e
+    // esconder-lhe a ação que resolve o problema (registar a fonte). Faz-se o
+    // fallback para não deixar o utilizador sem rascunho, mas dizendo a verdade.
+    if (bridgeRes.status === "error" && bridgeRes.code === "unsupported_evidence") {
+      const safeStoryBlocked = input.story ?? {
+        title: input.topic,
+        context: input.topic,
+        fact: input.topic,
+        categories: ["learning" as const],
+      };
+      const offlineBlocked = generateFirstDraft({
+        ...input,
+        story: {
+          ...safeStoryBlocked,
+          categories: safeStoryBlocked.categories ?? ["learning" as const],
+        },
+      });
+      return {
+        item: offlineBlocked.item,
+        gateResult: offlineBlocked.gateResult,
+        correctionIterations: 0,
+        source: "deterministic",
+        fallbackReason: `O servidor recusou o texto gerado porque citava números sem evidência registada (${bridgeRes.unsupportedNumbers?.join(", ") ?? "—"}). Este rascunho foi escrito sem IA. Regista a fonte no banco de evidências e volta a gerar.`,
       };
     }
 
@@ -146,16 +219,23 @@ export async function generateDraftWithAI(
     store, // QuotaLoader
   );
 
-  const result = await gateway.run(workspace, {
-    operation: "generate_content",
-    variables: {
-      topic: input.topic,
-      story: storyText,
-      keywords: keywordsText,
-      redaction: redactionText || "—",
+  // `profileContext` entra como campo próprio (não em `variables`), pelo mesmo
+  // motivo que no servidor: `variables` é texto livre do cliente e não é o
+  // sítio de onde a personalização pode depender.
+  const result = await gateway.run(
+    workspace,
+    {
+      operation: "generate_content",
+      variables: {
+        topic: input.topic,
+        story: storyText,
+        keywords: keywordsText,
+        redaction: redactionText || "—",
+      },
+      idempotencyKey: `gen-${input.workspaceId}-${input.topic}-${Date.now()}`,
     },
-    idempotencyKey: `gen-${input.workspaceId}-${input.topic}-${Date.now()}`,
-  });
+    { profile: profileContext },
+  );
 
   const now = new Date().toISOString();
   const item: ContentItem = {
@@ -184,6 +264,7 @@ export async function generateDraftWithAI(
     keywordProfile: { priorityKeywords: input.keywords },
     redactionRules: (input.redactionRules ?? []).filter((r) => r.isActive),
     language: input.voice.language ?? "pt-PT",
+    evidence,
   });
 
   return {

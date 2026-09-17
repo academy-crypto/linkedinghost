@@ -16,7 +16,7 @@ import {
   TrendingUp,
   Users,
 } from "lucide-react";
-import { useOnboardingStore } from "./stores/onboarding";
+import { parseBannedFramings, useOnboardingStore } from "./stores/onboarding";
 import { useAppStore } from "./lib/appState";
 import { parseSsi } from "./lib/ssi";
 import { generateFirstDraft } from "@ghost/content-engine";
@@ -141,6 +141,15 @@ export default function OnboardingPage() {
       const store = appState.store;
       let ws = appState.workspace;
 
+      // FASE 2: o perfil editorial é o que o ai-gateway lê server-side e injeta
+      // no prompt (nicho, público prioritário, frases banidas). Sem isto, o
+      // onboarding continuava a capturar dados que morriam no browser.
+      const profilePatch = {
+        niche: onboarding.niche.trim(),
+        audiencePriority: onboarding.audiencePriority.trim(),
+        bannedFramings: parseBannedFramings(onboarding.bannedFramings),
+      };
+
       if (onboarding.isRecalibrating && ws) {
         // Recalibração de workspace existente
         ws = await store.updateWorkspace(ws.id, {
@@ -151,6 +160,7 @@ export default function OnboardingPage() {
             tone: onboarding.tone.trim() || ws.voice.tone,
             audience: onboarding.goals.trim() || ws.voice.audience,
           },
+          profile: profilePatch,
         });
         appState.setWorkspace(ws);
       } else {
@@ -166,6 +176,7 @@ export default function OnboardingPage() {
             preferredHook: null,
             offLimitsTopics: [],
           },
+          profile: profilePatch,
           selfReportedSSI: ssiValue,
           ownerId: appState.user?.id,
         });
@@ -186,6 +197,24 @@ export default function OnboardingPage() {
         number: onboarding.storyNumber || undefined,
         categories: [onboarding.storyCategory],
       });
+
+      // FASE 2: o número que o utilizador escreveu na história é registado
+      // também no banco de evidências. Sem este passo o produto ficava
+      // incoerente consigo próprio: o onboarding pedia um resultado real, a
+      // história guardava-o, e o gate de geração recusava-o por não ter
+      // evidência registada. As duas entidades continuam separadas por desenho
+      // (uma história é matéria narrativa, uma evidência é uma afirmação
+      // verificável); o que partilham é a origem, que é o próprio utilizador.
+      const declaredNumber = onboarding.storyNumber.trim();
+      if (declaredNumber) {
+        await store.createEvidence({
+          workspaceId: ws.id,
+          claim: onboarding.storyTitle.trim() || onboarding.storyFact.trim(),
+          number: declaredNumber,
+          source: "declarado por mim no onboarding",
+          date: new Date().toISOString().slice(0, 10),
+        });
+      }
 
       const kwProfile = await store.getKeywordProfile(ws.id);
       const generated = generateFirstDraft({
@@ -737,6 +766,45 @@ export default function OnboardingPage() {
                 />
               </div>
 
+              {/* Fase 2 — camada de dados do motor: nicho (Topic DNA) e o
+                  público que fala PRIMEIRO. Cruzados com o nível de carreira
+                  (a persona P1–P5 escolhida acima), são isto que faz o mesmo
+                  motor escrever de forma diferente para perfis diferentes. */}
+              <div className="grid gap-6 border-t border-outline-variant/30 pt-6 sm:grid-cols-2">
+                <div>
+                  <label className="mb-2 block font-mono text-xs uppercase tracking-widest text-on-surface-variant">
+                    Nicho / Topic DNA
+                  </label>
+                  <input
+                    type="text"
+                    value={onboarding.niche}
+                    onChange={(e) => useOnboardingStore.setState({ niche: e.target.value })}
+                    placeholder="Ex: segurança corporativa e gestão de risco"
+                    className="w-full rounded-xl border border-outline-variant/50 bg-surface-container px-4 py-2.5 text-sm text-on-surface placeholder:text-on-surface-variant/40 focus:border-primary focus:outline-none"
+                  />
+                  <p className="mt-1.5 font-mono text-[10px] text-outline/70">
+                    A área em que queres ser lido como referência.
+                  </p>
+                </div>
+                <div>
+                  <label className="mb-2 block font-mono text-xs uppercase tracking-widest text-on-surface-variant">
+                    Público Prioritário
+                  </label>
+                  <input
+                    type="text"
+                    value={onboarding.audiencePriority}
+                    onChange={(e) =>
+                      useOnboardingStore.setState({ audiencePriority: e.target.value })
+                    }
+                    placeholder="Ex: CISOs de empresas cotadas"
+                    className="w-full rounded-xl border border-outline-variant/50 bg-surface-container px-4 py-2.5 text-sm text-on-surface placeholder:text-on-surface-variant/40 focus:border-primary focus:outline-none"
+                  />
+                  <p className="mt-1.5 font-mono text-[10px] text-outline/70">
+                    A quem falas primeiro, quando só podes escolher um.
+                  </p>
+                </div>
+              </div>
+
               {/* Rodapé de Ação do Passo 1 */}
               <div className="flex flex-col sm:flex-row items-center justify-between gap-4 border-t border-outline-variant/30 pt-6">
                 <p className="font-mono text-[11px] text-outline/70 text-center sm:text-left">
@@ -833,6 +901,29 @@ export default function OnboardingPage() {
                     Texto que será exibido no lugar do termo proibido.
                   </p>
                 </div>
+              </div>
+
+              {/* Fase 2 — frases e enquadramentos banidos. Distinto do termo
+                  confidencial acima: aquele é sobre segredos (o que não pode
+                  sair), este é sobre ângulos que o utilizador recusa (como não
+                  quer ser lido). */}
+              <div className="border-t border-outline-variant/30 pt-6">
+                <div className="mb-2 flex items-center justify-between">
+                  <label className="font-mono text-xs uppercase tracking-widest text-on-surface-variant">
+                    Frases e Enquadramentos Banidos
+                  </label>
+                  <span className="font-mono text-[10px] text-outline">Opcional · um por linha</span>
+                </div>
+                <textarea
+                  rows={3}
+                  value={onboarding.bannedFramings}
+                  onChange={(e) => useOnboardingStore.setState({ bannedFramings: e.target.value })}
+                  placeholder={"Ex:\nguru\nhustle\ncase study disfarçado de lição"}
+                  className="w-full rounded-xl border border-outline-variant/50 bg-surface-container px-4 py-2.5 text-sm text-on-surface placeholder:text-on-surface-variant/40 focus:border-primary focus:outline-none"
+                />
+                <p className="mt-1.5 font-mono text-[11px] text-outline">
+                  Ângulos e expressões que nunca queres ver no teu conteúdo. O gerador recusa-os.
+                </p>
               </div>
 
               {/* Rodapé de Ação do Passo 2 */}

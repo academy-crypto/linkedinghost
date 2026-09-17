@@ -29,5 +29,31 @@ export const AiGatewayResponseSchema = z.object({
   text: z.string(),
   runId: z.string(),
   promptVersion: z.string(),
+  /**
+   * Fase 2: avisos de leitura do perfil (voz/evidência malformada na BD). A
+   * geração ainda acontece — o perfil é que foi parcialmente ignorado. Vêm no
+   * corpo para o cliente os poder mostrar/logar em vez de os perder.
+   */
+  profileWarnings: z.array(z.string()).optional(),
 });
 export type AiGatewayResponse = z.infer<typeof AiGatewayResponseSchema>;
+
+/**
+ * Fase 2 — recusa por números sem evidência registada (HTTP 422).
+ *
+ * Existe como schema separado, e não como texto dentro do erro genérico,
+ * porque o cliente tem de distinguir duas coisas muito diferentes:
+ *  - "o servidor está indisponível" → cai no gerador determinístico, faz
+ *    sentido continuar;
+ *  - "o servidor recusou este texto porque afirma números que não tens
+ *    registados" → NÃO é indisponibilidade, é o gate a funcionar. Apresentar
+ *    isto como "servidor offline" seria dizer ao utilizador que o produto está
+ *    avariado quando ele está a protegê-lo de publicar uma métrica inventada.
+ */
+export const AiGatewayEvidenceErrorSchema = z.object({
+  code: z.literal("unsupported_evidence"),
+  error: z.string(),
+  unsupportedNumbers: z.array(z.string()),
+  runId: z.string().optional(),
+});
+export type AiGatewayEvidenceError = z.infer<typeof AiGatewayEvidenceErrorSchema>;

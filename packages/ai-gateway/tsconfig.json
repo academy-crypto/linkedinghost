@@ -1,8 +1,11 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "rootDir": ".",
-    "outDir": "dist",
+    // `rootDir`/`outDir` foram retirados na Fase 2: os módulos deste pacote são
+    // carregados pela Edge Function sob Deno (import relativo a `src/prompts.ts`)
+    // e `rootDir: "."` transformava qualquer caminho para fora do pacote num
+    // erro TS6059. Com `noEmit: true`, herdado da base, não se emite nada por
+    // aqui — quem emite é o tsup, a partir de `index.ts`.
     "types": ["node"]
   },
   "include": ["src", "test"]

@@ -137,4 +137,75 @@ describe("generateWithAiBridge (R5)", () => {
       expect(result.promptVersion).toBe("1.0.0");
     }
   });
+
+  it("(d2) Fase 2: os avisos de perfil do servidor chegam ao chamador", async () => {
+    vi.stubEnv("VITE_SUPABASE_URL", SUPABASE_URL);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        okResponse({
+          text: "Rascunho.",
+          runId: RUN_ID,
+          promptVersion: "1.1.0",
+          profileWarnings: ["voice malformada na BD — usada a voz por omissão"],
+        }),
+      ),
+    );
+
+    const result = await generateWithAiBridge(request);
+
+    expect(result.status).toBe("ok");
+    if (result.status === "ok") {
+      expect(result.promptVersion).toBe("1.1.0");
+      expect(result.profileWarnings).toEqual([
+        "voice malformada na BD — usada a voz por omissão",
+      ]);
+    }
+  });
+
+  it("(e) Fase 2: recusa por evidência (422) tem código próprio com os números em falta", async () => {
+    vi.stubEnv("VITE_SUPABASE_URL", SUPABASE_URL);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        errorResponse(422, {
+          code: "unsupported_evidence",
+          error:
+            "Números sem evidência registada: 87. Regista cada número no banco de evidências (com fonte) ou tira-o do texto.",
+          unsupportedNumbers: ["87"],
+          runId: RUN_ID,
+        }),
+      ),
+    );
+
+    const result = await generateWithAiBridge(request);
+
+    expect(result.status).toBe("error");
+    if (result.status === "error") {
+      // NÃO pode ser `bad_request` nem `network`: o chamador tem de poder
+      // distinguir "o servidor recusou o texto por uma razão acionável" de
+      // "o servidor está indisponível". Sem esta distinção, o produto diria ao
+      // utilizador que está avariado quando o gate está a protegê-lo.
+      expect(result.code).toBe("unsupported_evidence");
+      expect(result.code).not.toBe("bad_request");
+      expect(result.unsupportedNumbers).toEqual(["87"]);
+      expect(result.message).toContain("87");
+    }
+  });
+
+  it("(e2) um 422 sem o contrato do gate continua a ser bad_request genérico", async () => {
+    vi.stubEnv("VITE_SUPABASE_URL", SUPABASE_URL);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(errorResponse(422, { error: "operação desconhecida" })),
+    );
+
+    const result = await generateWithAiBridge(request);
+
+    expect(result.status).toBe("error");
+    if (result.status === "error") {
+      expect(result.code).toBe("bad_request");
+      expect(result.unsupportedNumbers).toBeUndefined();
+    }
+  });
 });
