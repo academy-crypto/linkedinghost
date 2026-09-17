@@ -19,6 +19,20 @@ const LINKEDIN_PUBLISH_FUNCTION_PATH = fileURLToPath(
   new URL("../../../supabase/functions/linkedin-publish/index.ts", import.meta.url),
 );
 
+// Fase 1: a publicação em si vive num módulo partilhado, porque passou a haver
+// dois caminhos que publicam — o interactivo (`linkedin-publish`, sob JWT de
+// utilizador) e o agendado (`publish-scheduled`, sob segredo de cron). As
+// asserções sobre "a publicação usa o pacote oficial e não reimplementa o fetch"
+// têm de olhar para onde o código está, senão o teste passaria a verificar um
+// ficheiro que deixou de conter a lógica — que é o pior tipo de teste verde.
+const SHARED_PUBLISH_PATH = fileURLToPath(
+  new URL("../../../supabase/functions/_shared/publish.ts", import.meta.url),
+);
+
+const SCHEDULED_PUBLISH_FUNCTION_PATH = fileURLToPath(
+  new URL("../../../supabase/functions/publish-scheduled/index.ts", import.meta.url),
+);
+
 const AI_GATEWAY_JSR_PATH = fileURLToPath(
   new URL("../jsr.json", import.meta.url),
 );
@@ -34,7 +48,24 @@ function readAiGatewaySource(): string {
 }
 
 function readLinkedinPublishSource(): string {
-  return readFileSync(LINKEDIN_PUBLISH_FUNCTION_PATH, "utf-8");
+  // Junta os três ficheiros que compõem o caminho de publicação desde a Fase 1.
+  // Um `import` do pacote oficial num deles e um `fetch` manual noutro seria
+  // exactamente a divergência que este teste existe para apanhar.
+  return [
+    readFileSync(LINKEDIN_PUBLISH_FUNCTION_PATH, "utf-8"),
+    readFileSync(SHARED_PUBLISH_PATH, "utf-8"),
+    readFileSync(SCHEDULED_PUBLISH_FUNCTION_PATH, "utf-8"),
+  ].join("\n");
+}
+
+/** Só o módulo partilhado — onde a publicação a sério acontece. */
+function readSharedPublishSource(): string {
+  return readFileSync(SHARED_PUBLISH_PATH, "utf-8");
+}
+
+/** Só a função agendada — onde vive o modelo de autorização da cron. */
+function readScheduledPublishSource(): string {
+  return readFileSync(SCHEDULED_PUBLISH_FUNCTION_PATH, "utf-8");
 }
 
 describe("contrato Edge Function ↔ pacotes do monorepo (Fase 7 / P2)", () => {
@@ -85,8 +116,12 @@ describe("contrato Edge Function ↔ pacotes do monorepo (Fase 7 / P2)", () => {
   describe("linkedin-publish Edge Function", () => {
     it("importa createPost e normalizeAuthorUrn de @ghost/linkedin (via JSR ou path Deno)", () => {
       const source = readLinkedinPublishSource();
-      const linkedinImport = /import\s*\{[^}]*createPost[^}]*\}\s*from\s*["'](?:jsr:)?@ghost\/linkedin|packages\/linkedin\/src\/index\.deno\.ts["']/;
-      const normalizeImport = /import\s*\{[^}]*normalizeAuthorUrn[^}]*\}\s*from\s*["'](?:jsr:)?@ghost\/linkedin|packages\/linkedin\/src\/index\.deno\.ts["']/;
+      // O grupo não-capturante em volta da alternativa é necessário: sem ele, o
+      // `|` parte a expressão ao meio e o padrão aceita
+      // `from "packages/linkedin/src/index.deno.ts"` sozinho, sem o pacote — ou
+      // seja, passaria a aceitar imports de qualquer sítio.
+      const linkedinImport = /import\s*\{[^}]*createPost[^}]*\}\s*from\s*["'](?:(?:jsr:)?@ghost\/linkedin|(?:[^"']*\/)?packages\/linkedin\/src\/index\.deno\.ts)["']/;
+      const normalizeImport = /import\s*\{[^}]*normalizeAuthorUrn[^}]*\}\s*from\s*["'](?:(?:jsr:)?@ghost\/linkedin|(?:[^"']*\/)?packages\/linkedin\/src\/index\.deno\.ts)["']/;
       expect(source).toMatch(linkedinImport);
       expect(source).toMatch(normalizeImport);
     });
@@ -100,7 +135,53 @@ describe("contrato Edge Function ↔ pacotes do monorepo (Fase 7 / P2)", () => {
       const source = readLinkedinPublishSource();
       expect(source).not.toMatch(/const POSTS_URL =/);
       expect(source).not.toMatch(/const ME_URL =/);
-      expect(source).toMatch(/await createPost\(/);
+    });
+
+    it("a chamada real a createPost está no módulo partilhado, não num dos endpoints", () => {
+      // Fase 1: se cada caminho chamasse createPost por sua conta, voltariam a
+      // existir duas implementações da mesma publicação. A asserção é positiva
+      // (onde TEM de estar) além de negativa (onde não pode estar).
+      const shared = readSharedPublishSource();
+      expect(shared).toMatch(/await createPost\(/);
+
+      const scheduled = readScheduledPublishSource();
+      expect(scheduled).not.toMatch(/await createPost\(/);
+      expect(scheduled).toMatch(/publishContentItem\(/);
+    });
+
+    it("o módulo partilhado regista a auditoria com o trigger e o actor certos", () => {
+      const shared = readSharedPublishSource();
+      // A coluna chama-se `triggered_by` (não `trigger`, que é palavra reservada).
+      expect(shared).toMatch(/triggered_by:\s*triggeredBy/);
+      // Sem utilizador, `actor_user_id` tem de ser nulo — não um valor inventado.
+      expect(shared).toMatch(/actorUserId\s*=\s*triggeredBy === "scheduled"\s*\?\s*null/);
+    });
+
+    it("a função agendada não aceita JWT de utilizador e falha fechado sem segredo", () => {
+      const scheduled = readScheduledPublishSource();
+
+      // Modelo de autorização único: o segredo da cron.
+      expect(scheduled).toMatch(/PUBLISH_CRON_SECRET/);
+      // Um JWT de utilizador é RECUSADO aqui, não apenas ignorado.
+      expect(scheduled).toMatch(/split\("\."\)\.length === 3/);
+      // Comparação em tempo constante, não `===`.
+      expect(scheduled).toMatch(/constantTimeEqual\(/);
+      // Sem service_role, não publica nada.
+      expect(scheduled).toMatch(/SUPABASE_SERVICE_ROLE_KEY/);
+      // O tenant vem do dado reclamado, nunca de um corpo de pedido.
+      expect(scheduled).toMatch(/entry\.workspace_id/);
+    });
+
+    it("uma falha de infraestrutura não é disfarçada de 200 no caminho interactivo", () => {
+      // O contrato HTTP desta função já distinguia erro do servidor (500) de
+      // recusa de publicação (200 com success:false). A extracção da lógica para
+      // o módulo partilhado não pode perder essa distinção — foi uma regressão
+      // real durante esta fase, apanhada na revisão.
+      const shared = readSharedPublishSource();
+      expect(shared).toMatch(/infrastructureFailure/);
+
+      const source = readFileSync(LINKEDIN_PUBLISH_FUNCTION_PATH, "utf-8");
+      expect(source).toMatch(/outcome\.infrastructureFailure \? 500 : 200/);
     });
 
     it("o código real de @ghost/linkedin normaliza authorUrn com e sem prefixo", () => {

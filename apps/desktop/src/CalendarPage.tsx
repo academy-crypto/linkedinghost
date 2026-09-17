@@ -1016,6 +1016,14 @@ export default function CalendarPage() {
             await appState.store.updateContentStatus(id, "published");
             setPublishingItem(null);
           }}
+          // Fase 1: "confirmo que saiu", depois de um estado ambíguo. O efeito no
+          // estado do conteúdo é o mesmo de uma publicação confirmada pela API —
+          // o que muda é a origem da confirmação, que aqui é o utilizador que foi
+          // ver o perfil.
+          onConfirmedManual={async (id) => {
+            await appState.store.updateContentStatus(id, "published");
+            setPublishingItem(null);
+          }}
         />
       )}
     </div>

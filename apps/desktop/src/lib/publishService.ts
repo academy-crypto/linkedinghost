@@ -45,6 +45,14 @@ export interface PublishOptions {
    * idempotência (Fase 0.2) e é o alvo do claim (Fase 0.3).
    */
   calendarEntryId?: string;
+  /**
+   * Número da tentativa (Fase 1). 0 = primeira, e a chave fica igual à de
+   * sempre. >0 acrescenta um sufixo à chave, porque a única razão legítima para
+   * repetir é o utilizador ter confirmado no LinkedIn que a tentativa ambígua
+   * anterior não saiu — e nesse caso a tentativa nova tem de ser um registo
+   * novo, não uma reutilização da chave ambígua.
+   */
+  attempt?: number;
 }
 
 /** Resultado do claim de uma entrada do calendário (Fase 0.3). */
@@ -75,9 +83,24 @@ function supabaseUrl(): string | undefined {
  * Deriva uma chave de idempotência estável. Deliberadamente determinística (não
  * aleatória) para que um retry da mesma operação reutilize a chave — uma chave
  * aleatória por tentativa anularia o propósito do contrato.
+ *
+ * `attempt` existe por causa do estado `ambiguous` (Fase 1). O contrato é: uma
+ * tentativa ambígua NUNCA é repetida com a mesma chave, porque repeti-la seria
+ * republicar um post que pode já ter saído. Mas a decisão de repetir é HUMANA —
+ * o utilizador confirma no LinkedIn que nada saiu. Nesse caso a tentativa
+ * seguinte é um acontecimento novo e precisa de uma chave nova, senão o servidor
+ * recusaria (correctamente) por já existir uma tentativa ambígua.
+ *
+ * A chave da primeira tentativa não tem sufixo, para continuar exactamente igual
+ * à que já existe em produção e não invalidar idempotência histórica.
  */
-export function deriveIdempotencyKey(item: ContentItem, calendarEntryId?: string): string {
-  return calendarEntryId ? `cal-${calendarEntryId}` : `item-${item.id}`;
+export function deriveIdempotencyKey(
+  item: ContentItem,
+  calendarEntryId?: string,
+  attempt = 0,
+): string {
+  const base = calendarEntryId ? `cal-${calendarEntryId}` : `item-${item.id}`;
+  return attempt > 0 ? `${base}-r${attempt}` : base;
 }
 
 /**
@@ -187,7 +210,8 @@ export async function publishToLinkedIn(
     };
   }
 
-  const idempotencyKey = deriveIdempotencyKey(item, options.calendarEntryId);
+  const attempt = options.attempt ?? 0;
+  const idempotencyKey = deriveIdempotencyKey(item, options.calendarEntryId, attempt);
 
   try {
     const res = await fetch(`${url.replace(/\/+$/, "")}/functions/v1/linkedin-publish`, {

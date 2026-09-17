@@ -16,6 +16,18 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { PublishDialog } from "./PublishDialog";
 import type { ContentItem } from "@ghost/domain";
 
+// Fase 1: o diálogo tem de ser testado também no caminho em que a publicação é
+// REAL, para se poder exercitar o estado ambíguo. `publishService` é substituído
+// por um duplo controlado em cada teste; o resto do módulo mantém-se.
+vi.mock("../lib/publishService", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../lib/publishService")>();
+  return { ...real, publishToLinkedIn: vi.fn() };
+});
+
+import { publishToLinkedIn } from "../lib/publishService";
+
+const publishMock = vi.mocked(publishToLinkedIn);
+
 const item: ContentItem = {
   id: "11111111-1111-4111-8111-111111111111",
   workspaceId: "22222222-2222-4222-8222-222222222222",
@@ -55,6 +67,41 @@ function confirmAndSubmit() {
   fireEvent.click(screen.getByRole("button", { name: /Simular|Publicar/i }));
 }
 
+import { beforeEach } from "vitest";
+
+// Comportamento por omissão do duplo: modo demo. É o que os testes do bloco
+// "sem sessão" exercitam — e não é um atalho, é a mesma resposta que
+// `publishToLinkedIn` real dá quando não há `VITE_SUPABASE_URL` nem token:
+// sucesso simulado, sem nada enviado e sem ID real.
+beforeEach(() => {
+  publishMock.mockReset();
+  publishMock.mockResolvedValue({
+    success: true,
+    demo: true,
+    id: `demo-${item.id}`,
+    preview: item.body,
+    error: "Simulado em modo de demonstração (nada enviado à API).",
+  });
+});
+
+/** Renderiza o diálogo com sessão (caminho real, não demo). */
+function renderRealDialog(props: Partial<Parameters<typeof PublishDialog>[0]> = {}) {
+  const onPublishedReal = vi.fn();
+  const onConfirmedManual = vi.fn();
+  const onClose = vi.fn();
+  render(
+    <PublishDialog
+      item={item}
+      accessToken="fake-session-jwt"
+      onClose={onClose}
+      onPublishedReal={onPublishedReal}
+      onConfirmedManual={onConfirmedManual}
+      {...props}
+    />,
+  );
+  return { onPublishedReal, onConfirmedManual, onClose };
+}
+
 describe("PublishDialog — modo demo (sem sessão)", () => {
   it("NÃO chama onPublishedReal: nada saiu para o LinkedIn, logo nada pode ficar 'published'", async () => {
     const { onPublishedReal } = renderDialog();
@@ -82,5 +129,85 @@ describe("PublishDialog — modo demo (sem sessão)", () => {
     renderDialog();
 
     expect(screen.getByRole("button", { name: /Simular publicação em modo de demonstração/i })).toBeTruthy();
+  });
+});
+
+describe("PublishDialog — estado ambíguo (Fase 1)", () => {
+  it("oferece as duas ações de confirmação manual e nenhuma repetição automática", async () => {
+    publishMock.mockResolvedValue({
+      success: false,
+      ambiguous: true,
+      error: "não foi possível confirmar se o post saiu",
+    });
+
+    renderRealDialog();
+    confirmAndSubmit();
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /Confirmo que saiu/i })).toBeTruthy();
+    });
+
+    expect(screen.getByRole("button", { name: /Não saiu, tentar de novo/i })).toBeTruthy();
+    // Só UMA chamada: o diálogo não repete por sua iniciativa.
+    expect(publishMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("'confirmo que saiu' marca o conteúdo publicado por confirmação humana", async () => {
+    publishMock.mockResolvedValue({ success: false, ambiguous: true, error: "incerto" });
+
+    const { onConfirmedManual, onPublishedReal } = renderRealDialog();
+    confirmAndSubmit();
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /Confirmo que saiu/i })).toBeTruthy();
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Confirmo que saiu/i }));
+
+    expect(onConfirmedManual).toHaveBeenCalledWith(item.id);
+    // A confirmação manual NÃO passa pelo caminho "a API confirmou".
+    expect(onPublishedReal).not.toHaveBeenCalled();
+  });
+
+  it("'não saiu, tentar de novo' republica com uma chave de idempotência NOVA", async () => {
+    publishMock.mockResolvedValue({ success: false, ambiguous: true, error: "incerto" });
+
+    renderRealDialog();
+    confirmAndSubmit();
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /Não saiu, tentar de novo/i })).toBeTruthy();
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Não saiu, tentar de novo/i }));
+
+    await waitFor(() => {
+      expect(publishMock).toHaveBeenCalledTimes(2);
+    });
+
+    // Primeira tentativa: `attempt` ausente/0. Segunda: 1.
+    // Sem esta mudança, a segunda chamada reutilizaria a chave da tentativa
+    // ambígua e o servidor recusaria (bem) — o utilizador ficava sem saída.
+    const chamadas = publishMock.mock.calls as unknown as Array<
+      [unknown, unknown, unknown, { attempt?: number } | undefined]
+    >;
+    expect(chamadas[0]?.[3]?.attempt ?? 0).toBe(0);
+    expect(chamadas[1]?.[3]?.attempt).toBe(1);
+  });
+
+  it("uma tentativa nova bem-sucedida marca publicado pelo caminho confirmado", async () => {
+    publishMock
+      .mockResolvedValueOnce({ success: false, ambiguous: true, error: "incerto" })
+      .mockResolvedValueOnce({ success: true, id: "urn:li:share:123" });
+
+    const { onPublishedReal } = renderRealDialog();
+    confirmAndSubmit();
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /Não saiu, tentar de novo/i })).toBeTruthy();
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Não saiu, tentar de novo/i }));
+
+    await waitFor(() => {
+      expect(onPublishedReal).toHaveBeenCalledWith("urn:li:share:123");
+    });
   });
 });

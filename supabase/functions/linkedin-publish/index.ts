@@ -33,22 +33,34 @@
 //     server-side via /userinfo, com o token da ligação. Era o último valor do
 //     contrato que permitia ao cliente declarar outra identidade.
 //
+// Fase 1 (agendamento sai do cliente) — o que mudou aqui e porque:
+// 11. A publicação em si (idempotência, registo de auditoria, resolução do token
+//     e tratamento do estado `ambiguous`) passou para
+//     `../_shared/publish.ts`, porque a Fase 1 acrescentou um SEGUNDO caminho que
+//     publica — a função agendada `publish-scheduled` — e duas implementações da
+//     mesma decisão divergem sempre, com a segunda a ser a que ninguém está a
+//     olhar. O que se partilha é o que acontece DEPOIS da autorização.
+// 12. O refresh automático do token deixou de acontecer aqui. Passou a ser o
+//     `refresh_linkedin_token` em SQL, que corre sob `pg_advisory_xact_lock` por
+//     workspace com o POST ao LinkedIn DENTRO do lock. A razão é uma corrida
+//     real: o LinkedIn rotaciona refresh tokens, e com a cron a publicar em
+//     paralelo ao utilizador, dois consumos concorrentes do mesmo refresh_token
+//     queimavam a ligação. Um segundo sítio a renovar reintroduziria essa
+//     corrida, agora precisamente quando a cron e o utilizador coincidem.
+//     A AUTORIZAÇÃO deste endpoint não mudou: continua a exigir JWT de
+//     utilizador e a validar a pertença ao workspace.
+//
 // Deploy: supabase functions deploy linkedin-publish --no-verify-jwt
 
 /// <reference path="../ambient.d.ts" />
 
 import { createClient } from "jsr:@supabase/supabase-js@2";
-import { createPost, getMe, normalizeAuthorUrn, TokenExpiredError } from "../../../packages/linkedin/src/index.deno.ts";
+import { PUBLISHABLE_STATUSES, publishContentItem } from "../_shared/publish.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SUPABASE_ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY")!;
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
 
-/** Estados de `content_items` a partir dos quais publicar é legítimo. */
-const PUBLISHABLE_STATUSES = ["approved", "scheduled"];
-
-/** Estados de `publish_attempts` que não devem ser repetidos automaticamente. */
-const NON_RETRYABLE_ATTEMPT_STATUSES = ["succeeded", "claimed", "ambiguous"];
 
 // Client apenas para validação do token.
 const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
@@ -59,13 +71,6 @@ const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
 const adminClient = SUPABASE_SERVICE_ROLE_KEY
   ? createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY)
   : null;
-
-interface PublishAttempt {
-  id: string;
-  status: string;
-  restli_id: string | null;
-  error: string | null;
-}
 
 Deno.serve(async (req: Request) => {
   const cors = {
@@ -153,196 +158,62 @@ Deno.serve(async (req: Request) => {
     return json({ success: false, error: "conteúdo vazio — nada a publicar" }, 200, cors);
   }
 
-  // 5) Idempotência (Fase 0.2). Consulta antes de tocar no LinkedIn.
-  const { data: existingAttempt, error: attemptReadError } = await userClient
-    .from("publish_attempts")
-    .select("id, status, restli_id, error")
-    .eq("workspace_id", body.workspaceId)
-    .eq("idempotency_key", idempotencyKey)
-    .maybeSingle();
+  // 5) Publicação — delegada em `_shared/publish.ts` (Fase 1).
+  //
+  //    Tudo o que decide e regista uma publicação vive no módulo partilhado,
+  //    porque a Fase 1 acrescentou um SEGUNDO caminho que publica (a função
+  //    agendada, sem utilizador nenhum) e duas cópias desta lógica divergem
+  //    sempre — com a segunda a ser a que ninguém está a olhar. O que fica aqui é
+  //    só o que é específico DESTE endpoint: a autorização por JWT de utilizador,
+  //    já aplicada acima, e a tradução do desfecho para o contrato HTTP que o
+  //    cliente desktop já conhece.
+  //
+  //    A leitura do token continua a ser feita com o JWT do utilizador
+  //    (`userClient`), para continuar sujeita à RLS no que toca à ligação
+  //    LinkedIn. A RENOVAÇÃO do token é o único passo que não corre aqui: corre
+  //    em `refresh_linkedin_token`, sob advisory lock por workspace, porque é o
+  //    único sítio que pode renovar sem arriscar consumir o mesmo refresh_token
+  //    em paralelo com a cron.
+  const outcome = await publishContentItem(
+    { client: userClient, admin: adminClient, connectionExpiresAt: null },
+    {
+      workspaceId: body.workspaceId,
+      contentItemId: item.id,
+      calendarEntryId: body.calendarEntryId ?? null,
+      idempotencyKey,
+      triggeredBy: "interactive",
+      actorUserId: user.id,
+      text,
+    },
+  );
 
-  if (attemptReadError) {
-    console.error("linkedin-publish: erro ao ler publish_attempts", attemptReadError);
-    return json({ success: false, error: "não foi possível verificar a idempotência" }, 500, cors);
-  }
-
-  if (existingAttempt) {
-    const attempt = existingAttempt as PublishAttempt;
-    if (attempt.status === "succeeded" && attempt.restli_id) {
-      // Mesma chave, mesmo resultado: não republica.
+  // O mapeamento preserva exactamente as respostas que já existiam. Não é
+  // cosmético: o cliente desktop e os testes de regressão da Fase 0.2 dependem
+  // destes campos (incluindo `idempotent` e `inProgress`).
+  switch (outcome.status) {
+    case "succeeded":
+    case "already_done":
       return json(
-        { success: true, id: attempt.restli_id, idempotent: true },
+        { success: true, id: outcome.restliId, idempotent: outcome.status === "already_done" },
         200,
         cors,
       );
-    }
-    if (attempt.status === "ambiguous") {
+    case "ambiguous":
+      return json({ success: false, ambiguous: true, error: outcome.error }, 200, cors);
+    case "in_progress":
+      return json({ success: false, inProgress: true, error: outcome.error }, 200, cors);
+    default:
+      console.error("linkedin-publish: publicação falhou:", outcome.detail ?? outcome.error);
+      // Uma falha de SERVIDOR (leitura da idempotência, registo da tentativa,
+      // service_role em falta) mantém o 500 que esta função sempre devolveu. Uma
+      // falha da publicação é 200 com `success:false`. A distinção não é
+      // decorativa: esconder um erro de infraestrutura atrás de um 200 fá-lo
+      // parecer uma recusa de negócio e manda procurar o problema no sítio errado.
       return json(
-        {
-          success: false,
-          ambiguous: true,
-          error:
-            "tentativa anterior ficou em estado incerto: o LinkedIn pode ter recebido o post. Confirma no teu perfil antes de tentar de novo.",
-        },
-        200,
+        { success: false, error: outcome.error },
+        outcome.infrastructureFailure ? 500 : 200,
         cors,
       );
-    }
-    return json(
-      {
-        success: false,
-        inProgress: attempt.status === "claimed",
-        error:
-          attempt.status === "claimed"
-            ? "já existe uma publicação em curso para este conteúdo"
-            : `tentativa anterior falhou (${attempt.error ?? "sem detalhe"}) — usa uma chave nova para tentar de novo`,
-      },
-      200,
-      cors,
-    );
-  }
-
-  // Reclamar a chave ANTES de contactar o LinkedIn. É a UNIQUE que garante que
-  // duas chamadas concorrentes não passam ambas daqui.
-  const { data: claimed, error: claimError } = await userClient
-    .from("publish_attempts")
-    .insert({
-      workspace_id: body.workspaceId,
-      content_item_id: item.id,
-      calendar_entry_id: body.calendarEntryId ?? null,
-      triggered_by: "interactive",
-      actor_user_id: user.id,
-      idempotency_key: idempotencyKey,
-      status: "claimed",
-    })
-    .select("id")
-    .single();
-
-  if (claimError) {
-    // 23505 = unique_violation: outra chamada ganhou a corrida.
-    const code = (claimError as { code?: string }).code;
-    if (code === "23505") {
-      return json(
-        { success: false, inProgress: true, error: "já existe uma publicação em curso para este conteúdo" },
-        200,
-        cors,
-      );
-    }
-    console.error("linkedin-publish: erro ao reclamar idempotência", claimError);
-    return json({ success: false, error: "falha ao registar a tentativa de publicação" }, 500, cors);
-  }
-
-  const attemptId: string = (claimed as { id: string }).id;
-
-  const finishAttempt = async (patch: Record<string, unknown>) => {
-    const { error } = await userClient
-      .from("publish_attempts")
-      .update({ ...patch, completed_at: new Date().toISOString() })
-      .eq("id", attemptId);
-    if (error) {
-      // Não falha a publicação por causa do registo de auditoria, mas não fica em silêncio.
-      console.error("linkedin-publish: erro ao fechar publish_attempt", error);
-    }
-  };
-
-  // 6) Ligação LinkedIn ativa?
-  const { data: conn } = await userClient
-    .from("integration_connections")
-    .select("status, token_ref, expires_at")
-    .eq("workspace_id", body.workspaceId)
-    .eq("provider", "linkedin")
-    .maybeSingle();
-  if (!conn || conn.status !== "connected" || !conn.token_ref) {
-    await finishAttempt({ status: "failed", error: "sem ligação LinkedIn ativa" });
-    return json({ success: false, error: "sem ligação LinkedIn ativa" }, 200, cors);
-  }
-
-  // 7) Token real só server-side (Vault, por nome convencionado no OAuth).
-  if (!adminClient) {
-    await finishAttempt({ status: "failed", error: "service_role não configurado" });
-    return json({ success: false, error: "erro interno: service_role não configurado" }, 500, cors);
-  }
-
-  let accessToken: string | undefined;
-
-  // Se o token estiver perto de expirar (menos de 5 minutos) ou já expirado, tenta refresh automático
-  const isNearExpiration = conn.expires_at && Date.now() >= new Date(conn.expires_at).getTime() - 5 * 60_000;
-
-  if (isNearExpiration) {
-    const refreshRes = await tryRefreshToken(body.workspaceId, adminClient);
-    if (!refreshRes.success) {
-      // Refresh falhou: marca status 'expired' no banco para visibilidade honesta do utilizador
-      await adminClient
-        .from("integration_connections")
-        .update({ status: "expired", updated_at: new Date().toISOString() })
-        .eq("workspace_id", body.workspaceId)
-        .eq("provider", "linkedin");
-
-      await finishAttempt({ status: "failed", error: "token expirado e renovação falhou" });
-      return json({ success: false, error: "token LinkedIn expirado e renovação falhou — reconectar" }, 200, cors);
-    }
-    accessToken = refreshRes.accessToken;
-  } else {
-    const { data: vaultToken } = await adminClient.rpc("get_vault_secret", {
-      secret_name: `linkedin_token_${body.workspaceId}`,
-    });
-    accessToken = vaultToken ?? undefined;
-    if (!accessToken) {
-      await finishAttempt({ status: "failed", error: "token não encontrado no servidor" });
-      return json({ success: false, error: "token LinkedIn não encontrado no servidor" }, 200, cors);
-    }
-  }
-
-  // 8) Autor: sempre resolvido server-side (Fase 0.2 — o cliente deixou de poder
-  //    declarar `authorUrn`).
-  let authorUrn: string | null = null;
-  try {
-    const me = await getMe({ accessToken });
-    authorUrn = me.sub;
-  } catch {
-    authorUrn = null;
-  }
-  if (!authorUrn) {
-    await finishAttempt({ status: "failed", error: "não foi possível determinar o autor" });
-    return json({ success: false, error: "não foi possível determinar o autor LinkedIn" }, 200, cors);
-  }
-
-  // 9) Publicar na API autorizada do LinkedIn via pacote oficial @ghost/linkedin.
-  try {
-    const post = await createPost(
-      { accessToken },
-      {
-        text,
-        authorUrn: normalizeAuthorUrn(authorUrn),
-        confirmed: true,
-      },
-    );
-    await finishAttempt({ status: "succeeded", restli_id: post.id });
-    return json({ success: true, id: post.id }, 200, cors);
-  } catch (err) {
-    if (err instanceof TokenExpiredError) {
-      await finishAttempt({ status: "failed", error: "token inválido/expirado" });
-      return json({ success: false, error: "token LinkedIn inválido/expirado — reconectar" }, 200, cors);
-    }
-    // Falha de rede/timeout depois do pedido sair: NÃO sabemos se o LinkedIn
-    // recebeu. Marcar `failed` convidaria a republicar e duplicar o post; marcar
-    // `succeeded` seria mentira. `ambiguous` + confirmação humana (decisão do plano).
-    const message = err instanceof Error ? err.message : String(err);
-    console.error("linkedin-publish: erro ao publicar", err);
-    await finishAttempt({
-      status: "ambiguous",
-      error: `resposta do LinkedIn não confirmada: ${message}`.slice(0, 1000),
-    });
-    return json(
-      {
-        success: false,
-        ambiguous: true,
-        error:
-          "não foi possível confirmar se o post saiu. Verifica o teu perfil LinkedIn antes de tentar de novo — não vamos republicar às cegas.",
-      },
-      200,
-      cors,
-    );
   }
 });
 
@@ -351,86 +222,4 @@ function json(payload: unknown, status: number, headers: Record<string, string>)
     status,
     headers: { "Content-Type": "application/json", ...headers },
   });
-}
-
-async function tryRefreshToken(
-  workspaceId: string,
-  admin: any,
-): Promise<{ success: true; accessToken: string } | { success: false; error: string }> {
-  try {
-    // 1. Ler refresh_token do Vault
-    const { data: refSecret } = await admin.rpc("get_vault_secret", {
-      secret_name: `linkedin_refresh_token_${workspaceId}`,
-    });
-    if (!refSecret) return { success: false, error: "sem refresh token no Vault" };
-
-    // 2. Obter credenciais do LinkedIn (env ou Vault)
-    let clientId = Deno.env.get("LINKEDIN_CLIENT_ID");
-    let clientSecret = Deno.env.get("LINKEDIN_CLIENT_SECRET");
-    if (!clientId) {
-      const { data: vId } = await admin.rpc("get_vault_secret", { secret_name: "LINKEDIN_CLIENT_ID" });
-      clientId = vId ?? undefined;
-    }
-    if (!clientSecret) {
-      const { data: vSec } = await admin.rpc("get_vault_secret", { secret_name: "LINKEDIN_CLIENT_SECRET" });
-      clientSecret = vSec ?? undefined;
-    }
-    if (!clientId || !clientSecret) {
-      return { success: false, error: "credenciais do LinkedIn não configuradas" };
-    }
-
-    // 3. Renovar token na API do LinkedIn
-    const resp = await fetch("https://www.linkedin.com/oauth/v2/accessToken", {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({
-        grant_type: "refresh_token",
-        refresh_token: refSecret,
-        client_id: clientId,
-        client_secret: clientSecret,
-      }).toString(),
-    });
-
-    if (!resp.ok) {
-      const errText = await resp.text().catch(() => "");
-      return { success: false, error: `erro no refresh (${resp.status}): ${errText}` };
-    }
-
-    const tokenData = await resp.json();
-    const newAccessToken: string = tokenData.access_token;
-    const newRefreshToken: string | undefined = tokenData.refresh_token;
-    const expiresIn: number = tokenData.expires_in ?? 86_400;
-
-    if (!newAccessToken) {
-      return { success: false, error: "resposta sem access_token" };
-    }
-
-    // 4. Atualizar no Vault com vault_upsert_secret
-    await admin.rpc("vault_upsert_secret", {
-      name: `linkedin_token_${workspaceId}`,
-      secret: newAccessToken,
-    });
-
-    if (newRefreshToken) {
-      await admin.rpc("vault_upsert_secret", {
-        name: `linkedin_refresh_token_${workspaceId}`,
-        secret: newRefreshToken,
-      });
-    }
-
-    // 5. Atualizar na tabela integration_connections
-    await admin
-      .from("integration_connections")
-      .update({
-        expires_at: new Date(Date.now() + expiresIn * 1000).toISOString(),
-        status: "connected",
-        updated_at: new Date().toISOString(),
-      })
-      .eq("workspace_id", workspaceId)
-      .eq("provider", "linkedin");
-
-    return { success: true, accessToken: newAccessToken };
-  } catch (err) {
-    return { success: false, error: (err as Error).message || "falha inesperada no refresh" };
-  }
 }

@@ -752,6 +752,15 @@ export default function DashboardPage() {
             });
             setPublishingItem(null);
           }}
+          // Fase 1: "confirmo que saiu", depois de um estado ambíguo. Mesmo efeito
+          // no conteúdo, origem diferente na confirmação: aqui foi o utilizador
+          // que foi ver o perfil e viu o post.
+          onConfirmedManual={(id) => {
+            appState.store.updateContentStatus(id, "published").then((updated) => {
+              setItems((prev) => prev.map((i) => (i.id === updated.id ? updated : i)));
+            });
+            setPublishingItem(null);
+          }}
         />
       )}
 

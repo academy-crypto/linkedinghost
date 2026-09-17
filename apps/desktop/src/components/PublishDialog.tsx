@@ -22,12 +22,20 @@ import { AlertTriangle, CheckCircle2, Send } from "lucide-react";
  * o corpo do post — o servidor resolve o autor e lê o texto da BD, validando o
  * estado do item. Passou também a tratar o estado `ambiguous` (timeout do
  * LinkedIn) como "confirma no teu perfil", nunca como falha que convida a repetir.
+ *
+ * Fase 1: o estado `ambiguous` deixou de ser um beco sem saída. Mostra duas ações
+ * explícitas — "confirmo que saiu" e "não saiu, tentar de novo" — porque a decisão
+ * de repetir tem de ser HUMANA e informada: só quem olhou para o perfil sabe se o
+ * post saiu. Repetir automaticamente criaria um post duplicado, que é o dano mais
+ * visível que este sistema pode causar; não oferecer saída nenhuma deixava o
+ * utilizador preso com uma entrada que nunca mais seria publicada.
  */
 export function PublishDialog({
   item,
   accessToken,
   onClose,
   onPublishedReal,
+  onConfirmedManual,
 }: {
   item: ContentItem;
   /** JWT da sessão Supabase; omisso = modo demo (sem sessão). O token LinkedIn nunca chega aqui. */
@@ -35,19 +43,32 @@ export function PublishDialog({
   onClose: () => void;
   /** Só é chamado quando o LinkedIn confirmou a publicação (ID real devolvido). */
   onPublishedReal: (id: string) => void;
+  /**
+   * Chamado quando o utilizador CONFIRMA À MÃO que o post saiu, depois de um
+   * estado ambíguo. Não é uma confirmação da API — é uma confirmação do humano
+   * que foi ver. Sem este callback cai em `onPublishedReal`, porque o efeito
+   * pretendido é o mesmo: o conteúdo passa a `published`.
+   */
+  onConfirmedManual?: (id: string) => void;
 }) {
   const [confirmed, setConfirmed] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [result, setResult] = useState<{ kind: "success" | "simulated" | "ambiguous"; message: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /**
+   * Tentativas já feitas. Só avança quando o utilizador diz que o post NÃO saiu
+   * — é o que muda a chave de idempotência e evita que a repetição colida com a
+   * tentativa ambígua anterior.
+   */
+  const [attempt, setAttempt] = useState(0);
 
   const demo = !accessToken;
 
-  const handlePublish = async () => {
+  const runPublish = async (attemptNumber: number) => {
     setPublishing(true);
     setError(null);
     try {
-      const res = await publishToLinkedIn(item, true, accessToken);
+      const res = await publishToLinkedIn(item, true, accessToken, { attempt: attemptNumber });
       if (res.success && res.demo) {
         // Fase 0.1: NÃO chamar onPublishedReal. O item continua `draft`/`approved`
         // — marcar `published` aqui era dado falso que chegava à cloud.
@@ -75,6 +96,31 @@ export function PublishDialog({
     } finally {
       setPublishing(false);
     }
+  };
+
+  const handlePublish = () => runPublish(attempt);
+
+  /**
+   * "Não saiu, tentar de novo" — a única porta legítima para repetir depois de um
+   * estado ambíguo. Avança a tentativa para que a chave de idempotência seja nova:
+   * repetir com a mesma chave seria recusado pelo servidor, e com razão.
+   */
+  const handleRetry = () => {
+    const next = attempt + 1;
+    setAttempt(next);
+    setResult(null);
+    void runPublish(next);
+  };
+
+  /** "Confirmo que saiu" — o utilizador foi verificar e viu o post. */
+  const handleConfirmedManual = () => {
+    const mark = onConfirmedManual ?? onPublishedReal;
+    mark(item.id);
+    setResult({
+      kind: "success",
+      message:
+        "Marcado como publicado por confirmação tua. Se afinal não estiver no teu perfil, corrige o estado do conteúdo.",
+    });
   };
 
   return (
@@ -150,12 +196,34 @@ export function PublishDialog({
           </p>
         )}
 
-        <div className="flex justify-end gap-2">
+        <div className="flex flex-wrap justify-end gap-2">
           <Button variant="outline" onClick={onClose} disabled={publishing}>
             {result?.kind === "ambiguous" ? "Fechar e verificar" : "Fechar"}
           </Button>
-          {/* Estado ambíguo: não oferecemos "tentar de novo" — repetir às cegas
-              é o dano mais visível possível (post duplicado no perfil). */}
+
+          {/* Estado ambíguo (Fase 1): duas ações humanas, explícitas e opostas.
+              Não há aqui botão que repita às cegas: quem repete é o utilizador, e
+              só depois de dizer que foi ver o perfil e o post não estava lá. */}
+          {result?.kind === "ambiguous" && !publishing && (
+            <>
+              <Button
+                variant="outline"
+                onClick={() => void handleRetry()}
+                aria-label="Não saiu, tentar de novo"
+              >
+                Não saiu, tentar de novo
+              </Button>
+              <Button
+                variant="cta"
+                onClick={handleConfirmedManual}
+                aria-label="Confirmo que saiu"
+              >
+                <Icon icon={CheckCircle2} className="mr-1.5" />
+                Confirmo que saiu
+              </Button>
+            </>
+          )}
+
           {!result && (
             <Button
               variant="cta"

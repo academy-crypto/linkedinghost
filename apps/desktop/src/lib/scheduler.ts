@@ -23,19 +23,31 @@ export interface PublishClaimGate {
 /**
  * Scheduler de publicação — módulo puro e testável.
  *
- * O ciclo automático corre num timer (setInterval) no App.tsx e percorre
- * entradas do calendário com status "scheduled" cuja data alvo já passou.
+ * ESTADO DESDE A FASE 1: este módulo já NÃO é chamado por um timer. O ciclo
+ * automático saiu do renderer — corre server-side na Edge Function
+ * `publish-scheduled`, disparada pelo pg_cron, porque publicar não pode depender
+ * de a aplicação desktop estar aberta. O `setInterval(60_000)` que existia em
+ * `App.tsx` foi removido, e não substituído por outro: dois publicadores
+ * autónomos sobre a mesma fila duplicariam a superfície de risco sem acrescentar
+ * capacidade.
+ *
+ * O módulo mantém-se porque é a implementação testada do ciclo — a mesma
+ * granularidade (claim por entrada, batch, isolamento de falhas) que a função
+ * agendada aplica — e continua a ser o caminho certo se a aplicação voltar a
+ * publicar localmente. `runPublishCycle` percorre entradas do calendário com
+ * status "scheduled" cuja data alvo já passou.
  *
  * Invariantes de segurança:
  * - Nunca marca como `published` sem um ID real devolvido pela API LinkedIn.
  * - Em modo demo (sem token) regista como erro e mantém para retry.
- * - Idempotency: uma entrada em processamento (`in_progress`) é ignorada
- *   por ciclos concorrentes — `inProgress` é um Set mantido em memória.
- * - Batch de até `BATCH_SIZE` entradas por ciclo com `Promise.allSettled`
- *   para não bloquear o ciclo inteiro se uma publicação falhar.
+ * - Idempotência: uma entrada em processamento (`in_progress`) é ignorada por
+ *   ciclos concorrentes — `inProgress` é um Set em memória. Nota da Fase 1: este
+ *   Set só protege DENTRO de um processo. A exclusão mútua que vale entre
+ *   processos é a da Fase 0.3, no servidor (`claim_due_calendar_entry`).
+ * - Batch de até `BATCH_SIZE` entradas por ciclo com `Promise.allSettled` para
+ *   não bloquear o ciclo inteiro se uma publicação falhar.
  * - Lock global `isRunning` previne sobreposição de ciclos.
  */
-
 export interface PublishResult {
   success: boolean;
   id?: string;

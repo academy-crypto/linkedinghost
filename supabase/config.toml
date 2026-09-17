@@ -421,6 +421,15 @@ verify_jwt = false
 [functions.linkedin-publish]
 verify_jwt = false
 
+# Fase 1 — ciclo de publicação agendado. `verify_jwt = false` porque este endpoint
+# NÃO se autentica com JWT: a cron não tem sessão nem utilizador, e usa um segredo
+# interno próprio (PUBLISH_CRON_SECRET). A disciplina é a mesma das outras
+# funções: a verificação é feita explicitamente no corpo do código, e o endpoint
+# recusa activamente qualquer pedido que traga um JWT de utilizador — os dois
+# modelos de autorização não convivem no mesmo caminho.
+[functions.publish-scheduled]
+verify_jwt = false
+
 [functions.notify]
 verify_jwt = false
 

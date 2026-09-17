@@ -1,9 +1,6 @@
 import { useEffect, useState } from "react";
 import { useAppStore } from "./lib/appState";
 import { signOut, restoreSession, subscribeAuth, handleOAuthCallback, fetchWorkspaceFromCloud, hydrateFromCloud } from "./lib/authService";
-import { runPublishCycle } from "./lib/scheduler";
-import { claimCalendarEntry, finishCalendarPublish, publishToLinkedIn } from "./lib/publishService";
-import { notifyPublishCycle } from "./lib/notifications";
 import { startAutoSync } from "./lib/syncService";
 import Sidebar from "./components/Sidebar";
 import LandingPage from "./LandingPage";
@@ -199,39 +196,26 @@ function AppShell() {
     return () => { cancelled = true; unsub(); };
   }, []);
 
-  // Scheduled publishing: ciclo automático a cada 60 s quando há sessão e workspace.
-  useEffect(() => {
-    if (!user || !workspace) return;
-    let cancelled = false;
-    const run = async () => {
-      if (cancelled) return;
-      try {
-        // Sem token real (demo) o ciclo regista erro e mantém a entrada pendente.
-        // Fase 0.3: o gate obtém da BD o direito exclusivo de publicar cada
-        // entrada — sem ele, duas instâncias da app (ou o cron da Fase 1) podiam
-        // publicar o mesmo agendamento duas vezes.
-        const cycle = await runPublishCycle(
-          store,
-          workspace.id,
-          publishToLinkedIn,
-          new Date().toISOString(),
-          user?.accessToken,
-          undefined,
-          { claim: claimCalendarEntry, finish: finishCalendarPublish },
-        );
-        // Notificações (email/console) por cada publicação ou falha do ciclo.
-        notifyPublishCycle(cycle, cycle.events, user?.accessToken);
-      } catch {
-        // Nunca derruba a app por causa do ciclo.
-      }
-    };
-    void run();
-    const timer = setInterval(() => void run(), 60_000);
-    return () => {
-      cancelled = true;
-      clearInterval(timer);
-    };
-  }, [user?.id, workspace?.id]);
+  // Publicação agendada — NÃO corre aqui (Fase 1).
+  //
+  // Até à Fase 1 este sítio tinha um `setInterval(60_000)` que chamava
+  // `runPublishCycle`. Isso significava que publicar dependia de a aplicação
+  // desktop estar aberta: fechar a app às 08:59 fazia um post agendado para as
+  // 09:00 não sair. O ciclo passou a ser server-side — a função agendada
+  // `publish-scheduled`, disparada pelo pg_cron a cada minuto, com o seu próprio
+  // segredo interno e sem sessão de utilizador nenhuma.
+  //
+  // O ciclo foi REMOVIDO daqui em vez de ficar a correr em paralelo. Dois
+  // publicadores autónomos sobre a mesma fila é o problema que a Fase 0.3
+  // resolveu a muito custo com um lock na BD; manter o segundo servia para
+  // duplicar a superfície de risco sem acrescentar capacidade. O que continua
+  // aqui, e é o que deve continuar, é a publicação com um utilizador à frente —
+  // o `PublishDialog`, que fala com `linkedin-publish` sob JWT.
+  //
+  // `@ghost/desktop/src/lib/scheduler.ts` (`runPublishCycle`, `findDueEntries`)
+  // mantém-se: é a implementação testada do ciclo e o utilizador pode voltar a
+  // precisar dela se a app um dia voltar a publicar localmente. O que deixou de
+  // existir é o timer a chamá-la sozinho.
 
   // Auto-sync outbox → cloud (Fase 5): reage a mutações (debounced 2s) e verifica periodicamente (60s).
   useEffect(() => {

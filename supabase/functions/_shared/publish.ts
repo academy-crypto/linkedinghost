@@ -1,0 +1,376 @@
+// Fronteira partilhada de publicação (Fase 1).
+//
+// Porque é que este módulo existe: a Fase 1 acrescenta um SEGUNDO caminho que
+// publica no LinkedIn — a função agendada `publish-scheduled`, disparada pelo
+// pg_cron sem utilizador nenhum. Se esse caminho fosse uma cópia do caminho
+// interactivo, passariam a existir duas implementações da mesma decisão, e a
+// segunda a divergir seria a que ninguém está a olhar. Este módulo é a
+// implementação única; `linkedin-publish` e `publish-scheduled` diferem apenas na
+// AUTORIZAÇÃO (quem pode chamar) e não na publicação (o que acontece depois).
+//
+// Isso é deliberado e não é o mesmo que "misturar modelos de autorização": cada
+// endpoint tem o seu modelo, fechado e exclusivo. O que se partilha é o que
+// acontece DEPOIS de a autorização ter sido decidida.
+//
+// Responsabilidades daqui:
+//   1. Idempotência por `Idempotency-Key` (UNIQUE por workspace na BD).
+//   2. Registo de auditoria em `publish_attempts`, com `triggered_by` a
+//      distinguir 'interactive' de 'scheduled' e `actor_user_id` nulo quando não
+//      há utilizador — é a resposta em BD a "o que é que o sistema publicou sem
+//      eu estar a ver?".
+//   3. Resolução do token de acesso, delegando a renova\u00e7\u00e3o no ÚNICO sítio que
+//      a faz (`refresh_linkedin_token`, em SQL, sob advisory lock por workspace).
+//   4. Tratamento do estado `ambiguous`: o LinkedIn pode ter recebido o post.
+//      Nunca se republica automaticamente — duplicar um post no perfil do
+//      utilizador é o dano mais visível que este sistema pode causar.
+
+import {
+  createPost,
+  getMe,
+  normalizeAuthorUrn,
+  TokenExpiredError,
+} from "../../../packages/linkedin/src/index.deno.ts";
+
+/** Estados de `content_items` a partir dos quais publicar é legítimo. */
+export const PUBLISHABLE_STATUSES = ["approved", "scheduled"];
+
+/** Quem pediu a publicação. Vai para `publish_attempts.triggered_by`. */
+export type PublishTrigger = "interactive" | "scheduled";
+
+export interface PublishContentInput {
+  workspaceId: string;
+  contentItemId: string;
+  calendarEntryId?: string | null;
+  idempotencyKey: string;
+  triggeredBy: PublishTrigger;
+  /** Nulo quando a publicação é agendada — não há utilizador por trás. */
+  actorUserId?: string | null;
+  /** Texto já validado e lido da BD por quem chama. */
+  text: string;
+}
+
+/**
+ * Consequência da publicação, para o chamador decidir o que fazer com a entrada
+ * do calendário. Deliberadamente mais rica que o JSON devolvido ao cliente: a
+ * cron precisa de saber distinguir "falhou, podes tentar outra vez" de "não
+ * sabemos se saiu, não voltes a tentar", e o cliente só precisa da mensagem.
+ */
+export interface PublishOutcome {
+  status: "succeeded" | "failed" | "ambiguous" | "already_done" | "in_progress";
+  /** Identificador devolvido pelo LinkedIn (`x-restli-id`). Só quando houve post real. */
+  restliId?: string;
+  /** Mensagem genérica, segura para devolver ao cliente. */
+  error?: string;
+  /** Motivo real, para o log do servidor. Nunca vai para o cliente. */
+  detail?: string;
+  /**
+   * true quando a falha é do SERVIDOR (base de dados inacessível, service_role em
+   * falta), não da publicação. O caminho interactivo devolve 500 nestes casos e
+   * 200 com `success:false` nos restantes — distinção que já existia antes desta
+   * fase e que se preserva: um erro de infraestrutura escondido atrás de um 200
+   * parece uma recusa de negócio, e leva a procurar o problema no sítio errado.
+   */
+  infrastructureFailure?: boolean;
+}
+
+export interface PublishContext {
+  /**
+   * Client com o JWT do utilizador (caminho interactivo) ou com service_role
+   * (caminho agendado). Todas as escritas passam por aqui.
+   */
+  client: any;
+  /** Client de serviço, só para o Vault. Ausente = sem service_role configurado. */
+  admin: any | null;
+  /**
+   * `expires_at` da ligação, lido por quem chama antes de invocar isto. Serve
+   * para dar ao utilizador a mensagem certa quando a resolução do token falha:
+   * "a tua ligação caducou" (havia token, estava velho) é accionável e diferente
+   * de "não há token nenhum no servidor" (o OAuth nunca completou).
+   */
+  connectionExpiresAt?: string | null;
+}
+
+/** Margem de renovação, igual à que o caminho interactivo já usava. */
+const REFRESH_MARGIN_MS = 5 * 60_000;
+
+/**
+ * Lê o token de acesso à ligação LinkedIn, renovando-o se estiver perto de
+ * expirar.
+ *
+ * A decisão de renovar NÃO é tomada aqui. É pedida a `refresh_linkedin_token`,
+ * que a toma dentro de um `pg_advisory_xact_lock` por workspace e faz o POST ao
+ * LinkedIn dentro do mesmo lock. A razão está escrita por extenso na migration
+ * `20260918120000`: o LinkedIn rotaciona refresh tokens, logo dois consumidores
+ * concorrentes do mesmo refresh_token queimam a ligação do utilizador. Um
+ * segundo sítio a renovar — mesmo "só quando falta pouco" — reintroduziria
+ * exactamente essa corrida, agora com a agravante de acontecer entre a cron e o
+ * utilizador ao mesmo tempo.
+ */
+export async function resolveAccessToken(
+  ctx: PublishContext,
+  workspaceId: string,
+): Promise<
+  | { ok: true; token: string }
+  | { ok: false; error: string; detail: string }
+> {
+  if (!ctx.admin) {
+    return {
+      ok: false,
+      error: "erro interno: service_role não configurado",
+      detail: "SUPABASE_SERVICE_ROLE_KEY ausente no ambiente da função",
+    };
+  }
+
+  const { data, error } = await ctx.admin.rpc("refresh_linkedin_token", {
+    p_workspace_id: workspaceId,
+  });
+
+  if (error) {
+    return {
+      ok: false,
+      error: "não foi possível confirmar o token do LinkedIn",
+      detail: `refresh_linkedin_token falhou: ${error.message ?? String(error)}`,
+    };
+  }
+
+  const result = data as
+    | { ok?: boolean; refreshed?: boolean; token?: string | null; error?: string }
+    | null;
+
+  if (!result || result.ok !== true || !result.token) {
+    const raw = result?.error ?? "resposta sem token";
+
+    // A mensagem tem de dizer ao utilizador o que ele pode fazer, e as duas
+    // situações são diferentes: um token que caducou pede "reconectar", um token
+    // que nunca existiu pede o mesmo mas por outra razão. Distinguir exige saber
+    // se a ligação estava perto de expirar — daí `connectionExpiresAt`.
+    const wasNearExpiry =
+      !!ctx.connectionExpiresAt &&
+      Date.now() >= new Date(ctx.connectionExpiresAt).getTime() - REFRESH_MARGIN_MS;
+
+    return {
+      ok: false,
+      error: wasNearExpiry
+        ? "token LinkedIn expirado e renovação falhou — reconectar"
+        : "token LinkedIn não encontrado no servidor — reconectar",
+      detail: raw,
+    };
+  }
+
+  return { ok: true, token: result.token };
+}
+
+/**
+ * Publica um item de conteúdo, com idempotência e registo de auditoria.
+ *
+ * Pré-condições (validadas por quem chama, porque só quem chama sabe sob que
+ * autorização o fez): o item existe, pertence ao workspace, está num estado
+ * publicável, e `text` é o corpo lido da BD.
+ */
+export async function publishContentItem(
+  ctx: PublishContext,
+  input: PublishContentInput,
+): Promise<PublishOutcome> {
+  const triggeredBy = input.triggeredBy;
+  const actorUserId = triggeredBy === "scheduled" ? null : (input.actorUserId ?? null);
+
+  // 1) Idempotência, antes de tocar no LinkedIn.
+  const { data: existingAttempt, error: attemptReadError } = await ctx.client
+    .from("publish_attempts")
+    .select("id, status, restli_id, error")
+    .eq("workspace_id", input.workspaceId)
+    .eq("idempotency_key", input.idempotencyKey)
+    .maybeSingle();
+
+  if (attemptReadError) {
+    return {
+      status: "failed",
+      error: "não foi possível verificar a idempotência",
+      detail: `leitura de publish_attempts falhou: ${attemptReadError.message}`,
+      infrastructureFailure: true,
+    };
+  }
+
+  if (existingAttempt) {
+    const attempt = existingAttempt as {
+      status: string;
+      restli_id: string | null;
+      error: string | null;
+    };
+
+    if (attempt.status === "succeeded" && attempt.restli_id) {
+      // Mesma chave, mesmo resultado: não republica.
+      return { status: "already_done", restliId: attempt.restli_id };
+    }
+
+    if (attempt.status === "ambiguous") {
+      // Decisão do plano: nunca republicar automaticamente. O post pode ter
+      // saído, e um segundo post duplicado é pior do que um post que o
+      // utilizador confirma à mão.
+      return {
+        status: "ambiguous",
+        error:
+          "tentativa anterior ficou em estado incerto: o LinkedIn pode ter recebido o post. Confirma no teu perfil antes de tentar de novo.",
+      };
+    }
+
+    if (attempt.status === "claimed") {
+      // Duas razões possíveis, indistinguíveis daqui: outra tentativa está a
+      // correr agora, ou um processo morreu a meio. Em nenhum dos casos é seguro
+      // repetir — no segundo, o post pode já ter saído.
+      return {
+        status: "in_progress",
+        error: "já existe uma publicação em curso para este conteúdo",
+      };
+    }
+
+    return {
+      status: "failed",
+      error: `tentativa anterior falhou (${attempt.error ?? "sem detalhe"}) — usa uma chave nova para tentar de novo`,
+    };
+  }
+
+  // 2) Reclamar a chave ANTES de contactar o LinkedIn. É a UNIQUE
+  //    (workspace_id, idempotency_key) que garante que duas chamadas
+  //    concorrentes não passam ambas daqui.
+  const { data: claimed, error: claimError } = await ctx.client
+    .from("publish_attempts")
+    .insert({
+      workspace_id: input.workspaceId,
+      content_item_id: input.contentItemId,
+      calendar_entry_id: input.calendarEntryId ?? null,
+      triggered_by: triggeredBy,
+      actor_user_id: actorUserId,
+      idempotency_key: input.idempotencyKey,
+      status: "claimed",
+    })
+    .select("id")
+    .single();
+
+  if (claimError) {
+    // 23505 = unique_violation: outra chamada ganhou a corrida.
+    const code = (claimError as { code?: string }).code;
+    if (code === "23505") {
+      return {
+        status: "in_progress",
+        error: "já existe uma publicação em curso para este conteúdo",
+      };
+    }
+    return {
+      status: "failed",
+      error: "falha ao registar a tentativa de publicação",
+      detail: `insert em publish_attempts falhou: ${claimError.message}`,
+      infrastructureFailure: true,
+    };
+  }
+
+  const attemptId: string = (claimed as { id: string }).id;
+
+  const finishAttempt = async (patch: Record<string, unknown>) => {
+    const { error } = await ctx.client
+      .from("publish_attempts")
+      .update({ ...patch, completed_at: new Date().toISOString() })
+      .eq("id", attemptId);
+    if (error) {
+      // Não se falha a publicação por causa do registo de auditoria, mas também
+      // não se deixa em silêncio: um registo em falta é uma publicação sem
+      // rasto, que é o que esta fase existe para impedir.
+      console.error("publish: erro ao fechar publish_attempt", error);
+    }
+  };
+
+  // 3) Ligação LinkedIn ativa? A leitura é feita com o client de quem chama —
+  //    no caminho interactivo sob RLS, no agendado com service_role.
+  const { data: conn } = await ctx.client
+    .from("integration_connections")
+    .select("status, token_ref, expires_at")
+    .eq("workspace_id", input.workspaceId)
+    .eq("provider", "linkedin")
+    .maybeSingle();
+
+  if (!conn || conn.status !== "connected" || !conn.token_ref) {
+    await finishAttempt({ status: "failed", error: "sem ligação LinkedIn ativa" });
+    return { status: "failed", error: "sem ligação LinkedIn ativa" };
+  }
+
+  // 4) Token, com a renovação delegada no único sítio que a faz.
+  const tokenRes = await resolveAccessToken(ctx, input.workspaceId);
+  if (!tokenRes.ok) {
+    // Um falhanço de renovação é visível na ligação: manter 'connected' faria o
+    // utilizador acreditar que estava tudo bem. Fase 0.6 já corrigiu a copy que
+    // dizia o contrário.
+    if (ctx.admin) {
+      const { error: markError } = await ctx.admin
+        .from("integration_connections")
+        .update({ status: "expired", updated_at: new Date().toISOString() })
+        .eq("workspace_id", input.workspaceId)
+        .eq("provider", "linkedin");
+      if (markError) {
+        console.error("publish: erro a marcar ligação como expired", markError);
+      }
+    }
+    await finishAttempt({ status: "failed", error: tokenRes.detail });
+    return {
+      status: "failed",
+      error: tokenRes.error,
+      detail: tokenRes.detail,
+      // "service_role não configurado" é uma falha de configuração do servidor, não
+      // uma recusa de publicação: o caminho interactivo devolve 500, como sempre.
+      infrastructureFailure: tokenRes.error.startsWith("erro interno:"),
+    };
+  }
+  const accessToken = tokenRes.token;
+
+  // 5) Autor sempre resolvido server-side. O cliente nunca declara quem é.
+  let authorUrn: string | null = null;
+  try {
+    const me = await getMe({ accessToken });
+    authorUrn = me.sub;
+  } catch (e) {
+    authorUrn = null;
+    console.error("publish: falha ao resolver o autor", e);
+  }
+  if (!authorUrn) {
+    await finishAttempt({ status: "failed", error: "não foi possível determinar o autor" });
+    return {
+      status: "failed",
+      error: "não foi possível determinar o autor LinkedIn",
+      detail: "getMe devolveu um sub vazio",
+    };
+  }
+
+  // 6) Publicar.
+  try {
+    const post = await createPost(
+      { accessToken },
+      { text: input.text, authorUrn: normalizeAuthorUrn(authorUrn), confirmed: true },
+    );
+    await finishAttempt({ status: "succeeded", restli_id: post.id });
+    return { status: "succeeded", restliId: post.id };
+  } catch (err) {
+    if (err instanceof TokenExpiredError) {
+      await finishAttempt({ status: "failed", error: "token inválido/expirado" });
+      return {
+        status: "failed",
+        error: "token LinkedIn inválido/expirado — reconectar",
+        detail: "o LinkedIn recusou o token durante a publicação",
+      };
+    }
+
+    // Falha de rede/timeout DEPOIS de o pedido sair: não sabemos se o LinkedIn
+    // recebeu. Marcar `failed` convidaria a republicar e a duplicar o post;
+    // marcar `succeeded` seria mentira. `ambiguous` + confirmação humana.
+    const message = err instanceof Error ? err.message : String(err);
+    console.error("publish: erro ao publicar", err);
+    await finishAttempt({
+      status: "ambiguous",
+      error: `resposta do LinkedIn não confirmada: ${message}`.slice(0, 1000),
+    });
+    return {
+      status: "ambiguous",
+      error:
+        "não foi possível confirmar se o post saiu. Verifica o teu perfil LinkedIn antes de tentar de novo — não vamos republicar às cegas.",
+      detail: message,
+    };
+  }
+}

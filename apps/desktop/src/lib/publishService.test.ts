@@ -182,4 +182,34 @@ describe("publishToLinkedIn — fronteira server-side (PUB-01 / Fase 0.2)", () =
     expect(res.success).toBe(false);
     expect(res.error).toContain("401");
   });
+
+  it("Fase 1: a chave da primeira tentativa é exactamente a de sempre (sem sufixo)", () => {
+    // Guarda de compatibilidade: a idempotência histórica em produção foi
+    // gravada sem sufixo. Se `attempt` por omissão passasse a 1, todas as chaves
+    // mudavam de forma e a idempotência já registada deixava de ser encontrada.
+    expect(deriveIdempotencyKey(item)).toBe(`item-${item.id}`);
+    expect(deriveIdempotencyKey(item, "entry-a")).toBe("cal-entry-a");
+    expect(deriveIdempotencyKey(item, "entry-a", 0)).toBe("cal-entry-a");
+  });
+
+  it("Fase 1: uma tentativa nova depois de um estado ambíguo usa uma chave nova", () => {
+    // A decisão de repetir é humana, mas a chave tem de mudar: com a mesma chave
+    // o servidor recusaria (bem) por já existir uma tentativa ambígua, e o
+    // utilizador ficaria preso sem saída nenhuma.
+    expect(deriveIdempotencyKey(item, "entry-a", 1)).toBe("cal-entry-a-r1");
+    expect(deriveIdempotencyKey(item, "entry-a", 2)).toBe("cal-entry-a-r2");
+    expect(deriveIdempotencyKey(item, "entry-a", 1)).not.toBe(deriveIdempotencyKey(item, "entry-a"));
+  });
+
+  it("Fase 1: `attempt` chega ao header Idempotency-Key do pedido", async () => {
+    vi.stubEnv("VITE_SUPABASE_URL", SUPABASE_URL);
+    const fetchSpy = vi.fn().mockResolvedValue(okResponse({ success: true, id: "li-1" }));
+    vi.stubGlobal("fetch", fetchSpy);
+
+    await publishToLinkedIn(item, true, SESSION_JWT, { calendarEntryId: "entry-a", attempt: 1 });
+
+    const headers = (fetchSpy.mock.calls[0] as [string, RequestInit])[1]
+      .headers as Record<string, string>;
+    expect(headers["Idempotency-Key"]).toBe("cal-entry-a-r1");
+  });
 });
