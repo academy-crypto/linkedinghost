@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { publishToLinkedIn } from "./publishService";
+import { deriveIdempotencyKey, publishToLinkedIn } from "./publishService";
 
 /**
  * PUB-01 — fronteira server-side de publicação.
@@ -64,25 +64,91 @@ describe("publishToLinkedIn — demo (sem sessão)", () => {
   });
 });
 
-describe("publishToLinkedIn — fronteira server-side (PUB-01)", () => {
-  it("com sessão chama a Edge Function `linkedin-publish` (URL, headers, body)", async () => {
+describe("publishToLinkedIn — fronteira server-side (PUB-01 / Fase 0.2)", () => {
+  it("com sessão chama a Edge Function `linkedin-publish` com contentItemId e Idempotency-Key", async () => {
     vi.stubEnv("VITE_SUPABASE_URL", SUPABASE_URL);
     const fetchSpy = vi.fn().mockResolvedValue(okResponse({ success: true, id: "li-999" }));
     vi.stubGlobal("fetch", fetchSpy);
 
     const res = await publishToLinkedIn(item, true, SESSION_JWT);
 
-    expect(res).toEqual({ success: true, id: "li-999" });
+    expect(res).toEqual({ success: true, id: "li-999", idempotent: undefined });
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     const [url, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
     expect(url).toBe(`${SUPABASE_URL}/functions/v1/linkedin-publish`);
     expect(init.method).toBe("POST");
-    expect((init.headers as Record<string, string>).Authorization).toBe(`Bearer ${SESSION_JWT}`);
-    expect(JSON.parse(init.body as string)).toEqual({
+    const headers = init.headers as Record<string, string>;
+    expect(headers.Authorization).toBe(`Bearer ${SESSION_JWT}`);
+    // Fase 0.2: a chave de idempotência é obrigatória em todas as chamadas.
+    expect(headers["Idempotency-Key"]).toBeTruthy();
+    // Fase 0.2: o corpo deixou de transportar o texto do post.
+    const body = JSON.parse(init.body as string);
+    expect(body).toEqual({
       workspaceId: item.workspaceId,
-      text: item.body,
-      authorUrn: undefined,
+      contentItemId: item.id,
+      calendarEntryId: undefined,
     });
+    expect(body.text).toBeUndefined();
+  });
+
+  it("Fase 0.2: a chave derivada é estável — dois retries do mesmo item usam a mesma chave", async () => {
+    vi.stubEnv("VITE_SUPABASE_URL", SUPABASE_URL);
+    const fetchSpy = vi.fn().mockResolvedValue(okResponse({ success: true, id: "li-1" }));
+    vi.stubGlobal("fetch", fetchSpy);
+
+    await publishToLinkedIn(item, true, SESSION_JWT);
+    await publishToLinkedIn(item, true, SESSION_JWT);
+
+    const keys = fetchSpy.mock.calls.map(
+      (c) => (c[1] as RequestInit).headers as Record<string, string>,
+    ).map((h) => h["Idempotency-Key"]);
+    expect(keys[0]).toBe(keys[1]);
+    expect(keys[0]).toBe(deriveIdempotencyKey(item));
+  });
+
+  it("Fase 0.2: agendamentos diferentes do mesmo conteúdo usam chaves diferentes", async () => {
+    vi.stubEnv("VITE_SUPABASE_URL", SUPABASE_URL);
+    const fetchSpy = vi.fn().mockResolvedValue(okResponse({ success: true, id: "li-1" }));
+    vi.stubGlobal("fetch", fetchSpy);
+
+    await publishToLinkedIn(item, true, SESSION_JWT, { calendarEntryId: "entry-a" });
+    await publishToLinkedIn(item, true, SESSION_JWT, { calendarEntryId: "entry-b" });
+
+    const keys = fetchSpy.mock.calls.map(
+      (c) => (c[1] as RequestInit).headers as Record<string, string>,
+    ).map((h) => h["Idempotency-Key"]);
+    expect(keys[0]).toBe("cal-entry-a");
+    expect(keys[1]).toBe("cal-entry-b");
+    expect(keys[0]).not.toBe(keys[1]);
+  });
+
+  it("Fase 0.2: resposta `ambiguous` é propagada como incerteza, não como falha limpa", async () => {
+    vi.stubEnv("VITE_SUPABASE_URL", SUPABASE_URL);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        okResponse({ success: false, ambiguous: true, error: "não foi possível confirmar se o post saiu" }),
+      ),
+    );
+
+    const res = await publishToLinkedIn(item, true, SESSION_JWT);
+    expect(res.success).toBe(false);
+    expect(res.ambiguous).toBe(true);
+    expect(res.error).toContain("confirmar");
+  });
+
+  it("Fase 0.2: resposta `inProgress` é propagada (não duplica publicação concorrente)", async () => {
+    vi.stubEnv("VITE_SUPABASE_URL", SUPABASE_URL);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        okResponse({ success: false, inProgress: true, error: "já existe uma publicação em curso" }),
+      ),
+    );
+
+    const res = await publishToLinkedIn(item, true, SESSION_JWT);
+    expect(res.success).toBe(false);
+    expect(res.inProgress).toBe(true);
   });
 
   it("guarda PUB-01: o renderer nunca contacta api.linkedin.com nem envia token LinkedIn", async () => {

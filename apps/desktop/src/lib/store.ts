@@ -859,6 +859,23 @@ export class MemoryStore implements AppStore {
   async saveDraft(draft: GeneratedDraft): Promise<{ item: ContentItem; gate: ContentGateResult }> {
     // RF-03: guarda o gate primeiro e associa o item.
     this.gates.set(draft.gateResult.id, draft.gateResult);
+    // Fase 0.2 — o gate TEM de chegar à cloud. Sem isto, o trigger
+    // `content_gate_guard` (supabase/migrations/20260106000000_content_and_gate.sql:72-100)
+    // rejeita qualquer transição de `content_items.status` para
+    // ready/approved/scheduled/published, porque exige um
+    // `content_gate_results` com status='approved' para o item. O gate vivia
+    // apenas no Map em memória (`this.gates`), logo o trigger nunca encontrava
+    // a linha que legitimava a publicação — o servidor não tinha como validar
+    // o gate, e a própria sincronização do estado falhava.
+    // Os nomes das chaves do domínio batem com as colunas da tabela via
+    // toDbRow (contentItemId→content_item_id, failedReasons→failed_reasons,
+    // gateVersion→gate_version), ver packages/sync/src/map.ts:52-59.
+    this.enqueue(
+      "insert",
+      "content_gate_result",
+      draft.gateResult.id,
+      draft.gateResult as unknown as Record<string, unknown>,
+    );
     const item: ContentItem = {
       ...draft.item,
       lastGateResultId: draft.gateResult.status === "approved" ? draft.gateResult.id : null,

@@ -17,26 +17,28 @@ import { AlertTriangle, CheckCircle2, Send } from "lucide-react";
  * o que fazia o item ficar `published` na store e — via outbox — na cloud, sem
  * nada ter saído para o LinkedIn. O único caminho que pode marcar publicado é a
  * resposta confirmada de `linkedin-publish` (que exige o `x-restli-id` real).
+ *
+ * Fase 0.2 (correção): o diálogo deixou de enviar `authorUrn` e deixou de enviar
+ * o corpo do post — o servidor resolve o autor e lê o texto da BD, validando o
+ * estado do item. Passou também a tratar o estado `ambiguous` (timeout do
+ * LinkedIn) como "confirma no teu perfil", nunca como falha que convida a repetir.
  */
 export function PublishDialog({
   item,
   accessToken,
-  authorUrn,
   onClose,
   onPublishedReal,
 }: {
   item: ContentItem;
   /** JWT da sessão Supabase; omisso = modo demo (sem sessão). O token LinkedIn nunca chega aqui. */
   accessToken?: string;
-  /** URN do autor (urn:li:person:...); omisso, resolvido server-side via /userinfo. */
-  authorUrn?: string;
   onClose: () => void;
   /** Só é chamado quando o LinkedIn confirmou a publicação (ID real devolvido). */
   onPublishedReal: (id: string) => void;
 }) {
   const [confirmed, setConfirmed] = useState(false);
   const [publishing, setPublishing] = useState(false);
-  const [result, setResult] = useState<{ kind: "success" | "simulated"; message: string } | null>(null);
+  const [result, setResult] = useState<{ kind: "success" | "simulated" | "ambiguous"; message: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const demo = !accessToken;
@@ -45,7 +47,7 @@ export function PublishDialog({
     setPublishing(true);
     setError(null);
     try {
-      const res = await publishToLinkedIn(item, true, accessToken, authorUrn);
+      const res = await publishToLinkedIn(item, true, accessToken);
       if (res.success && res.demo) {
         // Fase 0.1: NÃO chamar onPublishedReal. O item continua `draft`/`approved`
         // — marcar `published` aqui era dado falso que chegava à cloud.
@@ -57,6 +59,14 @@ export function PublishDialog({
       } else if (res.success) {
         setResult({ kind: "success", message: "Publicado no LinkedIn com sucesso!" });
         onPublishedReal(res.id!);
+      } else if (res.ambiguous) {
+        // Fase 0.2: não sabemos se saiu. Não marcamos nada e não convidamos a repetir.
+        setResult({
+          kind: "ambiguous",
+          message:
+            res.error ??
+            "Não foi possível confirmar se o post saiu. Verifica o teu perfil LinkedIn antes de tentar de novo.",
+        });
       } else {
         setError(res.error ?? "Erro ao publicar");
       }
@@ -130,6 +140,7 @@ export function PublishDialog({
             }`}
             role="status"
             aria-live="polite"
+            data-result-kind={result.kind}
           >
             <Icon
               icon={result.kind === "success" ? CheckCircle2 : AlertTriangle}
@@ -141,8 +152,10 @@ export function PublishDialog({
 
         <div className="flex justify-end gap-2">
           <Button variant="outline" onClick={onClose} disabled={publishing}>
-            Fechar
+            {result?.kind === "ambiguous" ? "Fechar e verificar" : "Fechar"}
           </Button>
+          {/* Estado ambíguo: não oferecemos "tentar de novo" — repetir às cegas
+              é o dano mais visível possível (post duplicado no perfil). */}
           {!result && (
             <Button
               variant="cta"

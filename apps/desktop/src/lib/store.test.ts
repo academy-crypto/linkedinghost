@@ -157,6 +157,53 @@ describe("MemoryStore", () => {
     expect(list).toHaveLength(1);
   });
 
+  it("Fase 0.2: o gate result é enviado à cloud com colunas snake_case (o trigger da BD depende dele)", async () => {
+    // Sem esta linha no outbox, o trigger `content_gate_guard` rejeita qualquer
+    // transição de content_items.status para ready/approved/scheduled/published,
+    // porque exige um content_gate_results aprovado para o item.
+    const store = new MemoryStore();
+    const ws = await store.createWorkspace({ name: "Conta Gate", persona: "P1" });
+    const story = await store.createStory({
+      workspaceId: ws.id,
+      title: "Tema",
+      context: "Contexto",
+      fact: "Resultado",
+      categories: ["win"],
+    });
+
+    const { generateFirstDraft } = await import("@ghost/content-engine");
+    const generated = generateFirstDraft({
+      workspaceId: ws.id,
+      story: { title: story.title, context: story.context, fact: story.fact, categories: story.categories },
+      keywords: ["liderança", "equipas", "escala"],
+      voice: ws.voice,
+      redactionRules: [],
+    });
+
+    await store.saveDraft(generated);
+
+    const entry = store.pendingOutbox.find(
+      (o) => o.entity === "content_gate_result" && o.entityId === generated.gateResult.id,
+    );
+    expect(entry).toBeDefined();
+    const payload = entry!.payload as Record<string, unknown>;
+    // O outbox guarda o objeto de DOMÍNIO (camelCase); a conversão para as
+    // colunas do Postgres acontece no SyncEngine via toDbRow (map.ts:52-59).
+    // Assertamos a cadeia como ela corre, não uma suposição sobre onde converte.
+    const { toDbRow } = await import("@ghost/sync");
+    const row = toDbRow(payload);
+    // Nomes das colunas da tabela content_gate_results.
+    expect(row.content_item_id).toBe(generated.item.id);
+    expect(row.status).toBe(generated.gateResult.status);
+    expect(row.failed_reasons).toEqual(generated.gateResult.failedReasons);
+    expect(row.gate_version).toBeTruthy();
+    // O gate tem de ser enviado ANTES do item, para o trigger o encontrar.
+    const gateIdx = store.pendingOutbox.findIndex((o) => o.entity === "content_gate_result");
+    const itemIdx = store.pendingOutbox.findIndex((o) => o.entity === "content_item" && o.entityId === generated.item.id);
+    expect(gateIdx).toBeGreaterThanOrEqual(0);
+    expect(itemIdx).toBeGreaterThan(gateIdx);
+  });
+
   it("sugere a história menos usada com idempotência persistida", async () => {
     const store = new MemoryStore();
     const ws = await store.createWorkspace({ name: "Conta C", persona: "P3" });

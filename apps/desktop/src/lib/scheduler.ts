@@ -1,6 +1,7 @@
 import type { CalendarEntry, ContentItem } from "@ghost/domain";
 import type { AppStore } from "./store";
 import type { NotificationEvent } from "./notifications";
+import type { PublishOptions } from "./publishService";
 
 /**
  * Scheduler de publicação — módulo puro e testável.
@@ -24,10 +25,12 @@ export interface PublishResult {
   error?: string;
   preview?: string;
   demo?: boolean;
+  /** O LinkedIn pode ter recebido o post; exige confirmação humana (Fase 0.2). */
+  ambiguous?: boolean;
 }
 
 export interface PublishFn {
-  (item: ContentItem, confirmed: boolean, accessToken?: string, authorUrn?: string): Promise<PublishResult>;
+  (item: ContentItem, confirmed: boolean, accessToken?: string, options?: PublishOptions): Promise<PublishResult>;
 }
 
 /** Máximo de entradas processadas por ciclo (evita timeout em Vercel/Edge). */
@@ -68,7 +71,7 @@ async function processEntry(
   publish: PublishFn,
   now: string,
   accessToken?: string,
-  authorUrn?: string,
+  options?: PublishOptions,
 ): Promise<EntryResult> {
   const topic = entry.topic ?? "Sem tema";
 
@@ -94,7 +97,9 @@ async function processEntry(
     }
 
     // Publica — confirmed=true exige que RF-05 seja cumprido pelo caller.
-    const result = await publish(item, true, accessToken, authorUrn);
+    // Fase 0.2: a chave de idempotência é derivada da entrada do calendário, para
+    // que um retry do mesmo agendamento não publique o post duas vezes.
+    const result = await publish(item, true, accessToken, options);
 
     if (result.success && !result.demo) {
       // ✅ Publicado com sucesso: requer ID real da API LinkedIn.
@@ -111,6 +116,15 @@ async function processEntry(
     if (result.success && result.demo) {
       // Modo demo — nunca marcamos como published sem API real (elimina falso-published).
       return fail("Modo demonstração: sem token LinkedIn. O conteúdo não foi publicado na cloud.");
+    }
+
+    // Fase 0.2: estado incerto. NÃO é uma falha limpa — o post pode ter saído.
+    // Marcamos para o utilizador confirmar; a entrada fica fora do ciclo até ele agir.
+    if (result.ambiguous) {
+      return fail(
+        result.error ??
+          "Estado incerto: não foi possível confirmar se o post saiu. Verifica o teu perfil LinkedIn.",
+      );
     }
 
     // Erro da API
@@ -136,7 +150,7 @@ export async function runPublishCycle(
   publish: PublishFn,
   now: string,
   accessToken?: string,
-  authorUrn?: string,
+  options?: PublishOptions,
 ): Promise<{ published: number; errors: number; events: NotificationEvent[] }> {
   // Lock global — ciclos sobrepostos são ignorados, não causam dupla publicação.
   if (isRunning) {
@@ -158,10 +172,16 @@ export async function runPublishCycle(
     // Marcar como in-progress antes de processar
     for (const e of batch) inProgress.add(e.id);
 
-    // Processar em paralelo — Promise.allSettled nunca rejeita o ciclo inteiro
+    // Processar em paralelo — Promise.allSettled nunca rejeita o ciclo inteiro.
+    // Fase 0.2: a chave de idempotência tem de ser por ENTRADA, não global ao
+    // ciclo — cada entrada é uma publicação distinta, e derivar a chave do id da
+    // entrada é o que faz um retry da mesma entrada não duplicar.
     const results = await Promise.allSettled(
       batch.map((entry) =>
-        processEntry(store, workspaceId, entry, publish, now, accessToken, authorUrn),
+        processEntry(store, workspaceId, entry, publish, now, accessToken, {
+          ...options,
+          calendarEntryId: entry.id,
+        }),
       ),
     );
 
