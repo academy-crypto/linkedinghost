@@ -23,7 +23,7 @@ import {
 } from "lucide-react";
 import Icon from "./Icon";
 import { useAppStore, type Page } from "../lib/appState";
-import { isConciergeAiConnected, CONCIERGE_AI_ENGINE_CONNECTED } from "../lib/conciergeEngine";
+import { isConciergeAiConnected } from "../lib/conciergeEngine";
 
 interface NavItem {
   key: Page;
@@ -56,17 +56,18 @@ export const NAV: NavCategory[] = [
       { key: "calendar", label: "Calendário editorial", icon: CalendarDays },
       { key: "stories", label: "Banco de Histórias", icon: Library },
       { key: "architect", label: "The Architect", icon: HardHat, badge: "IA", badgeColor: "outline" },
-      // Bloco 6 (auditoria 09/15): o badge do Concierge reflete o estado real
-      // do motor (fonte única em lib/conciergeEngine.ts), não "ON" pulsante
-      // permanente. É "ON" + pulso só quando o ai-gateway estiver ligado
-      // (CONC-01); enquanto o chat corre respostas canned, é "DEMO" fixo.
+      // O badge do Concierge é derivado da sessão em tempo de render
+      // (`isConciergeAiConnected`, mais abaixo), não desta tabela estática.
+      // Os valores aqui são só o estado de repouso antes de haver sessão —
+      // a constante `CONCIERGE_AI_ENGINE_CONNECTED` que existia aqui estava
+      // fixa em `false` e contradizia o motor já ligado.
       {
         key: "concierge",
         label: "Concierge",
         icon: Sparkles,
-        badge: CONCIERGE_AI_ENGINE_CONNECTED ? "ON" : "DEMO",
-        badgeColor: CONCIERGE_AI_ENGINE_CONNECTED ? "tertiary" : "outline",
-        pulse: CONCIERGE_AI_ENGINE_CONNECTED,
+        badge: "DEMO",
+        badgeColor: "outline",
+        pulse: false,
       },
     ],
   },

@@ -14,6 +14,23 @@ import {
   type FirstDraftInput,
   type GeneratedDraft,
 } from "@ghost/content-engine";
+import type { PromptEvidence } from "@ghost/domain";
+
+/**
+ * Proveniência real de um rascunho do chat. Sem isto, `artifactToContentItem`
+ * gravava SEMPRE `template_offline` + `aiRunId: null` — inclusive para texto
+ * vindo do `ai-gateway`, que chega com um runId verdadeiro. O resultado era uma
+ * trilha de auditoria que dizia "offline" sobre conteúdo gerado por IA.
+ */
+export interface DraftProvenance {
+  source: ContentItem["source"];
+  /** runId do `ai-gateway` quando `source === "ai_generated"`. */
+  aiRunId?: string | null;
+  /** Keywords efetivamente injetadas no prompt (alimentam o gate no re-run). */
+  keywordsUsed?: string[];
+  /** História anexada no chat — é a chave que liga rascunho e tema. */
+  storyBankItemId?: string | null;
+}
 
 /**
  * Fluxo do Concierge — helpers puros (testáveis sem DOM) para as ações do
@@ -41,14 +58,26 @@ export interface DraftArtifact {
   cta: string;
   tags: string[];
   rawText: string;
+  /**
+   * Origem real do texto. Ausente = motor local/texto de exemplo; presente e
+   * com `source: "ai_generated"` = veio do `ai-gateway` e o runId tem de
+   * sobreviver à persistência.
+   */
+  provenance?: DraftProvenance;
 }
 
 /**
- * Converte um rascunho do chat em ContentItem canónico. `status: "draft"` e
- * `source: "template_offline"` (é texto de exemplo/gerado localmente, não IA).
- * O gate é corrido em separado pelo chamador (RF-03: nada "pronto" sem gate).
+ * Converte um rascunho do chat em ContentItem canónico, em `status: "draft"`.
+ * A proveniência (`source`, `aiRunId`, keywords, história) vem do artefacto ou
+ * do parâmetro explícito; sem ela assume-se `template_offline`, que é o caso do
+ * motor local e do texto de exemplo. O gate é corrido em separado pelo chamador
+ * (RF-03: nada "pronto" sem gate).
  */
-export function artifactToContentItem(artifact: DraftArtifact, workspaceId: string): ContentItem {
+export function artifactToContentItem(
+  artifact: DraftArtifact,
+  workspaceId: string,
+  provenance: DraftProvenance | undefined = artifact.provenance,
+): ContentItem {
   const now = new Date().toISOString();
   const development = artifact.body.join("\n\n").trim() || artifact.rawText.slice(0, 400);
   const conclusion = (artifact.cta.trim() || development).slice(0, 500) || ".";
@@ -66,10 +95,10 @@ export function artifactToContentItem(artifact: DraftArtifact, workspaceId: stri
     body: artifact.rawText,
     hashtags: artifact.tags.map((t) => t.slice(0, 60)),
     cta: artifact.cta.slice(0, 300),
-    keywordsUsed: [],
-    storyBankItemId: null,
-    source: "template_offline",
-    aiRunId: null,
+    keywordsUsed: provenance?.keywordsUsed ?? [],
+    storyBankItemId: provenance?.storyBankItemId ?? null,
+    source: provenance?.source ?? "template_offline",
+    aiRunId: provenance?.aiRunId ?? null,
     lastGateResultId: null,
     scheduledFor: null,
     publishedAt: null,
@@ -124,6 +153,8 @@ export function buildHookVariations(input: {
   keywords: string[];
   voice: VoiceConfig;
   redactionRules?: Pick<RedactionRule, "forbiddenTerm" | "substituteTerm" | "isActive">[];
+  /** Encaminhado ao gate: sem isto as variações escapavam ao check de números. */
+  evidence?: PromptEvidence[];
 }): HookVariation[] {
   return HOOK_VARIATIONS.map(({ structure, label }) => {
     const draft = generateSingleDraft(
@@ -133,6 +164,7 @@ export function buildHookVariations(input: {
         keywords: input.keywords,
         voice: input.voice,
         redactionRules: input.redactionRules,
+        evidence: input.evidence,
       },
       "three_acts",
       structure,
@@ -168,5 +200,13 @@ export function variationToArtifact(v: HookVariation): DraftArtifact {
     cta: item.cta ?? "",
     tags: item.hashtags,
     rawText: item.body,
+    // Motor local determinístico: é mesmo `template_offline`, e as keywords
+    // usadas sobrevivem para o gate concordar quando o rascunho for persistido.
+    provenance: {
+      source: "template_offline",
+      aiRunId: null,
+      keywordsUsed: item.keywordsUsed,
+      storyBankItemId: item.storyBankItemId,
+    },
   };
 }

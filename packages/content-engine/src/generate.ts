@@ -8,6 +8,7 @@ import {
   type VoiceConfig,
   type ThreeActStructure,
   type StoryCategory,
+  type PromptEvidence,
 } from "@ghost/domain";
 import { HOOK_STRUCTURES, type HookStructure } from "@ghost/domain";
 
@@ -30,6 +31,15 @@ export interface FirstDraftInput {
   redactionRules?: Pick<RedactionRule, "forbiddenTerm" | "substituteTerm" | "isActive">[];
   /** Tema explícito; se omisso, derivado da história. */
   topic?: string;
+  /**
+   * Banco de evidências do workspace. O gate só corre o check de números
+   * (`EVIDENCE_GATE_CHECK_KEY`) quando este campo é definido — omiti-lo fazia
+   * com que TODO o caminho determinístico (pacote do Concierge, fallback do
+   * Architect, variações de hook) escapasse à verificação anti-alucinação que
+   * o caminho do servidor aplica. Lista vazia é uma decisão explícita ("não há
+   * evidências registadas"), `undefined` mantém a retrocompatibilidade.
+   */
+  evidence?: PromptEvidence[];
 }
 
 export interface GeneratedDraft {
@@ -320,6 +330,7 @@ export function generateSingleDraft(
     keywordProfile: { priorityKeywords: input.keywords },
     redactionRules: rules,
     language: input.voice.language ?? "pt-PT",
+    evidence: input.evidence,
   });
 
   let iterations = 0;
@@ -371,6 +382,7 @@ export function generateSingleDraft(
       keywordProfile: { priorityKeywords: input.keywords },
       redactionRules: rules,
       language: input.voice.language ?? "pt-PT",
+      evidence: input.evidence,
     });
     iterations++;
   }

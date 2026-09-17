@@ -11,6 +11,3 @@ import type { SessionUser } from "./appState";
 export function isConciergeAiConnected(user?: SessionUser | null): boolean {
   return Boolean(user?.accessToken && !user?.demo);
 }
-
-export const CONCIERGE_AI_ENGINE_CONNECTED = false;
-

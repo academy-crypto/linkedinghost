@@ -16,6 +16,7 @@ import {
   hookVariationArtifacts,
   storyFromArtifact,
   type DraftArtifact,
+  type DraftProvenance,
 } from "./lib/conciergeFlow";
 import { computeScheduledSlot, formatDate, formatWeekKey } from "./lib/dates";
 import {
@@ -152,7 +153,9 @@ export default function ConciergePage() {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed)) return parsed;
       }
-    } catch {}
+    } catch (e) {
+      console.warn("[ConciergePage] chat guardado ilegível — a começar vazio:", e);
+    }
     return [];
   });
 
@@ -182,7 +185,9 @@ export default function ConciergePage() {
           return;
         }
       }
-    } catch {}
+    } catch (e) {
+      console.warn("[ConciergePage] chat deste workspace ilegível — a repor vazio:", e);
+    }
     setMessages([]);
   }, [storageKey]);
 
@@ -236,6 +241,16 @@ export default function ConciergePage() {
       const keywordProfile = await appState.store.getKeywordProfile(ws.id);
       const currentStories = await appState.store.listStories(ws.id);
       const redactionRules = await appState.store.listRedactionRules(ws.id);
+      // Fase 2: o gate de números do pacote corre com o mesmo banco que o
+      // servidor usa. Uma leitura falhada degrada para [] (decisão explícita
+      // "sem evidências") em vez de desligar o check por omissão.
+      const evidence = await appState.store
+        .listEvidence(ws.id)
+        .then((rows) => rows.map((e) => ({ claim: e.claim, number: e.number, source: e.source, date: e.date })))
+        .catch((err) => {
+          console.warn("[ConciergePage] banco de evidências indisponível no pacote:", err);
+          return [];
+        });
 
       if (!profile || !keywordProfile || currentStories.length === 0) {
         setPkg(null);
@@ -262,6 +277,7 @@ export default function ConciergePage() {
           isActive: r.isActive,
         })),
         weekKey,
+        evidence,
       });
       setPkg(result);
       setPkgApproval(null);
@@ -303,15 +319,29 @@ export default function ConciergePage() {
   const buildDraftWithGate = async (draft: DraftArtifact) => {
     if (!ws) throw new Error("sem workspace ativo");
     const item = artifactToContentItem(draft, ws.id);
-    const [kw, rules] = await Promise.all([
+    const [kw, rules, rawEvidence] = await Promise.all([
       appState.store.getKeywordProfile(ws.id),
       appState.store.listRedactionRules(ws.id),
+      appState.store.listEvidence(ws.id).catch((err) => {
+        console.warn("[ConciergePage] banco de evidências indisponível no gate:", err);
+        return [];
+      }),
     ]);
     const gateResult = runGate({
       content: item,
       keywordProfile: { priorityKeywords: kw?.priorityKeywords ?? [] },
       redactionRules: rules,
       language: ws.voice.language ?? "pt-PT",
+      // `runGate` só corre o check de números quando `evidence` é definido.
+      // Omiti-lo aqui (e era o que acontecia) significava que o rascunho
+      // aprovado no chat COM verificação era persistido SEM ela — duas
+      // verdades sobre o mesmo texto, e a persistência era a permissiva.
+      evidence: rawEvidence.map((e) => ({
+        claim: e.claim,
+        number: e.number,
+        source: e.source,
+        date: e.date,
+      })),
     });
     return { item, gateResult };
   };
@@ -399,6 +429,13 @@ export default function ConciergePage() {
     try {
       const kw = await appState.store.getKeywordProfile(ws.id);
       const rules = await appState.store.listRedactionRules(ws.id);
+      const variationEvidence = await appState.store
+        .listEvidence(ws.id)
+        .then((rows) => rows.map((e) => ({ claim: e.claim, number: e.number, source: e.source, date: e.date })))
+        .catch((err) => {
+          console.warn("[ConciergePage] banco de evidências indisponível nas variações:", err);
+          return [];
+        });
       const priority = kw?.priorityKeywords ?? [];
       const keywords = [...priority, ...(kw?.differentiationKeywords ?? [])].slice(0, 6);
       const variations = hookVariationArtifacts({
@@ -415,6 +452,7 @@ export default function ConciergePage() {
         keywords: keywords.length ? keywords : ["liderança", "estratégia"],
         voice: ws.voice,
         redactionRules: rules,
+        evidence: variationEvidence,
       });
       const approvedCount = variations.filter((v) => v.gateStatus === "approved").length;
 
@@ -637,6 +675,16 @@ export default function ConciergePage() {
             const cta = isCtaOrTags ? lastParagraph : "Qual é a tua perspetiva sobre isto?";
             const tags = rawText.match(/#[a-zA-Z0-9_\u00C0-\u00FF]+/g) || ["#lideranca", "#estrategia"];
 
+            // Proveniência REAL: este texto veio do ai-gateway e traz runId.
+            // Gravá-lo como `template_offline` (o que acontecia) apagava a
+            // trilha de auditoria de tudo o que a IA escreveu.
+            const provenance: DraftProvenance = {
+              source: "ai_generated",
+              aiRunId: bridgeRes.runId,
+              keywordsUsed: keywords,
+              storyBankItemId: attachedStory?.id ?? null,
+            };
+
             const candidateItem = artifactToContentItem(
               {
                 title: mode === "audit" ? "Auditoria & Refinamento de Gancho" : `Rascunho Editorial #${draftNumber}`,
@@ -647,6 +695,7 @@ export default function ConciergePage() {
                 cta,
                 tags,
                 rawText,
+                provenance,
               },
               ws.id,
             );
@@ -700,6 +749,7 @@ export default function ConciergePage() {
                 cta,
                 tags,
                 rawText,
+                provenance,
               },
             };
 
@@ -747,7 +797,9 @@ export default function ConciergePage() {
     if (storageKey) {
       try {
         localStorage.removeItem(storageKey);
-      } catch {}
+      } catch (e) {
+        console.warn("[ConciergePage] falha ao limpar o chat guardado:", e);
+      }
     }
     setIsGenerating(false);
   };

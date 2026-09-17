@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useAppStore } from "./lib/appState";
 import { useToast } from "./components/ToastProvider";
 import { generateDraftWithAI } from "./lib/generateAi";
@@ -33,8 +33,8 @@ import {
   UnfoldVertical,
   Zap,
 } from "lucide-react";
-import type { PersonaType, StoryBankItem } from "@ghost/domain";
-import { PERSONA_PRESETS } from "@ghost/domain";
+import type { ContentItem, PersonaType, StoryBankItem } from "@ghost/domain";
+import { PERSONA_PRESETS, runGate } from "@ghost/domain";
 import { computeScheduledSlot } from "./lib/dates";
 
 type ToneStyle = "thought_leader" | "contrarian" | "analytical" | "storyteller" | "tactical";
@@ -51,29 +51,21 @@ export default function ArchitectPage() {
   // Narrative configuration state
   const [selectedTone, setSelectedTone] = useState<ToneStyle>("thought_leader");
   const [targetAudience, setTargetAudience] = useState("Investidores & C-Level (Série A/B)");
-  const [coreIdea, setCoreIdea] = useState(
-    "Como reduzimos o tempo de onboarding da equipa em 40% cortando reuniões de alinhamento e substituindo por documentação assíncrona executiva.",
-  );
+  // O texto de exemplo vive no `placeholder`, não no estado. Em estado, ele
+  // ocupava o campo com números inventados (40%) que o utilizador nunca
+  // escreveu — e, no caso do editor, impedia a hidratação vinda do Concierge.
+  const [coreIdea, setCoreIdea] = useState("");
   const [stories, setStories] = useState<StoryBankItem[]>([]);
   const [showStoryPicker, setShowStoryPicker] = useState(false);
   const [generatingDraft, setGeneratingDraft] = useState(false);
 
-  // Generated draft state
-  const [draftBody, setDraftBody] = useState(`Este número mudou a nossa perspetiva sobre como escalamos talento: -40% no tempo até autonomia real e -60% no número de reuniões de integração.
-
-Quando me lembro deste marco, vem-me à cabeça o maior erro que cometi: achar que onboarding se faz com shadowing passivo.
-
-Redesenhei o processo com 3 princípios inegociáveis:
-
-1. Autonomia orientada a contexto — acesso total à documentação desde o minuto 1.
-2. Documentação assíncrona como cultura — se não está escrito, não existe.
-3. Primeiro mini-projeto real entregue em 72h, com feedback contínuo.
-
-A lição é simples: liderança técnica não é sobre controlo, é sobre clareza.
-
-Concordas? O que mudarias no processo de integração da tua equipa hoje?
-
-#liderança #gestãodeequipa #decisão #b2b`);
+  // Generated draft state.
+  // ARRANCA VAZIO. Antes era pré-preenchido com um post de exemplo completo
+  // (com "-40%" e "-60%" inventados), o que tinha dois efeitos maus: o
+  // utilizador via métricas que nunca escreveu, e a hidratação do rascunho
+  // vindo do Concierge — guardada por `!draftBody` — nunca disparava, porque
+  // `draftBody` nunca estava vazio no primeiro render.
+  const [draftBody, setDraftBody] = useState("");
 
   // Profile Optimization Sub-generators
   const [niche, setNiche] = useState("");
@@ -99,12 +91,25 @@ Concordas? O que mudarias no processo de integração da tua equipa hoje?
     }
   }, [ws?.id]);
 
-  // Se já houver um rascunho ativo no store, pré-carregar
+  /**
+   * Hidrata o editor a partir do rascunho de trabalho (`appState.draft`) —
+   * é por aqui que entra o "Abrir no Architect" do Concierge.
+   *
+   * A guarda é o ID do rascunho já hidratado, não `!draftBody`: com a guarda
+   * antiga, qualquer texto no editor (incluindo o exemplo pré-preenchido)
+   * bloqueava a hidratação para sempre e o handoff falhava em silêncio, com
+   * toast de sucesso e tudo. Com o ID, um rascunho NOVO entra sempre e o
+   * mesmo rascunho nunca reescreve as edições manuais do utilizador.
+   */
+  const hydratedDraftIdRef = useRef<string | null>(null);
   useEffect(() => {
-    if (appState.draft?.item?.body && !draftBody) {
-      setDraftBody(appState.draft.item.body);
-    }
-  }, [appState.draft]);
+    const incoming = appState.draft?.item;
+    if (!incoming?.body) return;
+    if (hydratedDraftIdRef.current === incoming.id) return;
+    hydratedDraftIdRef.current = incoming.id;
+    setDraftBody(incoming.body);
+    if (incoming.topic) setCoreIdea((prev) => (prev.trim() ? prev : incoming.topic));
+  }, [appState.draft?.item?.id, appState.draft?.item?.body]);
 
   // Estatísticas do rascunho
   const wordCount = useMemo(() => {
@@ -216,9 +221,93 @@ Concordas? O que mudarias no processo de integração da tua equipa hoje?
     }
   };
 
+  /**
+   * Materializa o que está NO EDITOR num ContentItem persistido.
+   *
+   * Duas correções em relação ao que existia:
+   * 1. O Architect nunca chamava `store.saveDraft` — o rascunho vivia só em
+   *    `appState.draft` (memória). Agendar criava uma entrada de calendário
+   *    com `contentItemId` de um item inexistente, e desde a migration
+   *    `20260917160000_calendar_content_item_fk.sql` essa coluna tem foreign
+   *    key: a entrada rebentava ou perdia a ligação no sync com o Postgres.
+   * 2. As edições manuais no textarea nunca voltavam a `appState.draft.item`,
+   *    por isso o que fosse persistido seria a versão pré-edição. Aqui o corpo
+   *    e a estrutura são recalculados a partir do texto em ecrã.
+   */
+  const persistCurrentDraft = async () => {
+    if (!ws) throw new Error("sem workspace ativo");
+    const body = draftBody.trim();
+    if (!body) throw new Error("rascunho vazio");
+
+    const [kw, rules, rawEvidence] = await Promise.all([
+      appState.store.getKeywordProfile(ws.id),
+      appState.store.listRedactionRules(ws.id),
+      appState.store.listEvidence(ws.id).catch((err) => {
+        console.warn("[ArchitectPage] banco de evidências indisponível:", err);
+        return [];
+      }),
+    ]);
+
+    // Estrutura derivada do texto ATUAL. Reaproveitar a estrutura do rascunho
+    // gerado deixaria o gate a avaliar um hook que já não está no corpo.
+    const paragraphs = body.split(/\n\s*\n/).map((t) => t.trim()).filter(Boolean);
+    const hook = paragraphs[0] ?? body;
+    const conclusion = paragraphs.length > 1 ? paragraphs[paragraphs.length - 1]! : hook;
+    const development = paragraphs.length > 2 ? paragraphs.slice(1, -1).join("\n\n") : hook;
+
+    const base = appState.draft?.item;
+    const now = new Date().toISOString();
+    const item: ContentItem = {
+      id: base?.id ?? crypto.randomUUID(),
+      workspaceId: ws.id,
+      type: "post",
+      status: "draft",
+      topic: (coreIdea.trim() || base?.topic || "Publicação Executiva The Architect").slice(0, 300),
+      structure: {
+        hook: hook.slice(0, 300),
+        development: development.slice(0, 4000),
+        conclusion: conclusion.slice(0, 500),
+      },
+      body,
+      hashtags: body.match(/#[\p{L}\p{N}_]+/gu)?.map((t) => t.slice(0, 60)) ?? [],
+      cta: (base?.cta ?? "").slice(0, 300),
+      keywordsUsed: base?.keywordsUsed ?? kw?.priorityKeywords ?? [],
+      storyBankItemId: base?.storyBankItemId ?? null,
+      // Se o utilizador editou o texto da IA, deixa de ser output da IA: é
+      // texto do utilizador. O runId da geração original mantém-se para a
+      // trilha de auditoria.
+      source: base && base.body === body ? base.source : "user_written",
+      aiRunId: base?.aiRunId ?? null,
+      lastGateResultId: null,
+      scheduledFor: null,
+      publishedAt: null,
+      createdAt: base?.createdAt ?? now,
+      updatedAt: now,
+    };
+
+    const gateResult = runGate({
+      content: item,
+      keywordProfile: { priorityKeywords: kw?.priorityKeywords ?? [] },
+      redactionRules: rules,
+      language: ws.voice.language ?? "pt-PT",
+      evidence: rawEvidence.map((e) => ({
+        claim: e.claim,
+        number: e.number,
+        source: e.source,
+        date: e.date,
+      })),
+    });
+
+    const saved = await appState.store.saveDraft({ item, gateResult, correctionIterations: 0 });
+    hydratedDraftIdRef.current = saved.item.id;
+    appState.setDraft({ item: saved.item, gate: saved.gate });
+    return saved;
+  };
+
   const handleScheduleInCalendar = async () => {
     if (!ws || !draftBody.trim()) return;
     try {
+      const saved = await persistCurrentDraft();
       const { scheduledFor, weekKey } = computeScheduledSlot(new Date(), 1);
 
       await appState.store.upsertCalendarEntry({
@@ -226,17 +315,25 @@ Concordas? O que mudarias no processo de integração da tua equipa hoje?
         workspaceId: ws.id,
         scheduledFor,
         weekKey,
-        topic: coreIdea.slice(0, 80) || "Publicação Executiva The Architect",
-        status: "scheduled",
-        contentItemId: appState.draft?.item?.id ?? null,
+        topic: saved.item.topic,
+        // RF-05: "scheduled" está em PUBLISHABLE_STATUSES
+        // (supabase/functions/_shared/publish.ts) — nascer assim deixava o cron
+        // publicar um rascunho que ninguém aprovou. A entrada nasce "draft",
+        // igual ao que o Concierge já faz; a aprovação liberta a publicação.
+        status: "draft",
+        contentItemId: saved.item.id,
         publishedAt: null,
         publishError: null,
       });
 
-      toast.success("Agendado no Calendário para amanhã às 09:30!");
+      toast.success(
+        saved.gate.status === "approved"
+          ? "Rascunho guardado e agendado para amanhã às 09:30. Aprova-o para libertar a publicação (RF-05)."
+          : `Rascunho guardado e agendado (gate: ${saved.gate.status}). Corrige os avisos e aprova para publicar.`,
+      );
       appState.setPage("calendar");
     } catch (e) {
-      toast.error((e as Error).message);
+      toast.error(`Falha ao agendar no Calendário: ${(e as Error).message}`);
     }
   };
 

@@ -14,6 +14,7 @@ import type {
   ContentGateResult,
   RedactionRule,
   VoiceConfig,
+  PromptEvidence,
 } from "@ghost/domain";
 
 /**
@@ -32,6 +33,12 @@ export interface ConciergePackageInput {
   draftCount?: number;
   /** Semana de início do calendário. */
   weekKey: string;
+  /**
+   * Banco de evidências do workspace, encaminhado para o gate de cada rascunho.
+   * Sem ele o pacote em bloco escapava ao check de números sem fonte — a mesma
+   * verificação que o `ai-gateway` aplica no caminho do servidor.
+   */
+  evidence?: PromptEvidence[];
 }
 
 export interface PackageDraft {
@@ -114,6 +121,7 @@ export function generateConciergePackage(input: ConciergePackageInput): Concierg
       keywords,
       voice: input.voice,
       redactionRules: input.redactionRules,
+      evidence: input.evidence,
     });
     // Proveniência: o item sabe de que história veio — é a chave que liga o
     // rascunho aprovado à entrada de calendário na aprovação em bloco.
