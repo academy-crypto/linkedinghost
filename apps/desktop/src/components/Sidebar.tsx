@@ -22,8 +22,8 @@ import {
   X,
 } from "lucide-react";
 import Icon from "./Icon";
-import type { Page } from "../lib/appState";
-import { CONCIERGE_AI_ENGINE_CONNECTED } from "../lib/conciergeEngine";
+import { useAppStore, type Page } from "../lib/appState";
+import { isConciergeAiConnected, CONCIERGE_AI_ENGINE_CONNECTED } from "../lib/conciergeEngine";
 
 interface NavItem {
   key: Page;
@@ -117,6 +117,9 @@ export default function Sidebar({
   mobileOpen = false,
   onCloseMobile,
 }: SidebarProps) {
+  const user = useAppStore((s) => s.user);
+  const isConciergeConnected = isConciergeAiConnected(user);
+
   const [collapsed, setCollapsed] = useState(false);
   const [open, setOpen] = useState<Record<string, boolean>>(() =>
     Object.fromEntries(NAV.map((cat) => [cat.id, true])),
@@ -229,13 +232,22 @@ export default function Sidebar({
                               </span>
 
                               <div className="flex items-center gap-1.5 ml-2 shrink-0">
-                                {item.pulse && (
+                                {((item.key === "concierge" ? isConciergeConnected : item.pulse)) && (
                                   <span className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse" />
                                 )}
 
                                 {(() => {
-                                  const badgeText = item.key === "analytics" && ssi ? `SSI ${ssi}` : item.badge;
-                                  const badgeColor = item.key === "analytics" && ssi ? "tertiary" : item.badgeColor;
+                                  let badgeText = item.badge;
+                                  let badgeColor = item.badgeColor;
+
+                                  if (item.key === "analytics" && ssi) {
+                                    badgeText = `SSI ${ssi}`;
+                                    badgeColor = "tertiary";
+                                  } else if (item.key === "concierge") {
+                                    badgeText = isConciergeConnected ? "ON" : "DEMO";
+                                    badgeColor = isConciergeConnected ? "tertiary" : "outline";
+                                  }
+
                                   if (!badgeText) return null;
                                   return (
                                     <span

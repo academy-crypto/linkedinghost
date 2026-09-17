@@ -4,7 +4,7 @@ import {
   NEUTRAL_PROFILE_CONTEXT,
   profileBlock,
   type ProfileContextInput,
-} from "./profileContext.js";
+} from "./profileContext.ts";
 
 /**
  * Prompts versionados (PLR secção 5, Fase 3): cada operação tem um sistema e

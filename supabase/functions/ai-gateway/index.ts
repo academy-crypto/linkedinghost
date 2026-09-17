@@ -195,7 +195,10 @@ Deno.serve(async (req: Request) => {
     }
   }
 
-  const baseUrl = ENV_AI_BASE_URL ?? (apiKey.startsWith("gsk_") ? "https://api.groq.com/openai/v1/chat/completions" : "https://api.openai.com/v1/chat/completions");
+  let baseUrl = ENV_AI_BASE_URL ?? (apiKey.startsWith("gsk_") ? "https://api.groq.com/openai/v1/chat/completions" : "https://api.openai.com/v1/chat/completions");
+  if (!baseUrl.endsWith("/chat/completions")) {
+    baseUrl = baseUrl.replace(/\/+$/, "") + "/chat/completions";
+  }
 
   let messages: { system: string; user: string; version: string };
   try {

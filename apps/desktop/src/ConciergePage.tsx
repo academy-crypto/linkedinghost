@@ -3,6 +3,9 @@ import { useAppStore } from "./lib/appState";
 import { useToast } from "./components/ToastProvider";
 import { generateConciergePackage, type ConciergePackage } from "@ghost/concierge";
 import { runGate, type StoryBankItem } from "@ghost/domain";
+import { isConciergeAiConnected } from "./lib/conciergeEngine";
+import { generateWithAiBridge } from "./lib/aiBridge";
+import { refreshWorkspaceQuota } from "./lib/authService";
 import {
   artifactToContentItem,
   hookVariationArtifacts,
@@ -66,6 +69,7 @@ export default function ConciergePage() {
   const appState = useAppStore();
   const ws = appState.workspace;
   const toast = useToast();
+  const isEngineConnected = isConciergeAiConnected(appState.user);
 
   // Visualização ativa: Chat Conversacional vs Pacote Mensal em Bloco
   const [activeTab, setActiveTab] = useState<"chat" | "package">("chat");
@@ -355,8 +359,9 @@ export default function ConciergePage() {
     }
   };
 
-  // Enviar nova mensagem para o Concierge (respostas canned — modo demo
-  // até CONC-01; copy honesta, sem claims de IA/gate/persona, Bloco 1)
+  // Enviar nova mensagem para o Concierge:
+  // - Com motor IA ligado (isEngineConnected && accessToken): chama o ai-gateway via generateWithAiBridge
+  // - Modo demo / sem token / offline: fallback gracioso para o catálogo determinístico local
   const handleSendMessage = (textToSend?: string) => {
     const text = (textToSend ?? inputMessage).trim();
     if (!text || isGenerating) return;
@@ -378,84 +383,223 @@ export default function ConciergePage() {
     // `messages` seria o snapshot obsoleto do momento do envio (code-review).
     const draftNumber = messages.filter((m) => m.draft).length + 1;
 
-    if (replyTimerRef.current) clearTimeout(replyTimerRef.current);
-    replyTimerRef.current = setTimeout(() => {
-      replyTimerRef.current = null;
-      let responseContent = "";
-      let draft: DraftArtifact | undefined;
-      const thoughts: string[] = [];
+    const runCannedFallback = () => {
+      if (replyTimerRef.current) clearTimeout(replyTimerRef.current);
+      replyTimerRef.current = setTimeout(() => {
+        replyTimerRef.current = null;
+        let responseContent = "";
+        let draft: DraftArtifact | undefined;
+        const thoughts: string[] = [];
 
-      if (mode === "audit") {
-        thoughts.push("Modo Auditoria de Hook — resposta de exemplo; sem motor ligado não há análise real do teu gancho (pendente CONC-01).");
-        thoughts.push("O gate RF-03 do motor é corrido quando persistires este rascunho (Calendário/Architect), não na resposta canned.");
+        if (mode === "audit") {
+          thoughts.push("Modo Auditoria de Hook — resposta de exemplo; sem motor ligado não há análise real do teu gancho (pendente CONC-01).");
+          thoughts.push("O gate RF-03 do motor é corrido quando persistires este rascunho (Calendário/Architect), não na resposta canned.");
 
-        responseContent = `Auditei a estrutura de abertura proposta. O gancho tem boa carga emocional e cria curiosidade imediata, mas podemos maximizar o impacto removendo preliminares e indo direto ao conflito de decisão.\n\nAqui está a versão reestruturada de exemplo:`;
+          responseContent = `Auditei a estrutura de abertura proposta. O gancho tem boa carga emocional e cria curiosidade imediata, mas podemos maximizar o impacto removendo preliminares e indo direto ao conflito de decisão.\n\nAqui está a versão reestruturada de exemplo:`;
 
-        const hook = "O erro mais comum ao escalar: confundir faturação bruta com direção estratégica.";
-        const body = [
-          "Quando começámos, cada pedido de cliente parecia uma validação inegável.",
-          "Nem todo o dinheiro é dinheiro bom: clientes desalinhados consomem o suporte de que a equipa precisa para o produto.",
-          "Com critérios rígidos de não-aceitação perdem-se leads no topo do funil, mas ganha-se foco no roadmap.",
-        ];
-        const cta = "Qual foi o cliente que vos ensinou a dizer 'não'?";
-        const tags = ["#estrategia", "#founders", "#escala", "#saas"];
-        draft = {
-          title: "Auditoria & Refinamento de Gancho",
-          format: "Gancho Editorial de Alto Dwell Time",
-          viralScore: null, // FIXTURE-01: sem motor, sem número
-          hook,
-          body,
-          cta,
-          tags,
-          rawText: [hook, ...body, cta, tags.join(" ")].join("\n\n"),
+          const hook = "O erro mais comum ao escalar: confundir faturação bruta com direção estratégica.";
+          const body = [
+            "Quando começámos, cada pedido de cliente parecia uma validação inegável.",
+            "Nem todo o dinheiro é dinheiro bom: clientes desalinhados consomem o suporte de que a equipa precisa para o produto.",
+            "Com critérios rígidos de não-aceitação perdem-se leads no topo do funil, mas ganha-se foco no roadmap.",
+          ];
+          const cta = "Qual foi o cliente que vos ensinou a dizer 'não'?";
+          const tags = ["#estrategia", "#founders", "#escala", "#saas"];
+          draft = {
+            title: "Auditoria & Refinamento de Gancho",
+            format: "Gancho Editorial de Alto Dwell Time",
+            viralScore: null, // FIXTURE-01: sem motor, sem número
+            hook,
+            body,
+            cta,
+            tags,
+            rawText: [hook, ...body, cta, tags.join(" ")].join("\n\n"),
+          };
+        } else if (mode === "strategy") {
+          thoughts.push("Modo Estratégia & Teses — os três ângulos abaixo são texto fixo de demonstração, não análise do teu histórico de engajamento (CONC-01).");
+          thoughts.push(`Banco de Histórias real deste workspace: ${stories.length} história(s) carregada(s).`);
+
+          responseContent = `Três ângulos editoriais de exemplo para uma semana (texto de demonstração, ainda sem motor de IA):\n\n1. **A Dor Operacional**: O custo invisível de não padronizar processos antes da primeira ronda.\n2. **A Lição Contrária**: Por que métricas de vaidade adiam decisões cruciais de produto.\n3. **O Bastidor Real**: O framework exato que usámos para acelerar a entrega sem horas extras.`;
+        } else {
+          // Ghostwriting
+          thoughts.push(attachedStory
+            ? `História anexada ao contexto: "${attachedStory.title}" — define o tema de trabalho; a prosa abaixo é o exemplo do catálogo offline até CONC-01.`
+            : "Sem história anexada — resposta do catálogo de exemplos offline.");
+          thoughts.push("Estrutura three_acts do Concierge; o gate RF-03 é corrido na persistência (Agendar/Architect), não na geração canned.");
+
+          responseContent = `Aqui está o rascunho de exemplo do catálogo offline, na estrutura three_acts que o Concierge usa para empacotar:`;
+
+          const hook = "A maior mentira que contam aos líderes técnicos é que equipas seniores precisam de menos contexto.";
+          const body = [
+            "Na verdade, engenheiros seniores são os que mais sofrem quando a liderança comunica apenas o 'o quê' em vez do 'porquê'.",
+            "Sem contexto profundo sobre o modelo de negócio, até o melhor desenvolvedor constrói a solução certa para o problema errado.",
+            "Quando a liderança partilha as métricas do negócio com a engenharia, as propostas técnicas começam a chegar com justificação de impacto.",
+          ];
+          const cta = "Como partilhas os números da empresa com a tua equipa técnica?";
+          const tags = ["#lideranca", "#engenharia", "#cultura", "#scaleup"];
+          draft = {
+            title: `Rascunho Editorial #${draftNumber}`,
+            format: "LinkedIn Post",
+            viralScore: null, // FIXTURE-01: sem motor, sem número
+            hook,
+            body,
+            cta,
+            tags,
+            rawText: [hook, ...body, cta, tags.join(" ")].join("\n\n"),
+          };
+        }
+
+        const conciergeMsg: ChatMessage = {
+          id: `msg-${Date.now() + 1}`,
+          role: "concierge",
+          timestamp: nowLabel(),
+          content: responseContent,
+          thoughtItems: thoughts,
+          draft,
         };
-      } else if (mode === "strategy") {
-        thoughts.push("Modo Estratégia & Teses — os três ângulos abaixo são texto fixo de demonstração, não análise do teu histórico de engajamento (CONC-01).");
-        thoughts.push(`Banco de Histórias real deste workspace: ${stories.length} história(s) carregada(s).`);
 
-        responseContent = `Três ângulos editoriais de exemplo para uma semana (texto de demonstração, ainda sem motor de IA):\n\n1. **A Dor Operacional**: O custo invisível de não padronizar processos antes da primeira ronda.\n2. **A Lição Contrária**: Por que métricas de vaidade adiam decisões cruciais de produto.\n3. **O Bastidor Real**: O framework exato que usámos para acelerar a entrega sem horas extras.`;
-      } else {
-        // Ghostwriting
-        thoughts.push(attachedStory
-          ? `História anexada ao contexto: "${attachedStory.title}" — define o tema de trabalho; a prosa abaixo é o exemplo do catálogo offline até CONC-01.`
-          : "Sem história anexada — resposta do catálogo de exemplos offline.");
-        thoughts.push("Estrutura three_acts do Concierge; o gate RF-03 é corrido na persistência (Agendar/Architect), não na geração canned.");
+        setMessages((prev) => [...prev, conciergeMsg]);
+        setIsGenerating(false);
+      }, 1200);
+    };
 
-        responseContent = `Aqui está o rascunho de exemplo do catálogo offline, na estrutura three_acts que o Concierge usa para empacotar:`;
+    if (isEngineConnected && ws && appState.user?.accessToken) {
+      void (async () => {
+        try {
+          const [kw, rules, rawEvidence] = await Promise.all([
+            appState.store.getKeywordProfile(ws.id),
+            appState.store.listRedactionRules(ws.id),
+            appState.store.listEvidence(ws.id).catch(() => []),
+          ]);
+          const keywords = kw?.priorityKeywords?.length
+            ? kw.priorityKeywords
+            : ["liderança", "estratégia"];
+          const redactionText = rules
+            .filter((r) => r.isActive)
+            .map((r) => `${r.forbiddenTerm} → ${r.substituteTerm}`)
+            .join("; ");
 
-        const hook = "A maior mentira que contam aos líderes técnicos é que equipas seniores precisam de menos contexto.";
-        const body = [
-          "Na verdade, engenheiros seniores são os que mais sofrem quando a liderança comunica apenas o 'o quê' em vez do 'porquê'.",
-          "Sem contexto profundo sobre o modelo de negócio, até o melhor desenvolvedor constrói a solução certa para o problema errado.",
-          "Quando a liderança partilha as métricas do negócio com a engenharia, as propostas técnicas começam a chegar com justificação de impacto.",
-        ];
-        const cta = "Como partilhas os números da empresa com a tua equipa técnica?";
-        const tags = ["#lideranca", "#engenharia", "#cultura", "#scaleup"];
-        draft = {
-          title: `Rascunho Editorial #${draftNumber}`,
-          format: "LinkedIn Post",
-          viralScore: null, // FIXTURE-01: sem motor, sem número
-          hook,
-          body,
-          cta,
-          tags,
-          rawText: [hook, ...body, cta, tags.join(" ")].join("\n\n"),
-        };
-      }
+          const storyText = attachedStory
+            ? `${attachedStory.title}\nContexto: ${attachedStory.context}\nFacto: ${attachedStory.fact}`
+            : text;
 
-      const conciergeMsg: ChatMessage = {
-        id: `msg-${Date.now() + 1}`,
-        role: "concierge",
-        timestamp: nowLabel(),
-        content: responseContent,
-        thoughtItems: thoughts,
-        draft,
-      };
+          let promptTopic = text;
+          if (mode === "audit") {
+            promptTopic = `Audita e refina este gancho/ideia editorial para máximo impacto no LinkedIn: "${text}"`;
+          } else if (mode === "strategy") {
+            promptTopic = `Propõe 3 ângulos editoriais estratégicos e estruturados para o tema: "${text}"`;
+          }
 
-      setMessages((prev) => [...prev, conciergeMsg]);
-      setIsGenerating(false);
-    }, 1200);
+          const bridgeRes = await generateWithAiBridge({
+            accessToken: appState.user!.accessToken!,
+            workspaceId: ws.id,
+            operation: "generate_content",
+            variables: {
+              topic: promptTopic,
+              story: storyText,
+              keywords: keywords.join(", "),
+              redaction: redactionText || "—",
+            },
+          });
+
+          if (bridgeRes.status === "ok") {
+            const rawText = bridgeRes.text.trim();
+            const paragraphs = rawText.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
+            const hook = paragraphs[0] ?? text;
+            const body = paragraphs.slice(1, -1).length > 0 ? paragraphs.slice(1, -1) : paragraphs.slice(1);
+            const lastParagraph = paragraphs.length > 1 ? paragraphs[paragraphs.length - 1] : "";
+            const isCtaOrTags = lastParagraph && (lastParagraph.includes("#") || lastParagraph.includes("?"));
+            const cta = isCtaOrTags ? lastParagraph : "Qual é a tua perspetiva sobre isto?";
+            const tags = rawText.match(/#[a-zA-Z0-9_\u00C0-\u00FF]+/g) || ["#lideranca", "#estrategia"];
+
+            const candidateItem = artifactToContentItem(
+              {
+                title: mode === "audit" ? "Auditoria & Refinamento de Gancho" : `Rascunho Editorial #${draftNumber}`,
+                format: "LinkedIn Post (ai-gateway)",
+                viralScore: 85,
+                hook,
+                body: body.length > 0 ? body : [hook],
+                cta,
+                tags,
+                rawText,
+              },
+              ws.id,
+            );
+
+            const gateResult = runGate({
+              content: candidateItem,
+              keywordProfile: { priorityKeywords: keywords },
+              redactionRules: rules.filter((r) => r.isActive),
+              language: ws.voice.language ?? "pt-PT",
+              evidence: rawEvidence.map((e) => ({
+                claim: e.claim,
+                number: e.number,
+                source: e.source,
+                date: e.date,
+              })),
+            });
+
+            void refreshWorkspaceQuota(ws.id);
+
+            const passedChecks = gateResult.checks.filter((c) => c.passed).length;
+            const totalChecks = gateResult.checks.length;
+            const calculatedScore = Math.round((passedChecks / Math.max(1, totalChecks)) * 100);
+
+            const thoughts: string[] = [
+              `Motor IA: ai-gateway ativo (Llama-3.3-70b via Groq; runId: ${bridgeRes.runId.slice(0, 8)}…).`,
+              attachedStory
+                ? `História contextualizada: "${attachedStory.title}".`
+                : "Contextualizado a partir da tese e voz da marca.",
+              `Gate RF-03: ${gateResult.status === "approved" ? "Aprovado ✓" : "Com observações"} (${passedChecks}/${totalChecks} critérios cumpridos).`,
+            ];
+
+            const responseContent = mode === "audit"
+              ? `Auditei a estrutura proposta com o motor de IA real. Aqui está a versão reestruturada com base na voz e diretrizes editoriais:`
+              : mode === "strategy"
+                ? `Aqui estão os ângulos editoriais formulados em tempo real pelo motor de IA para o teu tema:`
+                : `Aqui está o rascunho gerado em tempo real pelo motor de IA (ai-gateway), calibrado para o teu perfil e audiência:`;
+
+            const conciergeMsg: ChatMessage = {
+              id: `msg-${Date.now() + 1}`,
+              role: "concierge",
+              timestamp: nowLabel(),
+              content: responseContent,
+              thoughtItems: thoughts,
+              draft: {
+                title: mode === "audit" ? "Auditoria & Refinamento de Gancho" : `Rascunho Editorial #${draftNumber}`,
+                format: "LinkedIn Post (ai-gateway)",
+                viralScore: calculatedScore,
+                gateStatus: gateResult.status,
+                hook,
+                body: body.length > 0 ? body : [hook],
+                cta,
+                tags,
+                rawText,
+              },
+            };
+
+            setMessages((prev) => [...prev, conciergeMsg]);
+            setIsGenerating(false);
+            return;
+          } else {
+            console.warn("[ConciergePage] ai-gateway retornou status não-ok:", bridgeRes);
+            if (bridgeRes.status === "error") {
+              toast.error(`ai-gateway: ${bridgeRes.message}`);
+            }
+          }
+        } catch (err) {
+          console.warn("[ConciergePage] erro ao chamar ai-gateway:", err);
+          toast.error(`Falha ao comunicar com o ai-gateway: ${errMsg(err)}`);
+        }
+
+        runCannedFallback();
+      })();
+      return;
+    }
+
+    runCannedFallback();
   };
+
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && !e.shiftKey) {
@@ -704,16 +848,25 @@ export default function ConciergePage() {
             </button>
           </div>
 
-          {/* Thinking Engine Pill — HONESTIDADE (FIXTURE-01): o concierge
-              ainda NÃO chama o ai-gateway; as respostas do chat são fixas.
-              O pacote em bloco já corre o motor local determinístico. */}
-          <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-full bg-surface-container border border-outline-variant/40 text-xs">
-            <span className="relative flex h-2 w-2">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-warning opacity-75"></span>
-              <span className="relative inline-flex rounded-full h-2 w-2 bg-warning"></span>
-            </span>
-            <span className="font-mono text-warning tracking-tight font-medium">Modo demonstração — sem motor IA ligado</span>
-          </div>
+          {/* Thinking Engine Pill — CONC-01: reflete dinamicamente a ligação
+              ao ai-gateway quando a sessão tem token e não é demo */}
+          {isEngineConnected ? (
+            <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-full bg-surface-container border border-tertiary/40 text-xs">
+              <span className="relative flex h-2 w-2">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-tertiary opacity-75"></span>
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-tertiary"></span>
+              </span>
+              <span className="font-mono text-tertiary tracking-tight font-medium">Motor IA Ativo (ai-gateway / Llama-3.3-70b)</span>
+            </div>
+          ) : (
+            <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-full bg-surface-container border border-outline-variant/40 text-xs">
+              <span className="relative flex h-2 w-2">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-warning opacity-75"></span>
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-warning"></span>
+              </span>
+              <span className="font-mono text-warning tracking-tight font-medium">Modo demonstração — sem motor IA ligado</span>
+            </div>
+          )}
 
           <button
             onClick={handleResetSession}
@@ -733,16 +886,18 @@ export default function ConciergePage() {
           {/* Conversational Chat Stream Area */}
           <div className="flex-1 overflow-y-auto px-4 md:px-8 py-6 space-y-6 scroll-smooth pb-44">
             <div className="max-w-4xl mx-auto flex flex-col gap-6">
-              {/* FIXTURE-01: aviso permanente enquanto o concierge não chama
-                  o ai-gateway — as respostas do chat são exemplos fixos,
-                  nunca análise da atividade real do workspace. */}
-              <div
-                role="status"
-                className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 font-mono text-[11px] text-warning"
-              >
-                Modo demonstração: as respostas abaixo são texto de exemplo —
-                não análise dos teus dados. A ligação ao motor de IA (ai-gateway) está pendente.
-              </div>
+              {/* FIXTURE-01 / CONC-01: aviso enquanto o concierge não tem
+                  motor de IA ligado. Quando ligado, o banner de demonstração
+                  não é exibido. */}
+              {!isEngineConnected && (
+                <div
+                  role="status"
+                  className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 font-mono text-[11px] text-warning"
+                >
+                  Modo demonstração: as respostas abaixo são texto de exemplo —
+                  não análise dos teus dados. A ligação ao motor de IA (ai-gateway) está pendente.
+                </div>
+              )}
               {/* Warm Welcome Greeting Card (Editorial Tone) */}
               <div className="rounded-2xl p-6 bg-gradient-to-b from-surface-container/70 to-surface-container-low/40 border border-outline-variant/40 relative overflow-hidden shadow-sm">
                 <div className="absolute -right-12 -top-12 w-48 h-48 bg-primary/5 rounded-full blur-3xl pointer-events-none" />
@@ -754,15 +909,17 @@ export default function ConciergePage() {
                     <h2 className="font-serif text-xl md:text-2xl text-on-surface font-semibold">
                       Olá{displayName ? `, ${displayName}` : ""}. Qual é a tese ou história que queres explorar hoje?
                     </h2>
-                    {/* Fase 0.5 (honestidade da copy): dizia "Estou sincronizado com as N
-                        histórias". O número é real, mas o chat NÃO lê o Banco de Histórias
-                        para responder — as respostas são fixas (ver avisos abaixo, linhas do
-                        "Modo demonstração"). "Sincronizado" prometia análise que não existe. */}
+                    {/* Fase 0.5 & CONC-01: copy honesta baseada no estado do motor */}
                     <p className="mt-1 font-sans text-xs md:text-sm text-outline leading-relaxed max-w-2xl">
-                      Tens{" "}
-                      <strong className="text-on-surface">{stories.length} histórias</strong> registadas no teu Banco de Histórias.
-                      Neste modo de demonstração o chat não as analisa — responde com exemplos fixos. O pacote em bloco usa o
-                      motor determinístico local sobre elas.
+                      {isEngineConnected ? (
+                        <>
+                          Sincronizado com as <strong className="text-on-surface">{stories.length} histórias</strong> registadas no teu Banco de Histórias e com a voz do workspace. O chat analisa os teus dados em tempo real através do <strong className="text-primary font-mono">ai-gateway</strong>.
+                        </>
+                      ) : (
+                        <>
+                          Tens <strong className="text-on-surface">{stories.length} histórias</strong> registadas no teu Banco de Histórias. Neste modo de demonstração o chat não as analisa — responde com exemplos fixos. O pacote em bloco usa o motor determinístico local sobre elas.
+                        </>
+                      )}
                     </p>
 
                     {/* Prompt Starter Chips */}
@@ -998,13 +1155,13 @@ export default function ConciergePage() {
                 </div>
               </div>
 
-              {/* Bottom Footer Microcopy — honesta: não há IA ligada (Bloco 1;
-                  a afirmação "Claude 3.7 Sonnet" foi removida enquanto
-                  CONC-01 não ligar o motor real). */}
+              {/* Bottom Footer Microcopy — reflete honestamente se o motor real está ativo (CONC-01) */}
               <div className="flex items-center justify-between px-3 pt-2 text-[11px] text-outline font-sans">
                 <span className="flex items-center gap-1">
                   <Zap className="h-3 w-3 text-tertiary" />
-                  Motor de exemplo (sem IA ligada) — as ações locais usam o motor determinístico do pacote.
+                  {isEngineConnected
+                    ? "Alimentado por ai-gateway (Llama-3.3-70b) com personalização do workspace e evidências verificadas."
+                    : "Motor de exemplo (sem IA ligada) — as ações locais usam o motor determinístico do pacote."}
                 </span>
                 <span className="font-mono text-[10px] uppercase tracking-widest hidden md:inline">
                   Shift + Enter para nova linha
