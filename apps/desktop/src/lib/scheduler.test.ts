@@ -186,3 +186,131 @@ describe("runPublishCycle", () => {
     expect(cycle1Result.published).toBe(1);
   });
 });
+
+describe("Fase 0.3 — lock de publicação (claim gate)", () => {
+  beforeEach(() => {
+    resetSchedulerState();
+  });
+
+  /** Gate controlável: permite simular "outro worker tem o lock" e seguir o fecho. */
+  function makeGate(claimIds: (string | null)[] = ["claim-a"]) {
+    let i = 0;
+    const finishCalls: Array<{ entryId: string; claimId: string; success: boolean; error?: string | null }> = [];
+    const claim = vi.fn(async () => {
+      const claimId = claimIds[Math.min(i, claimIds.length - 1)] ?? null;
+      i++;
+      return { claimId };
+    });
+    const finish = vi.fn(async (entryId: string, claimId: string, success: boolean, error?: string | null) => {
+      finishCalls.push({ entryId, claimId, success, error });
+      return { ok: true };
+    });
+    return { claim, finish, finishCalls };
+  }
+
+  it("publica normalmente quando o servidor concede o claim, e fecha-o com sucesso", async () => {
+    const { store, ws } = await seedScheduled();
+    const mockPublish: PublishFn = vi.fn(async () => ({ success: true, id: "li-post-1" }));
+
+    const gate = makeGate(["claim-a"]);
+    const result = await runPublishCycle(
+      store,
+      ws.id,
+      mockPublish,
+      "2025-01-01T00:00:00.000Z",
+      undefined,
+      undefined,
+      gate as never,
+    );
+
+    expect(result.published).toBe(1);
+    expect(gate.claim).toHaveBeenCalledWith("entry-1", undefined);
+    expect(gate.finishCalls).toHaveLength(1);
+    expect(gate.finishCalls[0]).toMatchObject({ entryId: "entry-1", claimId: "claim-a", success: true });
+  });
+
+  it("NÃO publica quando o claim é recusado, e não conta como erro", async () => {
+    const { store, ws } = await seedScheduled();
+    const mockPublish: PublishFn = vi.fn(async () => ({ success: true, id: "li-post-1" }));
+
+    const result = await runPublishCycle(
+      store,
+      ws.id,
+      mockPublish,
+      "2025-01-01T00:00:00.000Z",
+      undefined,
+      undefined,
+      { claim: (async () => ({ claimId: null })) as never, finish: (async () => ({ ok: true })) as never },
+    );
+
+    // O ponto central: sem claim obtido, o LinkedIn nunca é contactado.
+    expect(mockPublish).not.toHaveBeenCalled();
+    expect(result.published).toBe(0);
+    // Ser saltado por lock alheio não é avaria.
+    expect(result.errors).toBe(0);
+    expect(result.events[0]!.type).toBe("publish_skipped");
+  });
+
+  it("claim indisponível (sem servidor) também não publica nem inventa erro na entrada", async () => {
+    const { store, ws } = await seedScheduled();
+    const mockPublish: PublishFn = vi.fn(async () => ({ success: true, id: "li-post-1" }));
+
+    const result = await runPublishCycle(
+      store,
+      ws.id,
+      mockPublish,
+      "2025-01-01T00:00:00.000Z",
+      undefined,
+      undefined,
+      { claim: (async () => ({ claimId: null, unavailable: true })) as never, finish: (async () => ({ ok: true })) as never },
+    );
+
+    expect(mockPublish).not.toHaveBeenCalled();
+    expect(result.errors).toBe(0);
+    const evt = result.events[0]!;
+    expect(evt.type).toBe("publish_skipped");
+    if (evt.type === "publish_skipped") {
+      expect(evt.reason).toContain("lock indisponível");
+    }
+
+    // A entrada mantém-se `scheduled` e sem publishError: o problema era de infra,
+    // não do conteúdo — gravar erro aqui seria ruído que o utilizador não pode agir.
+    const entries = await store.listCalendarWeek(ws.id, "2020-01-06");
+    expect(entries[0]!.status).toBe("scheduled");
+    expect(entries[0]!.publishError).toBeNull();
+  });
+
+  it("estado ambíguo NÃO liberta o claim (libertá-lo permitiria republicar um post que já saiu)", async () => {
+    const { store, ws } = await seedScheduled();
+    const mockPublish: PublishFn = vi.fn(async () => ({
+      success: false,
+      ambiguous: true,
+      error: "não foi possível confirmar se o post saiu",
+    }));
+
+    const finish = vi.fn(async () => ({ ok: true }));
+    const result = await runPublishCycle(
+      store,
+      ws.id,
+      mockPublish,
+      "2025-01-01T00:00:00.000Z",
+      undefined,
+      undefined,
+      { claim: (async () => ({ claimId: "claim-a" })) as never, finish: finish as never },
+    );
+
+    expect(result.errors).toBe(1);
+    // O claim tem de ficar por fechar para o ciclo não voltar a tentar.
+    expect(finish).not.toHaveBeenCalled();
+  });
+
+  it("sem gate injetado mantém o comportamento anterior (modo demo/testes)", async () => {
+    const { store, ws } = await seedScheduled();
+    const mockPublish: PublishFn = vi.fn(async () => ({ success: true, id: "li-post-1" }));
+
+    const result = await runPublishCycle(store, ws.id, mockPublish, "2025-01-01T00:00:00.000Z");
+
+    expect(result.published).toBe(1);
+    expect(mockPublish).toHaveBeenCalled();
+  });
+});

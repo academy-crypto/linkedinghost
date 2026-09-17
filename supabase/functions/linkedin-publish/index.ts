@@ -210,7 +210,7 @@ Deno.serve(async (req: Request) => {
       workspace_id: body.workspaceId,
       content_item_id: item.id,
       calendar_entry_id: body.calendarEntryId ?? null,
-      trigger: "interactive",
+      triggered_by: "interactive",
       actor_user_id: user.id,
       idempotency_key: idempotencyKey,
       status: "claimed",

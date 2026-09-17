@@ -41,13 +41,30 @@ export interface PublishResult {
 
 export interface PublishOptions {
   /**
-   * Chave de idempotência. Omisso ⇒ derivada de forma determinística a partir
-   * do par (contentItemId, calendarEntryId) — dois retries do mesmo agendamento
-   * produzem a mesma chave e não duplicam a publicação.
+   * Entrada do calendário que originou a publicação. Determina a chave de
+   * idempotência (Fase 0.2) e é o alvo do claim (Fase 0.3).
    */
-  idempotencyKey?: string;
-  /** Entrada do calendário que originou a publicação, quando aplicável. */
   calendarEntryId?: string;
+}
+
+/** Resultado do claim de uma entrada do calendário (Fase 0.3). */
+export interface CalendarClaimResult {
+  /** Token do claim, ou null quando a entrada não era elegível. */
+  claimId: string | null;
+  /**
+   * true quando não foi possível FALAR com o servidor (rede/cloud ausente).
+   * Distinto de `claimId === null`, que significa "o servidor disse não":
+   * um erro de rede e uma recusa são situações diferentes e não devem ser
+   * tratadas da mesma maneira.
+   */
+  unavailable?: boolean;
+}
+
+/** Resultado do fecho de um claim (Fase 0.3). */
+export interface FinishPublishResult {
+  /** true quando a entrada foi fechada. false = o claim já não era nosso. */
+  ok: boolean;
+  unavailable?: boolean;
 }
 
 function supabaseUrl(): string | undefined {
@@ -61,6 +78,88 @@ function supabaseUrl(): string | undefined {
  */
 export function deriveIdempotencyKey(item: ContentItem, calendarEntryId?: string): string {
   return calendarEntryId ? `cal-${calendarEntryId}` : `item-${item.id}`;
+}
+
+/**
+ * Fase 0.3 — pede ao servidor o direito exclusivo de publicar uma entrada do
+ * calendário. A decisão é 100% server-side (UPDATE condicional atómico em
+ * `claim_due_calendar_entry`): este módulo não decide nada, só transporta o
+ * pedido. É isso que faz o lock valer entre instâncias, e não apenas dentro de
+ * uma.
+ */
+export async function claimCalendarEntry(
+  entryId: string,
+  accessToken?: string,
+): Promise<CalendarClaimResult> {
+  const url = supabaseUrl();
+  const anonKey = import.meta.env?.VITE_SUPABASE_ANON_KEY as string | undefined;
+  if (!url || !accessToken || !anonKey) {
+    // Sem cloud não há lock de servidor. Não é "não podes publicar" — é "não há
+    // servidor para perguntar"; quem chama decide (em demo nada é publicado).
+    return { claimId: null, unavailable: true };
+  }
+
+  try {
+    const res = await fetch(`${url.replace(/\/+$/, "")}/rest/v1/rpc/claim_due_calendar_entry`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        // apikey identifica o projeto; Authorization identifica o utilizador.
+        // Trocá-los faz o PostgREST rejeitar com 401 e o claim parecer uma recusa.
+        apikey: anonKey,
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body: JSON.stringify({ entry_id: entryId }),
+    });
+    if (!res.ok) return { claimId: null, unavailable: true };
+    const data = (await res.json()) as string | null;
+    return { claimId: typeof data === "string" && data.length > 0 ? data : null };
+  } catch {
+    return { claimId: null, unavailable: true };
+  }
+}
+
+/**
+ * Fase 0.3 — fecha o claim. `ok: false` com `unavailable: true` significa que
+ * não conseguimos falar com o servidor: o claim fica ativo e expira pela janela
+ * de staleness (10 minutos), que é o comportamento seguro — a entrada não é
+ * republicada enquanto o claim não expirar.
+ */
+export async function finishCalendarPublish(
+  entryId: string,
+  claimId: string,
+  success: boolean,
+  error?: string | null,
+  accessToken?: string,
+): Promise<FinishPublishResult> {
+  const url = supabaseUrl();
+  const anonKey = import.meta.env?.VITE_SUPABASE_ANON_KEY as string | undefined;
+  if (!url || !accessToken || !anonKey) {
+    return { ok: false, unavailable: true };
+  }
+
+  try {
+    const res = await fetch(`${url.replace(/\/+$/, "")}/rest/v1/rpc/finish_calendar_publish`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        apikey: anonKey,
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body: JSON.stringify({
+        entry_id: entryId,
+        claim_id: claimId,
+        p_success: success,
+        p_error: error ?? null,
+      }),
+    });
+    if (!res.ok) return { ok: false, unavailable: true };
+    const data = (await res.json()) as boolean | null;
+    // A função devolve boolean; um claim expirado devolve false.
+    return { ok: data === true };
+  } catch {
+    return { ok: false, unavailable: true };
+  }
 }
 
 /**
@@ -88,7 +187,7 @@ export async function publishToLinkedIn(
     };
   }
 
-  const idempotencyKey = options.idempotencyKey ?? deriveIdempotencyKey(item, options.calendarEntryId);
+  const idempotencyKey = deriveIdempotencyKey(item, options.calendarEntryId);
 
   try {
     const res = await fetch(`${url.replace(/\/+$/, "")}/functions/v1/linkedin-publish`, {

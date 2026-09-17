@@ -12,7 +12,13 @@
 
 export type NotificationEvent =
   | { type: "publish_success"; entryId: string; topic: string; contentId: string }
-  | { type: "publish_failure"; entryId: string; topic: string; error: string };
+  | { type: "publish_failure"; entryId: string; topic: string; error: string }
+  /**
+   * Fase 0.3: a entrada não foi publicada porque o lock pertence a outro processo
+   * (ou não houve como obter lock). Não é uma falha — não deve gerar alerta de
+   * erro nem contar como tal, senão um ciclo normal com dois workers parece avariado.
+   */
+  | { type: "publish_skipped"; entryId: string; topic: string; reason: string };
 
 export interface NotificationResult {
   sent: boolean;
@@ -30,6 +36,9 @@ function logToConsole(event: NotificationEvent): void {
   const log = `[notifications] ${event.type}: ${event.topic} (${event.entryId.slice(0, 8)})`;
   if (event.type === "publish_failure") {
     console.warn(log, event.error);
+  } else if (event.type === "publish_skipped") {
+    // Informativo: outro worker tem o lock. Não é avaria.
+    console.debug(log, event.reason);
   } else {
     console.info(log, event.contentId);
   }

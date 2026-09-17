@@ -1,7 +1,24 @@
 import type { CalendarEntry, ContentItem } from "@ghost/domain";
 import type { AppStore } from "./store";
 import type { NotificationEvent } from "./notifications";
-import type { PublishOptions } from "./publishService";
+import type { CalendarClaimResult, FinishPublishResult, PublishOptions } from "./publishService";
+
+/**
+ * Fronteira de exclusão mútua (Fase 0.3), injetada para o scheduler continuar
+ * testável sem servidor. As implementações reais são `claimCalendarEntry` e
+ * `finishCalendarPublish` em `publishService.ts`, que chamam RPC na BD — a
+ * decisão de "podes publicar?" é sempre do servidor.
+ */
+export interface PublishClaimGate {
+  claim(entryId: string, accessToken?: string): Promise<CalendarClaimResult>;
+  finish(
+    entryId: string,
+    claimId: string,
+    success: boolean,
+    error?: string | null,
+    accessToken?: string,
+  ): Promise<FinishPublishResult>;
+}
 
 /**
  * Scheduler de publicação — módulo puro e testável.
@@ -72,12 +89,68 @@ async function processEntry(
   now: string,
   accessToken?: string,
   options?: PublishOptions,
+  gate?: PublishClaimGate,
 ): Promise<EntryResult> {
   const topic = entry.topic ?? "Sem tema";
 
   const fail = async (error: string): Promise<EntryResult> => {
     await store.markCalendarPublished(entry.id, null, error);
     return { entryId: entry.id, topic, published: false, event: { type: "publish_failure", entryId: entry.id, topic, error } };
+  };
+
+  // Fase 0.3 — exclusão mútua server-side. Sem gate injetado não há lock (modo
+  // demo/testes): nesse caso seguimos como antes, porque em demo nada é publicado
+  // e bloquear aqui só esconderia o comportamento real por trás de um lock falso.
+  let claimId: string | null = null;
+  let gated = false;
+
+  if (gate) {
+    let claim: CalendarClaimResult;
+    try {
+      claim = await gate.claim(entry.id, accessToken);
+    } catch (e) {
+      // Não conseguir falar com o servidor não é autorização para publicar o que
+      // o lock protege: saltamos o ciclo e voltamos na próxima passagem.
+      return fail(`Não foi possível obter o lock de publicação: ${(e as Error).message}`);
+    }
+
+    if (!claim.claimId) {
+      // O servidor disse que não (ou não lhe conseguimos perguntar). Não é uma
+      // falha de publicação — é "outro worker tem isto, ou não está elegível".
+      // Não marcamos erro na entrada: seria ruído, e a entrada pode estar a ser
+      // publicada por outro processo neste momento.
+      return {
+        entryId: entry.id,
+        topic,
+        published: false,
+        event: {
+          type: "publish_skipped",
+          entryId: entry.id,
+          topic,
+          reason: claim.unavailable
+            ? "lock indisponível (sem servidor) — tentamos no próximo ciclo"
+            : "entrada reclamada por outro processo ou não elegível",
+        },
+      };
+    }
+
+    claimId = claim.claimId;
+    gated = true;
+  }
+
+  /** Fecha o claim quando existe, com o desfecho real da tentativa. */
+  const closeClaim = async (success: boolean, errorMessage?: string | null) => {
+    if (!gated || !claimId || !gate) return;
+    try {
+      const res = await gate.finish(entry.id, claimId, success, errorMessage ?? null, accessToken);
+      if (!res.ok) {
+        // Um claim que já não é nosso não reabre nada: o servidor manda. Se não
+        // conseguimos falar com ele, o claim expira pela janela de staleness.
+        console.warn("[scheduler] claim não fechado — expira pela janela de staleness", entry.id);
+      }
+    } catch (e) {
+      console.warn("[scheduler] erro ao fechar claim de publicação:", e);
+    }
   };
 
   try {
@@ -89,10 +162,12 @@ async function processEntry(
     const item = [...approved, ...scheduled].find((c) => c.id === entry.contentItemId);
 
     if (!item) {
+      await closeClaim(false, "conteúdo não encontrado para publicar");
       return fail("Conteúdo não encontrado para publicar.");
     }
 
     if (item.status !== "approved" && item.status !== "scheduled") {
+      await closeClaim(false, `conteúdo em estado ${item.status}`);
       return fail(`Conteúdo em estado "${item.status}" — esperava approved/scheduled.`);
     }
 
@@ -105,6 +180,7 @@ async function processEntry(
       // ✅ Publicado com sucesso: requer ID real da API LinkedIn.
       await store.updateContentStatus(item.id, "published");
       await store.markCalendarPublished(entry.id, now, null);
+      await closeClaim(true, null);
       return {
         entryId: entry.id,
         topic,
@@ -115,22 +191,28 @@ async function processEntry(
 
     if (result.success && result.demo) {
       // Modo demo — nunca marcamos como published sem API real (elimina falso-published).
+      await closeClaim(false, "modo demonstração: nada publicado");
       return fail("Modo demonstração: sem token LinkedIn. O conteúdo não foi publicado na cloud.");
     }
 
     // Fase 0.2: estado incerto. NÃO é uma falha limpa — o post pode ter saído.
     // Marcamos para o utilizador confirmar; a entrada fica fora do ciclo até ele agir.
     if (result.ambiguous) {
-      return fail(
+      const message =
         result.error ??
-          "Estado incerto: não foi possível confirmar se o post saiu. Verifica o teu perfil LinkedIn.",
-      );
+        "Estado incerto: não foi possível confirmar se o post saiu. Verifica o teu perfil LinkedIn.";
+      // Claim NÃO é libertado com sucesso=false: libertá-lo tornaria a entrada
+      // retentável e poderia publicar um post que já saiu. Deixa-se expirar.
+      return fail(message);
     }
 
     // Erro da API
+    await closeClaim(false, result.error ?? "erro desconhecido na publicação");
     return fail(result.error ?? "Erro desconhecido na publicação.");
   } catch (e) {
-    return fail((e as Error).message);
+    const message = (e as Error).message;
+    await closeClaim(false, message);
+    return fail(message);
   }
 }
 
@@ -151,6 +233,7 @@ export async function runPublishCycle(
   now: string,
   accessToken?: string,
   options?: PublishOptions,
+  gate?: PublishClaimGate,
 ): Promise<{ published: number; errors: number; events: NotificationEvent[] }> {
   // Lock global — ciclos sobrepostos são ignorados, não causam dupla publicação.
   if (isRunning) {
@@ -178,10 +261,16 @@ export async function runPublishCycle(
     // entrada é o que faz um retry da mesma entrada não duplicar.
     const results = await Promise.allSettled(
       batch.map((entry) =>
-        processEntry(store, workspaceId, entry, publish, now, accessToken, {
-          ...options,
-          calendarEntryId: entry.id,
-        }),
+        processEntry(
+          store,
+          workspaceId,
+          entry,
+          publish,
+          now,
+          accessToken,
+          { ...options, calendarEntryId: entry.id },
+          gate,
+        ),
       ),
     );
 
@@ -192,7 +281,9 @@ export async function runPublishCycle(
     for (const r of results) {
       if (r.status === "fulfilled") {
         if (r.value.published) published++;
-        else errors++;
+        // Fase 0.3: uma entrada saltada por lock alheio não é um erro — contá-la
+        // como tal faria um ciclo saudável com dois workers parecer avariado.
+        else if (r.value.event.type !== "publish_skipped") errors++;
         events.push(r.value.event);
       } else {
         // processEntry nunca rejeita, mas por precaução:

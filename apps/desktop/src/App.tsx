@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useAppStore } from "./lib/appState";
 import { signOut, restoreSession, subscribeAuth, handleOAuthCallback, fetchWorkspaceFromCloud, hydrateFromCloud } from "./lib/authService";
 import { runPublishCycle } from "./lib/scheduler";
-import { publishToLinkedIn } from "./lib/publishService";
+import { claimCalendarEntry, finishCalendarPublish, publishToLinkedIn } from "./lib/publishService";
 import { notifyPublishCycle } from "./lib/notifications";
 import { startAutoSync } from "./lib/syncService";
 import Sidebar from "./components/Sidebar";
@@ -207,7 +207,18 @@ function AppShell() {
       if (cancelled) return;
       try {
         // Sem token real (demo) o ciclo regista erro e mantém a entrada pendente.
-        const cycle = await runPublishCycle(store, workspace.id, publishToLinkedIn, new Date().toISOString(), user?.accessToken);
+        // Fase 0.3: o gate obtém da BD o direito exclusivo de publicar cada
+        // entrada — sem ele, duas instâncias da app (ou o cron da Fase 1) podiam
+        // publicar o mesmo agendamento duas vezes.
+        const cycle = await runPublishCycle(
+          store,
+          workspace.id,
+          publishToLinkedIn,
+          new Date().toISOString(),
+          user?.accessToken,
+          undefined,
+          { claim: claimCalendarEntry, finish: finishCalendarPublish },
+        );
         // Notificações (email/console) por cada publicação ou falha do ciclo.
         notifyPublishCycle(cycle, cycle.events, user?.accessToken);
       } catch {

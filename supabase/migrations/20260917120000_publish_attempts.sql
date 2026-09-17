@@ -13,8 +13,10 @@
 --  * UNIQUE (workspace_id, idempotency_key) — é a constraint que torna o
 --    "claim" atómico: duas chamadas concorrentes com a mesma chave não podem
 --    ambas inserir, logo não podem ambas publicar.
---  * `trigger` distingue publicação interactiva de agendada (Fase 1).
---  * `actor_user_id` fica NULL quando o disparo é agendado, para a pergunta
+--  * `triggered_by` distingue publicação interactiva de agendada (Fase 1).
+--    (Chamava-se `trigger`, que é palavra reservada em Postgres e criaria
+--    ambiguidade desnecessária em SQL futuro — ex.: `create trigger`.)
+--  * `actor_user_id` fica NULL quando a publicação é agendada, para a pergunta
 --    "o que é que o sistema publicou sem eu estar a ver?" ter resposta em BD.
 --  * `ambiguous` cobre o caso em que o LinkedIn pode ter recebido o pedido mas
 --    não houve resposta. Decisão do plano: avisar e pedir confirmação humana —
@@ -36,7 +38,7 @@ create table if not exists public.publish_attempts (
   workspace_id uuid not null references public.workspaces (id) on delete cascade,
   content_item_id uuid not null references public.content_items (id) on delete cascade,
   calendar_entry_id uuid,
-  trigger text not null check (trigger in ('interactive', 'scheduled')),
+  triggered_by text not null check (triggered_by in ('interactive', 'scheduled')),
   actor_user_id uuid references auth.users (id) on delete set null,
   idempotency_key text not null check (char_length(idempotency_key) between 1 and 100),
   status text not null check (status in ('claimed', 'succeeded', 'failed', 'ambiguous')),
