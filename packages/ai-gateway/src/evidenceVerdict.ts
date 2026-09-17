@@ -1,7 +1,7 @@
 import {
   findUnsupportedNumbers,
   type EvidenceRef,
-} from "./evidenceGate.js";
+} from "./evidenceGate.ts";
 
 /**
  * Fase 2 — veredicto do gate de evidência, na forma em que a Edge Function o
