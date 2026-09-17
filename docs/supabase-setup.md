@@ -23,8 +23,10 @@ aplicá-lo ao projeto cloud da conta. Ficheiros de origem:
 | `supabase/migrations/20260105000000_reference_documents.sql` | `reference_documents` |
 | `supabase/migrations/20260106000000_content_and_gate.sql` | `content_items`, `content_versions`, `content_gate_results` + **trigger RF-03** (ContentItem só `ready` com gate aprovado) |
 | `supabase/migrations/20260107000000_remaining_entities.sql` | `calendar_entries`, `contacts`, `ai_runs`, `integration_connections`, `subscriptions`, `audit_events` — todas com RLS |
+| `supabase/migrations/20260919100000_workspace_voice_and_profile.sql` | **Fase 2**: colunas `workspaces.voice` e `workspaces.profile` (JSONB). A voz deixa de ser local ao browser e passa a ser dado do workspace, lido server-side pelo `ai-gateway` |
+| `supabase/migrations/20260919110000_workspace_evidence.sql` | **Fase 2**: `workspace_evidence` — banco de evidências e métricas próprias, com as 4 policies de RLS. Fonte de verdade dos números que o conteúdo pode afirmar |
 | `supabase/seed.sql` | Sem dados (o onboarding cria os dados) |
-| `supabase/tests/database/rls.test.sql` | 12 testes pgTAP (isolamento positivo/negativo de RLS + RF-03) |
+| `supabase/tests/database/rls.test.sql` | Testes pgTAP (isolamento positivo/negativo de RLS + RF-03). Contagem actual: `select plan(49)`, declarada no topo do ficheiro |
 | `supabase/functions/ai-gateway/index.ts` | Edge Function IA (auth JWT + quota antes do 1.º token) |
 | `supabase/functions/linkedin-oauth-callback/index.ts` | Edge Function OAuth LinkedIn (state CSRF + token no Vault) |
 | `supabase/config.toml` | `project_id = "ghost-profile-linkedin_v1"` — precisa de ser ajustado ao project ref real |
@@ -65,7 +67,7 @@ Depois de aplicar, verifica com o MCP:
   story_bank_items, story_suggestions, redaction_rules, keyword_profiles,
   reference_documents, content_items, content_versions, content_gate_results,
   calendar_entries, contacts, ai_runs, integration_connections, subscriptions,
-  audit_events).
+  audit_events, workspace_evidence).
 - Que TODAS as tabelas têm RLS ativo (alter table ... enable row level security)
   e pelo menos uma política.
 - Que a função public.is_workspace_member(workspace_id) existe.
@@ -73,9 +75,10 @@ Depois de aplicar, verifica com o MCP:
 
 ### 3. Rodar os testes de RLS (pgTAP)
 3.1. Executa supabase/tests/database/rls.test.sql contra a base de dados.
-3.2. Os 12 testes devem passar (inclui isolamento positivo/negativo de RLS
-     para contactos, calendar_entries, ai_runs e RF-03). Se algum falhar,
-     corrige e volta a correr até estarem verdes.
+3.2. Os testes declarados em `select plan(N)` no topo do ficheiro (49 à data da
+     Fase 2) devem passar — inclui isolamento positivo/negativo de RLS para
+     contactos, calendar_entries, ai_runs, workspace_evidence e RF-03. Se algum
+     falhar, corrige e volta a correr até estarem verdes.
 
 ### 4. Configurar Auth (Supabase Auth, RF-01)
 4.1. Ativa o provider Email/Password (sign-up e sign-in).
