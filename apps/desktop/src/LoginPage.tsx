@@ -156,7 +156,7 @@ export default function LoginPage({ onBackToLanding }: { onBackToLanding?: () =>
             <button
               type="button"
               onClick={() => { setMode("signin"); setError(null); setSuccessMessage(null); }}
-              className={`flex-1 rounded-lg py-2 text-xs font-semibold tracking-wider transition-all ${
+              className={`flex-1 min-h-[44px] flex items-center justify-center rounded-lg py-2 text-xs font-semibold tracking-wider transition-all ${
                 mode === "signin"
                   ? "bg-surface-container-high text-on-surface shadow-sm"
                   : "text-on-surface-variant hover:text-on-surface"
@@ -167,7 +167,7 @@ export default function LoginPage({ onBackToLanding }: { onBackToLanding?: () =>
             <button
               type="button"
               onClick={() => { setMode("signup"); setError(null); setSuccessMessage(null); }}
-              className={`flex-1 rounded-lg py-2 text-xs font-semibold tracking-wider transition-all ${
+              className={`flex-1 min-h-[44px] flex items-center justify-center rounded-lg py-2 text-xs font-semibold tracking-wider transition-all ${
                 mode === "signup"
                   ? "bg-primary text-white shadow-sm"
                   : "text-on-surface-variant hover:text-on-surface"

@@ -12,9 +12,17 @@ export default defineConfig({
   },
   clearScreen: false,
   envDir: "../../", // .env na raiz do monorepo
+  define: process.env.VITE_DEMO_MODE === "true" ? {
+    "import.meta.env.VITE_SUPABASE_URL": JSON.stringify(""),
+    "import.meta.env.VITE_SUPABASE_ANON_KEY": JSON.stringify(""),
+    "import.meta.env.VITE_DEMO_MODE": JSON.stringify("true"),
+  } : {},
   server: {
     port: 1420,
     strictPort: true,
+    watch: {
+      ignored: ["**/*.tmp*", "**/*.tmpdir/**", "**/.tmp/**"],
+    },
   },
   test: {
     globals: true,

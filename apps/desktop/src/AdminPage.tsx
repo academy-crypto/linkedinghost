@@ -460,7 +460,7 @@ export default function AdminPage() {
               </div>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse text-xs">
+                <table className="w-full min-w-[650px] text-left border-collapse text-xs">
                   <thead>
                     <tr className="bg-[#181715] border-b border-[#2e2b27] font-mono text-[11px] text-[#8e897f] uppercase tracking-wider">
                       <th className="py-3.5 px-4 font-normal">DATA &amp; REF</th>
@@ -635,7 +635,7 @@ export default function AdminPage() {
           {/* Members Table */}
           <div className="bg-[#1c1b19] border border-[#2e2b27] rounded-2xl overflow-hidden shadow-lg">
             <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse text-xs">
+              <table className="w-full min-w-[650px] text-left border-collapse text-xs">
                 <thead>
                   <tr className="bg-[#181715] border-b border-[#2e2b27] font-mono text-[11px] text-[#8e897f] uppercase tracking-wider">
                     <th className="py-3.5 px-4 font-normal">MEMBRO</th>

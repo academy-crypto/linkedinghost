@@ -908,7 +908,7 @@ export default function AnalyticsPage() {
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
+              <table className="w-full min-w-[700px] text-left text-xs">
                 <thead className="border-b border-outline-variant/30 bg-surface-container-low font-mono text-[10px] uppercase tracking-wider text-outline">
                   <tr>
                     <th className="py-3.5 px-5">Tópico & Post</th>

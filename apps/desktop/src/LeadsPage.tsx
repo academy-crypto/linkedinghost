@@ -879,8 +879,8 @@ export default function LeadsPage() {
         /* ========================================================================= */
         /* MODO LISTA / TABELA                                                       */
         /* ========================================================================= */
-        <div className="overflow-hidden rounded-2xl border border-outline-variant/30 bg-surface-container shadow-sm">
-          <table className="w-full text-left text-xs">
+        <div className="overflow-x-auto rounded-2xl border border-outline-variant/30 bg-surface-container shadow-sm">
+          <table className="w-full min-w-[650px] text-left text-xs">
             <thead className="border-b border-outline-variant/30 bg-surface-container-low font-mono text-[10px] uppercase tracking-wider text-outline">
               <tr>
                 <th className="px-5 py-3.5">Nome & Perfil</th>

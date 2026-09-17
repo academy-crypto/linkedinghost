@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useAppStore } from "./lib/appState";
 import { signOut, restoreSession, subscribeAuth, handleOAuthCallback, fetchWorkspaceFromCloud, hydrateFromCloud } from "./lib/authService";
 import { startAutoSync } from "./lib/syncService";
+import { Menu } from "lucide-react";
 import Sidebar from "./components/Sidebar";
 import LandingPage from "./LandingPage";
 import LoginPage from "./LoginPage";
@@ -57,6 +58,7 @@ function AppShell() {
   // Primeira verificação assíncrona de sessão terminada (OAuth/restore).
   // Sem ela, um F5 com sessão válida pintaria a landing antes do dashboard.
   const [sessaoVerificada, setSessaoVerificada] = useState(false);
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
 
   useEffect(() => {
     if (!workspace) {
@@ -263,11 +265,71 @@ function AppShell() {
     setPage("onboarding");
   };
 
+  const PAGE_TITLES: Record<string, string> = {
+    dashboard: "Dashboard Editorial",
+    calendar: "Calendário Editorial",
+    stories: "Banco de Histórias",
+    contacts: "Contactos",
+    leads: "Rede & CRM Social",
+    analytics: "Analytics",
+    architect: "The Architect",
+    billing: "Planos & Upgrade",
+    admin: "Admin Console",
+    media: "Media Library",
+    concierge: "Concierge",
+    progress: "Progresso",
+    settings: "Definições",
+  };
+
   return (
-    <div className="flex h-screen overflow-hidden bg-surface text-on-surface">
+    <div className="flex flex-col lg:flex-row h-screen overflow-hidden bg-surface text-on-surface">
+      {/* Barra de Topo Móvel (< 1024px) com Touch Target Mínimo 44x44px */}
+      <header className="lg:hidden flex items-center justify-between px-3 h-14 bg-surface-container-lowest border-b border-outline-variant/60 shrink-0 z-30">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <button
+            type="button"
+            onClick={() => setMobileSidebarOpen(true)}
+            aria-label="Abrir menu de navegação"
+            className="flex items-center justify-center w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl bg-surface-container hover:bg-surface-container-high text-on-surface border border-outline-variant/40 transition-colors"
+          >
+            <Menu className="w-5 h-5 text-primary" />
+          </button>
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="w-8 h-8 rounded-lg bg-secondary-container/60 border border-primary-container/40 flex items-center justify-center shrink-0">
+              <span className="font-serif font-bold text-primary text-sm">GP</span>
+            </div>
+            <span className="font-serif font-bold text-primary text-sm tracking-tight truncate">
+              {PAGE_TITLES[page] ?? "Ghost Profile"}
+            </span>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          {user.avatarUrl ? (
+            <img src={user.avatarUrl} alt="" className="w-8 h-8 rounded-full border border-primary/30 object-cover" />
+          ) : (
+            <div className="w-8 h-8 rounded-full bg-surface-container-high border border-outline-variant flex items-center justify-center font-serif text-xs font-semibold text-primary">
+              {(user.name || user.email).slice(0, 2).toUpperCase()}
+            </div>
+          )}
+        </div>
+      </header>
+
+      {/* Backdrop para fechar o drawer móvel da sidebar */}
+      {mobileSidebarOpen && (
+        <div
+          className="fixed inset-0 bg-black/60 backdrop-blur-xs z-40 lg:hidden transition-opacity duration-300"
+          onClick={() => setMobileSidebarOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+
       <Sidebar
         page={page}
-        onNavigate={setPage}
+        onNavigate={(newPage) => {
+          setPage(newPage);
+          setMobileSidebarOpen(false);
+        }}
         workspace={workspace}
         userEmail={user.email}
         userName={user.name}
@@ -275,9 +337,11 @@ function AppShell() {
         userProvider={user.provider}
         ssi={userSsi}
         onSignOut={handleSignOut}
+        mobileOpen={mobileSidebarOpen}
+        onCloseMobile={() => setMobileSidebarOpen(false)}
       />
-      <main className="flex-1 overflow-y-auto">
-        <div className="px-6 py-6">
+      <main className="flex-1 overflow-y-auto w-full min-w-0">
+        <div className="px-3 py-4 sm:px-6 sm:py-6 max-w-7xl mx-auto w-full">
           {page === "dashboard" && <DashboardPage />}
           {page === "calendar" && <CalendarPage />}
           {page === "stories" && <StoriesPage />}

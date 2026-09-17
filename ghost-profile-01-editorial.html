@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ghost Profile — autoridade executiva no LinkedIn, com aprovação humana</title>
+<meta name="description" content="Ghost Profile audita o seu perfil de LinkedIn, planeia o calendário editorial e escreve posts na sua voz. Content Gate contra clichés de IA, regras de confidencialidade e publicação só depois da sua aprovação. Teste grátis até 3 posts.">
+<meta name="theme-color" content="#faf9f5">
+<meta property="og:title" content="Ghost Profile — autoridade executiva no LinkedIn">
+<meta property="og:description" content="O sistema escreve. Você aprova. Só então publica.">
+<meta property="og:type" content="website">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Schibsted+Grotesk:wght@400;500;600&family=Source+Serif+4:opsz,wght@8..60,400;8..60,500&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;font-size:17px;line-height:1.65;-webkit-font-smoothing:antialiased;overflow-x:hidden}
+p{margin:0}a{color:inherit}
+h1,h2,h3{margin:0}
+.wrap{max-width:1140px;margin:0 auto;padding:0 22px;position:relative}
+.sec{padding:74px 0;position:relative}
+.sec-hero{padding-top:44px}
+.lede{margin-top:18px}
+.nota{margin-top:18px;font-size:15px}
+.grao{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:1;mix-blend-mode:multiply}
+main,header,footer{position:relative;z-index:2}
+
+/* nav */
+header{position:sticky;top:0;z-index:40}
+.nav{height:64px;display:flex;align-items:center;justify-content:space-between}
+.marca{display:flex;align-items:center;gap:10px;text-decoration:none;font-size:19px}
+.marca i{width:27px;height:27px;display:grid;place-items:center;font-size:12px;font-style:normal}
+.nav nav{display:none;align-items:center;gap:26px;font-size:15px}
+.nav nav a{text-decoration:none;position:relative;padding-bottom:3px}
+.nav nav a:not(.btn)::after{content:"";position:absolute;left:0;right:0;bottom:0;height:1px;
+  transform:scaleX(0);transform-origin:left;transition:transform .22s ease}
+.nav nav a:not(.btn):hover::after{transform:scaleX(1)}
+.hamb{width:40px;height:38px;display:grid;place-items:center;cursor:pointer;background:none}
+#menu{display:none}
+#menu.aberto{display:block}
+#menu a{display:block;padding:12px 0;text-decoration:none}
+#menu a.sem-borda{border:none;padding:16px 0}
+
+/* botões */
+.btn{display:inline-flex;align-items:center;justify-content:center;height:46px;padding:0 22px;
+  text-decoration:none;font-size:15px;font-weight:500;cursor:pointer;
+  transition:background-color .2s ease,color .2s ease,border-color .2s ease,transform .2s ease}
+.btn:hover{transform:translateY(-1px)}
+.btn:active{transform:translateY(0)}
+.btn-sm{height:38px;padding:0 16px;font-size:14px}
+.acoes{display:flex;flex-wrap:wrap;gap:14px;margin-top:30px}
+
+/* hero */
+.hero{display:grid;gap:44px}
+.hero-art{position:relative}
+.arte-hero{position:absolute;width:118%;height:auto;top:-9%;left:-9%;z-index:0;pointer-events:none;
+  stroke-width:1;opacity:.85}
+.painel{position:relative;z-index:1}
+.painel-topo{display:flex;justify-content:space-between;gap:12px;padding:13px 20px}
+.painel-corpo{padding:20px}
+.rot{font-size:12px;letter-spacing:1.5px;margin-top:20px}
+.painel-corpo .rot:first-child{margin-top:0}
+.forte{margin-top:8px}
+.barra{height:9px;margin:9px 0;transform-origin:left;animation:crescer .7s ease both}
+.b2{width:88%;animation-delay:.08s}.b3{width:62%;animation-delay:.16s}
+@keyframes crescer{from{transform:scaleX(.2);opacity:0}to{transform:scaleX(1);opacity:1}}
+.gate{padding:18px 20px;font-size:13px}
+.gl{display:flex;justify-content:space-between;gap:16px;padding:4px 0;opacity:0;transform:translateY(4px)}
+.gate.visivel .gl{animation:entra .45s ease forwards;animation-delay:calc(var(--i) * .13s)}
+@keyframes entra{to{opacity:1;transform:none}}
+.selo{display:inline-block;margin-top:14px;font-size:12px;letter-spacing:1.4px;padding:5px 10px}
+
+/* listas */
+.lista{list-style:none;margin:34px 0 0;padding:0}
+.lista li{padding:24px 0;display:grid;grid-template-columns:auto 1fr;gap:20px}
+.chave{font-size:13px;padding-top:5px;min-width:28px}
+.lista h3+p{margin-top:8px;max-width:62ch}
+
+/* cards */
+.cards{display:grid;gap:18px;margin-top:34px}
+.card{padding:26px;transition:transform .25s ease,border-color .25s ease,background-color .25s ease}
+.card:hover{transform:translateY(-3px)}
+.card h3{margin-top:14px}
+.card p{margin-top:9px}
+.card-larga{display:grid;gap:18px}
+.card-larga h3{margin-top:0}
+.ico{width:26px;height:26px;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;display:block}
+
+/* técnico */
+.consola{padding:22px;font-size:13px;line-height:1.8;white-space:pre;overflow-x:auto}
+.metricas{display:grid;grid-template-columns:repeat(2,1fr);gap:26px;margin:36px 0 0;padding:26px 0}
+.metricas dt{font-size:14px}
+.metricas dd{margin:6px 0 0;font-size:34px}
+.arte-wrap{margin-top:30px}
+.arte-bloco,.arte-rede{width:100%;height:auto;stroke-width:1}
+.arte-selo{width:120px;height:120px;stroke-width:1.5}
+
+/* faq */
+.faq button{width:100%;display:flex;gap:20px;justify-content:space-between;align-items:flex-start;
+  background:none;padding:22px 0;text-align:left;cursor:pointer;font:inherit;color:inherit}
+.painel-faq{display:none;padding-bottom:24px}
+.painel-faq.aberto{display:block}
+.painel-faq p{max-width:62ch}
+
+/* rodapé */
+footer{padding:64px 0 32px}
+.rodape{display:grid;gap:34px}
+footer ul{list-style:none;margin:14px 0 0;padding:0}
+footer li{padding:4px 0;font-size:15px}
+footer a{text-decoration:none;transition:color .2s ease}
+.mini{margin-top:14px;font-size:15px;max-width:34ch}
+.fim{margin-top:46px;padding-top:20px;display:flex;flex-wrap:wrap;gap:14px;justify-content:space-between;font-size:14px}
+
+/* revelação */
+.reveal{opacity:0;transform:translateY(12px);transition:opacity .6s cubic-bezier(.2,.7,.3,1) var(--d,0s),transform .6s cubic-bezier(.2,.7,.3,1) var(--d,0s)}
+.reveal.visivel{opacity:1;transform:none}
+
+@media (min-width:900px){
+  .sec{padding:112px 0}
+  .sec-hero{padding-top:70px}
+  .nav nav{display:flex}.hamb{display:none}
+  .hero{grid-template-columns:1.08fr .92fr;align-items:start;gap:56px}
+  .sec-hero{padding-bottom:104px}
+  .dois{display:grid;grid-template-columns:5fr 7fr;gap:58px}
+  .dois.alinha{align-items:center}
+  .cards.tres{grid-template-columns:repeat(3,1fr)}
+  .cards.dois-cards{grid-template-columns:repeat(2,1fr)}
+  .lista.par{display:grid;grid-template-columns:repeat(2,1fr);column-gap:52px}
+  .metricas{grid-template-columns:repeat(4,1fr)}
+  .rodape{grid-template-columns:1.4fr 1fr 1fr 1fr;gap:42px}
+  .cta-lado{display:flex;align-items:center;gap:28px}
+}
+@media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+  *{animation:none!important;transition:none!important}
+  .reveal{opacity:1;transform:none}
+  .barra,.gl{opacity:1;transform:none}
+}
+
+:root{
+  --canvas:#faf9f5;--card:#efe9de;--soft:#f5f0e8;--fio:#e2dad0;--fio-forte:#cfc5b8;
+  --tinta:#141413;--corpo:#3d3d3a;--fraco:#6c6a64;--acento:#cc785c;--acento-2:#a9583e;
+  --escuro:#181715;--escuro-2:#252320;--claro:#faf9f5;--claro-2:#a09d96;
+}
+body{background:var(--canvas);color:var(--corpo);font-family:'Schibsted Grotesk',system-ui,sans-serif}
+h1,h2,h3{font-family:'Source Serif 4',Copernicus,'Tiempos Headline',serif;font-weight:400;color:var(--tinta);letter-spacing:-.6px}
+h1{font-size:36px;line-height:1.08}h2{font-size:29px;line-height:1.14}
+h3{font-size:19px;letter-spacing:-.2px;line-height:1.3}
+.et{font-family:'JetBrains Mono',monospace;font-size:12px;letter-spacing:1.6px;color:var(--fraco);text-transform:lowercase}
+.lede{font-size:18px;color:var(--corpo);max-width:62ch}
+.nota,.fraco,.metricas dt{color:var(--fraco)}
+header{background:rgba(250,249,245,.92);backdrop-filter:blur(8px);border-bottom:1px solid transparent;transition:border-color .25s ease}
+header.desceu{border-bottom-color:var(--fio)}
+.marca{color:var(--tinta);font-family:'Source Serif 4',serif}
+.marca i{border:1px solid var(--fio-forte);border-radius:999px;font-family:'JetBrains Mono',monospace;color:var(--fraco)}
+.nav nav a{color:var(--corpo)}
+.nav nav a:not(.btn)::after{background:var(--tinta)}
+.hamb{border:1px solid var(--fio);border-radius:8px;color:var(--tinta)}
+#menu{background:var(--canvas);border-bottom:1px solid var(--fio)}
+#menu a{border-bottom:1px solid var(--fio);color:var(--corpo)}
+.btn{background:var(--acento);color:#fff;border:1px solid var(--acento);border-radius:8px}
+.btn:hover{background:var(--acento-2);border-color:var(--acento-2)}
+.btn2{background:transparent;color:var(--tinta);border-color:var(--fio-forte)}
+.btn2:hover{background:var(--card);border-color:var(--fio-forte);color:var(--tinta)}
+.sec-b{background:var(--soft)}
+.painel{background:var(--escuro);color:var(--claro);border-radius:12px;box-shadow:0 22px 50px -28px rgba(20,20,19,.55)}
+.painel h3,.painel .forte{color:var(--claro)}
+.painel-topo{border-bottom:1px solid rgba(250,249,245,.12)}
+.et-mono{font-family:'JetBrains Mono',monospace;font-size:12px;color:var(--claro-2)}
+.estado{color:#e0a184}
+.rot{font-family:'JetBrains Mono',monospace;color:var(--claro-2);text-transform:lowercase}
+.forte{color:var(--claro)}
+.barra{background:var(--escuro-2);border-radius:999px}
+.gate{border-top:1px solid rgba(250,249,245,.12);font-family:'JetBrains Mono',monospace;color:var(--claro)}
+.gate .fraco{color:var(--claro-2)}
+.selo{border:1px solid rgba(250,249,245,.25);border-radius:999px;color:var(--claro-2);font-family:'JetBrains Mono',monospace}
+.lista li{border-top:1px solid var(--fio)}
+.lista li:last-child{border-bottom:1px solid var(--fio)}
+.chave{font-family:'JetBrains Mono',monospace;color:var(--acento)}
+.card{background:var(--card);border:1px solid var(--fio);border-radius:12px}
+.card:hover{border-color:var(--fio-forte)}
+.ico{color:var(--tinta)}
+.card-mod .ico{color:var(--fraco)}
+.sec-dark{background:var(--escuro);color:var(--claro-2);--fio:#33302c;--fio-forte:#4a463f;--acento:#cc785c}
+.sec-dark h2,.sec-dark h3{color:var(--claro)}
+.sec-dark .et{color:#8a857d}
+.sec-dark .lede{color:var(--claro-2)}
+.sec-dark .card{background:var(--escuro-2);border-color:#33302c}
+.sec-dark .card:hover{border-color:#4a463f}
+.consola{background:#121110;border:1px solid #33302c;border-radius:12px;font-family:'JetBrains Mono',monospace;color:#d6d2ca}
+.metricas{border-top:1px solid #33302c;border-bottom:1px solid #33302c}
+.metricas dt{color:#8a857d}
+.metricas dd{font-family:'JetBrains Mono',monospace;color:var(--acento)}
+.sec-cta{background:var(--acento);color:#fff}
+.sec-cta h2,.sec-cta .et{color:#fff}
+.sec-cta .et{opacity:.75}
+.sec-cta .lede{color:rgba(255,255,255,.92)}
+.arte-selo{color:#fff;opacity:.85}
+.btn-cta{background:var(--canvas);color:var(--tinta);border-color:var(--canvas)}
+.btn-cta:hover{background:var(--card);border-color:var(--card)}
+.btn-cta2{background:transparent;color:#fff;border-color:rgba(255,255,255,.55)}
+.btn-cta2:hover{background:rgba(255,255,255,.12);border-color:#fff}
+.faq{border-bottom:1px solid var(--fio)}
+.faq button{border-top:1px solid var(--fio)}
+.faq h3{font-size:18px}
+.sinal{font-family:'JetBrains Mono',monospace;color:var(--acento)}
+footer{background:var(--escuro);color:var(--claro-2)}
+footer h2{font-family:'Schibsted Grotesk',sans-serif;font-size:14px;font-weight:600;color:var(--claro)}
+footer .marca{color:var(--claro)}
+footer .marca i{border-color:rgba(250,249,245,.3);color:var(--claro-2)}
+footer a:hover{color:var(--claro)}
+.fim{border-top:1px solid #33302c;color:#8a857d}
+a:focus-visible,button:focus-visible{outline:2px solid var(--acento);outline-offset:3px;border-radius:4px}
+.sec-dark a:focus-visible,footer a:focus-visible,.sec-cta a:focus-visible{outline-color:var(--canvas)}
+@media (min-width:900px){h1{font-size:62px;letter-spacing:-1.5px}h2{font-size:44px;letter-spacing:-1px}}
+</style>
+</head>
+<body>
+<svg class="grao" aria-hidden="true" style="opacity:.035"><filter id="f-grao"><feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="3" stitchTiles="stitch"/><feColorMatrix type="saturate" values="0"/></filter><rect width="100%" height="100%" filter="url(#f-grao)"/></svg>
+<header id="cab">
+  <div class="wrap nav">
+    <a class="marca" href="#topo"><i aria-hidden="true">G</i>Ghost Profile</a>
+    <nav aria-label="Principal"><a href="#solucao">Solução</a><a href="#fluxo">Como funciona</a><a href="#modulos">Módulos</a><a href="#confianca">Tecnologia</a><a href="#faq">FAQ</a><a class="btn btn-sm" href="#teste">Testar grátis</a></nav>
+    <button class="hamb" id="hamb" aria-expanded="false" aria-controls="menu" aria-label="Abrir menu">
+      <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M2 5h14M2 9h14M2 13h14"/></svg>
+    </button>
+  </div>
+  <div id="menu"><div class="wrap"><a href="#solucao">Solução</a><a href="#fluxo">Como funciona</a><a href="#modulos">Módulos</a><a href="#confianca">Tecnologia</a><a href="#faq">FAQ</a><a href="#teste" class="sem-borda"><span class="btn">Testar grátis</span></a></div></div>
+</header>
+<main>
+<section class="sec sec-hero" id="topo">
+  <div class="wrap hero">
+    <div class="hero-txt">
+      <p class="et reveal">Ghostwriting executivo · Luanda</p>
+      <h1 class="reveal" style="--d:.05s">Escreva no LinkedIn como o profissional que já é.</h1>
+      <p class="lede reveal" style="--d:.1s">O Ghost Profile audita o seu perfil de LinkedIn, monta o calendário editorial e produz posts na sua voz. Cada rascunho passa pelo Content Gate antes de chegar a si, e nenhum sai da aplicação sem a sua aprovação.</p>
+      <div class="acoes reveal" style="--d:.15s">
+        <a class="btn" href="#teste">Testar gratuitamente — até 3 posts</a>
+        <a class="btn btn2" href="#contacto">Falar com equipa comercial</a>
+      </div>
+      <p class="nota reveal" style="--d:.2s">Sem cartão. Sem publicação automática. Ligação por OAuth oficial do LinkedIn.</p>
+    </div>
+    <div class="hero-art reveal" style="--d:.15s">
+      <svg class="arte-hero" viewBox="0 0 420 420" fill="none" aria-hidden="true">
+<circle cx="250" cy="170" r="150" stroke="var(--fio)"/><circle cx="250" cy="170" r="108" stroke="var(--fio)"/>
+<circle cx="250" cy="170" r="66" stroke="var(--fio)"/>
+<path d="M100 170h300M250 20v300" stroke="var(--fio)" stroke-dasharray="2 8"/>
+<circle cx="250" cy="170" r="14" fill="var(--acento)" opacity=".18"/></svg>
+      <div class="painel" role="img" aria-label="Mockup do editor do Ghost Profile: rascunho em três atos com o painel do Content Gate a validar o texto e a aguardar aprovação humana.">
+        <div class="painel-topo"><span class="et-mono">rascunho_07</span><span class="et-mono estado">por aprovar</span></div>
+        <div class="painel-corpo">
+          <p class="rot">Ato 1 · Hook</p>
+          <p class="forte">Recusei o primeiro orçamento de CCTV do hotel. O problema não era o preço.</p>
+          <p class="rot">Ato 2 · Desenvolvimento</p>
+          <div class="barra" aria-hidden="true"></div>
+          <div class="barra b2" aria-hidden="true"></div>
+          <div class="barra b3" aria-hidden="true"></div>
+          <p class="rot">Ato 3 · CTA</p>
+          <p class="forte">Já assinou um contrato que sabia estar mal desenhado?</p>
+        </div>
+        <div class="gate" id="gate">
+          <p class="rot">content gate</p>
+          <div class="gl" style="--i:0"><span>clichés de IA</span><span class="fraco">0 detetados</span></div><div class="gl" style="--i:1"><span>densidade de parágrafo</span><span class="fraco">ok</span></div><div class="gl" style="--i:2"><span>CTA presente</span><span class="fraco">sim</span></div><div class="gl" style="--i:3"><span>regras de redação</span><span class="fraco">2 aplicadas</span></div>
+          <p><span class="selo">aguarda aprovação</span></p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+<section class="sec sec-b" id="problema">
+  <div class="wrap dois">
+    <div>
+      <p class="et reveal">01 · diagnóstico</p>
+      <h2 class="reveal">O seu perfil está a contar uma versão antiga de si.</h2>
+      <p class="lede reveal">Quem o procura no LinkedIn decide em segundos. Na maioria dos casos, decide com informação de há três anos.</p>
+      <div class="arte-wrap reveal"><svg class="arte-bloco" viewBox="0 0 320 200" fill="none" aria-hidden="true">
+<defs><linearGradient id="fade-v1" x1="0" y1="0" x2="1" y2="0">
+<stop offset="0" stop-color="var(--fio-forte)" stop-opacity="1"/>
+<stop offset="1" stop-color="var(--fio-forte)" stop-opacity="0"/></linearGradient></defs>
+<rect x="1" y="1" width="318" height="198" stroke="var(--fio)"/>
+<circle cx="52" cy="56" r="22" stroke="var(--fio-forte)"/>
+<path d="M12 96c0-16 14-28 32-28s32 12 32 28" transform="translate(20 8)" stroke="var(--fio-forte)"/>
+<rect x="96" y="40" width="150" height="9" fill="url(#fade-v1)"/>
+<rect x="96" y="60" width="190" height="9" fill="url(#fade-v1)" opacity=".7"/>
+<rect x="24" y="112" width="272" height="8" fill="url(#fade-v1)" opacity=".55"/>
+<rect x="24" y="132" width="230" height="8" fill="url(#fade-v1)" opacity=".4"/>
+<rect x="24" y="152" width="190" height="8" fill="url(#fade-v1)" opacity=".25"/>
+<rect x="24" y="172" width="120" height="8" fill="url(#fade-v1)" opacity=".12"/>
+</svg></div>
+    </div>
+    <ul class="lista"><li class="reveal" style="--d:0.0s"><span class="chave">a</span><div><h3>Headline e About desatualizados</h3><p>Lidera uma direção inteira e o perfil ainda descreve a função que tinha quando criou a conta. As keywords que o tornariam encontrável não estão lá.</p></div></li><li class="reveal" style="--d:0.05s"><span class="chave">b</span><div><h3>Publica em rajadas, depois desaparece</h3><p>Três semanas seguidas, dois meses de silêncio. A rede esquece, e recomeçar custa sempre mais do que manter.</p></div></li><li class="reveal" style="--d:0.1s"><span class="chave">c</span><div><h3>Risco de conteúdo genérico ou indiscreto</h3><p>Texto que cheira a gerador automático destrói credibilidade sénior. E um valor de contrato publicado por distração custa muito mais do que qualquer engajamento perdido.</p></div></li><li class="reveal" style="--d:0.15s"><span class="chave">d</span><div><h3>Histórias boas que ficam por contar</h3><p>A matéria-prima existe: decisões difíceis, projetos que correram mal, equipas formadas. Falta o sistema que a transforma em publicação.</p></div></li></ul>
+  </div>
+</section>
+<section class="sec" id="solucao">
+  <div class="wrap">
+    <p class="et reveal">02 · método</p>
+    <h2 class="reveal titulo-curto">Quatro travões entre a sua ideia e o botão publicar.</h2>
+    <div class="cards tres"><article class="card reveal" style="--d:0.0s"><svg class="ico" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3l7 3v6c0 4-3 7.2-7 9-4-1.8-7-5-7-9V6z"/><path d="M9 12l2.2 2.2L15.5 10"/></svg><h3>Content Gate</h3><p>Validador em tempo real. Trava clichés de IA, parágrafos pesados, posts sem CTA e texto que ignora as keywords do workspace. Se não passa, não sai de rascunho.</p></article><article class="card reveal" style="--d:0.06s"><svg class="ico" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 12v0M8 8.5v7M12 5v14M16 9v6M20 11.2v1.6"/></svg><h3>Voz configurável por conta</h3><p>Tom, arquétipo e vocabulário definidos no onboarding e aplicados a tudo. A voz do diretor de segurança não é a do consultor fiscal, e o texto mostra isso.</p></article><article class="card reveal" style="--d:0.12s"><svg class="ico" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M3 16.5c4 0 5-8 8-8s3 6 6 6h4"/><path d="M4 21h16"/></svg><h3>Aprovação humana obrigatória</h3><p>O sistema escreve, agenda e publica, mas só depois de carregar em aprovar. Nunca há publicação surpresa.</p></article></div>
+    <div class="cards um"><article class="card card-larga reveal"><svg class="ico" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/><rect x="9" y="12.5" width="6" height="5"/><path d="M10.5 12.5V11a1.5 1.5 0 013 0v1.5"/></svg><div><h3>Privacidade corporativa nas regras de redação</h3><p>Define uma vez o que nunca pode aparecer: empregador atual, clientes, valores de contrato, localizações, incidentes internos. As regras correm sobre cada rascunho e sinalizam o que precisa de ser sanitizado antes de chegar a si.</p></div></article></div>
+  </div>
+</section>
+<section class="sec sec-b" id="para-quem">
+  <div class="wrap">
+    <p class="et reveal">03 · destinatários</p>
+    <h2 class="reveal">Cinco perfis, cinco níveis de exposição</h2>
+    <ul class="lista"><li class="reveal" style="--d:0.0s"><span class="chave">P1</span><div><h3>Início de carreira ou transição</h3><p>Visibilidade orgânica a partir de aprendizagens reais, com proteção estrita do empregador atual enquanto ainda lá está.</p></div></li><li class="reveal" style="--d:0.05s"><span class="chave">P2</span><div><h3>Gestor de nível médio</h3><p>Narrativas de liderança prática e um ritmo de publicação que se aguenta em semanas cheias de operação.</p></div></li><li class="reveal" style="--d:0.1s"><span class="chave">P3</span><div><h3>Diretor ou especialista sénior</h3><p>Autoridade técnica sustentada em dados e casos de estudo, com CTAs que puxam debate qualificado em vez de emojis.</p></div></li><li class="reveal" style="--d:0.15s"><span class="chave">P4</span><div><h3>C-level, fundador, porta-voz</h3><p>Tempo escasso e risco reputacional alto. O Modo Concierge entrega a semana pronta para rever e aprovar em bloco, num clique.</p></div></li><li class="reveal" style="--d:0.2s"><span class="chave">P5</span><div><h3>Porta-voz institucional</h3><p>Publica em nome próprio com responsabilidade corporativa atrás: sanitização de dados e vários níveis de validação antes do agendamento.</p></div></li></ul>
+  </div>
+</section>
+<section class="sec" id="fluxo">
+  <div class="wrap">
+    <p class="et reveal">04 · fluxo</p>
+    <h2 class="reveal">Do onboarding ao post publicado</h2>
+    <ul class="lista par"><li class="reveal" style="--d:0.0s"><span class="chave">01</span><div><h3>Onboarding estratégico</h3><p>Objetivos de posicionamento, arquétipo de voz e regras de dados confidenciais. No fim, conta a primeira história real.</p></div></li><li class="reveal" style="--d:0.05s"><span class="chave">02</span><div><h3>Auditoria de perfil</h3><p>O Profile Architect diagnostica Headline, About, Experiência e keywords, e devolve um score com o que reescrever primeiro.</p></div></li><li class="reveal" style="--d:0.1s"><span class="chave">03</span><div><h3>Story Bank</h3><p>As suas histórias ficam guardadas e entram em rotação inteligente. Um bom caso volta meses depois com outro ângulo, não na semana seguinte.</p></div></li><li class="reveal" style="--d:0.15s"><span class="chave">04</span><div><h3>Calendário editorial</h3><p>Planeamento semanal ou mensal com estados de rascunho, agendado, publicado e arquivado.</p></div></li><li class="reveal" style="--d:0.2s"><span class="chave">05</span><div><h3>Escrita em três atos</h3><p>O Content Engine gera Hook, Desenvolvimento e CTA no editor, e o Gate valida enquanto escreve, não no fim.</p></div></li><li class="reveal" style="--d:0.25s"><span class="chave">06</span><div><h3>Revisão, aprovação e publicação</h3><p>Aprova post a post ou a semana em bloco. A publicação sai pela API oficial do LinkedIn, com registo de quem aprovou.</p></div></li></ul>
+  </div>
+</section>
+<section class="sec sec-b" id="modulos">
+  <div class="wrap">
+    <p class="et reveal">05 · inventário</p>
+    <h2 class="reveal">Doze módulos, um fluxo só</h2>
+    <div class="cards tres"><article class="card card-mod reveal" style="--d:0.0s"><svg class="ico" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 3v18"/><path d="M5 4h12l-2.5 4L17 12H5z"/></svg><h3>Onboarding estratégico</h3><p>Objetivos, voz e regras de confidencialidade numa sessão guiada.</p></article><article class="card card-mod reveal" style="--d:0.03s"><svg class="ico" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="3" width="8" height="8"/><rect x="13" y="3" width="8" height="8"/><rect x="3" y="13" width="8" height="8"/><path d="M13 17.5l2.4 2.5L21 14.5"/></svg><h3>Profile Architect</h3><p>Auditoria de Headline, About, Experiência e keywords, com score estratégico.</p></article><article class="card card-mod reveal" style="--d:0.06s"><svg class="ico" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4.5 19.5l3.5-.8 9.5-9.5-2.7-2.7-9.5 9.5z"/><path d="M14 6.2l2.7 2.7"/><path d="M4.5 19.5l.8-3.5"/></svg><h3>Content Engine</h3><p>Editor TipTap em três atos: Hook, Desenvolvimento, CTA e hashtags.</p></article><article class="card card-mod reveal" style="--d:0.09s"><svg class="ico" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3l7 3v6c0 4-3 7.2-7 9-4-1.8-7-5-7-9V6z"/><path d="M9 12l2.2 2.2L15.5 10"/></svg><h3>Content Gate</h3><p>Validação em tempo real de clichés, densidade, CTA, keywords e redação.</p></article><article class="card card-mod reveal" style="--d:0.12s"><svg class="ico" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="5" width="18" height="16"/><path d="M3 10h18M8 3v4M16 3v4"/></svg><h3>Calendário editorial</h3><p>Vista semanal e mensal com quatro estados de publicação.</p></article><article class="card card-mod reveal" style="--d:0.15s"><svg class="ico" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 16.5V10a6 6 0 1112 0v6.5l1.8 2.5H4.2z"/><path d="M10 22h4"/></svg><h3>Modo Concierge</h3><p>Semanas inteiras de temas e rascunhos prontos para aprovação em lote.</p></article><article class="card card-mod reveal" style="--d:0.18s"><svg class="ico" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 4.5h11.5a3 3 0 013 3V20H7a3 3 0 01-3-3z"/><path d="M4 17h14.5"/></svg><h3>Story Bank</h3><p>Histórias de carreira com rotação inteligente e controlo de repetição.</p></article><article class="card card-mod reveal" style="--d:0.21s"><svg class="ico" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><path d="M16.2 5.4a3.2 3.2 0 010 5.9M17.8 20c0-2-.6-3.9-1.7-5.3"/></svg><h3>CRM de contactos</h3><p>Nome, empresa, função, tags e prioridade, com notas e interações.</p></article><article class="card card-mod reveal" style="--d:0.24s"><svg class="ico" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M3.5 18a8.5 8.5 0 1117 0"/><path d="M12 18l5-5"/><circle cx="12" cy="18" r="1.3"/></svg><h3>Progresso e SSI estimado</h3><p>Diagnóstico de maturidade e sugestões diárias. O SSI é estimativa, não o valor oficial.</p></article><article class="card card-mod reveal" style="--d:0.27s"><svg class="ico" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 20V11M10 20V4M16 20V14M2 20h20"/></svg><h3>Analytics</h3><p>Engajamento e crescimento de rede ao longo do tempo, por tema e formato.</p></article><article class="card card-mod reveal" style="--d:0.3s"><svg class="ico" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="6" width="18" height="12"/><path d="M3 10.5h18M6.5 14.5h4"/></svg><h3>Billing por créditos</h3><p>Consumo por créditos, transações idempotentes e subscrições na conta.</p></article><article class="card card-mod reveal" style="--d:0.33s"><svg class="ico" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="4" y="10" width="16" height="10"/><path d="M8 10V7.2a4 4 0 118 0V10"/></svg><h3>Workspace multi-tenant</h3><p>Espaços isolados por conta ou equipa, ligados por OAuth 2.0 do LinkedIn.</p></article></div>
+  </div>
+</section>
+<section class="sec sec-dark" id="confianca">
+  <div class="wrap">
+    <div class="dois">
+      <div>
+        <p class="et reveal">06 · verificação</p>
+        <h2 class="reveal">Construído para aguentar auditoria.</h2>
+        <p class="lede reveal">Fase 7 de maturidade, Escala Ghost v0.3. Não é protótipo com dados de demonstração: a base de dados é a fonte de verdade e cada tabela responde a políticas de acesso por workspace.</p>
+        <div class="arte-wrap reveal"><svg class="arte-rede" viewBox="0 0 320 200" fill="none" aria-hidden="true"><path d="M20 10V190" stroke="var(--fio)" opacity=".5"/><path d="M76 10V190" stroke="var(--fio)" opacity=".5"/><path d="M132 10V190" stroke="var(--fio)" opacity=".5"/><path d="M188 10V190" stroke="var(--fio)" opacity=".5"/><path d="M244 10V190" stroke="var(--fio)" opacity=".5"/><path d="M300 10V190" stroke="var(--fio)" opacity=".5"/><path d="M20 25 H300" stroke="var(--fio)" opacity=".5"/><path d="M20 75 H300" stroke="var(--fio)" opacity=".5"/><path d="M20 125 H300" stroke="var(--fio)" opacity=".5"/><path d="M20 175 H300" stroke="var(--fio)" opacity=".5"/><circle cx="20" cy="25" r="3" fill="var(--acento)" opacity=".9"/><circle cx="20" cy="75" r="3" fill="var(--acento)" opacity=".25"/><circle cx="20" cy="125" r="3" fill="var(--acento)" opacity=".25"/><circle cx="20" cy="175" r="3" fill="var(--acento)" opacity=".9"/><circle cx="76" cy="25" r="3" fill="var(--acento)" opacity=".25"/><circle cx="76" cy="75" r="3" fill="var(--acento)" opacity=".25"/><circle cx="76" cy="125" r="3" fill="var(--acento)" opacity=".9"/><circle cx="76" cy="175" r="3" fill="var(--acento)" opacity=".25"/><circle cx="132" cy="25" r="3" fill="var(--acento)" opacity=".25"/><circle cx="132" cy="75" r="3" fill="var(--acento)" opacity=".9"/><circle cx="132" cy="125" r="3" fill="var(--acento)" opacity=".25"/><circle cx="132" cy="175" r="3" fill="var(--acento)" opacity=".25"/><circle cx="188" cy="25" r="3" fill="var(--acento)" opacity=".9"/><circle cx="188" cy="75" r="3" fill="var(--acento)" opacity=".25"/><circle cx="188" cy="125" r="3" fill="var(--acento)" opacity=".25"/><circle cx="188" cy="175" r="3" fill="var(--acento)" opacity=".9"/><circle cx="244" cy="25" r="3" fill="var(--acento)" opacity=".25"/><circle cx="244" cy="75" r="3" fill="var(--acento)" opacity=".25"/><circle cx="244" cy="125" r="3" fill="var(--acento)" opacity=".9"/><circle cx="244" cy="175" r="3" fill="var(--acento)" opacity=".25"/><circle cx="300" cy="25" r="3" fill="var(--acento)" opacity=".25"/><circle cx="300" cy="75" r="3" fill="var(--acento)" opacity=".9"/><circle cx="300" cy="125" r="3" fill="var(--acento)" opacity=".25"/><circle cx="300" cy="175" r="3" fill="var(--acento)" opacity=".25"/></svg></div>
+      </div>
+      <div class="consola reveal" role="img" aria-label="Consola a mostrar verificação de segurança: políticas RLS ativas, OAuth oficial do LinkedIn, regras de redação aplicadas, publicação bloqueada até aprovação humana e zero registos fictícios.">$ ghost check --env=production
+
+rls        políticas ativas em todas as tabelas do tenant
+auth       Supabase Auth + Vault para segredos e tokens
+linkedin   OAuth 2.0 oficial · publicação pela API
+redação    regras de confidencialidade aplicadas ao rascunho
+publish    bloqueado — requer aprovação humana explícita
+dados      0 registos fictícios em produção
+
+verificação concluída sem falhas</div>
+    </div>
+    <dl class="metricas"><div class="reveal" style="--d:0.0s"><dt>Testes automatizados</dt><dd><span class="conta" data-to="435" data-pre="" data-suf="">0</span></dd></div><div class="reveal" style="--d:0.06s"><dt>Migrações em produção</dt><dd><span class="conta" data-to="28" data-pre="" data-suf="/28">0</span></dd></div><div class="reveal" style="--d:0.12s"><dt>Tabelas com RLS validado</dt><dd><span class="conta" data-to="100" data-pre="" data-suf="%">0</span></dd></div><div class="reveal" style="--d:0.18s"><dt>Publicações sem aprovação</dt><dd><span class="conta" data-to="0" data-pre="" data-suf="">0</span></dd></div></dl>
+    <div class="cards dois-cards"><article class="card reveal" style="--d:0.0s"><h3>Arquitetura Cloud-First</h3><p>Supabase Postgres como fonte canónica. Trabalha no desktop, o estado é o mesmo na web.</p></article><article class="card reveal" style="--d:0.05s"><h3>Isolamento por workspace</h3><p>RLS rigoroso em 100% das tabelas: nenhum tenant lê dados de outro, nem por engano.</p></article><article class="card reveal" style="--d:0.1s"><h3>Integração oficial</h3><p>OAuth 2.0 do LinkedIn. Sem scraping, sem password partilhada com terceiros.</p></article><article class="card reveal" style="--d:0.15s"><h3>Zero alucinações</h3><p>O conteúdo parte das suas histórias e dos seus dados. Nada de números inventados para encher post.</p></article></div>
+  </div>
+</section>
+<section class="sec sec-cta" id="teste">
+  <div class="wrap dois alinha">
+    <div>
+      <p class="et reveal">07 · oferta</p>
+      <h2 class="reveal">Experimente até 3 posts, sem compromisso.</h2>
+      <p class="lede reveal">A conta gratuita cobre a auditoria de perfil, o onboarding de voz e três posts publicados ou agendados. Se ao terceiro não vir diferença no que escreve, não paga nada.</p>
+    </div>
+    <div class="cta-lado reveal">
+      <svg class="arte-selo" viewBox="0 0 160 160" fill="none" aria-hidden="true">
+<circle cx="80" cy="80" r="62" stroke="currentColor" opacity=".45"/>
+<circle cx="80" cy="80" r="52" stroke="currentColor" opacity=".25" stroke-dasharray="3 7"/>
+<path d="M58 80l16 16 30-32" stroke="currentColor" stroke-width="3"/>
+<path d="M80 18v10M80 132v10M18 80h10M132 80h10" stroke="currentColor" opacity=".45"/></svg>
+      <div class="acoes">
+        <a class="btn btn-cta" href="#contacto">Começar agora</a>
+        <a class="btn btn-cta2" href="#contacto">Planos para equipas</a>
+      </div>
+    </div>
+  </div>
+</section>
+<section class="sec" id="faq">
+  <div class="wrap dois">
+    <div>
+      <p class="et reveal">08 · esclarecimentos</p>
+      <h2 class="reveal">Perguntas que aparecem sempre</h2>
+      <p class="lede reveal">Se a sua não está aqui, escreva. Respondemos sem funil de vendas pelo meio.</p>
+    </div>
+    <div class="faq reveal"><div class="item"><button aria-expanded="false" aria-controls="q1"><h3>Quanto tempo preciso de dar a isto por semana?</h3><span class="sinal" aria-hidden="true">+</span></button>
+      <div class="painel-faq" id="q1"><p>Entre 20 e 40 minutos no uso normal: rever rascunhos, ajustar uma frase, aprovar. No Modo Concierge a revisão em bloco leva menos de 10 minutos. O onboarding inicial demora cerca de 30 minutos e faz-se uma vez.</p></div></div><div class="item"><button aria-expanded="false" aria-controls="q2"><h3>Quem publica de facto, eu ou o sistema?</h3><span class="sinal" aria-hidden="true">+</span></button>
+      <div class="painel-faq" id="q2"><p>O sistema publica, mas só depois da sua aprovação explícita para aquele post. Sem aprovação, o rascunho fica parado indefinidamente. A ligação é por OAuth 2.0 oficial e pode ser revogada a qualquer momento.</p></div></div><div class="item"><button aria-expanded="false" aria-controls="q3"><h3>Como protegem o meu empregador e os meus clientes?</h3><span class="sinal" aria-hidden="true">+</span></button>
+      <div class="painel-faq" id="q3"><p>No onboarding define as regras de redação do workspace: nomes, marcas, clientes, valores, locais, temas proibidos. Cada rascunho é verificado contra essas regras e o Gate sinaliza o que precisa de ser sanitizado. Os dados vivem em Postgres com RLS por workspace e os segredos ficam no Vault.</p></div></div><div class="item"><button aria-expanded="false" aria-controls="q4"><h3>O texto vai parecer escrito por IA?</h3><span class="sinal" aria-hidden="true">+</span></button>
+      <div class="painel-faq" id="q4"><p>O Content Gate existe para isso. Corre uma lista de clichés e padrões típicos de gerador, verifica ritmo e densidade, e exige CTA concreto. Somando a voz configurada e o Story Bank com histórias suas, o resultado soa ao que diria numa reunião.</p></div></div><div class="item"><button aria-expanded="false" aria-controls="q5"><h3>Serve para que tipo de profissional?</h3><span class="sinal" aria-hidden="true">+</span></button>
+      <div class="painel-faq" id="q5"><p>Advogados, consultores, gestores, diretores técnicos, fundadores e porta-vozes institucionais. Quem está em transição usa as regras mais estritas de proteção do empregador atual. Quem não publica há dois anos começa pela auditoria de perfil.</p></div></div><div class="item"><button aria-expanded="false" aria-controls="q6"><h3>O SSI mostrado é o oficial do LinkedIn?</h3><span class="sinal" aria-hidden="true">+</span></button>
+      <div class="painel-faq" id="q6"><p>Não. É uma estimativa calculada a partir da atividade registada na aplicação e serve para acompanhar tendência. Onde há estimativa, dizemos que é estimativa.</p></div></div></div>
+  </div>
+</section>
+</main>
+<footer id="contacto">
+  <div class="wrap">
+    <div class="rodape">
+      <div>
+        <p class="marca"><i aria-hidden="true">G</i>Ghost Profile</p>
+        <p class="mini">Ghostwriting estratégico e autoridade executiva no LinkedIn, com aprovação humana em cada publicação.</p>
+      </div>
+      <nav aria-label="Produto"><h2>Produto</h2><ul>
+        <li><a href="#solucao">Solução</a></li><li><a href="#modulos">Módulos</a></li>
+        <li><a href="#fluxo">Como funciona</a></li><li><a href="#confianca">Tecnologia</a></li></ul></nav>
+      <nav aria-label="Contacto"><h2>Contacto</h2><ul>
+        <li><a href="mailto:comercial@ghostprofile.example">comercial@ghostprofile.example</a></li>
+        <li><a href="#">Marcar demonstração</a></li><li><a href="#">Planos para equipas</a></li>
+        <li><a href="#">Suporte</a></li></ul></nav>
+      <div>
+        <h2>Comece pelo teste</h2>
+        <p class="mini">Auditoria de perfil e três posts, sem cartão.</p>
+        <a class="btn" href="#teste">Testar gratuitamente</a>
+      </div>
+    </div>
+    <div class="fim">
+      <p>© 2026 Ghost Profile. Luanda, Angola.</p>
+      <p><a href="#">Termos</a> · <a href="#">Privacidade</a> · <a href="#">Tratamento de dados</a></p>
+    </div>
+  </div>
+</footer>
+<script>
+(function(){
+  var h=document.getElementById('hamb'),m=document.getElementById('menu');
+  h.addEventListener('click',function(){
+    var a=h.getAttribute('aria-expanded')==='true';
+    h.setAttribute('aria-expanded',String(!a));
+    h.setAttribute('aria-label',a?'Abrir menu':'Fechar menu');
+    m.classList.toggle('aberto',!a);
+  });
+  m.addEventListener('click',function(e){if(e.target.tagName==='A'){m.classList.remove('aberto');h.setAttribute('aria-expanded','false');}});
+
+  document.querySelectorAll('.faq button').forEach(function(b){
+    b.addEventListener('click',function(){
+      var p=document.getElementById(b.getAttribute('aria-controls'));
+      var a=b.getAttribute('aria-expanded')==='true';
+      b.setAttribute('aria-expanded',String(!a));
+      p.classList.toggle('aberto',!a);
+      b.querySelector('.sinal').textContent=a?'+':'\u2212';
+    });
+  });
+
+  document.querySelectorAll('.tarja').forEach(function(t){
+    t.addEventListener('click',function(){
+      var ab=t.classList.toggle('aberta');
+      t.setAttribute('aria-label',ab?'Palavra revelada: '+t.dataset.palavra+'. Carregue para ocultar.':'Palavra ocultada. Carregue para revelar.');
+    });
+  });
+
+  var calmo=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var alvos=document.querySelectorAll('.reveal');
+  if(calmo||!('IntersectionObserver' in window)){
+    alvos.forEach(function(e){e.classList.add('visivel');});
+    document.querySelectorAll('.conta').forEach(function(c){c.textContent=(c.dataset.pre||'')+c.dataset.to+(c.dataset.suf||'');});
+    var g=document.getElementById('gate'); if(g) g.classList.add('visivel');
+  } else {
+    var obs=new IntersectionObserver(function(es){
+      es.forEach(function(e){ if(e.isIntersecting){ e.target.classList.add('visivel'); obs.unobserve(e.target);} });
+    },{threshold:.15,rootMargin:'0px 0px -40px 0px'});
+    alvos.forEach(function(e){obs.observe(e);});
+
+    var gate=document.getElementById('gate');
+    if(gate){ var og=new IntersectionObserver(function(es){
+      es.forEach(function(e){ if(e.isIntersecting){ e.target.classList.add('visivel'); og.unobserve(e.target);} });
+    },{threshold:.4}); og.observe(gate); }
+
+    var oc=new IntersectionObserver(function(es){
+      es.forEach(function(e){
+        if(!e.isIntersecting) return;
+        var el=e.target; oc.unobserve(el);
+        var fim=parseFloat(el.dataset.to),pre=el.dataset.pre||'',suf=el.dataset.suf||'',t0=null,dur=900;
+        function passo(t){ if(!t0)t0=t; var p=Math.min((t-t0)/dur,1);
+          var v=Math.round(fim*(1-Math.pow(1-p,3)));
+          el.textContent=pre+v+suf; if(p<1) requestAnimationFrame(passo); }
+        requestAnimationFrame(passo);
+      });
+    },{threshold:.6});
+    document.querySelectorAll('.conta').forEach(function(c){oc.observe(c);});
+  }
+
+  var cab=document.getElementById('cab');
+  var ao=function(){ cab.classList.toggle('desceu', window.scrollY>12); };
+  ao(); window.addEventListener('scroll',ao,{passive:true});
+})();
+</script>
+</body>
+</html>

@@ -133,7 +133,7 @@ export function PublishDialog({
         if (e.key === "Escape" && !publishing) onClose();
       }}
     >
-      <Card className="mx-4 w-full max-w-lg">
+      <Card className="mx-4 w-full max-w-lg max-h-[90vh] overflow-y-auto">
         <h2 className="mb-2 font-serif text-lg font-semibold text-on-surface">Publicar no LinkedIn</h2>
 
         {/* Pré-visualização do conteúdo */}

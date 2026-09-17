@@ -52,20 +52,21 @@ html:has(.landing) { scroll-behavior: smooth; color-scheme: light; }
 .landing .nav nav a { text-decoration: none; position: relative; padding-bottom: 3px; }
 .landing .nav nav a:not(.btn)::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; transform: scaleX(0); transform-origin: left; transition: transform .22s ease; }
 .landing .nav nav a:not(.btn):hover::after { transform: scaleX(1); }
-.landing .hamb { width: 40px; height: 38px; display: grid; place-items: center; cursor: pointer; background: none; }
+.landing img, .landing svg { max-width: 100%; }
+.landing .hamb { min-width: 44px; min-height: 44px; width: 44px; height: 44px; display: grid; place-items: center; cursor: pointer; background: none; }
 .landing #menu { display: none; }
 .landing #menu.aberto { display: block; }
-.landing #menu a { display: block; padding: 12px 0; text-decoration: none; }
+.landing #menu a { min-height: 44px; display: flex; align-items: center; padding: 10px 0; text-decoration: none; }
 .landing #menu .menu-cta { padding: 16px 0; }
 
 /* --- botões ---------------------------------------------------------------- */
-.landing .btn { display: inline-flex; align-items: center; justify-content: center; min-height: 46px; padding: 10px 22px; text-decoration: none; font-family: inherit; font-size: 15px; font-weight: 500; cursor: pointer; text-align: center; transition: background-color .2s ease, color .2s ease, border-color .2s ease, transform .2s ease; }
+.landing .btn { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 10px 22px; text-decoration: none; font-family: inherit; font-size: 15px; font-weight: 500; cursor: pointer; text-align: center; transition: background-color .2s ease, color .2s ease, border-color .2s ease, transform .2s ease; }
 .landing .btn:hover { transform: translateY(-1px); }
 .landing .btn:active { transform: translateY(0); }
-.landing .btn-sm { min-height: 38px; padding: 6px 16px; font-size: 14px; }
+.landing .btn-sm { min-height: 44px; padding: 8px 16px; font-size: 14px; }
 .landing .acoes { display: flex; flex-wrap: wrap; gap: clamp(10px, 1.6vw, 14px); margin-top: 30px; }
-@media (max-width: 480px) {
-  .landing .acoes .btn { flex: 1 1 100%; }
+@media (max-width: 639px) {
+  .landing .acoes .btn { width: 100%; flex: 1 1 100%; }
 }
 
 /* --- hero ------------------------------------------------------------------- */
@@ -206,28 +207,30 @@ html:has(.landing) { scroll-behavior: smooth; color-scheme: light; }
 .landing .sec-dark a:focus-visible, .landing footer a:focus-visible, .landing .sec-cta a:focus-visible,
 .landing .sec-dark button:focus-visible, .landing footer button:focus-visible, .landing .sec-cta button:focus-visible { outline-color: var(--canvas); }
 
-/* --- pontos de rutura -------------------------------------------------------------------------- */
+/* --- pontos de rutura (Mobile-first: 640px, 768px, 1024px, 1280px) ---------- */
 @media (min-width: 640px) {
-  /* meio-termo entre 1 coluna no telemóvel e a grelha final no desktop */
   .landing .cards.tres, .landing .cards.dois-cards { grid-template-columns: repeat(2, 1fr); }
+  .landing .metricas { grid-template-columns: repeat(2, 1fr); }
 }
-@media (min-width: 900px) {
+@media (min-width: 768px) {
+  .landing .lista.par { display: grid; grid-template-columns: repeat(2, 1fr); column-gap: 36px; }
+  .landing .rodape { grid-template-columns: repeat(2, 1fr); gap: 32px; }
+}
+@media (min-width: 1024px) {
   .landing .nav nav { display: flex; }
   .landing .hamb { display: none; }
-  /* o menu mobile não pode ficar "aberto" por detrás do nav no desktop */
   .landing #menu { display: none !important; }
   .landing .hero { grid-template-columns: 1.08fr .92fr; align-items: start; }
   .landing .dois { display: grid; grid-template-columns: 5fr 7fr; gap: 58px; }
   .landing .dois.alinha { align-items: center; }
   .landing .cards.tres { grid-template-columns: repeat(3, 1fr); }
   .landing .cards.dois-cards { grid-template-columns: repeat(2, 1fr); }
-  .landing .lista.par { display: grid; grid-template-columns: repeat(2, 1fr); column-gap: 52px; }
   .landing .metricas { grid-template-columns: repeat(4, 1fr); }
   .landing .rodape { grid-template-columns: 1.4fr 1fr 1fr 1fr; gap: 42px; }
   .landing .cta-lado { display: flex; align-items: center; gap: 28px; }
 }
-@media (min-width: 1600px) {
-  .landing .wrap { max-width: 1240px; }
+@media (min-width: 1280px) {
+  .landing .wrap { max-width: 1200px; }
 }
 
 /* --- movimento reduzido ---------------------------------------------------------------------------- */

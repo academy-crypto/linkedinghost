@@ -19,6 +19,7 @@ import {
   Sparkles,
   TrendingUp,
   UserPlus,
+  X,
 } from "lucide-react";
 import Icon from "./Icon";
 import type { Page } from "../lib/appState";
@@ -99,6 +100,8 @@ interface SidebarProps {
   userProvider?: "email" | "linkedin";
   ssi?: number | null;
   onSignOut: () => void;
+  mobileOpen?: boolean;
+  onCloseMobile?: () => void;
 }
 
 export default function Sidebar({
@@ -111,6 +114,8 @@ export default function Sidebar({
   userProvider,
   ssi,
   onSignOut,
+  mobileOpen = false,
+  onCloseMobile,
 }: SidebarProps) {
   const [collapsed, setCollapsed] = useState(false);
   const [open, setOpen] = useState<Record<string, boolean>>(() =>
@@ -123,9 +128,9 @@ export default function Sidebar({
   return (
     <aside
       aria-label="Navegação Global Ghost Profile"
-      className={`h-screen flex flex-col justify-between shrink-0 bg-surface-container-lowest border-r border-outline-variant select-none transition-all duration-300 z-40 sticky top-0 ${
-        collapsed ? "w-[68px]" : "w-64"
-      }`}
+      className={`fixed inset-y-0 left-0 z-50 lg:static h-screen flex flex-col justify-between shrink-0 bg-surface-container-lowest border-r border-outline-variant select-none transition-transform lg:transition-all duration-300 ${
+        mobileOpen ? "translate-x-0 shadow-2xl" : "-translate-x-full lg:translate-x-0"
+      } ${collapsed ? "lg:w-[68px] w-64" : "w-64"}`}
     >
       {/* Top Section: Brand + Acordeões de Navegação */}
       <div className="flex flex-col h-[calc(100vh-148px)]">
@@ -136,7 +141,7 @@ export default function Sidebar({
             <div className="w-9 h-9 rounded-xl bg-secondary-container/60 border border-primary-container/40 flex items-center justify-center shadow-[0_0_16px_rgba(204,120,92,0.18)] shrink-0">
               <span className="font-serif font-bold text-primary text-base tracking-tight">GP</span>
             </div>
-            {!collapsed && (
+            {(!collapsed || mobileOpen) && (
               <div className="flex flex-col min-w-0">
                 <span className="font-serif font-bold text-primary tracking-tight text-base leading-tight truncate">
                   Ghost Profile
@@ -148,15 +153,27 @@ export default function Sidebar({
             )}
           </div>
 
-          <button
-            type="button"
-            onClick={() => setCollapsed((c) => !c)}
-            aria-label={collapsed ? "Expandir barra lateral" : "Recolher barra lateral"}
-            className="p-1.5 rounded-lg text-outline hover:text-on-surface hover:bg-surface-container-high transition-colors relative group shrink-0"
-            title={collapsed ? "Expandir barra lateral" : "Recolher barra lateral"}
-          >
-            <Icon icon={collapsed ? PanelLeftOpen : PanelLeftClose} size={18} />
-          </button>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setCollapsed((c) => !c)}
+              aria-label={collapsed ? "Expandir barra lateral" : "Recolher barra lateral"}
+              className="hidden lg:flex p-1.5 rounded-lg text-outline hover:text-on-surface hover:bg-surface-container-high transition-colors relative group shrink-0 min-w-[36px] min-h-[36px] items-center justify-center"
+              title={collapsed ? "Expandir barra lateral" : "Recolher barra lateral"}
+            >
+              <Icon icon={collapsed ? PanelLeftOpen : PanelLeftClose} size={18} />
+            </button>
+            {onCloseMobile && (
+              <button
+                type="button"
+                onClick={onCloseMobile}
+                aria-label="Fechar barra lateral"
+                className="lg:hidden p-2 rounded-lg text-outline hover:text-on-surface hover:bg-surface-container-high transition-colors min-w-[44px] min-h-[44px] flex items-center justify-center"
+              >
+                <Icon icon={X} size={20} />
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Scrollable Navigation Items */}
@@ -186,11 +203,14 @@ export default function Sidebar({
                         <button
                           key={item.key}
                           type="button"
-                          onClick={() => onNavigate(item.key)}
+                          onClick={() => {
+                            onNavigate(item.key);
+                            onCloseMobile?.();
+                          }}
                           aria-current={isActive ? "page" : undefined}
                           title={item.label}
-                          className={`flex items-center gap-3 px-3 py-2 rounded-xl transition-all duration-150 cursor-pointer ${
-                            collapsed ? "justify-center px-0 h-10 w-10 mx-auto" : "w-full"
+                          className={`flex items-center gap-3 px-3 py-2 rounded-xl transition-all duration-150 cursor-pointer min-h-[44px] ${
+                            collapsed ? "justify-center px-0 w-10 mx-auto" : "w-full"
                           } ${
                             isActive
                               ? "bg-secondary-container/40 text-primary font-medium border border-primary/20 shadow-[0_0_12px_rgba(204,120,92,0.1)]"

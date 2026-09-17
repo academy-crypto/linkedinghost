@@ -663,7 +663,7 @@ export default function BillingPage() {
                   Nenhum pedido de subscrição efetuado ainda.
                 </div>
               ) : (
-                <table className="w-full text-left border-collapse">
+                <table className="w-full min-w-[600px] text-left border-collapse">
                   <thead>
                     <tr className="border-b border-[#2e2b27] font-mono text-[11px] text-[#8e897f] uppercase tracking-wider">
                       <th className="py-3 px-2 font-normal">Data / Ref</th>

@@ -556,7 +556,7 @@ export default function SettingsPage() {
 
         {/* Tabela de Sanitização */}
         <div className="overflow-x-auto rounded-xl border border-outline-variant/40 bg-surface-container-low">
-          <table className="w-full border-collapse">
+          <table className="w-full min-w-[500px] border-collapse">
             <thead>
               <tr className="border-b border-outline-variant/30 text-left bg-surface-container">
                 <th className="py-3 px-4 font-mono text-[11px] uppercase tracking-wider text-outline">

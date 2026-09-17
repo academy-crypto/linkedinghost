@@ -450,7 +450,7 @@ export default function CalendarPage() {
   };
 
   return (
-    <div className="-mx-6 -my-6 flex h-[calc(100vh-2px)] overflow-hidden bg-background">
+    <div className="-mx-3 -my-4 sm:-mx-6 sm:-my-6 flex h-[calc(100vh-2px)] overflow-hidden bg-background">
       {/* ─── MAIN EDITORIAL CALENDAR WORKSPACE ───────────────────────────── */}
       <div className="flex flex-1 flex-col overflow-hidden bg-background">
         {/* Top Action Bar */}
@@ -627,8 +627,9 @@ export default function CalendarPage() {
         {/* ─── CALENDAR GRID CANVAS ─────────────────────────────────────── */}
         <div className="flex flex-1 flex-col overflow-y-auto p-6 pt-4">
           {viewMode === "month" && (
-            <>
-              {/* Days of Week Header */}
+            <div className="overflow-x-auto pb-4">
+              <div className="min-w-[700px]">
+                {/* Days of Week Header */}
               <div className="mb-2 grid grid-cols-7 gap-2">
                 <div className="py-1 text-center font-mono text-[11px] font-medium tracking-widest text-outline">
                   SEG
@@ -784,37 +785,42 @@ export default function CalendarPage() {
                   );
                 })}
               </div>
-            </>
+            </div>
+          </div>
           )}
 
           {/* Week Mode View */}
           {viewMode === "week" && (
-            <div className="grid grid-cols-7 gap-3">
-              {["Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado", "Domingo"].map((dayName, i) => (
-                <div
-                  key={dayName}
-                  className="flex min-h-[500px] flex-col rounded-xl border border-outline-variant/40 bg-surface-container-low p-3"
-                >
-                  <div className="mb-3 border-b border-outline-variant/20 pb-2 text-center font-mono text-xs font-semibold text-outline">
-                    {dayName}
-                  </div>
-                  <div className="space-y-2">
-                    {filteredItems.slice(i, i + 1).map((p) => (
-                      <div
-                        key={p.id}
-                        onClick={() => {
-                          setSelectedPost(p);
-                          setIsDrawerOpen(true);
-                        }}
-                        className="cursor-pointer rounded-lg border border-outline-variant/40 bg-surface-container p-3 hover:border-primary"
-                      >
-                        <span className="font-mono text-xs text-secondary">{p.timeStr}</span>
-                        <h4 className="mt-1 font-serif text-sm font-medium text-on-surface">{p.title}</h4>
+            <div className="overflow-x-auto pb-4">
+              <div className="min-w-[700px]">
+                <div className="grid grid-cols-7 gap-3">
+                  {["Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado", "Domingo"].map((dayName, i) => (
+                    <div
+                      key={dayName}
+                      className="flex min-h-[500px] flex-col rounded-xl border border-outline-variant/40 bg-surface-container-low p-3"
+                    >
+                      <div className="mb-3 border-b border-outline-variant/20 pb-2 text-center font-mono text-xs font-semibold text-outline">
+                        {dayName}
                       </div>
-                    ))}
-                  </div>
+                      <div className="space-y-2">
+                        {filteredItems.slice(i, i + 1).map((p) => (
+                          <div
+                            key={p.id}
+                            onClick={() => {
+                              setSelectedPost(p);
+                              setIsDrawerOpen(true);
+                            }}
+                            className="cursor-pointer rounded-lg border border-outline-variant/40 bg-surface-container p-3 hover:border-primary"
+                          >
+                            <span className="font-mono text-xs text-secondary">{p.timeStr}</span>
+                            <h4 className="mt-1 font-serif text-sm font-medium text-on-surface">{p.title}</h4>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
                 </div>
-              ))}
+              </div>
             </div>
           )}
 
@@ -857,37 +863,45 @@ export default function CalendarPage() {
 
       {/* ─── SLIDE-OVER INSPECTOR DRAWER (Right Rail, 380px wide) ───────── */}
       {isDrawerOpen && selectedPost && (
-        <aside className="z-10 flex h-screen w-[380px] shrink-0 flex-col justify-between border-l border-outline-variant/50 bg-surface-container-lowest">
-          {/* Drawer Header */}
-          <div className="flex items-center justify-between border-b border-outline-variant/40 p-5 pb-4">
-            <div className="flex flex-col">
-              <div className="flex items-center gap-2">
-                <h2 className="font-serif text-lg font-medium text-on-surface">Detalhes do Post</h2>
-                <span className="rounded-full border border-secondary/30 bg-secondary/15 px-2 py-0.5 font-mono text-[10px] font-medium text-secondary">
-                  Agendado • {selectedPost.timeStr}
-                </span>
-                {selectedPost.contentItem?.source === "ai_generated" ? (
-                  <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] font-medium text-emerald-400">
-                    IA (Edge Function)
+        <>
+          {/* Backdrop on mobile */}
+          <div
+            className="fixed inset-0 bg-black/60 backdrop-blur-xs z-40 xl:hidden"
+            onClick={() => setIsDrawerOpen(false)}
+            aria-hidden="true"
+          />
+          <aside className="fixed inset-y-0 right-0 z-50 w-full sm:w-[380px] max-w-full flex h-full shrink-0 flex-col justify-between border-l border-outline-variant/50 bg-surface-container-lowest shadow-2xl xl:relative xl:z-10 xl:h-screen xl:shadow-none">
+            {/* Drawer Header */}
+            <div className="flex items-center justify-between border-b border-outline-variant/40 p-5 pb-4">
+              <div className="flex flex-col">
+                <div className="flex items-center gap-2">
+                  <h2 className="font-serif text-lg font-medium text-on-surface">Detalhes do Post</h2>
+                  <span className="rounded-full border border-secondary/30 bg-secondary/15 px-2 py-0.5 font-mono text-[10px] font-medium text-secondary">
+                    Agendado • {selectedPost.timeStr}
                   </span>
-                ) : (
-                  <span className="rounded-full border border-outline-variant bg-surface-container px-2 py-0.5 font-mono text-[10px] font-medium text-outline">
-                    Motor Local
-                  </span>
-                )}
+                  {selectedPost.contentItem?.source === "ai_generated" ? (
+                    <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] font-medium text-emerald-400">
+                      IA (Edge Function)
+                    </span>
+                  ) : (
+                    <span className="rounded-full border border-outline-variant bg-surface-container px-2 py-0.5 font-mono text-[10px] font-medium text-outline">
+                      Motor Local
+                    </span>
+                  )}
+                </div>
+                <p className="mt-1 font-mono text-[11px] text-outline">
+                  Pilar: Thought Leadership • Gate v0.3.0
+                </p>
               </div>
-              <p className="mt-1 font-mono text-[11px] text-outline">
-                Pilar: Thought Leadership • Gate v0.3.0
-              </p>
+              <button
+                onClick={() => setIsDrawerOpen(false)}
+                className="rounded-lg p-2 min-w-[44px] min-h-[44px] flex items-center justify-center text-outline transition-colors hover:bg-surface-container-high hover:text-on-surface"
+                title="Fechar painel"
+                aria-label="Fechar painel de detalhes"
+              >
+                <X className="h-5 w-5" />
+              </button>
             </div>
-            <button
-              onClick={() => setIsDrawerOpen(false)}
-              className="rounded-lg p-1 text-outline transition-colors hover:bg-surface-container-high hover:text-on-surface"
-              title="Fechar painel"
-            >
-              <X className="h-5 w-5" />
-            </button>
-          </div>
 
           {/* Drawer Content (Feed Preview & Scoring) */}
           <div className="flex flex-1 flex-col gap-4 overflow-y-auto p-5">
@@ -1083,6 +1097,7 @@ export default function CalendarPage() {
             </p>
           </div>
         </aside>
+        </>
       )}
 
       {/* ─── Modal Publish Dialog ───────────────────────────────────────── */}
