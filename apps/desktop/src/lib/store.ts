@@ -113,6 +113,18 @@ export interface AppStore {
   entriesDue(workspaceId: string, now: string): Promise<CalendarEntry[]>;
   /** Regista o resultado de uma tentativa de publicação (published ou erro/retry). */
   markCalendarPublished(id: string, publishedAt: string | null, publishError?: string | null): Promise<CalendarEntry | null>;
+  /**
+   * Fase 1 — reabre uma entrada em estado INCERTO para o ciclo a voltar a tentar.
+   *
+   * Existe separado de `markCalendarPublished` porque aquele método deriva o
+   * estado do erro: `publishError` preenchido = "falhou, mostra isto"; sem erro =
+   * "publicado". Não há forma de lhe pedir "não está publicado E não há erro a
+   * mostrar" — e é exactamente esse o estado que a resposta do utilizador "não
+   * saiu, tentar de novo" produz. Passar uma string vazia para contornar isto
+   * seria depender de `""` ser falsy em JavaScript e de continuar a ser aceite
+   * pela coluna; um método explícito diz o que quer, e não depende de coerção.
+   */
+  reopenCalendarEntry(id: string): Promise<CalendarEntry | null>;
 
   // Contacts (CRM)
   upsertContact(
@@ -919,8 +931,7 @@ export class MemoryStore implements AppStore {
     return full;
   }
 
-  async listCalendarWeek(workspaceId: string, weekKey: string): Promise<CalendarEntry[]> {
-    return [...this.calendar.values()]
+  async listCalendarWeek(workspaceId: string, weekKey: string): Promise<CalendarEntry[]> {    return [...this.calendar.values()]
       .filter((c) => c.workspaceId === workspaceId && c.weekKey === weekKey)
       .sort((a, b) => a.scheduledFor.localeCompare(b.scheduledFor));
   }
@@ -945,6 +956,30 @@ export class MemoryStore implements AppStore {
     };
     this.calendar.set(id, updated);
     // SYNC-02: propaga estado de publicação da entrada.
+    this.enqueue("update", "calendar_entry", id, updated as unknown as Record<string, unknown>);
+    return updated;
+  }
+
+  /**
+   * Fase 1 — devolve uma entrada em estado incerto ao conjunto das retentáveis.
+   *
+   * O utilizador foi verificar o LinkedIn, viu que o post NÃO saiu, e diz-o. A
+   * partir daqui a entrada é indistinguível de uma que nunca foi tentada: sem
+   * erro, sem vencimento de publicação, pronta para o ciclo. O que impede que
+   * esta reabertura publique um post duplicado é a chave de idempotência da
+   * tentativa anterior, registada em `publish_attempts` — não este estado.
+   */
+  async reopenCalendarEntry(id: string): Promise<CalendarEntry | null> {
+    const existing = this.calendar.get(id);
+    if (!existing) return null;
+    const updated: CalendarEntry = {
+      ...existing,
+      status: "scheduled",
+      publishedAt: null,
+      publishError: null,
+      updatedAt: new Date().toISOString(),
+    };
+    this.calendar.set(id, updated);
     this.enqueue("update", "calendar_entry", id, updated as unknown as Record<string, unknown>);
     return updated;
   }

@@ -93,6 +93,51 @@ describe("MemoryStore", () => {
     expect((upd!.payload as { status: string }).status).toBe("published");
   });
 
+  it("Fase 1: entradas em estado incerto voltam a ser retentáveis pelas duas decisões do utilizador", async () => {
+    // O painel do calendário dá duas respostas a "o post saiu ou não?" e cada uma
+    // tem de deixar a entrada num estado coerente. Um erro aqui não é cosmético:
+    // a resposta errada ou deixa a entrada presa para sempre, ou reabre uma
+    // entrada que o utilizador acabou de confirmar como publicada.
+    const store = new MemoryStore();
+    const ws = await store.createWorkspace({ name: "Conta Incerto", persona: "P2" });
+
+    const incerta = await store.upsertCalendarEntry({
+      id: crypto.randomUUID(),
+      workspaceId: ws.id,
+      scheduledFor: "2025-01-02T09:00:00.000Z",
+      weekKey: "2025-01-01",
+      topic: "Estado incerto",
+      status: "scheduled",
+      contentItemId: null,
+      publishedAt: null,
+      publishError: "não foi possível confirmar se o post saiu",
+    });
+
+    // "Não saiu, tentar de novo": a entrada volta a ser elegível para o ciclo.
+    // `reopenCalendarEntry` e não `markCalendarPublished(id, null, null)`: este
+    // último deriva o estado do erro e sem erro marca PUBLICADO, que é o
+    // contrário do que o utilizador acabou de dizer.
+    const reaberta = await store.reopenCalendarEntry(incerta.id);
+    expect(reaberta?.status).toBe("scheduled");
+    expect(reaberta?.publishedAt).toBeNull();
+    expect(reaberta?.publishError).toBeNull();
+    expect(
+      store.pendingOutbox.some(
+        (o) => o.entity === "calendar_entry" && o.entityId === incerta.id && o.operation === "update",
+      ),
+    ).toBe(true);
+
+    // "Confirmo que saiu": fica publicada e o aviso desaparece.
+    const confirmada = await store.markCalendarPublished(
+      reaberta!.id,
+      "2025-01-02T09:05:00.000Z",
+      null,
+    );
+    expect(confirmada?.status).toBe("published");
+    expect(confirmada?.publishedAt).toBe("2025-01-02T09:05:00.000Z");
+    expect(confirmada?.publishError).toBeNull();
+  });
+
   it("createLead/updateLead/removeLead fazem push de lead (SYNC-02)", async () => {
     const store = new MemoryStore();
     const ws = await store.createWorkspace({ name: "Conta Lead", persona: "P2" });

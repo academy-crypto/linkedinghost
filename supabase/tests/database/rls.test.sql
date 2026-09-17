@@ -8,7 +8,7 @@
 
 begin;
 
-select plan(41);
+select plan(43);
 
 truncate auth.users cascade;
 truncate public.workspaces cascade;
@@ -527,6 +527,61 @@ select is(
   1,
   'storage: política RESTRICTIVA que restringe a bucket media a membros'
 );
+
+-- ------------------------------------------------------------
+-- publish_attempts — Fase 1: o registo de auditoria da publicação agendada.
+--
+-- Porque este bloco existe: a Fase 1 acrescentou uma policy de `service_role`
+-- nesta tabela (`20260918130000_publish_attempts_service_role_read.sql`), porque
+-- a função agendada escreve e lê a auditoria com service_role e as policies
+-- existentes são todas `to authenticated`. A tabela tem RLS activa, logo sem essa
+-- policy o serviço não escrevia nada — ficava sem registo de auditoria, que é
+-- precisamente o que a fase exige que exista.
+--
+-- O standard do repositório (`docs/threat-model.md` §5 / SECURITY.md) exige teste
+-- positivo E negativo em cada alteração de RLS. O teste negativo que interessa
+-- aqui NÃO é "o serviço vê tudo" (isso é o desenho): é "a auditoria de uma
+-- workspace continua invisível para quem não é membro". É essa a fronteira que
+-- uma policy `using (true)` pode partir se for escrita no papel errado.
+-- ------------------------------------------------------------
+select tests.authenticate_as('alice@example.com');
+delete from public.publish_attempts
+ where workspace_id = (select id from public.workspaces where name = 'ws-alice');
+select tests.clear_authentication();
+
+-- Positivo: o papel de serviço escreve e relê o registo de auditoria com
+-- `actor_user_id` nulo — a assinatura de "o sistema publicou sem ninguém a ver".
+select tests.authenticate_as_service_role();
+insert into public.publish_attempts (
+  workspace_id, content_item_id, triggered_by, actor_user_id, idempotency_key, status
+) values (
+  (select id from public.workspaces where name = 'ws-alice'),
+  (select id from public.content_items where topic = 'Liderança em equipas'),
+  'scheduled', null, 'rls-sched-alice', 'failed'
+);
+select is(
+  (select count(*)::int from public.publish_attempts
+    where workspace_id = (select id from public.workspaces where name = 'ws-alice')
+      and triggered_by = 'scheduled' and actor_user_id is null),
+  1,
+  'positivo: service_role grava e relê a auditoria com actor_user_id nulo (Fase 1)'
+);
+select tests.clear_authentication();
+
+-- Negativo: a auditoria continua isolada por workspace.
+--
+-- Nota sobre o que este teste NÃO prova, para não se ler mais do que ele diz: a
+-- policy nova é `to service_role`, portanto um membro com JWT continua a ver o
+-- registo da SUA workspace (a policy de `authenticated` mantém-se). O que se
+-- prova aqui é a fronteira que interessa e que podia ter sido partida: bob, que
+-- não é membro de ws-alice, não vê nada — nem sequer o que o serviço escreveu.
+select tests.authenticate_as('bob@example.com');
+select is(
+  (select count(*)::int from public.publish_attempts),
+  0,
+  'negativo: bob não vê a auditoria de publicação de alice, incluindo a que o serviço registou'
+);
+select tests.clear_authentication();
 
 select * from finish();
 rollback;

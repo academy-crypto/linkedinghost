@@ -18,7 +18,7 @@
 //      distinguir 'interactive' de 'scheduled' e `actor_user_id` nulo quando não
 //      há utilizador — é a resposta em BD a "o que é que o sistema publicou sem
 //      eu estar a ver?".
-//   3. Resolução do token de acesso, delegando a renova\u00e7\u00e3o no ÚNICO sítio que
+//   3. Resolução do token de acesso, delegando a renovação no ÚNICO sítio que
 //      a faz (`refresh_linkedin_token`, em SQL, sob advisory lock por workspace).
 //   4. Tratamento do estado `ambiguous`: o LinkedIn pode ter recebido o post.
 //      Nunca se republica automaticamente — duplicar um post no perfil do
@@ -47,6 +47,17 @@ export interface PublishContentInput {
   actorUserId?: string | null;
   /** Texto já validado e lido da BD por quem chama. */
   text: string;
+  /**
+   * `expires_at` da ligação LinkedIn.
+   *
+   * OPCIONAL, e é importante que seja: só serve para escolher a mensagem de erro
+   * quando a resolução do token falha, e só o caminho interactivo o conhece (lê a
+   * ligação para o efeito antes de chamar isto). O caminho agendado passa nulo, e
+   * nesse caso a mensagem é "não encontrado no servidor" — a descrição honesta do
+   * que a cron sabe, já que não fez essa leitura. As duas mensagens mandam o
+   * utilizador fazer o mesmo; distinguem só a razão.
+   */
+  connectionExpiresAt?: string | null;
 }
 
 /**
@@ -81,13 +92,6 @@ export interface PublishContext {
   client: any;
   /** Client de serviço, só para o Vault. Ausente = sem service_role configurado. */
   admin: any | null;
-  /**
-   * `expires_at` da ligação, lido por quem chama antes de invocar isto. Serve
-   * para dar ao utilizador a mensagem certa quando a resolução do token falha:
-   * "a tua ligação caducou" (havia token, estava velho) é accionável e diferente
-   * de "não há token nenhum no servidor" (o OAuth nunca completou).
-   */
-  connectionExpiresAt?: string | null;
 }
 
 /** Margem de renovação, igual à que o caminho interactivo já usava. */
@@ -109,6 +113,7 @@ const REFRESH_MARGIN_MS = 5 * 60_000;
 export async function resolveAccessToken(
   ctx: PublishContext,
   workspaceId: string,
+  connectionExpiresAt?: string | null,
 ): Promise<
   | { ok: true; token: string }
   | { ok: false; error: string; detail: string }
@@ -145,8 +150,8 @@ export async function resolveAccessToken(
     // que nunca existiu pede o mesmo mas por outra razão. Distinguir exige saber
     // se a ligação estava perto de expirar — daí `connectionExpiresAt`.
     const wasNearExpiry =
-      !!ctx.connectionExpiresAt &&
-      Date.now() >= new Date(ctx.connectionExpiresAt).getTime() - REFRESH_MARGIN_MS;
+      !!connectionExpiresAt &&
+      Date.now() >= new Date(connectionExpiresAt).getTime() - REFRESH_MARGIN_MS;
 
     return {
       ok: false,
@@ -281,9 +286,14 @@ export async function publishContentItem(
 
   // 3) Ligação LinkedIn ativa? A leitura é feita com o client de quem chama —
   //    no caminho interactivo sob RLS, no agendado com service_role.
+  //
+  //    `expires_at` não é lido aqui de propósito: o vencimento só serve para
+  //    escolher a mensagem de erro, e quem o conhece é quem chama (ver
+  //    `PublishContentInput.connectionExpiresAt`). Ler aqui dois valores para
+  //    usar um seria ruído.
   const { data: conn } = await ctx.client
     .from("integration_connections")
-    .select("status, token_ref, expires_at")
+    .select("status, token_ref")
     .eq("workspace_id", input.workspaceId)
     .eq("provider", "linkedin")
     .maybeSingle();
@@ -294,7 +304,11 @@ export async function publishContentItem(
   }
 
   // 4) Token, com a renovação delegada no único sítio que a faz.
-  const tokenRes = await resolveAccessToken(ctx, input.workspaceId);
+  const tokenRes = await resolveAccessToken(
+    ctx,
+    input.workspaceId,
+    input.connectionExpiresAt,
+  );
   if (!tokenRes.ok) {
     // Um falhanço de renovação é visível na ligação: manter 'connected' faria o
     // utilizador acreditar que estava tudo bem. Fase 0.6 já corrigiu a copy que

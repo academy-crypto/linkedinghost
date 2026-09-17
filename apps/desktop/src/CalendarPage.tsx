@@ -5,6 +5,7 @@ import { suggestCalendarTopics, generateFirstDraft } from "@ghost/content-engine
 import { formatWeekKey } from "./lib/dates";
 import { generateDraftWithAI } from "./lib/generateAi";
 import { PublishDialog } from "./components/PublishDialog";
+import { AmbiguousPublishNotice } from "./components/AmbiguousPublishNotice";
 import {
   CalendarDays,
   CheckCircle2,
@@ -73,6 +74,72 @@ export default function CalendarPage() {
   const [selectedPost, setSelectedPost] = useState<CalendarDayItem | null>(null);
   const [isDrawerOpen, setIsDrawerOpen] = useState(true);
   const [publishingItem, setPublishingItem] = useState<ContentItem | null>(null);
+
+  /**
+   * Uma entrada está em estado INCERTO quando a última tentativa (do cron ou da
+   * app) não conseguiu confirmar se o post saiu. A entrada continua `scheduled`
+   * com o erro preenchido — ver `finish_calendar_publish`.
+   *
+   * Fase 1: o ciclo de publicação passou a correr server-side, e é ele que produz
+   * a esmagadora maioria destes casos (timeout do LinkedIn depois de o pedido ter
+   * saído). Sem este painel o utilizador via uma entrada que falhava todas as
+   * horas sem lhe ser dito que a decisão era dele — as duas acções que a fase
+   * exige existiam só no diálogo de publicação interactivo, que é o caminho que
+   * deixou de ser o principal.
+   */
+  const isPublishAmbiguous =
+    !!selectedPost?.entry &&
+    selectedPost.entry.status === "scheduled" &&
+    !!selectedPost.entry.publishError;
+
+  /**
+   * O erro a mostrar no painel. Extraído para uma constante porque o TypeScript
+   * não consegue estreitar `selectedPost.entry` dentro do JSX a partir do
+   * booleano acima — e um `!` a calar o compilador seria pior do que dizer a
+   * verdade: se não há erro, não há painel nem mensagem.
+   */
+  const publishAmbiguousMessage = isPublishAmbiguous
+    ? (selectedPost?.entry?.publishError ?? null)
+    : null;
+
+  /**
+   * Repõe a entrada para que o ciclo a volte a tentar.
+   *
+   * `publishedAt: null` e `publishError: null` são o que a devolve ao conjunto de
+   * entradas elegíveis: o claim do cron exige `status = 'scheduled'` e a escolha
+   * do utilizador é explícita — ele foi verificar e o post não saiu. Isto NÃO é
+   * republicar às cegas: é a resposta à pergunta que só um humano podia responder.
+   */
+  const handleRetryScheduledPublish = async () => {
+    const entry = selectedPost?.entry;
+    if (!entry) return;
+    const updated = await appState.store.reopenCalendarEntry(entry.id);
+    if (!updated) return;
+    setEntries((prev) => prev.map((e) => (e.id === updated.id ? updated : e)));
+    setSelectedPost((prev) => (prev ? { ...prev, entry: updated } : prev));
+    toast.info(
+      "Entrada reaberta: o ciclo volta a tentar publicar. Se o post afinal tinha saído, apaga-o no LinkedIn.",
+    );
+  };
+
+  /**
+   * O utilizador foi ao LinkedIn e viu o post. Marca como publicado — a mesma
+   * operação que uma resposta confirmada da API, com outra origem de confiança.
+   */
+  const handleConfirmPublishedManually = async () => {
+    const entry = selectedPost?.entry;
+    if (!entry) return;
+    const updated = await appState.store.markCalendarPublished(
+      entry.id,
+      new Date().toISOString(),
+      null,
+    );
+    if (!updated) return;
+    setEntries((prev) => prev.map((e) => (e.id === updated.id ? updated : e)));
+    setSelectedPost((prev) => (prev ? { ...prev, entry: updated } : prev));
+    toast.success("Marcado como publicado por confirmação tua.");
+  };
+
   // Bloco 2: galeria real do post aberto no painel (substitui o cartão
   // decorativo "Infográfico Executivo" — MEDIA-06: promessa vs entrega).
   const [selectedMedia, setSelectedMedia] = useState<MediaItem[]>([]);
@@ -960,6 +1027,18 @@ export default function CalendarPage() {
 
           {/* Drawer Footer Actions */}
           <div className="flex flex-col gap-2.5 border-t border-outline-variant/50 bg-surface-container-low p-5">
+            {/* Estado incerto (Fase 1) — as duas decisões que só o humano pode tomar.
+                A entrada continua `scheduled` e o cron volta a pegá-la, mas com a
+                chave de idempotência estável ele NÃO republica: só gasta uma
+                tentativa e volta a parar aqui. Quem decide é quem está a ler. */}
+            {publishAmbiguousMessage && (
+              <AmbiguousPublishNotice
+                message={publishAmbiguousMessage}
+                onRetry={() => void handleRetryScheduledPublish()}
+                onConfirmPublished={() => void handleConfirmPublishedManually()}
+              />
+            )}
+
             <div className="flex items-center gap-2">
               <button
                 onClick={() => appState.setPage("architect")}

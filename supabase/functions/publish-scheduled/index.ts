@@ -43,14 +43,21 @@ const PUBLISH_CRON_SECRET = Deno.env.get("PUBLISH_CRON_SECRET");
 /** Máximo de entradas reclamadas por ciclo. */
 const BATCH_SIZE = 25;
 
-/** Entradas reclamadas pela cron, tal como `claim_due_calendar_entries_cron` as devolve. */
+/**
+ * Entradas reclamadas pela cron, tal como `claim_due_calendar_entries_cron` as devolve.
+ *
+ * Reparar no que NÃO está aqui: o token de acesso. A função SQL não o devolve de
+ * propósito — quem publica resolve-o por `refresh_linkedin_token`, o único sítio
+ * que renova sob advisory lock por workspace. Um token que chegasse por este
+ * caminho teria sido lido fora desse lock, que é precisamente a corrida que a
+ * Fase 1 existe para fechar.
+ */
 interface ClaimedEntry {
   entry_id: string;
   workspace_id: string;
   content_item_id: string;
   scheduled_for: string;
   claim_id: string;
-  access_token: string | null;
 }
 
 /** Resultado por entrada, devolvido no corpo — é o que torna o ciclo auditável. */
@@ -247,7 +254,7 @@ async function processEntry(admin: any, entry: ClaimedEntry): Promise<EntryRepor
   let outcome;
   try {
     outcome = await publishContentItem(
-      { client: admin, admin, connectionExpiresAt: null },
+      { client: admin, admin },
       {
         workspaceId: entry.workspace_id,
         contentItemId: entry.content_item_id,
@@ -258,6 +265,11 @@ async function processEntry(admin: any, entry: ClaimedEntry): Promise<EntryRepor
         // "o que é que o sistema publicou sem eu estar a ver?".
         actorUserId: null,
         text,
+        // Vem nulo de propósito: a cron não leu a ligação antes de publicar, e o
+        // módulo partilhado faz a sua própria leitura. Sem valor, a mensagem em
+        // caso de falha de token é "não encontrado no servidor", que é a
+        // descrição honesta do que a cron sabe.
+        connectionExpiresAt: null,
       },
     );
   } catch (e) {
@@ -281,10 +293,25 @@ async function processEntry(admin: any, entry: ClaimedEntry): Promise<EntryRepor
 
     case "ambiguous":
       // O LinkedIn pode ter recebido o post. A entrada NÃO é fechada como
-      // publicada (seria mentira) nem libertada para retry (duplicaria o post).
-      // Fica `scheduled` com o erro visível e o claim ativo, para o utilizador
-      // confirmar à mão: "confirmo que saiu" ou "não saiu, tentar de novo".
-      // O claim expira sozinho pela janela de staleness; até lá, ninguém a toca.
+      // publicada (seria mentira) e é devolvida a `scheduled` com o erro visível,
+      // para o utilizador confirmar à mão: "confirmo que saiu" ou "não saiu,
+      // tentar de novo".
+      //
+      // O que impede uma republicação automática NÃO é o claim desta entrada —
+      // `finish_calendar_publish` limpa `publish_claim_id` em qualquer dos
+      // desfechos (20260917140000_calendar_publish_lock_authz.sql:115-116), logo
+      // a entrada volta a ser reclamada no ciclo seguinte. O que impede é a linha
+      // em `publish_attempts`: a chave `sched-<entrada>` é estável, portanto a
+      // passagem seguinte encontra a tentativa em `ambiguous` e o módulo
+      // partilhado devolve `ambiguous` sem tocar no LinkedIn (ver
+      // `_shared/publish.ts`, o ramo `attempt.status === "ambiguous"`). Escrevi
+      // primeiro nesta linha que "o claim fica ativo"; era falso e ficou
+      // corrigido, porque um comentário que descreve o mecanismo errado manda
+      // quem vier a seguir procurar a garantia no sítio errado.
+      //
+      // Cada passagem gasta uma tentativa (`publish_attempt_count`), e às 5 a
+      // entrada deixa de ser reclamada. É o travão certo: uma entrada ambígua
+      // exige uma decisão humana, e insistir sozinha só gasta ciclos.
       await finish(false, outcome.error ?? "estado incerto na publicação");
       return { entryId, outcome: "ambiguous", error: outcome.error };
 

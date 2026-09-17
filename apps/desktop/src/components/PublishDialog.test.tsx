@@ -11,7 +11,7 @@
  * A regra agora é: só a resposta confirmada de `linkedin-publish` (com ID real)
  * pode marcar publicado. Este teste falha se alguém reintroduzir o atalho.
  */
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { PublishDialog } from "./PublishDialog";
 import type { ContentItem } from "@ghost/domain";
@@ -47,6 +47,21 @@ const item: ContentItem = {
   updatedAt: new Date().toISOString(),
 };
 
+// Comportamento por omissão do duplo: modo demo. É o que os testes do bloco
+// "sem sessão" exercitam — e não é um atalho, é a mesma resposta que
+// `publishToLinkedIn` real dá quando não há `VITE_SUPABASE_URL` nem token:
+// sucesso simulado, sem nada enviado e sem ID real.
+beforeEach(() => {
+  publishMock.mockReset();
+  publishMock.mockResolvedValue({
+    success: true,
+    demo: true,
+    id: `demo-${item.id}`,
+    preview: item.body,
+    error: "Simulado em modo de demonstração (nada enviado à API).",
+  });
+});
+
 function renderDialog(props: Partial<Parameters<typeof PublishDialog>[0]> = {}) {
   const onPublishedReal = vi.fn();
   const onClose = vi.fn();
@@ -66,23 +81,6 @@ function confirmAndSubmit() {
   fireEvent.click(screen.getByLabelText(/Confirmo que quero publicar/i));
   fireEvent.click(screen.getByRole("button", { name: /Simular|Publicar/i }));
 }
-
-import { beforeEach } from "vitest";
-
-// Comportamento por omissão do duplo: modo demo. É o que os testes do bloco
-// "sem sessão" exercitam — e não é um atalho, é a mesma resposta que
-// `publishToLinkedIn` real dá quando não há `VITE_SUPABASE_URL` nem token:
-// sucesso simulado, sem nada enviado e sem ID real.
-beforeEach(() => {
-  publishMock.mockReset();
-  publishMock.mockResolvedValue({
-    success: true,
-    demo: true,
-    id: `demo-${item.id}`,
-    preview: item.body,
-    error: "Simulado em modo de demonstração (nada enviado à API).",
-  });
-});
 
 /** Renderiza o diálogo com sessão (caminho real, não demo). */
 function renderRealDialog(props: Partial<Parameters<typeof PublishDialog>[0]> = {}) {

@@ -158,6 +158,21 @@ Deno.serve(async (req: Request) => {
     return json({ success: false, error: "conteúdo vazio — nada a publicar" }, 200, cors);
   }
 
+  // 5a) Vencimento da ligação, lido com o JWT do utilizador (logo sob RLS).
+  //
+  //     Não é usado para decidir nada — quem decide o refresh é o SQL, sob lock.
+  //     É usado só para a MENSAGEM quando a resolução do token falha, e é por isso
+  //     que a leitura acontece aqui e não dentro do módulo partilhado: é o único
+  //     valor que o contrato desta função distingue ("token expirado e renovação
+  //     falhou" vs "token não encontrado no servidor"). O módulo partilhado fica
+  //     sem leituras próprias e cada caminho passa o que sabe.
+  const { data: conn } = await userClient
+    .from("integration_connections")
+    .select("expires_at")
+    .eq("workspace_id", body.workspaceId)
+    .eq("provider", "linkedin")
+    .maybeSingle();
+
   // 5) Publicação — delegada em `_shared/publish.ts` (Fase 1).
   //
   //    Tudo o que decide e regista uma publicação vive no módulo partilhado,
@@ -175,7 +190,7 @@ Deno.serve(async (req: Request) => {
   //    único sítio que pode renovar sem arriscar consumir o mesmo refresh_token
   //    em paralelo com a cron.
   const outcome = await publishContentItem(
-    { client: userClient, admin: adminClient, connectionExpiresAt: null },
+    { client: userClient, admin: adminClient },
     {
       workspaceId: body.workspaceId,
       contentItemId: item.id,
@@ -184,6 +199,9 @@ Deno.serve(async (req: Request) => {
       triggeredBy: "interactive",
       actorUserId: user.id,
       text,
+      // O módulo partilhado lê a ligação; passar o vencimento aqui é o que
+      // preserva a distinção de mensagens que esta função já tinha.
+      connectionExpiresAt: (conn?.expires_at as string | null) ?? null,
     },
   );
 
