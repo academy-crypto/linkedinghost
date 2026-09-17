@@ -28,6 +28,7 @@ export type AiGatewayRequest = z.infer<typeof AiGatewayRequestSchema>;
 export const AiGatewayResponseSchema = z.object({
   text: z.string(),
   runId: z.string(),
+  model: z.string().optional(),
   promptVersion: z.string(),
   /**
    * Fase 2: avisos de leitura do perfil (voz/evidência malformada na BD). A

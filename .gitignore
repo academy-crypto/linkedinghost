@@ -60,3 +60,5 @@ supabase/.storage_v1/
 
 # Vercel CLI (estado local do link — nunca commitar)
 .vercel/
+env
+env.secrets

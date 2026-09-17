@@ -172,30 +172,50 @@ Deno.serve(async (req: Request) => {
   }
 
   // 5) Chamar o provedor (chave só server-side).
-  let apiKey = ENV_AI_KEY;
-  if (!apiKey) {
-    if (!adminClient) {
-      return json({ error: "AI_PROVIDER_API_KEY não configurada no servidor" }, 500, cors);
-    }
+  // Prioridade: Vault (base de dados viva configurada pelo utilizador) > Deno.env (fallback legado)
+  let apiKey: string | undefined;
+  if (adminClient) {
     const { data: vaultKey } = await adminClient.rpc("get_vault_secret", { secret_name: "AI_PROVIDER_API_KEY" });
     apiKey = vaultKey ?? undefined;
+  }
+  if (!apiKey) {
+    apiKey = ENV_AI_KEY;
   }
   if (!apiKey) {
     return json({ error: "AI_PROVIDER_API_KEY não configurada no servidor" }, 500, cors);
   }
 
-  let model = ENV_AI_MODEL;
+  let model: string | undefined;
+  if (adminClient) {
+    const { data: vaultModel } = await adminClient.rpc("get_vault_secret", { secret_name: "AI_MODEL" });
+    model = vaultModel ?? undefined;
+  }
   if (!model) {
-    if (adminClient) {
-      const { data: vaultModel } = await adminClient.rpc("get_vault_secret", { secret_name: "AI_MODEL" });
-      model = vaultModel ?? undefined;
-    }
-    if (!model) {
-      model = apiKey.startsWith("gsk_") ? "llama-3.3-70b-versatile" : "gpt-4o-mini";
-    }
+    model = ENV_AI_MODEL;
+  }
+  if (!model) {
+    model = apiKey.startsWith("sk-or-")
+      ? "nvidia/nemotron-3.5-lightning:free"
+      : apiKey.startsWith("gsk_")
+        ? "llama-3.3-70b-versatile"
+        : "gpt-4o-mini";
   }
 
-  let baseUrl = ENV_AI_BASE_URL ?? (apiKey.startsWith("gsk_") ? "https://api.groq.com/openai/v1/chat/completions" : "https://api.openai.com/v1/chat/completions");
+  let baseUrl: string | undefined;
+  if (adminClient) {
+    const { data: vaultBaseUrl } = await adminClient.rpc("get_vault_secret", { secret_name: "AI_BASE_URL" });
+    baseUrl = vaultBaseUrl ?? undefined;
+  }
+  if (!baseUrl) {
+    baseUrl = ENV_AI_BASE_URL;
+  }
+  if (!baseUrl) {
+    baseUrl = apiKey.startsWith("sk-or-")
+      ? "https://openrouter.ai/api/v1/chat/completions"
+      : apiKey.startsWith("gsk_")
+        ? "https://api.groq.com/openai/v1/chat/completions"
+        : "https://api.openai.com/v1/chat/completions";
+  }
   if (!baseUrl.endsWith("/chat/completions")) {
     baseUrl = baseUrl.replace(/\/+$/, "") + "/chat/completions";
   }
@@ -340,6 +360,7 @@ Deno.serve(async (req: Request) => {
     {
       text: completion.text,
       runId,
+      model,
       promptVersion: messages.version,
       profileWarnings: promptProfile.warnings,
     },
@@ -355,21 +376,31 @@ async function callProvider(
   systemPrompt: string,
   userPrompt: string,
 ): Promise<{ text: string; inputTokens: number; outputTokens: number }> {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    Authorization: `Bearer ${apiKey}`,
+  };
+  if (baseUrl.includes("openrouter.ai")) {
+    headers["HTTP-Referer"] = "https://ghostprofile.app";
+    headers["X-Title"] = "Ghost Profile LinkedIn";
+  }
   const resp = await fetch(baseUrl, {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${apiKey}`,
-    },
+    headers,
     body: JSON.stringify({
       model: model,
       messages: [
         { role: "system", content: systemPrompt },
         { role: "user", content: userPrompt },
       ],
+      max_tokens: 1200,
     }),
   });
-  if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+  if (!resp.ok) {
+    const errText = await resp.text().catch(() => "");
+    console.error(`ai-gateway: erro do provedor HTTP ${resp.status}`, errText);
+    throw new Error(`HTTP ${resp.status}: ${errText}`);
+  }
   const data = await resp.json();
   const usage = data?.usage ?? {};
   return {

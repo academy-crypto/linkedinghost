@@ -399,19 +399,25 @@ export async function fetchWorkspaceFromCloud(user: SessionUser): Promise<Worksp
   // Tolerância deliberada: uma coluna JSONB corrompida não pode impedir o
   // utilizador de entrar. Cai para o valor por omissão do domínio, que é
   // exatamente o que uma conta criada antes desta migração tem.
-  const voice = VoiceConfigSchema.safeParse(row.voice);
-  const profile = ProfileSnapshotSchema.safeParse(row.profile);
-  if (!voice.success || !profile.success) {
+  const hasVoice = row.voice != null;
+  const hasProfile = row.profile != null;
+  const voice = hasVoice ? VoiceConfigSchema.safeParse(row.voice) : null;
+  const profile = hasProfile ? ProfileSnapshotSchema.safeParse(row.profile) : null;
+  if ((hasVoice && !voice?.success) || (hasProfile && !profile?.success)) {
     console.warn(
       `[auth] voice/profile malformados no workspace ${memberWsId.slice(0, 8)}… — usados os valores por omissão`,
+      {
+        voiceIssues: voice && !voice.success ? voice.error.issues : undefined,
+        profileIssues: profile && !profile.success ? profile.error.issues : undefined,
+      },
     );
   }
   return {
     id: row.id,
     name: row.name,
     persona: row.persona as Workspace["persona"],
-    voice: voice.success ? voice.data : { ...DEFAULT_VOICE_CONFIG },
-    profile: profile.success ? profile.data : { ...DEFAULT_PROFILE_SNAPSHOT },
+    voice: voice?.success ? voice.data : { ...DEFAULT_VOICE_CONFIG },
+    profile: profile?.success ? profile.data : { ...DEFAULT_PROFILE_SNAPSHOT },
     // DATA-02: ler a quota real da cloud; fallback ao default/0 cobre linhas
     // antigas criadas antes da migração 20260908000000_workspace_quota.
     aiQuotaMonthlyTokens: Number(row.ai_quota_monthly_tokens ?? DEFAULT_AI_QUOTA_MONTHLY_TOKENS),

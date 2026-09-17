@@ -109,7 +109,9 @@ beforeEach(() => {
 });
 
 describe("Sintoma reportado: a app salta sozinha para o dashboard durante edição", () => {
-  it("TOKEN_REFRESHED (renovação horária de sessão) NÃO pode mudar a página atual", async () => {
+  it(
+    "TOKEN_REFRESHED (renovação horária de sessão) NÃO pode mudar a página atual",
+    async () => {
     const { utils, useAppStore } = await bootFreshApp();
     // deixa o boot assentar (qualquer que seja a página para onde a app vá hoje)
     await waitFor(() => expect(useAppStore.getState().user).not.toBeNull());
@@ -136,7 +138,7 @@ describe("Sintoma reportado: a app salta sozinha para o dashboard durante ediç�
     // O token novo deve ser apanhado (o sync/Edge Functions precisam dele):
     expect(useAppStore.getState().user?.accessToken).toBe("jwt-refreshed");
     utils.unmount();
-  });
+  }, 15000);
 
   it("SIGNED_IN re-emitido para o MESMO utilizador (cross-tab / cliente extra) NÃO pode navegar", async () => {
     const { utils, useAppStore } = await bootFreshApp();

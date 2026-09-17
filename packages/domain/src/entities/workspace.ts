@@ -50,9 +50,9 @@ export type SensitivityLevel = z.infer<typeof SensitivityLevelSchema>;
  */
 export const VoiceConfigSchema = z.object({
   /** Tom dominante, ex.: "próximo", "direto", "autoridade calma". */
-  tone: z.string().min(1).max(80),
+  tone: z.string().max(80).default("neutro"),
   /** Público-alvo da conta, ex.: "gestores de produto em scale-ups". */
-  audience: z.string().min(1).max(200),
+  audience: z.string().max(200).default(""),
   /** Idioma do conteúdo. Português inicial; preparado para inglês. */
   language: z.enum(["pt-PT", "pt-BR", "en-US"]).default("pt-PT"),
   /** Frequência alvo de publicação. */

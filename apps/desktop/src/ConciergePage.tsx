@@ -1,7 +1,12 @@
 import { useEffect, useState, useRef } from "react";
 import { useAppStore } from "./lib/appState";
 import { useToast } from "./components/ToastProvider";
-import { generateConciergePackage, type ConciergePackage } from "@ghost/concierge";
+import {
+  generateConciergePackage,
+  type ConciergePackage,
+  type PackageDraft,
+  type PackageCalendarSuggestion,
+} from "@ghost/concierge";
 import { runGate, type StoryBankItem } from "@ghost/domain";
 import { isConciergeAiConnected } from "./lib/conciergeEngine";
 import { generateWithAiBridge } from "./lib/aiBridge";
@@ -51,7 +56,43 @@ interface ChatMessage {
   draft?: DraftArtifact;
   /** Mais do que um cartão de artefacto (ex: variações de hook). */
   drafts?: DraftArtifact[];
+  /** Ações rápidas clicáveis sugeridas pelo Concierge para liberdade do utilizador. */
+  quickActions?: { label: string; actionText: string }[];
 }
+
+/** Identifica cumprimentos ou aberturas conversacionais gerais para acolher o utilizador. */
+const isGreetingMessage = (text: string): boolean => {
+  const clean = text.trim().toLowerCase().replace(/[.,!?;:()]/g, "");
+  const greetings = [
+    "boa tarde",
+    "bom dia",
+    "boa noite",
+    "ola",
+    "olá",
+    "oi",
+    "hey",
+    "hello",
+    "hi",
+    "tudo bem",
+    "tudo bom",
+    "como vai",
+    "como estas",
+    "como estás",
+    "saudações",
+    "saudacoes",
+    "opa",
+    "e aí",
+    "e ai",
+    "inicio",
+    "início",
+    "começar",
+    "comecar",
+    "ajuda",
+  ];
+  return greetings.some(
+    (g) => clean === g || clean.startsWith(g + " ") || clean.endsWith(" " + g)
+  );
+};
 
 /** Iniciais reais (code-review: slice(0,2) do nome dava "AN", não iniciais). */
 const initialsOf = (value: string): string => {
@@ -98,10 +139,52 @@ export default function ConciergePage() {
     [],
   );
 
-  // Conversa começa vazia — estado vazio real, sem seed inventado
-  // (auditoria 09/15, Bloco 6: a antiga conversa seed do contrato de 250k€
-  // mostrava ao P4 uma interação que ele nunca teve).
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  // Persistência de chat por workspace no localStorage (não se perde no F5 / refresh)
+  const storageKey = ws?.id ? `ghost_concierge_chat_${ws.id}` : null;
+
+  const [messages, setMessages] = useState<ChatMessage[]>(() => {
+    if (typeof window === "undefined") return [];
+    try {
+      const activeWs = useAppStore.getState().workspace;
+      const key = activeWs?.id ? `ghost_concierge_chat_${activeWs.id}` : null;
+      const saved = key ? localStorage.getItem(key) : null;
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {}
+    return [];
+  });
+
+  // Salva no localStorage quando messages muda
+  useEffect(() => {
+    if (!storageKey) return;
+    try {
+      if (messages.length > 0) {
+        localStorage.setItem(storageKey, JSON.stringify(messages));
+      } else {
+        localStorage.removeItem(storageKey);
+      }
+    } catch (e) {
+      console.warn("[ConciergePage] Falha ao persistir chat:", e);
+    }
+  }, [messages, storageKey]);
+
+  // Se o workspace mudar, restaura o chat respetivo
+  useEffect(() => {
+    if (!storageKey) return;
+    try {
+      const saved = localStorage.getItem(storageKey);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) {
+          setMessages(parsed);
+          return;
+        }
+      }
+    } catch {}
+    setMessages([]);
+  }, [storageKey]);
 
   // Estado do Pacote Mensal em Bloco
   const [pkg, setPkg] = useState<ConciergePackage | null>(null);
@@ -377,6 +460,43 @@ export default function ConciergePage() {
     setInputMessage("");
     setIsGenerating(true);
 
+    // Abordagem conversacional acolhedora quando o utilizador envia uma saudação
+    if (isGreetingMessage(text)) {
+      if (replyTimerRef.current) clearTimeout(replyTimerRef.current);
+      replyTimerRef.current = setTimeout(() => {
+        replyTimerRef.current = null;
+        const firstName = displayName ? displayName.split(" ")[0] : "";
+        const cleanLower = text.trim().toLowerCase();
+        const greetingWord = cleanLower.includes("bom dia")
+          ? "Bom dia"
+          : cleanLower.includes("boa noite")
+            ? "Boa noite"
+            : "Boa tarde";
+
+        const welcomeReply: ChatMessage = {
+          id: `msg-${Date.now() + 1}`,
+          role: "concierge",
+          timestamp: nowLabel(),
+          content: `${greetingWord}${firstName ? `, ${firstName}` : ""}! É um prazer falar contigo.\n\nComo posso ajudar na tua presença e autoridade no LinkedIn hoje?\n\nTens total liberdade para escolher como queres avançar:`,
+          thoughtItems: [
+            `Identidade: ${displayName || "utilizador autenticado"}.`,
+            `Contexto do workspace: ${stories.length} história(s) carregada(s) no banco.`,
+            "Motor IA: ai-gateway ativo (NVIDIA Nemotron).",
+          ],
+          quickActions: [
+            { label: "✍️ Criar novo post", actionText: "Quero criar um novo post de alto impacto para a minha rede" },
+            { label: "💬 Comentários estratégicos", actionText: "Quero preparar comentários estratégicos para interagir no feed" },
+            { label: "🔍 Auditar gancho", actionText: "Auditar a força do meu hook para founders e CTOs qualificados" },
+            { label: "📅 Planear semana", actionText: "Sugerir 3 ângulos editoriais para a próxima semana com base no banco" },
+          ],
+        };
+
+        setMessages((prev) => [...prev, welcomeReply]);
+        setIsGenerating(false);
+      }, 350);
+      return;
+    }
+
     // Contextualização baseada no banco e no modo
     const attachedStory = stories.find((s) => s.id === selectedStoryId);
     // Número do rascunho calculado AGORA, síncrono — dentro do setTimeout,
@@ -490,6 +610,11 @@ export default function ConciergePage() {
             promptTopic = `Propõe 3 ângulos editoriais estratégicos e estruturados para o tema: "${text}"`;
           }
 
+          // Se o banco não tem evidências numéricas, orientar o modelo a não inventar métricas (previne 422 Evidence Gate)
+          if (rawEvidence.length === 0) {
+            promptTopic += " [Nota editorial: sem evidências numéricas registadas no banco; foca o desenvolvimento em reflexão e conceitos práticos, sem citar estatísticas ou números inventados]";
+          }
+
           const bridgeRes = await generateWithAiBridge({
             accessToken: appState.user!.accessToken!,
             workspaceId: ws.id,
@@ -546,7 +671,7 @@ export default function ConciergePage() {
             const calculatedScore = Math.round((passedChecks / Math.max(1, totalChecks)) * 100);
 
             const thoughts: string[] = [
-              `Motor IA: ai-gateway ativo (Llama-3.3-70b via Groq; runId: ${bridgeRes.runId.slice(0, 8)}…).`,
+              `Motor IA: ai-gateway ativo (${bridgeRes.model || "NVIDIA Nemotron"}; runId: ${bridgeRes.runId.slice(0, 8)}…).`,
               attachedStory
                 ? `História contextualizada: "${attachedStory.title}".`
                 : "Contextualizado a partir da tese e voz da marca.",
@@ -584,7 +709,12 @@ export default function ConciergePage() {
           } else {
             console.warn("[ConciergePage] ai-gateway retornou status não-ok:", bridgeRes);
             if (bridgeRes.status === "error") {
-              toast.error(`ai-gateway: ${bridgeRes.message}`);
+              if (bridgeRes.code === "unsupported_evidence") {
+                const numbers = bridgeRes.unsupportedNumbers?.join(", ") || "métricas não verificadas";
+                toast.info(`Proteção editorial ativa: o modelo tentou citar ${numbers} sem evidência registada. A gerar rascunho seguro.`);
+              } else {
+                toast.error(`ai-gateway: ${bridgeRes.message}`);
+              }
             }
           }
         } catch (err) {
@@ -614,6 +744,11 @@ export default function ConciergePage() {
       replyTimerRef.current = null;
     }
     setMessages([]);
+    if (storageKey) {
+      try {
+        localStorage.removeItem(storageKey);
+      } catch {}
+    }
     setIsGenerating(false);
   };
 
@@ -628,7 +763,7 @@ export default function ConciergePage() {
     if (!ws || !pkg) return;
     setApproving(true);
     try {
-      const approvedDrafts = pkg.drafts.filter((d) => d.gateResult.status === "approved");
+      const approvedDrafts = pkg.drafts.filter((d: PackageDraft) => d.gateResult.status === "approved");
       const contentIdByStory = new Map<string, string>();
       for (const d of approvedDrafts) {
         const saved = await appState.store.saveDraft({
@@ -856,7 +991,7 @@ export default function ConciergePage() {
                 <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-tertiary opacity-75"></span>
                 <span className="relative inline-flex rounded-full h-2 w-2 bg-tertiary"></span>
               </span>
-              <span className="font-mono text-tertiary tracking-tight font-medium">Motor IA Ativo (ai-gateway / Llama-3.3-70b)</span>
+              <span className="font-mono text-tertiary tracking-tight font-medium">Motor IA Ativo (ai-gateway / NVIDIA Nemotron)</span>
             </div>
           ) : (
             <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-full bg-surface-container border border-outline-variant/40 text-xs">
@@ -1034,6 +1169,22 @@ export default function ConciergePage() {
                         {msg.content}
                       </div>
 
+                      {/* Ações Rápidas / Sugestões Interativas */}
+                      {msg.quickActions && msg.quickActions.length > 0 && (
+                        <div className="flex flex-wrap gap-2 pt-1">
+                          {msg.quickActions.map((qa, i) => (
+                            <button
+                              key={i}
+                              type="button"
+                              onClick={() => handleSendMessage(qa.actionText)}
+                              className="text-xs px-3.5 py-2 rounded-xl bg-surface-container border border-outline-variant/60 hover:border-primary/50 hover:bg-surface-container-high text-on-surface hover:text-primary transition-all font-medium flex items-center gap-1.5 shadow-sm active:scale-95 cursor-pointer"
+                            >
+                              <span>{qa.label}</span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+
                       {/* Post Draft Artifact Card(s) (Editorial Preview) */}
                       <div className="space-y-4">{draftCards(msg)}</div>
                     </div>
@@ -1160,7 +1311,7 @@ export default function ConciergePage() {
                 <span className="flex items-center gap-1">
                   <Zap className="h-3 w-3 text-tertiary" />
                   {isEngineConnected
-                    ? "Alimentado por ai-gateway (Llama-3.3-70b) com personalização do workspace e evidências verificadas."
+                    ? "Alimentado por ai-gateway (NVIDIA Nemotron) com personalização do workspace e evidências verificadas."
                     : "Motor de exemplo (sem IA ligada) — as ações locais usam o motor determinístico do pacote."}
                 </span>
                 <span className="font-mono text-[10px] uppercase tracking-widest hidden md:inline">
@@ -1262,7 +1413,7 @@ export default function ConciergePage() {
                       Lacunas Detetadas
                     </span>
                     <ul className="list-inside list-disc text-xs text-on-surface-variant space-y-1">
-                      {pkg.audit.weaknesses.map((w, idx) => (
+                      {pkg.audit.weaknesses.map((w: string, idx: number) => (
                         <li key={idx}>{w}</li>
                       ))}
                     </ul>
@@ -1275,7 +1426,7 @@ export default function ConciergePage() {
                       Recomendações Acionáveis
                     </span>
                     <ul className="list-inside list-disc text-xs text-on-surface-variant space-y-1">
-                      {pkg.audit.recommendations.map((r, idx) => (
+                      {pkg.audit.recommendations.map((r: string, idx: number) => (
                         <li key={idx}>{r}</li>
                       ))}
                     </ul>
@@ -1294,7 +1445,7 @@ export default function ConciergePage() {
                   )}
                 </div>
                 <div className="divide-y divide-outline-variant/20">
-                  {pkg.calendar.map((c) => (
+                  {pkg.calendar.map((c: PackageCalendarSuggestion) => (
                     <div key={c.id} className="py-3 flex items-center justify-between text-sm">
                       <span className="text-on-surface font-medium">{c.topic}</span>
                       <span className="font-mono text-xs text-outline">
@@ -1317,7 +1468,7 @@ export default function ConciergePage() {
                   </p>
                 )}
                 <div className="space-y-4">
-                  {pkg.drafts.map((d) => {
+                  {pkg.drafts.map((d: PackageDraft) => {
                     const approved = d.gateResult.status === "approved";
                     return (
                       <div

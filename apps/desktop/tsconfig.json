@@ -5,7 +5,14 @@
     "types": ["vite/client", "vitest"],
     "baseUrl": ".",
     "paths": {
-      "@/*": ["./src/*"]
+      "@/*": ["./src/*"],
+      "@ghost/concierge": ["../../packages/concierge/src/index.ts"],
+      "@ghost/domain": ["../../packages/domain/src/index.ts"],
+      "@ghost/content-engine": ["../../packages/content-engine/src/index.ts"],
+      "@ghost/ai-gateway": ["../../packages/ai-gateway/src/index.ts"],
+      "@ghost/analytics": ["../../packages/analytics/src/index.ts"],
+      "@ghost/sync": ["../../packages/sync/src/index.ts"],
+      "@ghost/linkedin": ["../../packages/linkedin/src/index.ts"]
     }
   },
   "include": ["src", "vite.config.ts"]

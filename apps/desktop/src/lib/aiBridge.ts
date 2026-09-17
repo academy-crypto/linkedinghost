@@ -45,7 +45,7 @@ export type AiResult =
   /** Sem VITE_SUPABASE_URL ou sem token → o chamador usa o caminho offline. */
   | { status: "offline"; reason: "no_env" | "no_token" }
   /** Sucesso: texto gerado pela Edge Function. */
-  | { status: "ok"; text: string; runId: string; promptVersion: string; profileWarnings?: string[] }
+  | { status: "ok"; text: string; runId: string; model?: string; promptVersion: string; profileWarnings?: string[] }
   /**
    * Falha mapeada (quota, auth, rede, servidor...).
    * `unsupportedNumbers` só existe para `code: "unsupported_evidence"` e é o
@@ -126,6 +126,7 @@ export async function generateWithAiBridge(input: AiBridgeInput): Promise<AiResu
     status: "ok",
     text: response.data.text,
     runId: response.data.runId,
+    model: response.data.model,
     promptVersion: response.data.promptVersion,
     profileWarnings: response.data.profileWarnings,
   };

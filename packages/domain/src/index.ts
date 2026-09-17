@@ -1,5 +1,6 @@
 // Entidades
 export * from "./entities/workspace.js";
+export { DEFAULT_AI_QUOTA_MONTHLY_TOKENS } from "./entities/workspace.js";
 export * from "./entities/profile.js";
 export * from "./entities/evidence.js";
 export * from "./entities/audit.js";
