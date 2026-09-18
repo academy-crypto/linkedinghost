@@ -14,16 +14,13 @@
 //
 // Deploy: supabase functions deploy linkedin-oauth-callback --no-verify-jwt
 
-/// <reference path="../ambient.d.ts" />
-
-import { createClient } from "jsr:@supabase/supabase-js@2";
-import { getMe } from "../../../packages/linkedin/src/index.deno.ts";
-
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const ENV_LINKEDIN_CLIENT_ID = Deno.env.get("LINKEDIN_CLIENT_ID");
 const ENV_LINKEDIN_CLIENT_SECRET = Deno.env.get("LINKEDIN_CLIENT_SECRET");
 const REDIRECT_URI = `${SUPABASE_URL}/functions/v1/linkedin-oauth-callback`;
+
+import { createClient } from "jsr:@supabase/supabase-js@2";
 
 const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
 
@@ -51,8 +48,8 @@ Deno.serve(async (req: Request) => {
   }
 
   // Obter credenciais do LinkedIn (env ou Vault)
-  let clientId = ENV_LINKEDIN_CLIENT_ID;
-  let clientSecret = ENV_LINKEDIN_CLIENT_SECRET;
+  let clientId = Deno.env.get("LINKEDIN_CLIENT_ID") || ENV_LINKEDIN_CLIENT_ID;
+  let clientSecret = Deno.env.get("LINKEDIN_CLIENT_SECRET") || ENV_LINKEDIN_CLIENT_SECRET;
   if (!clientId) {
     const { data: vId } = await supabase.rpc("get_vault_secret", { secret_name: "LINKEDIN_CLIENT_ID" });
     clientId = vId ?? undefined;
@@ -81,6 +78,8 @@ Deno.serve(async (req: Request) => {
   }
 
   // 2) Trocar o código por token (server-side, com client secret).
+  // Nota RFC 6749: como cliente confidencial com client_secret, nunca enviar code_verifier
+  // ao LinkedIn (o LinkedIn rejeita com invalid_client se code_verifier for enviado com client_secret).
   const tokenResp = await fetch("https://www.linkedin.com/oauth/v2/accessToken", {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -90,7 +89,6 @@ Deno.serve(async (req: Request) => {
       redirect_uri: REDIRECT_URI,
       client_id: clientId,
       client_secret: clientSecret,
-      code_verifier: conn.code_verifier,
     }).toString(),
   });
   if (!tokenResp.ok) {
@@ -218,25 +216,26 @@ function json(payload: unknown, status: number, headers: Record<string, string>)
   });
 }
 
-/**
- * LINK-01: snapshot de identidade via `GET https://api.linkedin.com/v2/userinfo`
- * (o mesmo endpoint oficial que `getMe` usa — produto "Sign In with LinkedIn
- * using OpenID Connect"). Nunca rebenta o fluxo de ligação: falha ⇒ null, e a
- * UI mostra "indisponível" com a data da última apanha em vez de inventar.
- */
 async function fetchProfileSnapshot(
   accessToken: string,
 ): Promise<Record<string, unknown> | null> {
   try {
-    const me = await getMe({ accessToken });
-    if (!me.sub && !me.name) return null; // payload vazio ≠ snapshot útil
+    const resp = await fetch("https://api.linkedin.com/v2/userinfo", {
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        "LinkedIn-Version": "202401",
+      },
+    });
+    if (!resp.ok) return null;
+    const data = await resp.json();
+    if (!data.sub && !data.name) return null;
     return {
-      sub: me.sub,
-      name: me.name,
-      picture: me.picture ?? undefined,
-      email: me.email ?? undefined,
-      ...(me.locale ? { locale: me.locale } : {}),
-      ...(me.emailVerified !== undefined ? { emailVerified: me.emailVerified } : {}),
+      sub: data.sub ?? "",
+      name: data.name ?? "",
+      picture: data.picture ?? undefined,
+      email: data.email ?? undefined,
+      ...(data.locale ? { locale: data.locale } : {}),
+      ...(typeof data.email_verified === "boolean" ? { emailVerified: data.email_verified } : {}),
       source: "linkedin_oidc_userinfo",
       fetchedAt: new Date().toISOString(),
     };

@@ -9,6 +9,7 @@ import { getSupabaseClient } from "./authService";
 export interface LinkedInConfig {
   clientId?: string;
   redirectUri?: string;
+  usePkce?: boolean;
 }
 
 export interface AuthorizeRedirectSuccess {
@@ -25,7 +26,7 @@ export interface AuthorizeRedirectError {
 
 export type AuthorizeRedirectResult = AuthorizeRedirectSuccess | AuthorizeRedirectError;
 
-/** Constrói o URL de autorização OAuth + PKCE. Devolve erro se o client_id ou o redirect_uri (via VITE_SUPABASE_URL) não estiver configurado (WP-05 / F8). */
+/** Constrói o URL de autorização OAuth. Devolve erro se o client_id ou o redirect_uri (via VITE_SUPABASE_URL) não estiver configurado (WP-05 / F8). */
 export async function buildAuthorizeRedirect(
   config?: LinkedInConfig,
 ): Promise<AuthorizeRedirectResult> {
@@ -51,7 +52,7 @@ export async function buildAuthorizeRedirect(
     redirectUri,
     scopes: ["w_member_social", "openid", "profile", "email"],
     state,
-    codeChallenge: challenge,
+    ...(config?.usePkce ? { codeChallenge: challenge } : {}),
   });
 
   return { ok: true, url, state, verifier };

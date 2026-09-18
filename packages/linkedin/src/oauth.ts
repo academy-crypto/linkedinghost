@@ -28,17 +28,19 @@ export async function generatePkcePair(): Promise<{ verifier: string; challenge:
   return { verifier, challenge };
 }
 
-/** Constrói o URL de autorização. */
-export function buildAuthorizeUrl(input: OAuthAuthorizeInput & { codeChallenge: string }): string {
+/** Constrói o URL de autorização (suporta 3-legged padrão e PKCE opcional). */
+export function buildAuthorizeUrl(input: OAuthAuthorizeInput & { codeChallenge?: string }): string {
   const params = new URLSearchParams({
     response_type: "code",
     client_id: input.clientId,
     redirect_uri: input.redirectUri,
     scope: input.scopes.join(" "),
     state: input.state,
-    code_challenge: input.codeChallenge,
-    code_challenge_method: "S256",
   });
+  if (input.codeChallenge) {
+    params.set("code_challenge", input.codeChallenge);
+    params.set("code_challenge_method", "S256");
+  }
   return `${OAUTH_AUTHORIZE_URL}?${params.toString()}`;
 }
 

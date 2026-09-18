@@ -25,7 +25,7 @@ describe("buildAuthorizeRedirect", () => {
     }
   });
 
-  it("devolve URL com state, response_type=code e code_challenge quando há clientId", async () => {
+  it("devolve URL com state e response_type=code quando há clientId", async () => {
     const result = await buildAuthorizeRedirect({
       clientId: "test-client-123",
       redirectUri: "http://localhost/oauth/callback",
@@ -36,9 +36,22 @@ describe("buildAuthorizeRedirect", () => {
       expect(url.searchParams.get("response_type")).toBe("code");
       expect(url.searchParams.get("client_id")).toBe("test-client-123");
       expect(url.searchParams.get("state")).toBe(result.state);
+      expect(url.searchParams.has("code_challenge")).toBe(false);
+      expect(result.verifier).toBeTruthy();
+    }
+  });
+
+  it("inclui code_challenge apenas quando usePkce é explicitamente true", async () => {
+    const result = await buildAuthorizeRedirect({
+      clientId: "test-client-123",
+      redirectUri: "http://localhost/oauth/callback",
+      usePkce: true,
+    });
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      const url = new URL(result.url);
       expect(url.searchParams.get("code_challenge")).toBeTruthy();
       expect(url.searchParams.get("code_challenge_method")).toBe("S256");
-      expect(result.verifier).toBeTruthy();
     }
   });
 

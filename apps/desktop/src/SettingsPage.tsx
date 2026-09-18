@@ -27,9 +27,10 @@ import {
 } from "lucide-react";
 import { useAppStore } from "./lib/appState";
 import { useOnboardingStore } from "./stores/onboarding";
+import { useToast } from "./components/ToastProvider";
 import { buildAuthorizeRedirect, persistOAuthStateBeforeRedirect } from "./lib/linkedinConnect";
 import { refreshWorkspaceQuota } from "./lib/authService";
-import type { BillingRequest, IntegrationConnection, KeywordProfile, PersonaType, RedactionRule, ReferenceDocument, VoiceConfig } from "@ghost/domain";
+import type { BillingRequest, IntegrationConnection, KeywordProfile, PersonaType, RedactionRule, ReferenceDocument, VoiceConfig, WorkspaceMember, WorkspaceRole } from "@ghost/domain";
 
 type ReferenceContentType = "branding" | "seo" | "industry" | "voice";
 
@@ -78,12 +79,23 @@ export default function SettingsPage() {
   const [cancelModalOpen, setCancelModalOpen] = useState(false);
   const [cancellationDone, setCancellationDone] = useState(false);
 
+  const toast = useToast();
+
   // Status de Sincronização e Feedback
   const [isSyncTesting, setIsSyncTesting] = useState(false);
   const [syncTestSuccess, setSyncTestSuccess] = useState(false);
+  const [syncTestStatus, setSyncTestStatus] = useState<"idle" | "success" | "failed">("idle");
+  const [syncTestMessage, setSyncTestMessage] = useState<string | null>(null);
   const [globalSaved, setGlobalSaved] = useState(false);
+  const [savingSettings, setSavingSettings] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [oauthSuccessMsg, setOauthSuccessMsg] = useState<string | null>(null);
+
+  // Membros do Workspace
+  const [members, setMembers] = useState<WorkspaceMember[]>([]);
+  const [loadingMembers, setLoadingMembers] = useState(true);
+  const [newMemberEmail, setNewMemberEmail] = useState("");
+  const [inviteError, setInviteError] = useState<string | null>(null);
 
   useEffect(() => {
     const searchParams = new URLSearchParams(window.location.search);
@@ -114,6 +126,10 @@ export default function SettingsPage() {
       setLoadingConn(false);
     });
     void refreshWorkspaceQuota(ws.id);
+    void appState.store.listWorkspaceMembers(ws.id).then((m) => {
+      setMembers(m);
+      setLoadingMembers(false);
+    });
   }, [ws?.id]);
 
   if (!ws) {
@@ -133,8 +149,11 @@ export default function SettingsPage() {
     }
   };
 
-  const saveAccount = () =>
-    guard(async () => {
+  const [savingAccount, setSavingAccount] = useState(false);
+
+  const saveAccount = async () => {
+    setSavingAccount(true);
+    try {
       const updated = await appState.store.updateWorkspace(ws.id, {
         name: name.trim() || ws.name,
         persona,
@@ -146,10 +165,14 @@ export default function SettingsPage() {
       appState.setWorkspace(updated);
       setSavedAccount(true);
       setTimeout(() => setSavedAccount(false), 2500);
-    });
+    } finally {
+      setSavingAccount(false);
+    }
+  };
 
-  const saveAllSettings = () =>
-    guard(async () => {
+  const saveAllSettings = async () => {
+    setSavingSettings(true);
+    try {
       // 1. Grava conta
       const updatedWs = await appState.store.updateWorkspace(ws.id, {
         name: name.trim() || ws.name,
@@ -170,7 +193,10 @@ export default function SettingsPage() {
 
       setGlobalSaved(true);
       setTimeout(() => setGlobalSaved(false), 3000);
-    });
+    } finally {
+      setSavingSettings(false);
+    }
+  };
 
   const addRule = () =>
     guard(async () => {
@@ -256,24 +282,83 @@ export default function SettingsPage() {
     appState.setPage("onboarding");
   };
 
-  const isConnected = Boolean(linkedInConn && linkedInConn.status === "connected");
+  const handleInviteMember = async () => {
+    if (!ws || !newMemberEmail.trim()) return;
+    setInviteError(null);
+    try {
+      // For now, this is a placeholder for future invite functionality
+      setInviteError("O convite ainda não está disponível. Contacte o proprietário do workspace.");
+    } catch (e) {
+      setInviteError((e as Error).message);
+    }
+  };
+
+  const handleRemoveMember = async (member: WorkspaceMember) => {
+    if (!ws) return;
+    if (member.role === "owner") {
+      setError("Não é possível remover o proprietário do workspace.");
+      return;
+    }
+    try {
+      // Placeholder for future remove functionality
+      setError("A remoção de membros ainda não está disponível.");
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+
+  const handleUpdateMemberRole = async (_member: WorkspaceMember, _newRole: WorkspaceRole) => {
+    if (!ws) return;
+    try {
+      // Placeholder for future role update functionality
+      setError("A alteração de papéis ainda não está disponível.");
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+
+  const isTokenExpired = linkedInConn?.expiresAt
+    ? new Date(linkedInConn.expiresAt).getTime() <= Date.now()
+    : false;
+  const isConnected = Boolean(linkedInConn && linkedInConn.status === "connected" && !isTokenExpired);
 
   const handleTestSync = async () => {
     if (!ws) return;
     setIsSyncTesting(true);
-    setSyncTestSuccess(false);
+    setSyncTestStatus("idle");
+    setSyncTestMessage(null);
     setError(null);
     try {
       const conn = await appState.store.getLinkedInConnection(ws.id);
       setLinkedInConn(conn);
-      if (conn && conn.status === "connected") {
+      
+      const isExpired = conn?.expiresAt ? new Date(conn.expiresAt).getTime() <= Date.now() : false;
+
+      if (conn && conn.status === "connected" && !isExpired) {
+        setSyncTestStatus("success");
         setSyncTestSuccess(true);
-        setTimeout(() => setSyncTestSuccess(false), 3000);
+        const successMsg = "Conexão bem-sucedida! A conta LinkedIn está conectada e os tokens estão operacionais.";
+        setSyncTestMessage(successMsg);
+        toast.success(successMsg);
+        setTimeout(() => {
+          setSyncTestSuccess(false);
+          setSyncTestStatus("idle");
+        }, 5000);
       } else {
-        setError("Nenhuma conta LinkedIn ligada via OAuth. Usa o botão 'Conectar LinkedIn' abaixo.");
+        setSyncTestStatus("failed");
+        setSyncTestSuccess(false);
+        const failureMsg = !conn || conn.status !== "connected"
+          ? "Conexão falhou: nenhuma conta LinkedIn conectada ou autorização revogada."
+          : "Conexão falhou: o token da sessão expirou. Conecte novamente.";
+        setSyncTestMessage(failureMsg);
+        toast.error(failureMsg);
       }
-    } catch {
-      setError("Erro ao verificar estado da ligação LinkedIn.");
+    } catch (err) {
+      setSyncTestStatus("failed");
+      setSyncTestSuccess(false);
+      const errMsg = "Conexão falhou: " + ((err as Error).message || "erro ao contactar o servidor.");
+      setSyncTestMessage(errMsg);
+      toast.error(errMsg);
     } finally {
       setIsSyncTesting(false);
     }
@@ -397,27 +482,61 @@ export default function SettingsPage() {
             <button
               onClick={() => void handleTestSync()}
               disabled={isSyncTesting}
-              className="px-3.5 py-2 rounded-xl bg-surface-container-high border border-outline-variant/80 text-on-surface hover:bg-surface-container-highest hover:border-primary/40 font-sans text-xs font-semibold transition-all flex items-center gap-2 cursor-pointer shadow-sm disabled:opacity-50"
+              data-testid="test-linkedin-conn-btn"
+              className={`px-3.5 py-2 rounded-xl border font-sans text-xs font-semibold transition-all flex items-center gap-2 cursor-pointer shadow-sm disabled:opacity-50 ${
+                syncTestStatus === "success"
+                  ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-400"
+                  : syncTestStatus === "failed"
+                  ? "bg-error/15 border-error/40 text-error"
+                  : "bg-surface-container-high border-outline-variant/80 text-on-surface hover:bg-surface-container-highest hover:border-primary/40"
+              }`}
             >
-              <RefreshCw className={`h-3.5 w-3.5 text-tertiary ${isSyncTesting ? "animate-spin" : ""}`} />
-              {isSyncTesting ? "A testar..." : syncTestSuccess ? "Conexão Ativa!" : "Testar Ligação"}
+              {syncTestStatus === "success" ? (
+                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
+              ) : syncTestStatus === "failed" ? (
+                <AlertTriangle className="h-3.5 w-3.5 text-error" />
+              ) : (
+                <RefreshCw className={`h-3.5 w-3.5 text-tertiary ${isSyncTesting ? "animate-spin" : ""}`} />
+              )}
+              {isSyncTesting
+                ? "A testar..."
+                : syncTestStatus === "success"
+                ? "Conexão Bem-sucedida!"
+                : syncTestStatus === "failed"
+                ? "Conexão Falhou!"
+                : "Testar Conexão"}
             </button>
 
-            <button
-              onClick={() => void handleConnectLinkedIn()}
-              disabled={isConnectingLinkedIn}
-              data-testid="connect-linkedin-btn"
-              className="px-4 py-2 rounded-xl bg-primary-container text-on-primary font-sans text-xs font-semibold hover:bg-primary transition-colors flex items-center gap-2 cursor-pointer shadow-[0_0_16px_rgba(204,120,92,0.15)] disabled:opacity-60"
-            >
-              <RotateCw className={`h-3.5 w-3.5 ${isConnectingLinkedIn ? "animate-spin" : ""}`} />
-              {isConnectingLinkedIn
-                ? "A redirecionar..."
-                : isConnected
-                ? "Reconectar LinkedIn"
-                : "Conectar LinkedIn"}
-            </button>
+            {!isConnected && (
+              <button
+                onClick={() => void handleConnectLinkedIn()}
+                disabled={isConnectingLinkedIn}
+                data-testid="connect-linkedin-btn"
+                className="px-4 py-2 rounded-xl bg-primary-container text-on-primary font-sans text-xs font-semibold hover:bg-primary transition-colors flex items-center gap-2 cursor-pointer shadow-[0_0_16px_rgba(204,120,92,0.15)] disabled:opacity-60"
+              >
+                <RotateCw className={`h-3.5 w-3.5 ${isConnectingLinkedIn ? "animate-spin" : ""}`} />
+                {isConnectingLinkedIn ? "A redirecionar..." : "Conectar LinkedIn"}
+              </button>
+            )}
           </div>
         </div>
+
+        {syncTestMessage && (
+          <div
+            className={`border rounded-xl p-3.5 flex items-center gap-3 text-xs transition-all ${
+              syncTestStatus === "success"
+                ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
+                : "border-error/40 bg-error-container/20 text-error"
+            }`}
+          >
+            {syncTestStatus === "success" ? (
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+            ) : (
+              <AlertTriangle className="h-4 w-4 shrink-0 text-error" />
+            )}
+            <span className="font-medium">{syncTestMessage}</span>
+          </div>
+        )}
 
         {/* Connected Profile Card Sub-pane */}
         <div className="p-4 rounded-xl bg-surface-container-low border border-outline-variant/40 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
@@ -1000,6 +1119,114 @@ export default function SettingsPage() {
         </section>
       </div>
 
+      {/* ================= SECTION 6: GESTÃO DE MEMBROS DO WORKSPACE ================= */}
+      <section className="bg-surface-container rounded-2xl border border-outline-variant/60 p-6 flex flex-col gap-6 shadow-sm">
+        <div>
+          <div className="flex items-center gap-2 mb-1">
+            <Shield className="h-5 w-5 text-primary" />
+            <h2 className="font-serif text-xl font-medium text-on-surface">Gestão de Membros do Workspace</h2>
+          </div>
+          <p className="font-sans text-xs text-outline leading-relaxed">
+            Invita colaboradores, altera funções e gere permissões de acesso ao workspace.
+          </p>
+        </div>
+
+        <div className="overflow-x-auto rounded-xl border border-outline-variant/40 bg-surface-container-low">
+          <table className="w-full min-w-[600px] border-collapse">
+            <thead>
+              <tr className="border-b border-outline-variant/30 text-left bg-surface-container">
+                <th className="py-3 px-4 font-mono text-[11px] uppercase tracking-wider text-outline">Utilizador</th>
+                <th className="py-3 px-4 font-mono text-[11px] uppercase tracking-wider text-outline">Função</th>
+                <th className="py-3 px-4 font-mono text-[11px] uppercase tracking-wider text-outline">Ações</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-outline-variant/20">
+              {loadingMembers ? (
+                <tr>
+                  <td colSpan={3} className="py-6 text-center">
+                    <div className="flex items-center justify-center gap-2 text-outline text-sm">
+                      <RefreshCw className="h-4 w-4 animate-spin" />
+                      <span>A carregar membros...</span>
+                    </div>
+                  </td>
+                </tr>
+              ) : members.length === 0 ? (
+                <tr>
+                  <td colSpan={3} className="py-6 text-center text-xs font-sans text-outline">
+                    Nenhum membro registado neste workspace.
+                  </td>
+                </tr>
+              ) : (
+                members.map((member) => (
+                  <tr key={member.id} className="hover:bg-surface-container/60 transition-colors">
+                    <td className="py-3 px-4">
+                      <div>
+                        <span className="font-medium text-on-surface text-sm">{member.name}</span>
+                        {member.email && (
+                          <div className="font-mono text-[10px] text-outline mt-0.5">{member.email}</div>
+                        )}
+                      </div>
+                    </td>
+                    <td className="py-3 px-4">
+                      <span className={`px-2 py-0.5 rounded-full text-xs font-mono font-medium border ${
+                        member.role === "owner"
+                          ? "bg-tertiary/15 text-tertiary border-tertiary/30"
+                          : "bg-surface-container-high text-outline border-outline-variant/60"
+                      }`}>
+                        {member.role === "owner" ? "Proprietário" : "Membro"}
+                      </span>
+                    </td>
+                    <td className="py-3 px-4">
+                      {member.role === "owner" ? (
+                        <span className="text-xs text-outline">Não aplicável</span>
+                      ) : (
+                        <button
+                          onClick={() => void handleRemoveMember(member)}
+                          className="text-outline hover:text-error transition-colors text-sm"
+                          title="Remover membro"
+                        >
+                          Remover
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        <div className="pt-2 flex flex-col md:flex-row items-end gap-3">
+          <div className="flex-1 w-full">
+            <label className="block font-mono text-[10px] uppercase tracking-wider text-outline mb-1.5 font-semibold">
+              Email do Novo Membro
+            </label>
+            <input
+              value={newMemberEmail}
+              onChange={(e) => setNewMemberEmail(e.target.value)}
+              placeholder="email@exemplo.com"
+              className="w-full bg-surface-container-low border border-outline-variant/60 rounded-xl px-3.5 py-2 text-on-surface placeholder:text-outline/50 focus:border-primary focus:ring-1 focus:ring-primary font-sans text-xs"
+            />
+          </div>
+
+          <button
+            onClick={() => void handleInviteMember()}
+            disabled={!newMemberEmail.trim()}
+            className="w-full md:w-auto px-4 py-2 rounded-xl bg-primary-container text-on-primary font-sans text-xs font-semibold hover:bg-primary transition-all flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40 shrink-0"
+          >
+            <Plus className="h-4 w-4" />
+            Convidar
+          </button>
+        </div>
+
+        {inviteError && (
+          <div className="border border-amber-500/40 bg-amber-500/10 rounded-xl p-3.5 flex items-center gap-2 text-amber-400 text-xs">
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            <span>{inviteError}</span>
+          </div>
+        )}
+      </section>
+
       {/* ================= BARRA INFERIOR FIXA DE GOVERNANÇA ================= */}
       <div className="pt-4 pb-12 flex flex-wrap items-center justify-between gap-4 border-t border-outline-variant/40">
         <button
@@ -1032,10 +1259,11 @@ export default function SettingsPage() {
 
           <button
             onClick={() => void saveAllSettings()}
-            className="px-5 py-2.5 rounded-xl bg-primary-container text-on-primary font-sans text-xs font-semibold hover:bg-primary transition-all flex items-center gap-2 shadow-[0_0_16px_rgba(204,120,92,0.2)] cursor-pointer"
+            disabled={savingSettings}
+            className="px-5 py-2.5 rounded-xl bg-primary-container text-on-primary font-sans text-xs font-semibold hover:bg-primary transition-all flex items-center gap-2 shadow-[0_0_16px_rgba(204,120,92,0.2)] cursor-pointer disabled:opacity-50"
           >
-            <Check className="h-4 w-4" />
-            Guardar Alterações de Governança
+            <RefreshCw className={`h-4 w-4 ${savingSettings ? "animate-spin" : ""}`} />
+            {savingSettings ? "A guardar..." : "Guardar Alterações de Governança"}
           </button>
         </div>
       </div>

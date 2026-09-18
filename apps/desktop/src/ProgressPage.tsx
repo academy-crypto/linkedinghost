@@ -229,7 +229,7 @@ export default function ProgressPage() {
   const criteriaRatio = result && result.checks.length > 0
     ? result.criteriaMet.length / result.checks.length
     : 0;
-  const calculatedScore = Math.min(100, Math.max(10, Math.round(
+  const calculatedScore = Math.min(100, Math.max(0, Math.round(
     (levelIndex * 18) + (criteriaRatio * 28)
   )));
 
@@ -328,9 +328,12 @@ export default function ProgressPage() {
               <div className="absolute -right-8 -top-8 w-32 h-32 bg-[#cf7a5e]/10 rounded-full blur-2xl pointer-events-none" />
 
               <div className="flex items-center justify-between">
-                <h3 className="font-serif text-lg text-white font-medium">Índice Geral de Maturidade</h3>
+                <div>
+                  <h3 className="font-serif text-lg text-white font-medium">Índice Geral de Maturidade</h3>
+                  <p className="text-[11px] text-[#8e897f] mt-0.5">Índice algorítmico Ghost Profile (não oficial)</p>
+                </div>
                 <span className="text-[11px] font-mono uppercase text-[#8e897f] border border-[#2e2b27] px-2 py-0.5 rounded bg-[#181715]">
-                  Global
+                  Algorítmico
                 </span>
               </div>
 
@@ -596,16 +599,17 @@ export default function ProgressPage() {
                 );
               })()}
 
-              {/* Pilar 2: Retenção & Auditoria */}
+              {/* Pilar 2: Qualidade Editorial & Auditoria de Voz */}
               {(() => {
-                const auditScore = result.metrics?.reauditScore ?? result.metrics?.auditScore ?? 75;
+                const auditScore = result.metrics?.reauditScore ?? result.metrics?.auditScore ?? 0;
+                const hasAudit = auditScore > 0;
                 return (
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between text-xs">
                       <div className="flex items-center gap-2">
-                        <span className="font-medium text-[#ded9d2]">2. Retenção &amp; Profundidade de Leitura (Dwell Time)</span>
-                        <span className="text-[10px] font-mono text-[#e8a55a] bg-[#e8a55a]/10 px-1.5 py-0.5 rounded">
-                          Acima da média B2B
+                        <span className="font-medium text-[#ded9d2]">2. Qualidade Editorial &amp; Auditoria de Voz</span>
+                        <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded ${hasAudit ? "text-[#e8a55a] bg-[#e8a55a]/10" : "text-[#8e897f] bg-[#252320]"}`}>
+                          {hasAudit ? "Auditado" : "Sem Auditoria"}
                         </span>
                       </div>
                       <span className="font-mono font-semibold text-white">
@@ -619,8 +623,8 @@ export default function ProgressPage() {
                       />
                     </div>
                     <div className="flex justify-between text-[11px] text-[#8e897f]">
-                      <span>Auditoria de voz e qualidade textual aprovada</span>
-                      <span>Score de auditoria executiva: {auditScore}/100</span>
+                      <span>{hasAudit ? "Auditoria de voz e qualidade textual aprovada" : "Aguardando auditoria de voz no The Architect"}</span>
+                      <span>{hasAudit ? `Score de auditoria: ${auditScore}/100` : "Sem dados de auditoria"}</span>
                     </div>
                   </div>
                 );
@@ -628,16 +632,17 @@ export default function ProgressPage() {
 
               {/* Pilar 3: Diversidade de Formatos & Aberturas */}
               {(() => {
-                const hooks = result.metrics?.hookTypesCount ?? 2;
-                const formats = result.metrics?.formatTypesCount ?? 2;
-                const score = Math.round(((hooks / 4) * 50) + ((formats / 3) * 50));
+                const hooks = result.metrics?.hookTypesCount ?? 0;
+                const formats = result.metrics?.formatTypesCount ?? 0;
+                const hasData = hooks > 0 || formats > 0;
+                const score = hasData ? Math.round(((hooks / 4) * 50) + ((formats / 3) * 50)) : 0;
                 return (
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between text-xs">
                       <div className="flex items-center gap-2">
                         <span className="font-medium text-[#ded9d2]">3. Variedade de Aberturas &amp; Formatos</span>
-                        <span className="text-[10px] font-mono text-[#77d7ca] bg-[#77d7ca]/10 px-1.5 py-0.5 rounded">
-                          Dinâmico
+                        <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded ${hasData ? "text-[#77d7ca] bg-[#77d7ca]/10" : "text-[#8e897f] bg-[#252320]"}`}>
+                          {hasData ? "Dinâmico" : "Sem dados"}
                         </span>
                       </div>
                       <span className="font-mono font-semibold text-white">
@@ -651,8 +656,8 @@ export default function ProgressPage() {
                       />
                     </div>
                     <div className="flex justify-between text-[11px] text-[#8e897f]">
-                      <span>{hooks} de 4 ganchos testados</span>
-                      <span>{formats} de 3 formatos editoriais ativos</span>
+                      <span>{hooks > 0 ? `${hooks} de 4 ganchos testados` : "Sem ganchos registados"}</span>
+                      <span>{formats > 0 ? `${formats} de 3 formatos editoriais ativos` : "Sem formatos registados"}</span>
                     </div>
                   </div>
                 );
@@ -660,15 +665,15 @@ export default function ProgressPage() {
 
               {/* Pilar 4: Densidade de Histórias Próprias */}
               {(() => {
-                const hasStory = result.checks.find((c) => c.key === "stories_used_recently")?.passed;
-                const score = hasStory ? 92 : 45;
+                const hasStory = Boolean(result.metrics?.hasStoriesUsedRecently ?? result.checks.find((c) => c.key === "stories_used_recently")?.passed);
+                const score = hasStory ? 100 : 0;
                 return (
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between text-xs">
                       <div className="flex items-center gap-2">
                         <span className="font-medium text-[#ded9d2]">4. Densidade de Histórias Próprias (Story Bank)</span>
-                        <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded ${hasStory ? "text-[#77d7ca] bg-[#77d7ca]/10" : "text-[#e8a55a] bg-[#e8a55a]/10"}`}>
-                          {hasStory ? "Ativo" : "Pendente"}
+                        <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded ${hasStory ? "text-[#77d7ca] bg-[#77d7ca]/10" : "text-[#8e897f] bg-[#252320]"}`}>
+                          {hasStory ? "Ativo" : "Sem dados"}
                         </span>
                       </div>
                       <span className="font-mono font-semibold text-white">
@@ -683,7 +688,7 @@ export default function ProgressPage() {
                     </div>
                     <div className="flex justify-between text-[11px] text-[#8e897f]">
                       <span>Histórias autênticas catalogadas e ativadas nos rascunhos</span>
-                      <span>{hasStory ? "História recente integrada" : "Requer história no rascunho"}</span>
+                      <span>{hasStory ? "História recente integrada" : "Nenhuma história utilizada recentemente"}</span>
                     </div>
                   </div>
                 );
@@ -692,14 +697,14 @@ export default function ProgressPage() {
               {/* Pilar 5: Conversão Social & Contactos Prioritários */}
               {(() => {
                 const contactsActive = result.metrics?.highPriorityContactsActive ?? 0;
-                const score = contactsActive > 0 ? Math.min(100, 50 + contactsActive * 15) : 40;
+                const score = contactsActive > 0 ? Math.min(100, Math.round((contactsActive / 3) * 100)) : 0;
                 return (
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between text-xs">
                       <div className="flex items-center gap-2">
                         <span className="font-medium text-[#ded9d2]">5. Conversão Social em DMs &amp; Contactos Prioritários</span>
-                        <span className="text-[10px] font-mono text-[#cf7a5e] bg-[#cf7a5e]/15 px-1.5 py-0.5 rounded">
-                          {contactsActive > 0 ? "Em Expansão" : "Foco de Melhoria"}
+                        <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded ${contactsActive > 0 ? "text-[#cf7a5e] bg-[#cf7a5e]/15" : "text-[#8e897f] bg-[#252320]"}`}>
+                          {contactsActive > 0 ? "Em Expansão" : "Sem dados"}
                         </span>
                       </div>
                       <span className="font-mono font-semibold text-white">
@@ -714,7 +719,7 @@ export default function ProgressPage() {
                     </div>
                     <div className="flex justify-between text-[11px] text-[#8e897f]">
                       <span>Geração orgânica de conversas com decisores e C-Levels</span>
-                      <span>{contactsActive} contactos prioritários ativos no CRM</span>
+                      <span>{contactsActive > 0 ? `${contactsActive} contacto(s) prioritário(s) ativo(s)` : "Sem contactos prioritários registados"}</span>
                     </div>
                   </div>
                 );
@@ -815,120 +820,136 @@ export default function ProgressPage() {
               </div>
             )}
 
-            {/* Actionable Cards Grid */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              {/* Prioridade 1 */}
-              <div className="bg-[#1c1b19]/80 border border-[#2e2b27] rounded-xl p-5 flex flex-col justify-between hover:border-[#cf7a5e]/40 transition-colors group">
-                <div>
-                  <div className="flex items-center justify-between mb-3">
-                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#cf7a5e]/15 text-[#ffb59d] font-medium">
-                      +4 pts no Score
-                    </span>
-                    <span className="text-[11px] font-mono text-[#706b62]">Prioridade 01</span>
-                  </div>
-                  <h4 className="font-serif text-base text-white font-medium group-hover:text-[#ffb59d] transition-colors">
-                    Publicar 2 posts no formato "Lição Contrária"
-                  </h4>
-                  <p className="text-xs text-[#8e897f] mt-2 leading-relaxed">
-                    Posts de polarização elegante elevam o Dwell Time e geram até 3.4x mais comentários de fundadores e C-Levels.
-                  </p>
-                </div>
-                <div className="pt-5 mt-3 border-t border-[#2e2b27]/60">
-                  <button
-                    onClick={() => appState.setPage("concierge")}
-                    className="w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 text-xs font-medium rounded-lg bg-[#cf7a5e]/10 hover:bg-[#cf7a5e]/20 text-[#ffb59d] border border-[#cf7a5e]/30 transition-colors"
-                  >
-                    <span>Criar no Concierge</span>
-                    <Icon icon={ChevronRight} size={14} />
-                  </button>
-                </div>
-              </div>
+            {/* Recomendações Prioritárias Reais & Dinâmicas */}
+            {(() => {
+              const activeRecs = (coaching?.recommendations && coaching.recommendations.length > 0)
+                ? coaching.recommendations
+                : recommendations;
 
-              {/* Prioridade 2 */}
-              <div className="bg-[#1c1b19]/80 border border-[#2e2b27] rounded-xl p-5 flex flex-col justify-between hover:border-[#77d7ca]/40 transition-colors group">
-                <div>
-                  <div className="flex items-center justify-between mb-3">
-                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#77d7ca]/15 text-[#77d7ca] font-medium">
-                      +3 pts no Score
-                    </span>
-                    <span className="text-[11px] font-mono text-[#706b62]">Prioridade 02</span>
-                  </div>
-                  <h4 className="font-serif text-base text-white font-medium group-hover:text-[#77d7ca] transition-colors">
-                    Ativar perguntas abertas em perfis ICP
-                  </h4>
-                  <p className="text-xs text-[#8e897f] mt-2 leading-relaxed">
-                    Ativar o gatilho de reciprocidade com decisores qualificados através do módulo de Leads sem apelos comerciais prematuros.
-                  </p>
-                </div>
-                <div className="pt-5 mt-3 border-t border-[#2e2b27]/60">
-                  <button
-                    onClick={() => appState.setPage("leads")}
-                    className="w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 text-xs font-medium rounded-lg bg-[#211f1d] hover:bg-[#2b2a28] text-[#ded9d2] border border-[#2e2b27] transition-colors"
-                  >
-                    <span>Ver Leads &amp; CRM</span>
-                    <Icon icon={ChevronRight} size={14} />
-                  </button>
-                </div>
-              </div>
+              const topThree = activeRecs.slice(0, 3);
+              const remaining = activeRecs.slice(3);
 
-              {/* Prioridade 3 */}
-              <div className="bg-[#1c1b19]/80 border border-[#2e2b27] rounded-xl p-5 flex flex-col justify-between hover:border-[#e8a55a]/40 transition-colors group">
-                <div>
-                  <div className="flex items-center justify-between mb-3">
-                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#e8a55a]/15 text-[#e8a55a] font-medium">
-                      +5 pts no Score
-                    </span>
-                    <span className="text-[11px] font-mono text-[#706b62]">Prioridade 03</span>
-                  </div>
-                  <h4 className="font-serif text-base text-white font-medium group-hover:text-[#e8a55a] transition-colors">
-                    Auditar ensaio longo no Gate RF-03
-                  </h4>
-                  <p className="text-xs text-[#8e897f] mt-2 leading-relaxed">
-                    Ajustar o ritmo e eliminar jargões mecânicos através do The Architect para maximizar o tempo de retenção na leitura.
-                  </p>
-                </div>
-                <div className="pt-5 mt-3 border-t border-[#2e2b27]/60">
-                  <button
-                    onClick={() => appState.setPage("architect")}
-                    className="w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 text-xs font-medium rounded-lg bg-[#211f1d] hover:bg-[#2b2a28] text-[#ded9d2] border border-[#2e2b27] transition-colors"
-                  >
-                    <span>Auditar no The Architect</span>
-                    <Icon icon={ChevronRight} size={14} />
-                  </button>
-                </div>
-              </div>
-            </div>
+              const getCtaText = (href?: string) => {
+                if (!href) return "Executar Ação";
+                if (href.includes("concierge")) return "Criar no Concierge";
+                if (href.includes("architect")) return "Auditar no The Architect";
+                if (href.includes("leads") || href.includes("contacts")) return "Gerir Leads & CRM";
+                if (href.includes("stories")) return "Ver Story Bank";
+                if (href.includes("calendar")) return "Ver Calendário";
+                if (href.includes("settings")) return "Configurações";
+                return "Aceder";
+              };
 
-            {/* Recomendações Derivadas Dinâmicas */}
-            {recommendations.length > 0 && (
-              <div className="mt-4 bg-[#181715]/60 border border-[#2e2b27] rounded-xl p-4">
-                <h5 className="font-mono text-xs uppercase tracking-wider text-[#a09d96] mb-2 font-semibold">
-                  Ações Específicas do Diagnóstico Atual
-                </h5>
-                <ul className="space-y-2">
-                  {recommendations.map((rec) => (
-                    <li
-                      key={rec.criterionKey}
-                      className="flex items-center justify-between gap-3 text-xs p-2 rounded-lg bg-[#1c1b19]/60 hover:bg-[#1c1b19]"
-                    >
-                      <div className="flex items-center gap-2">
-                        <Icon icon={Target} size={14} className="text-[#cf7a5e] shrink-0" />
-                        <span className="text-[#ded9d2]">{rec.action}</span>
+              if (topThree.length === 0) {
+                return (
+                  <div className="p-6 rounded-xl bg-[#1c1b19]/80 border border-[#77d7ca]/30 flex items-center justify-between">
+                    <div className="flex items-center gap-3">
+                      <div className="w-9 h-9 rounded-full bg-[#77d7ca]/15 text-[#77d7ca] flex items-center justify-center">
+                        <Icon icon={Check} size={18} />
                       </div>
-                      {rec.ctaHref && (
-                        <button
-                          onClick={() => handleCtaClick(rec.ctaHref)}
-                          className="font-mono text-[11px] text-[#cf7a5e] hover:underline flex items-center gap-1"
+                      <div>
+                        <h4 className="font-serif text-base text-white font-medium">
+                          Excelente progresso! Todos os critérios do patamar estão cumpridos.
+                        </h4>
+                        <p className="text-xs text-[#8e897f] mt-0.5">
+                          Continue com a sua cadência e mantenha as auditorias de voz atualizadas.
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      onClick={() => appState.setPage("concierge")}
+                      className="px-3 py-1.5 rounded-lg bg-[#211f1d] hover:bg-[#2b2a28] text-xs font-mono text-[#ded9d2] border border-[#2e2b27] transition-colors"
+                    >
+                      Novo Rascunho
+                    </button>
+                  </div>
+                );
+              }
+
+              const accentColors = [
+                { badge: "bg-[#cf7a5e]/15 text-[#ffb59d]", border: "hover:border-[#cf7a5e]/40", btn: "bg-[#cf7a5e]/10 hover:bg-[#cf7a5e]/20 text-[#ffb59d] border-[#cf7a5e]/30" },
+                { badge: "bg-[#77d7ca]/15 text-[#77d7ca]", border: "hover:border-[#77d7ca]/40", btn: "bg-[#211f1d] hover:bg-[#2b2a28] text-[#ded9d2] border-[#2e2b27]" },
+                { badge: "bg-[#e8a55a]/15 text-[#e8a55a]", border: "hover:border-[#e8a55a]/40", btn: "bg-[#211f1d] hover:bg-[#2b2a28] text-[#ded9d2] border-[#2e2b27]" },
+              ];
+
+              return (
+                <div className="space-y-4">
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    {topThree.map((rec, idx) => {
+                      const color = accentColors[idx % accentColors.length]!;
+                      const title = CRITERION_LABEL[rec.criterionKey] ?? rec.criterionKey;
+                      return (
+                        <div
+                          key={rec.criterionKey}
+                          className={`bg-[#1c1b19]/80 border border-[#2e2b27] rounded-xl p-5 flex flex-col justify-between ${color.border} transition-colors group`}
                         >
-                          <span>{rec.ctaHref}</span>
-                          <Icon icon={ChevronRight} size={12} />
-                        </button>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
+                          <div>
+                            <div className="flex items-center justify-between mb-3">
+                              <span className={`text-[10px] font-mono px-2 py-0.5 rounded ${color.badge} font-medium`}>
+                                Prioridade 0{idx + 1}
+                              </span>
+                              <span className="text-[11px] font-mono text-[#706b62]">Critério Pendente</span>
+                            </div>
+                            <h4 className="font-serif text-base text-white font-medium group-hover:text-[#f0ece6] transition-colors">
+                              {title}
+                            </h4>
+                            <p className="text-xs text-[#8e897f] mt-2 leading-relaxed">
+                              {rec.action}
+                            </p>
+                          </div>
+                          <div className="pt-5 mt-3 border-t border-[#2e2b27]/60">
+                            {rec.ctaHref ? (
+                              <button
+                                onClick={() => handleCtaClick(rec.ctaHref)}
+                                className={`w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 text-xs font-medium rounded-lg ${color.btn} border transition-colors`}
+                              >
+                                <span>{getCtaText(rec.ctaHref)}</span>
+                                <Icon icon={ChevronRight} size={14} />
+                              </button>
+                            ) : (
+                              <div className="text-[11px] font-mono text-[#706b62] text-center py-1">
+                                Ação interna sugerida
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* Recomendações Adicionais */}
+                  {remaining.length > 0 && (
+                    <div className="mt-4 bg-[#181715]/60 border border-[#2e2b27] rounded-xl p-4">
+                      <h5 className="font-mono text-xs uppercase tracking-wider text-[#a09d96] mb-2 font-semibold">
+                        Ações Adicionais do Diagnóstico ({remaining.length})
+                      </h5>
+                      <ul className="space-y-2">
+                        {remaining.map((rec) => (
+                          <li
+                            key={rec.criterionKey}
+                            className="flex items-center justify-between gap-3 text-xs p-2 rounded-lg bg-[#1c1b19]/60 hover:bg-[#1c1b19]"
+                          >
+                            <div className="flex items-center gap-2">
+                              <Icon icon={Target} size={14} className="text-[#cf7a5e] shrink-0" />
+                              <span className="text-[#ded9d2]">{rec.action}</span>
+                            </div>
+                            {rec.ctaHref && (
+                              <button
+                                onClick={() => handleCtaClick(rec.ctaHref)}
+                                className="font-mono text-[11px] text-[#cf7a5e] hover:underline flex items-center gap-1"
+                              >
+                                <span>{getCtaText(rec.ctaHref)}</span>
+                                <Icon icon={ChevronRight} size={12} />
+                              </button>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
           </section>
 
           {/* HISTÓRICO DE CONQUISTAS & MARCOS DESBLOQUEADOS */}
