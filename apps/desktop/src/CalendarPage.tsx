@@ -61,7 +61,6 @@ export default function CalendarPage() {
   const [viewMode, setViewMode] = useState<ViewMode>("month");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [selectedPillar, setSelectedPillar] = useState<PillarFilter>("all");
-  const [useAI, setUseAI] = useState(true);
 
   const [entries, setEntries] = useState<CalendarEntry[]>([]);
   const [contentIndex, setContentIndex] = useState<Record<string, ContentItem>>({});
@@ -428,20 +427,16 @@ export default function CalendarPage() {
         topic,
       };
 
-      const gen = useAI
-        ? await generateDraftWithAI(appState.store, ws, baseInput, undefined, user?.accessToken)
-        : { ...generateFirstDraft(baseInput), source: "deterministic" as const, fallbackReason: undefined };
+      const gen = await generateDraftWithAI(appState.store, ws, baseInput, undefined, user?.accessToken);
 
-      if (useAI) {
-        if ("source" in gen && gen.source === "ai") {
-          toast.success("Rascunho gerado via IA (Edge Function)!");
-        } else {
-          toast.info(
-            "fallbackReason" in gen && gen.fallbackReason
-              ? `Gerado localmente: ${gen.fallbackReason}`
-              : "Gerado localmente (motor offline).",
-          );
-        }
+      if ("source" in gen && gen.source === "ai") {
+        toast.success("Rascunho gerado via IA!");
+      } else {
+        toast.info(
+          "fallbackReason" in gen && gen.fallbackReason
+            ? `Gerado com motor local: ${gen.fallbackReason}`
+            : "Gerado com motor local.",
+        );
       }
 
       const saved = await appState.store.saveDraft(gen);
@@ -606,22 +601,14 @@ export default function CalendarPage() {
             </div>
           </div>
 
-          {/* Secondary Row: Model Toggle & Pillar Filters */}
+          {/* Secondary Row: AI Integration Badge & Pillar Filters */}
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-outline-variant/20 pt-3">
-            <label className="flex cursor-pointer select-none items-center gap-2">
-              <input
-                type="checkbox"
-                checked={useAI}
-                onChange={(e) => setUseAI(e.target.checked)}
-                className="h-4 w-4 rounded border-outline-variant bg-surface-container text-primary focus:ring-primary/20"
-              />
-              <span className="font-sans text-xs font-medium text-on-surface">
-                Gerar com IA (AiGateway, requer quota)
+            <div className="flex items-center gap-2">
+              <span className="flex items-center gap-1.5 rounded-full border border-primary/20 bg-primary/10 px-2.5 py-0.5 font-sans text-xs font-medium text-primary">
+                <Zap className="h-3 w-3" />
+                IA Integrada
               </span>
-              <span className="font-mono text-[11px] text-outline">
-                (sem IA usa o motor offline determinístico)
-              </span>
-            </label>
+            </div>
 
             <div className="flex items-center gap-2">
               <span className="font-mono text-[10px] uppercase tracking-wider text-outline">PILARES:</span>
