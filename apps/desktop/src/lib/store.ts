@@ -217,6 +217,8 @@ export interface AppStore {
 
   // Membros e RBAC de workspace (Painel Admin)
   listWorkspaceMembers(workspaceId: string): Promise<WorkspaceMember[]>;
+  inviteMember(input: { workspaceId: string; email: string; role?: WorkspaceRole }): Promise<WorkspaceMember>;
+  removeMember(memberId: string): Promise<void>;
   updateWorkspaceMemberRole(
     workspaceId: string,
     memberId: string,
@@ -1453,6 +1455,42 @@ export class MemoryStore implements AppStore {
     };
     this.members.set(memberId, updated);
     return updated;
+  }
+
+  async inviteMember(input: { workspaceId: string; email: string; role?: WorkspaceRole }): Promise<WorkspaceMember> {
+    // Check if member already exists
+    const existing = [...this.members.values()].find(
+      (m) => m.workspaceId === input.workspaceId && m.email === input.email
+    );
+    if (existing) {
+      throw new Error("Este utilizador já é membro deste workspace.");
+    }
+
+    const now = new Date().toISOString();
+    const member: WorkspaceMember = {
+      id: crypto.randomUUID(),
+      workspaceId: input.workspaceId,
+      userId: crypto.randomUUID(), // Would be resolved from auth in real implementation
+      email: input.email.toLowerCase().trim(),
+      name: input.email.split("@")[0] || "Membro",
+      role: input.role ?? "member",
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    this.members.set(member.id, member);
+    // TODO: Enqueue invite operation to cloud via outbox
+    return member;
+  }
+
+  async removeMember(memberId: string): Promise<void> {
+    const member = this.members.get(memberId);
+    if (!member) {
+      throw new Error("Membro não encontrado.");
+    }
+
+    this.members.delete(memberId);
+    // TODO: Enqueue remove operation to cloud via outbox
   }
 
   // ── Media upload (avatar, imagens, comprovativos) ──────────────────────

@@ -286,8 +286,22 @@ export default function SettingsPage() {
     if (!ws || !newMemberEmail.trim()) return;
     setInviteError(null);
     try {
-      // For now, this is a placeholder for future invite functionality
-      setInviteError("O convite ainda não está disponível. Contacte o proprietário do workspace.");
+      await appState.store.inviteMember({
+        workspaceId: ws.id,
+        email: newMemberEmail,
+        role: "member",
+      });
+      setMembers([...members, {
+        id: crypto.randomUUID(),
+        workspaceId: ws.id,
+        userId: crypto.randomUUID(),
+        email: newMemberEmail.toLowerCase().trim(),
+        name: newMemberEmail.split("@")[0] || "Membro",
+        role: "member",
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      }]);
+      setNewMemberEmail("");
     } catch (e) {
       setInviteError((e as Error).message);
     }
@@ -300,8 +314,9 @@ export default function SettingsPage() {
       return;
     }
     try {
-      // Placeholder for future remove functionality
-      setError("A remoção de membros ainda não está disponível.");
+      await appState.store.removeMember(member.id);
+      setMembers(members.filter((m) => m.id !== member.id));
+      toast.success("Membro removido com sucesso!");
     } catch (e) {
       setError((e as Error).message);
     }
