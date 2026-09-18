@@ -52,3 +52,20 @@ export function formatDate(iso: string): string {
   if (Number.isNaN(d.getTime())) return iso;
   return d.toLocaleDateString("pt-PT");
 }
+
+/**
+ * Devolve YYYY-MM-DD na data local do utilizador (não UTC).
+ *
+ * Usado para mapeamento e exibição de datas no calendário. scheduledFor na BD é sempre
+ * ISO-8601 em UTC; este helper garante que o utilizador vê e filtra pela data do
+ * seu fuso horário local no formato canónico YYYY-MM-DD.
+ */
+export function formatDateLocal(input: Date | string): string {
+  const d = typeof input === "string" ? new Date(input) : input;
+  if (Number.isNaN(d.getTime())) return typeof input === "string" ? input : "";
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+

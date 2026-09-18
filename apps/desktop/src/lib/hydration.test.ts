@@ -29,6 +29,7 @@ const h = vi.hoisted(() => {
     audit_events: { data: [], error: null },
     // Fase 2: banco de evidências citáveis.
     workspace_evidence: { data: [], error: null },
+    profile_audits: { data: [], error: null },
   };
 
   const makeQuery = (table: string): FakeQuery => {
@@ -81,6 +82,7 @@ describe("hydrateFromCloud (Fase 3 — fechar o loop cloud→front)", () => {
     h.tableData.credit_transactions = { data: [], error: null };
     h.tableData.subscriptions = { data: [], error: null };
     h.tableData.audit_events = { data: [], error: null };
+    h.tableData.profile_audits = { data: [], error: null };
   });
 
   it("hidrata com sucesso as entidades da cloud no MemoryStore", async () => {
@@ -572,5 +574,37 @@ describe("hydrateFromCloud (Fase 3 — fechar o loop cloud→front)", () => {
     const audit = await store.listAuditEvents(h.WS_ID);
     expect(audit).toHaveLength(1);
     expect(audit[0]!.action).toBe("login");
+  });
+
+  it("hidrata profile_audits para o MemoryStore", async () => {
+    const store = new MemoryStore();
+    h.tableData.profile_audits = {
+      data: [
+        {
+          id: "audit-cloud-1",
+          workspace_id: h.WS_ID,
+          profile_id: "prof-1",
+          status: "completed",
+          completeness_score: 85,
+          strengths: ["headline", "summary"],
+          weaknesses: ["skills"],
+          opportunities: ["Adicionar mais skills"],
+          recommendations: ["Perfil forte."],
+          ai_run_id: null,
+          created_at: "2026-09-18T10:00:00.000Z",
+          updated_at: "2026-09-18T10:00:00.000Z",
+        },
+      ],
+      error: null,
+    };
+
+    const res = await hydrateFromCloud(h.WS_ID, store);
+    expect(res.success).toBe(true);
+    expect(res.counts.profileAudits).toBe(1);
+
+    const latest = await store.getLatestAudit(h.WS_ID);
+    expect(latest?.id).toBe("audit-cloud-1");
+    expect(latest?.completenessScore).toBe(85);
+    expect(latest?.strengths).toEqual(["headline", "summary"]);
   });
 });

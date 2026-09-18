@@ -3,6 +3,7 @@ import { LinkedInProfileSnapshotSchema } from "@ghost/domain";
 import type {
   BillingRequest,
   CalendarEntry,
+  CalendarEntryCreateInput,
   Contact,
   ContentItem,
   CreditTransaction,
@@ -126,6 +127,8 @@ export interface AppStore {
   saveProfile(profile: Profile): Promise<void>;
   getProfile(workspaceId: string): Promise<Profile | null>;
   auditProfile(profile: Profile): Promise<ProfileAudit>;
+  getLatestAudit(workspaceId: string): Promise<ProfileAudit | null>;
+  listAudits(workspaceId: string): Promise<ProfileAudit[]>;
 
   // Content
   saveDraft(draft: GeneratedDraft): Promise<{ item: ContentItem; gate: ContentGateResult }>;
@@ -134,7 +137,7 @@ export interface AppStore {
   updateContentStatus(id: string, status: ContentStatus): Promise<ContentItem>;
 
   // Calendar
-  upsertCalendarEntry(entry: Omit<CalendarEntry, "createdAt" | "updatedAt">): Promise<CalendarEntry>;
+  upsertCalendarEntry(entry: CalendarEntryCreateInput): Promise<CalendarEntry>;
   listCalendarWeek(workspaceId: string, weekKey: string): Promise<CalendarEntry[]>;
   /** Entradas agendadas cuja data alvo já passou (ciclo automático de publicação). */
   entriesDue(workspaceId: string, now: string): Promise<CalendarEntry[]>;
@@ -211,7 +214,7 @@ export interface AppStore {
   updateBillingRequestStatus(id: string, status: PaymentStatus, decidedBy: string | null): Promise<BillingRequest | null>;
 
   // Ledger de créditos (auditoria transacional de consumo)
-  deductCredits(workspaceId: string, amount: number, reason: string, userId?: string): Promise<CreditTransaction>;
+  deductCredits(workspaceId: string, amount: number, reason: string, userId?: string, clientOperationId?: string): Promise<CreditTransaction>;
   listCreditTransactions(workspaceId: string): Promise<CreditTransaction[]>;
   getCreditBalance(workspaceId: string): Promise<number>;
 
@@ -299,6 +302,7 @@ export interface AppStore {
   hydrateCreditTransactions(items: CreditTransaction[]): void;
   hydrateSubscriptions(items: Subscription[]): void;
   hydrateAuditEvents(items: AuditEvent[]): void;
+  hydrateProfileAudits(items: ProfileAudit[]): void;
 
   // Subscrições & Auditoria (WP-02 / Fase 4)
   getSubscription(workspaceId: string): Promise<Subscription | null>;
@@ -1005,7 +1009,26 @@ export class MemoryStore implements AppStore {
   async auditProfile(profile: Profile): Promise<ProfileAudit> {
     const audit = auditProfile(profile);
     this.audits.set(audit.id, audit);
+    this.enqueue(
+      "insert",
+      "profile_audit",
+      audit.id,
+      audit as unknown as Record<string, unknown>,
+    );
     return audit;
+  }
+
+  async getLatestAudit(workspaceId: string): Promise<ProfileAudit | null> {
+    const audits = [...this.audits.values()]
+      .filter((a) => a.workspaceId === workspaceId)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    return audits[0] ?? null;
+  }
+
+  async listAudits(workspaceId: string): Promise<ProfileAudit[]> {
+    return [...this.audits.values()]
+      .filter((a) => a.workspaceId === workspaceId)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
 
   async saveDraft(draft: GeneratedDraft): Promise<{ item: ContentItem; gate: ContentGateResult }> {
@@ -1062,9 +1085,16 @@ export class MemoryStore implements AppStore {
     return updated;
   }
 
-  async upsertCalendarEntry(entry: Omit<CalendarEntry, "createdAt" | "updatedAt">): Promise<CalendarEntry> {
+  async upsertCalendarEntry(entry: CalendarEntryCreateInput): Promise<CalendarEntry> {
     const now = new Date().toISOString();
-    const full: CalendarEntry = { ...entry, createdAt: now, updatedAt: now };
+    const full: CalendarEntry = {
+      publishClaimId: null,
+      publishClaimedAt: null,
+      publishAttemptCount: 0,
+      ...entry,
+      createdAt: now,
+      updatedAt: now,
+    };
     this.calendar.set(full.id, full);
     // SYNC-02: calendar_entry sincroniza (domínio ↔ colunas verificados, enums alinhados).
     this.enqueue("upsert", "calendar_entry", full.id, full as unknown as Record<string, unknown>);
@@ -1117,6 +1147,9 @@ export class MemoryStore implements AppStore {
       status: "scheduled",
       publishedAt: null,
       publishError: null,
+      publishClaimId: null,
+      publishClaimedAt: null,
+      publishAttemptCount: 0,
       updatedAt: new Date().toISOString(),
     };
     this.calendar.set(id, updated);
@@ -1316,11 +1349,48 @@ export class MemoryStore implements AppStore {
   }
 
   // ── Ledger de créditos (auditoria transacional de consumo) ────────────────
-  async deductCredits(workspaceId: string, amount: number, reason: string, userId?: string): Promise<CreditTransaction> {
+  async deductCredits(workspaceId: string, amount: number, reason: string, userId?: string, clientOperationId?: string): Promise<CreditTransaction> {
+    const opId = clientOperationId ?? crypto.randomUUID();
+
+    // B-003: Idempotência — se este clientOperationId já foi deduzido em memória, retornar a tx existente
+    const existing = this.creditTransactions.find(
+      (t) => t.workspaceId === workspaceId && t.clientOperationId === opId
+    );
+    if (existing) return existing;
+
+    // 1. Tentar dedução server-side via RPC deduct_workspace_credits (B-001)
+    const c = getSupabaseClient();
+    if (c) {
+      try {
+        const { data: serverTx, error } = await c.rpc("deduct_workspace_credits", {
+          p_workspace_id: workspaceId,
+          p_amount: amount,
+          p_reason: reason,
+          p_client_operation_id: opId,
+          p_user_id: userId ?? undefined,
+        });
+        if (!error && serverTx) {
+          const mappedTx: CreditTransaction = {
+            id: serverTx.id,
+            workspaceId: serverTx.workspace_id,
+            userId: serverTx.user_id ?? null,
+            amount: Number(serverTx.amount),
+            balanceAfter: Number(serverTx.balance_after),
+            reason: serverTx.reason,
+            clientOperationId: serverTx.client_operation_id ?? opId,
+            createdAt: serverTx.created_at,
+          };
+          this.creditTransactions.push(mappedTx);
+          return mappedTx;
+        }
+      } catch {
+        // Fallback para modo offline/local se a RPC não estiver disponível
+      }
+    }
+
     const balance = await this.getCreditBalance(workspaceId);
     const balanceAfter = balance - amount;
     if (balanceAfter < 0) throw new Error("Créditos insuficientes");
-    const clientOperationId = crypto.randomUUID();
     const tx: CreditTransaction = {
       id: crypto.randomUUID(),
       workspaceId,
@@ -1328,31 +1398,64 @@ export class MemoryStore implements AppStore {
       amount: -amount,
       balanceAfter,
       reason,
-      clientOperationId,
+      clientOperationId: opId,
       createdAt: new Date().toISOString(),
     };
     this.creditTransactions.push(tx);
     // WP-02: credit_transaction é ledger de créditos (dinheiro).
-    // clientOperationId (UUID gerado aqui, uma vez por operação) viaja no payload
-    // e o SyncEngine faz upsert com onConflict em "client_operation_id" — se o
-    // outbox reenviar a mesma entrada, o Postgres faz UPDATE em vez de INSERT
-    // duplicado, porque a constraint UNIQUE em client_operation_id impede a segunda
-    // linha. Isto NÃO resolve lock distribuído de saldo nem protege contra chamadas
-    // da UI que gerem novos UUIDs (cada chamada a deductCredits gera um par novo
-    // id+clientOperationId) — essa limitação fica documentada no WP-02.
+    // clientOperationId viaja no payload e o SyncEngine faz upsert com onConflict
     this.enqueue("upsert", "credit_transaction", tx.id, tx as unknown as Record<string, unknown>);
     return tx;
   }
 
   async listCreditTransactions(workspaceId: string): Promise<CreditTransaction[]> {
-    return this.creditTransactions
-      .filter((t) => t.workspaceId === workspaceId)
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    const existing = this.creditTransactions.filter((t) => t.workspaceId === workspaceId);
+    if (existing.length > 0) {
+      return existing.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    }
+
+    // B-004: Se memória local estiver vazia, consultar na cloud (Supabase)
+    const c = getSupabaseClient();
+    if (c) {
+      try {
+        const { data: cloudTxs, error } = await c
+          .from("credit_transactions")
+          .select("*")
+          .eq("workspace_id", workspaceId)
+          .order("created_at", { ascending: false });
+
+        if (!error && cloudTxs && cloudTxs.length > 0) {
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          const mapped: CreditTransaction[] = cloudTxs.map((row: any) => ({
+            id: row.id,
+            workspaceId: row.workspace_id,
+            userId: row.user_id ?? null,
+            amount: Number(row.amount ?? 0),
+            balanceAfter: Number(row.balance_after ?? 0),
+            reason: row.reason,
+            clientOperationId: row.client_operation_id ?? undefined,
+            createdAt: row.created_at,
+          }));
+          this.hydrateCreditTransactions(mapped);
+          return mapped;
+        }
+      } catch {
+        // Fallback silencioso
+      }
+    }
+
+    return [];
   }
 
   async getCreditBalance(workspaceId: string): Promise<number> {
     const ws = this.workspaces.get(workspaceId);
     if (!ws) return 0;
+
+    // B-004: Se não houver transações em memória, verificar cloud
+    let transactions = this.creditTransactions.filter((t) => t.workspaceId === workspaceId);
+    if (transactions.length === 0) {
+      transactions = await this.listCreditTransactions(workspaceId);
+    }
 
     // Determina o plano ativo através do pedido de faturação aprovado mais recente
     const approvedRequests = [...this.billingRequests.values()]
@@ -1362,9 +1465,7 @@ export class MemoryStore implements AppStore {
     const activePlan: PlanTier = approvedRequests.length > 0 ? approvedRequests[0]!.plan : "free";
     const planCredits = PLANS[activePlan]?.limits.aiCredits ?? PLANS.free.limits.aiCredits;
 
-    const totalTransactions = this.creditTransactions
-      .filter((t) => t.workspaceId === workspaceId)
-      .reduce((sum, t) => sum + t.amount, 0);
+    const totalTransactions = transactions.reduce((sum, t) => sum + t.amount, 0);
 
     return Math.max(0, planCredits + totalTransactions);
   }
@@ -2025,10 +2126,16 @@ export class MemoryStore implements AppStore {
 
   hydrateCreditTransactions(items: CreditTransaction[]): void {
     const existingIds = new Set(this.creditTransactions.map((t) => t.id));
+    const existingOpIds = new Set(
+      this.creditTransactions.map((t) => t.clientOperationId).filter(Boolean) as string[]
+    );
     for (const item of items) {
-      if (!existingIds.has(item.id)) {
+      const hasId = existingIds.has(item.id);
+      const hasOpId = Boolean(item.clientOperationId && existingOpIds.has(item.clientOperationId));
+      if (!hasId && !hasOpId) {
         this.creditTransactions.push(item);
         existingIds.add(item.id);
+        if (item.clientOperationId) existingOpIds.add(item.clientOperationId);
       }
     }
   }
@@ -2044,6 +2151,12 @@ export class MemoryStore implements AppStore {
         this.auditEvents.push(item);
         existingIds.add(item.id);
       }
+    }
+  }
+
+  hydrateProfileAudits(items: ProfileAudit[]): void {
+    for (const item of items) {
+      this.audits.set(item.id, item);
     }
   }
 

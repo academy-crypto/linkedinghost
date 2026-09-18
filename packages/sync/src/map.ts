@@ -33,6 +33,8 @@ export const ENTITY_TABLES: Record<string, string> = {
   // contra a qual o gate recusa números sem fonte — se vivesse só no browser,
   // o servidor não teria como saber o que o utilizador pode afirmar.
   workspace_evidence: "workspace_evidence",
+  // Auditorias do perfil (ProfileAudit): pontuação, forças, fraquezas e recomendações.
+  profile_audit: "profile_audits",
 };
 
 export function camelToSnake(key: string): string {
@@ -54,10 +56,14 @@ export function snakeToCamel(key: string): string {
  * Valores null/undefined são omitidos para não sobrescrever colunas na cloud
  * com NULL indevido (upsert parcial).
  */
-export function toDbRow(payload: Record<string, unknown>): Record<string, unknown> {
+export function toDbRow(
+  payload: Record<string, unknown>,
+  options: { preserveNulls?: boolean } = {},
+): Record<string, unknown> {
   const row: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(payload)) {
-    if (value === undefined || value === null) continue;
+    if (value === undefined) continue;
+    if (value === null && !options.preserveNulls) continue;
     row[camelToSnake(key)] = value;
   }
   return row;

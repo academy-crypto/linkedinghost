@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useAppStore } from "./lib/appState";
 import { useToast } from "./components/ToastProvider";
 import { suggestCalendarTopics, generateFirstDraft } from "@ghost/content-engine";
-import { formatWeekKey } from "./lib/dates";
+import { formatWeekKey, formatDateLocal, mondayOfWeek } from "./lib/dates";
 import { generateDraftWithAI } from "./lib/generateAi";
 import { PublishDialog } from "./components/PublishDialog";
 import { AmbiguousPublishNotice } from "./components/AmbiguousPublishNotice";
@@ -36,7 +36,7 @@ import {
 import type { StoryBankItem, CalendarEntry, ContentItem, ContentGateResult, ContentStatus, MediaItem } from "@ghost/domain";
 
 type ViewMode = "month" | "week" | "list";
-type StatusFilter = "all" | "scheduled" | "draft" | "approved" | "published";
+type StatusFilter = "all" | "scheduled" | "draft" | "approved" | "published" | "overdue" | "failed";
 type PillarFilter = "all" | "thought_leadership" | "case_study" | "personal_story";
 
 interface CalendarDayItem {
@@ -45,7 +45,7 @@ interface CalendarDayItem {
   timeStr: string; // HH:MM
   title: string;
   body: string;
-  status: "scheduled" | "draft" | "approved" | "published";
+  status: "scheduled" | "draft" | "approved" | "published" | "overdue" | "failed";
   pillar: "thought_leadership" | "case_study" | "personal_story";
   hookScore: number;
   entry?: CalendarEntry;
@@ -89,8 +89,8 @@ export default function CalendarPage() {
    */
   const isPublishAmbiguous =
     !!selectedPost?.entry &&
-    selectedPost.entry.status === "scheduled" &&
-    !!selectedPost.entry.publishError;
+    (selectedPost.entry.status === "scheduled" || selectedPost.status === "failed") &&
+    (!!selectedPost.entry.publishError || (selectedPost.entry.publishAttemptCount ?? 0) >= 5);
 
   /**
    * O erro a mostrar no painel. Extraído para uma constante porque o TypeScript
@@ -99,16 +99,17 @@ export default function CalendarPage() {
    * verdade: se não há erro, não há painel nem mensagem.
    */
   const publishAmbiguousMessage = isPublishAmbiguous
-    ? (selectedPost?.entry?.publishError ?? null)
+    ? (selectedPost?.entry?.publishError ??
+        ((selectedPost?.entry?.publishAttemptCount ?? 0) >= 5
+          ? "Tentativas de publicação esgotadas (5/5). O agendamento automático parou."
+          : null))
     : null;
 
   /**
    * Repõe a entrada para que o ciclo a volte a tentar.
    *
-   * `publishedAt: null` e `publishError: null` são o que a devolve ao conjunto de
-   * entradas elegíveis: o claim do cron exige `status = 'scheduled'` e a escolha
-   * do utilizador é explícita — ele foi verificar e o post não saiu. Isto NÃO é
-   * republicar às cegas: é a resposta à pergunta que só um humano podia responder.
+   * `publishedAt: null`, `publishError: null`, `publishClaimId: null` e
+   * `publishAttemptCount: 0` devolvem a entrada ao conjunto de elegíveis do cron.
    */
   const handleRetryScheduledPublish = async () => {
     const entry = selectedPost?.entry;
@@ -116,9 +117,9 @@ export default function CalendarPage() {
     const updated = await appState.store.reopenCalendarEntry(entry.id);
     if (!updated) return;
     setEntries((prev) => prev.map((e) => (e.id === updated.id ? updated : e)));
-    setSelectedPost((prev) => (prev ? { ...prev, entry: updated } : prev));
+    setSelectedPost((prev) => (prev ? { ...prev, entry: updated, status: "scheduled" } : prev));
     toast.info(
-      "Entrada reaberta: o ciclo volta a tentar publicar. Se o post afinal tinha saído, apaga-o no LinkedIn.",
+      "Entrada reaberta: tentativas repostas a zero e pronta para novo ciclo de publicação.",
     );
   };
 
@@ -221,16 +222,37 @@ export default function CalendarPage() {
     // Mapear entradas reais do store
     for (const e of entries) {
       const d = new Date(e.scheduledFor);
-      const dateStr = d.toISOString().slice(0, 10);
+      const dateStr = formatDateLocal(e.scheduledFor);
       const timeStr = d.toLocaleTimeString("pt-PT", { hour: "2-digit", minute: "2-digit" });
       const ci = e.contentItemId ? contentIndex[e.contentItemId] : undefined;
+
+      let itemStatus: CalendarDayItem["status"] = "draft";
+      if (e.status === "published" || !!e.publishedAt) {
+        itemStatus = "published";
+      } else if (e.status === "scheduled") {
+        const isPast = new Date(e.scheduledFor).getTime() <= Date.now();
+        const hasError = !!e.publishError;
+        const attemptsExhausted = (e.publishAttemptCount ?? 0) >= 5;
+        if (hasError || attemptsExhausted) {
+          itemStatus = "failed";
+        } else if (isPast) {
+          itemStatus = "overdue";
+        } else {
+          itemStatus = "scheduled";
+        }
+      } else if (ci?.status === "approved") {
+        itemStatus = "approved";
+      } else {
+        itemStatus = "draft";
+      }
+
       items.push({
         id: e.id,
         dateStr,
         timeStr,
         title: e.topic ?? "Sem título",
         body: ci?.body ?? "Rascunho editorial em preparação.",
-        status: (e.status === "scheduled" ? "scheduled" : e.status === "published" ? "published" : "draft") as CalendarDayItem["status"],
+        status: itemStatus,
         pillar: "thought_leadership",
         hookScore: 92,
         entry: e,
@@ -244,7 +266,7 @@ export default function CalendarPage() {
       const formatOffset = (offsetDays: number) => {
         const target = new Date(today);
         target.setDate(today.getDate() + offsetDays);
-        return target.toISOString().slice(0, 10);
+        return formatDateLocal(target);
       };
 
       items.push(
@@ -287,7 +309,7 @@ export default function CalendarPage() {
   // Post selecionado por defeito (o de hoje ou o primeiro disponível)
   useEffect(() => {
     if (!selectedPost && allCalendarItems.length > 0) {
-      const todayStr = new Date().toISOString().slice(0, 10);
+      const todayStr = formatDateLocal(new Date());
       const todayPost = allCalendarItems.find((i) => i.dateStr === todayStr) ?? allCalendarItems[0];
       setSelectedPost(todayPost ?? null);
     }
@@ -322,7 +344,7 @@ export default function CalendarPage() {
       days.push({
         date: d,
         isCurrentMonth: false,
-        dateStr: d.toISOString().slice(0, 10),
+        dateStr: formatDateLocal(d),
       });
     }
 
@@ -332,7 +354,7 @@ export default function CalendarPage() {
       days.push({
         date: dt,
         isCurrentMonth: true,
-        dateStr: dt.toISOString().slice(0, 10),
+        dateStr: formatDateLocal(dt),
       });
     }
 
@@ -343,11 +365,26 @@ export default function CalendarPage() {
       days.push({
         date: dt,
         isCurrentMonth: false,
-        dateStr: dt.toISOString().slice(0, 10),
+        dateStr: formatDateLocal(dt),
       });
     }
 
     return days;
+  }, [currentDate]);
+
+  // Dias da semana para o modo Semana (7 colunas alinhadas com as datas reais da semana)
+  const weekDays = useMemo(() => {
+    const monday = mondayOfWeek(currentDate);
+    const names = ["Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado", "Domingo"];
+    return Array.from({ length: 7 }, (_, i) => {
+      const d = new Date(monday);
+      d.setDate(d.getDate() + i);
+      return {
+        date: d,
+        dateStr: formatDateLocal(d),
+        dayName: names[i] ?? "",
+      };
+    });
   }, [currentDate]);
 
   // Navegação de datas
@@ -409,6 +446,9 @@ export default function CalendarPage() {
 
       const saved = await appState.store.saveDraft(gen);
       if (gen.gateResult.status === "approved") {
+        // Transiciona o content_item para "approved" para que seja publicável pelo cron server-side
+        await appState.store.updateContentStatus(saved.item.id, "approved");
+
         const scheduledDate = new Date(currentDate);
         scheduledDate.setHours(9, 30, 0, 0);
 
@@ -425,7 +465,7 @@ export default function CalendarPage() {
         });
 
         setEntries((prev) => [...prev, entry]);
-        setContentIndex((prev) => ({ ...prev, [saved.item.id]: saved.item }));
+        setContentIndex((prev) => ({ ...prev, [saved.item.id]: { ...saved.item, status: "approved" } }));
 
         // Selecionar o post recém-gerado
         setSelectedPost({
@@ -540,6 +580,8 @@ export default function CalendarPage() {
               >
                 <option value="all">Todos os Status</option>
                 <option value="scheduled">Agendados</option>
+                <option value="overdue">Atrasados</option>
+                <option value="failed">Falhados</option>
                 <option value="draft">Rascunhos</option>
                 <option value="approved">Aprovados</option>
                 <option value="published">Publicados</option>
@@ -658,7 +700,7 @@ export default function CalendarPage() {
               <div className="grid min-h-[640px] flex-1 grid-cols-7 gap-2.5">
                 {monthDays.map((cell, idx) => {
                   const dayNumber = cell.date.getDate();
-                  const todayStr = new Date().toISOString().slice(0, 10);
+                  const todayStr = formatDateLocal(new Date());
                   const isToday = cell.dateStr === todayStr;
                   const dayItems = filteredItems.filter((i) => i.dateStr === cell.dateStr);
 
@@ -748,11 +790,19 @@ export default function CalendarPage() {
                                 : "border border-outline-variant/30 bg-surface-container-high/90 hover:border-outline"
                             }`}
                           >
-                            <div className="mb-1 flex items-center justify-between font-mono text-[10px] text-secondary">
-                              <span className="flex items-center gap-1">
+                            <div className="mb-1 flex items-center justify-between font-mono text-[10px]">
+                              <span className="flex items-center gap-1 text-secondary">
                                 <Clock className="h-3 w-3" /> {post.timeStr}
                               </span>
-                              <span className="rounded bg-secondary/15 px-1 py-0.2 capitalize">
+                              <span className={`rounded px-1.5 py-0.2 uppercase font-bold text-[9px] ${
+                                post.status === "failed"
+                                  ? "bg-error/20 text-error"
+                                  : post.status === "overdue"
+                                    ? "bg-amber-500/20 text-amber-400"
+                                    : post.status === "published"
+                                      ? "bg-emerald-500/20 text-emerald-400"
+                                      : "bg-secondary/15 text-secondary"
+                              }`}>
                                 {post.status}
                               </span>
                             </div>
@@ -794,31 +844,60 @@ export default function CalendarPage() {
             <div className="overflow-x-auto pb-4">
               <div className="min-w-[700px]">
                 <div className="grid grid-cols-7 gap-3">
-                  {["Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado", "Domingo"].map((dayName, i) => (
-                    <div
-                      key={dayName}
-                      className="flex min-h-[500px] flex-col rounded-xl border border-outline-variant/40 bg-surface-container-low p-3"
-                    >
-                      <div className="mb-3 border-b border-outline-variant/20 pb-2 text-center font-mono text-xs font-semibold text-outline">
-                        {dayName}
+                  {weekDays.map((col) => {
+                    const dayPosts = filteredItems.filter((p) => p.dateStr === col.dateStr);
+                    const isToday = col.dateStr === formatDateLocal(new Date());
+                    return (
+                      <div
+                        key={col.dateStr}
+                        className={`flex min-h-[500px] flex-col rounded-xl border p-3 ${
+                          isToday
+                            ? "border-primary bg-surface-container-high/60 shadow-[0_0_24px_-2px_rgba(204,120,92,0.15)]"
+                            : "border-outline-variant/40 bg-surface-container-low"
+                        }`}
+                      >
+                        <div className="mb-3 border-b border-outline-variant/20 pb-2 text-center">
+                          <span className="font-mono text-xs font-semibold text-outline">{col.dayName}</span>
+                          <span className="block font-serif text-xs text-on-surface/80">{col.dateStr.slice(8, 10)}/{col.dateStr.slice(5, 7)}</span>
+                        </div>
+                        <div className="space-y-2">
+                          {dayPosts.map((p) => (
+                            <div
+                              key={p.id}
+                              onClick={() => {
+                                setSelectedPost(p);
+                                setIsDrawerOpen(true);
+                              }}
+                              className={`cursor-pointer rounded-lg border p-3 transition-all ${
+                                selectedPost?.id === p.id
+                                  ? "border-secondary/60 bg-surface-container ring-1 ring-secondary/30"
+                                  : "border-outline-variant/40 bg-surface-container hover:border-primary"
+                              }`}
+                            >
+                              <div className="flex items-center justify-between font-mono text-[10px]">
+                                <span className="text-secondary">{p.timeStr}</span>
+                                <span className={`rounded px-1.5 py-0.5 text-[9px] uppercase font-bold ${
+                                  p.status === "failed"
+                                    ? "bg-error/20 text-error"
+                                    : p.status === "overdue"
+                                      ? "bg-amber-500/20 text-amber-400"
+                                      : p.status === "published"
+                                        ? "bg-emerald-500/20 text-emerald-400"
+                                        : "bg-secondary/15 text-secondary"
+                                }`}>
+                                  {p.status}
+                                </span>
+                              </div>
+                              <h4 className="mt-1 line-clamp-2 font-serif text-sm font-medium text-on-surface">{p.title}</h4>
+                            </div>
+                          ))}
+                          {dayPosts.length === 0 && (
+                            <p className="py-8 text-center font-mono text-[10px] text-outline/50">Livre</p>
+                          )}
+                        </div>
                       </div>
-                      <div className="space-y-2">
-                        {filteredItems.slice(i, i + 1).map((p) => (
-                          <div
-                            key={p.id}
-                            onClick={() => {
-                              setSelectedPost(p);
-                              setIsDrawerOpen(true);
-                            }}
-                            className="cursor-pointer rounded-lg border border-outline-variant/40 bg-surface-container p-3 hover:border-primary"
-                          >
-                            <span className="font-mono text-xs text-secondary">{p.timeStr}</span>
-                            <h4 className="mt-1 font-serif text-sm font-medium text-on-surface">{p.title}</h4>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             </div>
@@ -827,35 +906,59 @@ export default function CalendarPage() {
           {/* List Mode View */}
           {viewMode === "list" && (
             <div className="space-y-3">
-              {filteredItems.map((p) => (
-                <div
-                  key={p.id}
-                  onClick={() => {
-                    setSelectedPost(p);
-                    setIsDrawerOpen(true);
-                  }}
-                  className="flex cursor-pointer items-center justify-between rounded-xl border border-outline-variant/40 bg-surface-container-low p-4 hover:border-primary"
-                >
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono text-xs text-secondary">{p.dateStr} às {p.timeStr}</span>
-                      <span className="rounded bg-surface-container px-2 py-0.5 font-mono text-[10px] text-outline uppercase">
-                        {p.status}
-                      </span>
-                    </div>
-                    <h3 className="font-serif text-base text-on-surface">{p.title}</h3>
-                  </div>
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      if (p.contentItem) setPublishingItem(p.contentItem);
-                    }}
-                    className="flex items-center gap-1.5 rounded-lg border border-outline-variant bg-surface-container px-3 py-1.5 font-sans text-xs font-semibold text-primary hover:bg-surface-container-high"
-                  >
-                    <Send className="h-3.5 w-3.5" /> Publicar
-                  </button>
+              {filteredItems.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-outline-variant/50 p-12 text-center">
+                  <p className="font-serif text-base text-on-surface">Nenhuma publicação encontrada neste período.</p>
+                  <p className="mt-1 font-mono text-xs text-outline">Altera os filtros ou agenda um novo tema com o botão acima.</p>
                 </div>
-              ))}
+              ) : (
+                filteredItems.map((p) => (
+                  <div
+                    key={p.id}
+                    onClick={() => {
+                      setSelectedPost(p);
+                      setIsDrawerOpen(true);
+                    }}
+                    className="flex cursor-pointer items-center justify-between rounded-xl border border-outline-variant/40 bg-surface-container-low p-4 hover:border-primary transition-colors"
+                  >
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-xs text-secondary">{p.dateStr} às {p.timeStr}</span>
+                        <span className={`rounded px-2 py-0.5 font-mono text-[10px] uppercase font-bold ${
+                          p.status === "failed"
+                            ? "bg-error/20 text-error"
+                            : p.status === "overdue"
+                              ? "bg-amber-500/20 text-amber-400"
+                              : p.status === "published"
+                                ? "bg-emerald-500/20 text-emerald-400"
+                                : "bg-surface-container text-outline"
+                        }`}>
+                          {p.status}
+                        </span>
+                        {p.entry?.publishError && (
+                          <span className="truncate max-w-[250px] font-mono text-[10px] text-error">
+                            ({p.entry.publishError})
+                          </span>
+                        )}
+                      </div>
+                      <h3 className="font-serif text-base text-on-surface">{p.title}</h3>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {p.status !== "published" && (
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (p.contentItem) setPublishingItem(p.contentItem);
+                          }}
+                          className="flex items-center gap-1.5 rounded-lg border border-outline-variant bg-surface-container px-3 py-1.5 font-sans text-xs font-semibold text-primary hover:bg-surface-container-high"
+                        >
+                          <Send className="h-3.5 w-3.5" /> Publicar
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))
+              )}
             </div>
           )}
         </div>
@@ -876,8 +979,22 @@ export default function CalendarPage() {
               <div className="flex flex-col">
                 <div className="flex items-center gap-2">
                   <h2 className="font-serif text-lg font-medium text-on-surface">Detalhes do Post</h2>
-                  <span className="rounded-full border border-secondary/30 bg-secondary/15 px-2 py-0.5 font-mono text-[10px] font-medium text-secondary">
-                    Agendado • {selectedPost.timeStr}
+                  <span className={`rounded-full border px-2 py-0.5 font-mono text-[10px] font-medium ${
+                    selectedPost.status === "failed"
+                      ? "border-error/30 bg-error/15 text-error"
+                      : selectedPost.status === "overdue"
+                        ? "border-amber-500/30 bg-amber-500/15 text-amber-400"
+                        : selectedPost.status === "published"
+                          ? "border-emerald-500/30 bg-emerald-500/15 text-emerald-400"
+                          : "border-secondary/30 bg-secondary/15 text-secondary"
+                  }`}>
+                    {selectedPost.status === "failed"
+                      ? "Falha na Publicação"
+                      : selectedPost.status === "overdue"
+                        ? `Atrasado • ${selectedPost.timeStr}`
+                        : selectedPost.status === "published"
+                          ? "Publicado"
+                          : `Agendado • ${selectedPost.timeStr}`}
                   </span>
                   {selectedPost.contentItem?.source === "ai_generated" ? (
                     <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] font-medium text-emerald-400">
@@ -1108,14 +1225,32 @@ export default function CalendarPage() {
           onClose={() => setPublishingItem(null)}
           onPublishedReal={async (id) => {
             await appState.store.updateContentStatus(id, "published");
+            if (selectedPost?.entry?.id) {
+              const updated = await appState.store.markCalendarPublished(
+                selectedPost.entry.id,
+                new Date().toISOString(),
+                null,
+              );
+              if (updated) {
+                setEntries((prev) => prev.map((e) => (e.id === updated.id ? updated : e)));
+                setSelectedPost((prev) => (prev ? { ...prev, entry: updated, status: "published" } : prev));
+              }
+            }
             setPublishingItem(null);
           }}
-          // Fase 1: "confirmo que saiu", depois de um estado ambíguo. O efeito no
-          // estado do conteúdo é o mesmo de uma publicação confirmada pela API —
-          // o que muda é a origem da confirmação, que aqui é o utilizador que foi
-          // ver o perfil.
           onConfirmedManual={async (id) => {
             await appState.store.updateContentStatus(id, "published");
+            if (selectedPost?.entry?.id) {
+              const updated = await appState.store.markCalendarPublished(
+                selectedPost.entry.id,
+                new Date().toISOString(),
+                null,
+              );
+              if (updated) {
+                setEntries((prev) => prev.map((e) => (e.id === updated.id ? updated : e)));
+                setSelectedPost((prev) => (prev ? { ...prev, entry: updated, status: "published" } : prev));
+              }
+            }
             setPublishingItem(null);
           }}
         />

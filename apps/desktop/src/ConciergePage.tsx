@@ -194,6 +194,14 @@ export default function ConciergePage() {
   // Estado do Pacote Mensal em Bloco
   const [pkg, setPkg] = useState<ConciergePackage | null>(null);
   const [pkgLoading, setPkgLoading] = useState(false);
+  /**
+   * CONC-05: progresso multi-etapa em vez do spinner binário.
+   * "idle" → só exibido quando pkgLoading=false; as outras etapas mostram
+   * texto contextual enquanto pkgLoading=true.
+   */
+  const [pkgStep, setPkgStep] = useState<
+    "idle" | "checking" | "auditing" | "calendar" | "drafting" | "gating" | "done"
+  >("idle");
   const [approving, setApproving] = useState(false);
   const [pkgApproval, setPkgApproval] = useState<{ draftsSaved: number; calendarLinked: number } | null>(null);
 
@@ -236,9 +244,27 @@ export default function ConciergePage() {
   const generatePackage = async () => {
     if (!ws) return;
     setPkgLoading(true);
+    setPkgStep("checking");
     try {
+      // CONC-02: verificação de créditos ANTES da geração (soft-block client-side).
+      // O custo estimado é 1 crédito por rascunho (motor local determinístico).
+      // A RPC server-side aplica o lock real na dedução posterior (CONC-N1).
+      const draftCount = 5; // padrão do motor (ConciergePackageInput.draftCount ?? 5)
+      const balance = await appState.store.getCreditBalance(ws.id).catch(() => Infinity);
+      if (balance < draftCount) {
+        toast.error(
+          `Créditos insuficientes para gerar o pacote (necessário: ${draftCount}, disponível: ${balance}). ` +
+          "Acede ao Faturação para recarregar.",
+        );
+        setPkg(null);
+        return;
+      }
+
+      setPkgStep("auditing");
       const profile = await appState.store.getProfile(ws.id);
       const keywordProfile = await appState.store.getKeywordProfile(ws.id);
+
+      setPkgStep("calendar");
       const currentStories = await appState.store.listStories(ws.id);
       const redactionRules = await appState.store.listRedactionRules(ws.id);
       // Fase 2: o gate de números do pacote corre com o mesmo banco que o
@@ -256,6 +282,11 @@ export default function ConciergePage() {
         setPkg(null);
         return;
       }
+
+      setPkgStep("drafting");
+      // Pequena pausa assíncrona para que o React renderize o passo "drafting"
+      // antes do motor síncrono bloquear o event loop durante a geração.
+      await new Promise<void>((r) => setTimeout(r, 0));
 
       const result = generateConciergePackage({
         workspaceId: ws.id,
@@ -279,13 +310,21 @@ export default function ConciergePage() {
         weekKey,
         evidence,
       });
+
+      setPkgStep("gating");
+      // O gate já foi corrido síncronamente dentro de generateConciergePackage;
+      // este passo é visual para dar feedback ao utilizador do resultado.
+      await new Promise<void>((r) => setTimeout(r, 80));
+
       setPkg(result);
       setPkgApproval(null);
+      setPkgStep("done");
       // NOTA RF-06: abrir o separador/regenerar NÃO regista uso — o momento
       // canónico é a aprovação única do pacote (handleApprovePackage).
     } catch (e) {
       // Bloco 6: a geração deixa de falhar em silêncio.
       setPkg(null);
+      setPkgStep("idle");
       toast.error(`Não foi possível gerar o pacote: ${errMsg(e)}`);
     } finally {
       setPkgLoading(false);
@@ -810,6 +849,11 @@ export default function ConciergePage() {
    * temas sugeridos para o Calendário real, ligando cada entrada ao rascunho
    * da mesma história (metadata storyId ↔ storyBankItemId). Bloco 2 da
    * auditoria 09/15 — regressão CO1/R4 encerrada.
+   *
+   * CONC-N1: após guardar rascunhos, deduz créditos no ledger.
+   * Idempotência: chave = `pkg.metadata.generatedAt + ws.id` — re-aprovação
+   * do mesmo pacote não gera dupla dedução.
+   * Degradação graciosa: falha na dedução não bloqueia a aprovação.
    */
   const handleApprovePackage = async () => {
     if (!ws || !pkg) return;
@@ -853,6 +897,28 @@ export default function ConciergePage() {
           publishError: null,
         });
         if (contentItemId) linked += 1;
+      }
+
+      // CONC-N1: dedução de créditos no ledger após aprovação do pacote.
+      // Custo = número de rascunhos aprovados (1 crédito por item aprovado).
+      // clientOperationId derivado de generatedAt+workspaceId garante idempotência:
+      // re-aprovar o mesmo pacote não gera uma segunda dedução.
+      if (approvedDrafts.length > 0) {
+        try {
+          const opId = `concierge_pkg_${ws.id}_${pkg.metadata.generatedAt}`;
+          await appState.store.deductCredits(
+            ws.id,
+            approvedDrafts.length,
+            `concierge_package (${approvedDrafts.length} rascunhos aprovados)`,
+            appState.user?.id,
+            opId,
+          );
+        } catch (creditErr) {
+          // Degradação graciosa: o pacote fica aprovado mesmo se a dedução falhar
+          // (ex: offline, créditos já esgotados no servidor). O utilizador é avisado.
+          console.warn("[ConciergePage] CONC-N1: falha ao deduzir créditos após aprovação:", creditErr);
+          toast.error(`Pacote aprovado, mas não foi possível registar ${approvedDrafts.length} créditos consumidos. Verifica o saldo em Faturação.`);
+        }
       }
 
       // RF-06 no momento canónico: o uso conta quando a aprovação ÚNICA liberta
@@ -1414,9 +1480,36 @@ export default function ConciergePage() {
 
           {pkgLoading && (
             <div className="flex items-center justify-center p-12 rounded-2xl bg-surface-container border border-outline-variant/30">
-              <div className="flex flex-col items-center gap-3">
+              <div className="flex flex-col items-center gap-4">
                 <RefreshCw className="h-6 w-6 text-primary animate-spin" />
-                <span className="font-sans text-sm text-outline">A sintetizar histórias e auditar estratégia editorial...</span>
+                {/* CONC-05: loading progressivo — texto contextual por etapa */}
+                <div className="flex flex-col items-center gap-1">
+                  <span className="font-sans text-sm text-on-surface">
+                    {pkgStep === "checking" && "A verificar créditos disponíveis..."}
+                    {pkgStep === "auditing" && "A auditar estratégia de posicionamento..."}
+                    {pkgStep === "calendar" && "A sugerir temas para o Calendário Editorial..."}
+                    {pkgStep === "drafting" && "A gerar rascunhos com o motor determinístico..."}
+                    {pkgStep === "gating" && "A validar rascunhos com o Gate RF-03..."}
+                    {(pkgStep === "done" || pkgStep === "idle") && "A finalizar pacote..."}
+                  </span>
+                  <div className="flex items-center gap-1.5 mt-1">
+                    {(["checking", "auditing", "calendar", "drafting", "gating"] as const).map((step) => (
+                      <div
+                        key={step}
+                        className={`h-1.5 w-8 rounded-full transition-all duration-300 ${
+                          pkgStep === step
+                            ? "bg-primary"
+                            : (["checking", "auditing", "calendar", "drafting", "gating"] as const).indexOf(step) <
+                              (["checking", "auditing", "calendar", "drafting", "gating"] as const).indexOf(
+                                pkgStep as "checking" | "auditing" | "calendar" | "drafting" | "gating",
+                              )
+                            ? "bg-primary/50"
+                            : "bg-outline-variant/40"
+                        }`}
+                      />
+                    ))}
+                  </div>
+                </div>
               </div>
             </div>
           )}

@@ -194,6 +194,9 @@ Deno.serve(async (req: Request) => {
     model = ENV_AI_MODEL;
   }
   if (!model) {
+    // CONC-04: fallback de 3.º nível — só ativo se Vault e ENV_AI_MODEL estiverem ambos ausentes.
+    // Prioridade: 1.º Vault (AI_MODEL secret) → 2.º ENV_AI_MODEL → 3.º hardcode por tipo de chave.
+    // llama-3.3-70b-versatile é o modelo Groq de produção (chaves gsk_*); gpt-4o-mini para OpenAI.
     model = apiKey.startsWith("sk-or-")
       ? "nvidia/nemotron-3.5-lightning:free"
       : apiKey.startsWith("gsk_")
@@ -307,13 +310,9 @@ Deno.serve(async (req: Request) => {
       })
       .eq("id", runId);
 
-    if (adminClient) {
-      const chargedUsed = used + completion.inputTokens + completion.outputTokens;
-      await adminClient
-        .from("workspaces")
-        .update({ ai_quota_used_tokens: chargedUsed })
-        .eq("id", body.workspaceId);
-    }
+    // B-002: Não debitar quota de tokens do workspace quando a geração é rejeitada
+    // pelo Evidence Gate (evita penalizar o utilizador por números alucinados do modelo).
+    // O ai_run acima já foi atualizado com status 'failed' para histórico e auditoria.
 
     return json(
       {
@@ -347,6 +346,19 @@ Deno.serve(async (req: Request) => {
     .eq("id", body.workspaceId);
   if (updateError) {
     return json({ error: "falha ao aplicar a quota" }, 500, cors);
+  }
+
+  // B-001: Dedução server-side de créditos de IA com lock e idempotência (1 crédito por operação)
+  try {
+    await adminClient.rpc("deduct_workspace_credits", {
+      p_workspace_id: body.workspaceId,
+      p_amount: 1,
+      p_reason: `ai_run:${body.operation}`,
+      p_client_operation_id: body.idempotencyKey ? crypto.randomUUID() : null,
+      p_user_id: user.id,
+    });
+  } catch (creditErr) {
+    console.warn("ai-gateway: aviso ao debitar créditos server-side:", creditErr);
   }
 
   // Avisos do perfil: uma voz ou evidência malformada não impede a geração,

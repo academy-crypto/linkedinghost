@@ -100,6 +100,9 @@ export function suggestionsToCalendarEntries(
       contentItemId: null,
       publishedAt: null,
       publishError: null,
+      publishClaimId: null,
+      publishClaimedAt: null,
+      publishAttemptCount: 0,
       storyId: s.storyId,
     };
   });

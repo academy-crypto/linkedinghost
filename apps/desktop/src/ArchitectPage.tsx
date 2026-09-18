@@ -45,6 +45,16 @@ export default function ArchitectPage() {
   const audit = appState.audit;
   const toast = useToast();
 
+  useEffect(() => {
+    if (!audit && ws?.id) {
+      void appState.store.getLatestAudit(ws.id).then((latest) => {
+        if (latest) {
+          appState.setAudit(latest);
+        }
+      });
+    }
+  }, [audit, ws?.id, appState]);
+
   // Mode tab: "narrative" (Main Stitch Ghostwriter) vs "profile" (Headline, About, Hashtags)
   const [activeTab, setActiveTab] = useState<"narrative" | "profile">("narrative");
 
@@ -987,14 +997,14 @@ export default function ArchitectPage() {
                           d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
                           fill="none"
                           stroke="currentColor"
-                          strokeDasharray="82, 100"
+                          strokeDasharray={`${audit ? audit.completenessScore : 0}, 100`}
                           strokeLinecap="round"
                           strokeWidth="3.5"
                         />
                       </svg>
                       <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
                         <span className="font-serif text-lg font-bold leading-none text-on-surface">
-                          {audit?.completenessScore ?? 82}
+                          {audit ? audit.completenessScore : "—"}
                         </span>
                         <span className="font-mono text-[9px] text-outline">/ 100</span>
                       </div>
@@ -1002,10 +1012,18 @@ export default function ArchitectPage() {
 
                     <div className="flex flex-col">
                       <span className="font-sans text-xs font-semibold text-primary">
-                        +14% vs média da tua rede
+                        {audit
+                          ? audit.completenessScore >= 80
+                            ? "Perfil Otimizado"
+                            : "Oportunidades no Perfil"
+                          : "Sem Auditoria Ativa"}
                       </span>
                       <p className="font-sans text-xs text-on-surface-variant">
-                        Alta probabilidade de distribuição algorítmica.
+                        {audit
+                          ? audit.completenessScore >= 80
+                            ? "Alta probabilidade de distribuição algorítmica."
+                            : "Revê as recomendações para acelerar visibilidade."
+                          : "Executa a auditoria para avaliar o impacto no perfil."}
                       </p>
                     </div>
                   </div>
@@ -1014,15 +1032,21 @@ export default function ArchitectPage() {
                   <div className="space-y-1.5 border-t border-outline-variant/30 pt-2 font-mono text-[11px]">
                     <div className="flex items-center justify-between">
                       <span className="text-outline">Dwell Time estimado</span>
-                      <span className="font-medium text-on-surface">Alto (89% retenção &gt; 3s)</span>
+                      <span className="font-medium text-on-surface">
+                        {audit ? (audit.completenessScore >= 80 ? "Alto (89% retenção > 3s)" : "Moderado") : "Pendente de auditoria"}
+                      </span>
                     </div>
                     <div className="flex items-center justify-between">
                       <span className="text-outline">Potencial de Comentários</span>
-                      <span className="font-medium text-secondary">Top 5% B2B</span>
+                      <span className="font-medium text-secondary">
+                        {audit ? (audit.completenessScore >= 80 ? "Top 5% B2B" : "Em desenvolvimento") : "—"}
+                      </span>
                     </div>
                     <div className="flex items-center justify-between">
                       <span className="text-outline">Viralidade Orgânica</span>
-                      <span className="font-medium text-on-surface">Focada em Decisores</span>
+                      <span className="font-medium text-on-surface">
+                        {audit ? (audit.completenessScore >= 80 ? "Focada em Decisores" : "Fase inicial") : "—"}
+                      </span>
                     </div>
                   </div>
                 </div>
@@ -1030,7 +1054,7 @@ export default function ArchitectPage() {
                 <div className="mt-2 flex items-center justify-between border-t border-outline-variant/30 pt-3">
                   <span className="font-mono text-[10px] text-outline">Algoritmo LinkedIn v2.8</span>
                   <span className="flex items-center gap-0.5 font-mono text-[11px] text-primary">
-                    Otimizado <TrendingUp className="h-3 w-3" />
+                    {audit ? "Otimizado" : "Não avaliado"} <TrendingUp className="h-3 w-3" />
                   </span>
                 </div>
               </div>

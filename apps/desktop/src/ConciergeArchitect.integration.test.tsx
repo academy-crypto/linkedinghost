@@ -100,20 +100,28 @@ async function seedCloudWorkspace() {
 function stubAiGateway() {
   const calls: Array<{ url: string; headers: Record<string, string>; body: Record<string, unknown> }> = [];
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-    calls.push({
-      url: String(input),
-      headers: (init?.headers ?? {}) as Record<string, string>,
-      body: JSON.parse(String(init?.body ?? "{}")),
-    });
+    const url = String(input);
+    if (url.includes("ai-gateway")) {
+      calls.push({
+        url,
+        headers: (init?.headers ?? {}) as Record<string, string>,
+        body: JSON.parse(String(init?.body ?? "{}")),
+      });
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          text: AI_TEXT,
+          runId: "run-ai-gateway-0001",
+          model: "nvidia/nemotron",
+          promptVersion: "generate_content@v3",
+        }),
+      } as unknown as Response;
+    }
     return {
       ok: true,
       status: 200,
-      json: async () => ({
-        text: AI_TEXT,
-        runId: "run-ai-gateway-0001",
-        model: "nvidia/nemotron",
-        promptVersion: "generate_content@v3",
-      }),
+      json: async () => ({}),
     } as unknown as Response;
   });
   vi.stubGlobal("fetch", fetchMock);
@@ -182,6 +190,7 @@ describe("Concierge — a IA responde ao input do utilizador", () => {
 
     await sendMessage("onboarding de engenharia");
     await waitFor(() => expect(calls.length).toBe(1));
+    expect(await screen.findByText(/comprar tempo, não capacidade/)).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: /Auditoria de Hook/i }));
     await sendMessage("onboarding de engenharia");

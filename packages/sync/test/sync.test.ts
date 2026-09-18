@@ -78,6 +78,7 @@ describe("map (camelCase → snake_case)", () => {
     expect(tableFor("post_engagement")).toBe("post_engagements");
     expect(tableFor("reference_document")).toBe("reference_documents");
     expect(tableFor("post_media")).toBe("post_media"); // MEDIA-01 galeria
+    expect(tableFor("profile_audit")).toBe("profile_audits");
     expect(() => tableFor("nao_existe")).toThrow(/desconhecida/);
   });
 });

@@ -77,6 +77,7 @@ export default function BillingPage() {
   const [notes, setNotes] = useState("");
   const [requests, setRequests] = useState<BillingRequest[]>([]);
   const [creditBalance, setCreditBalance] = useState<number>(0);
+  const [loadingBalance, setLoadingBalance] = useState<boolean>(true);
   const [loading, setLoading] = useState(false);
   const [toast, setToast] = useState<{ message: string; ok: boolean } | null>(null);
 
@@ -87,6 +88,7 @@ export default function BillingPage() {
 
   const loadRequests = async () => {
     if (!ws) return;
+    setLoadingBalance(true);
     try {
       const [all, balance] = await Promise.all([
         appState.store.listBillingRequests(ws.id),
@@ -96,6 +98,8 @@ export default function BillingPage() {
       setCreditBalance(balance);
     } catch {
       showToast("Erro ao carregar histórico de pedidos.", false);
+    } finally {
+      setLoadingBalance(false);
     }
   };
 
@@ -358,7 +362,16 @@ export default function BillingPage() {
               Quota Mensal Vigente: <strong className="text-[#cf7a5e]">{(ws?.aiQuotaUsedTokens ?? 0).toLocaleString()}</strong> / {(ws?.aiQuotaMonthlyTokens ?? 100000).toLocaleString()} tokens
             </span>
             <span className="text-[#77d7ca] font-semibold flex items-center gap-2">
-              <span>Saldo IA: <strong className="text-white">{creditBalance} créditos</strong></span>
+              <span>
+                Saldo IA:{" "}
+                <strong className="text-white">
+                  {loadingBalance ? (
+                    <span className="inline-block animate-pulse text-[#a09d96]">A carregar...</span>
+                  ) : (
+                    `${creditBalance} créditos`
+                  )}
+                </strong>
+              </span>
               <span className="text-[#38342e]">·</span>
               <span>
                 {Math.min(100, Math.round(((ws?.aiQuotaUsedTokens ?? 0) / (ws?.aiQuotaMonthlyTokens ?? 100000)) * 100))}% consumido

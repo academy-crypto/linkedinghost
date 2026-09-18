@@ -20,6 +20,7 @@ import type {
   Subscription,
   AuditEvent,
   WorkspaceEvidence,
+  ProfileAudit,
 } from "@ghost/domain";
 import {
   DEFAULT_AI_QUOTA_MONTHLY_TOKENS,
@@ -448,6 +449,7 @@ export interface HydrationResult {
     auditEvents: number;
     /** Fase 2: evidências citáveis (claim + número + fonte + data). */
     evidence: number;
+    profileAudits: number;
   };
   errors: string[];
 }
@@ -501,6 +503,7 @@ export async function hydrateFromCloud(workspaceId: string, store: AppStore): Pr
       subscriptions: 0,
       auditEvents: 0,
       evidence: 0,
+      profileAudits: 0,
     },
     errors: [],
   };
@@ -525,6 +528,7 @@ export async function hydrateFromCloud(workspaceId: string, store: AppStore): Pr
     auditEventsRes,
     postMediaRes,
     evidenceRes,
+    profileAuditsRes,
   ] = await Promise.allSettled([
     c.from("story_bank_items").select("*").eq("workspace_id", workspaceId),
     c.from("content_items").select("*").eq("workspace_id", workspaceId),
@@ -546,6 +550,7 @@ export async function hydrateFromCloud(workspaceId: string, store: AppStore): Pr
     // conteúdo pode afirmar — o ai-gateway lê-o server-side e o gate recusa
     // qualquer número citado que não conste daqui.
     c.from("workspace_evidence").select("*").eq("workspace_id", workspaceId),
+    c.from("profile_audits").select("*").eq("workspace_id", workspaceId),
   ]);
 
   // 1. Stories
@@ -613,6 +618,9 @@ export async function hydrateFromCloud(workspaceId: string, store: AppStore): Pr
       contentItemId: row.content_item_id ?? null,
       publishedAt: row.published_at ?? null,
       publishError: row.publish_error ?? null,
+      publishClaimId: row.publish_claim_id ?? null,
+      publishClaimedAt: row.publish_claimed_at ?? null,
+      publishAttemptCount: row.publish_attempt_count ?? 0,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     }));
@@ -879,6 +887,7 @@ export async function hydrateFromCloud(workspaceId: string, store: AppStore): Pr
       amount: Number(row.amount ?? 0),
       balanceAfter: Number(row.balance_after ?? 0),
       reason: row.reason,
+      clientOperationId: row.client_operation_id ?? undefined,
       createdAt: row.created_at,
     }));
     store.hydrateCreditTransactions(items);
@@ -926,6 +935,29 @@ export async function hydrateFromCloud(workspaceId: string, store: AppStore): Pr
     result.counts.auditEvents = items.length;
   } else if (auditEventsRes.status === "fulfilled" && auditEventsRes.value.error) {
     result.errors.push(`audit_events: ${auditEventsRes.value.error.message}`);
+  }
+
+  // 16. Profile Audits
+  if (profileAuditsRes.status === "fulfilled" && !profileAuditsRes.value.error && profileAuditsRes.value.data) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const items: ProfileAudit[] = profileAuditsRes.value.data.map((row: any) => ({
+      id: row.id,
+      workspaceId: row.workspace_id,
+      profileId: row.profile_id,
+      status: row.status ?? "completed",
+      completenessScore: Number(row.completeness_score ?? 0),
+      strengths: Array.isArray(row.strengths) ? row.strengths : [],
+      weaknesses: Array.isArray(row.weaknesses) ? row.weaknesses : [],
+      opportunities: Array.isArray(row.opportunities) ? row.opportunities : [],
+      recommendations: Array.isArray(row.recommendations) ? row.recommendations : [],
+      aiRunId: row.ai_run_id ?? null,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    }));
+    store.hydrateProfileAudits(items);
+    result.counts.profileAudits = items.length;
+  } else if (profileAuditsRes.status === "fulfilled" && profileAuditsRes.value.error) {
+    result.errors.push(`profile_audits: ${profileAuditsRes.value.error.message}`);
   }
 
   if (result.errors.length > 0) {

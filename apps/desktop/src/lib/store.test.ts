@@ -1039,6 +1039,62 @@ describe("MemoryStore", () => {
       expect(entry!.payload.clientOperationId).toMatch(/^[0-9a-f]{8}-/);
     });
 
+    it("B-003: deductCredits com o mesmo clientOperationId é idempotente e retorna a mesma transação", async () => {
+      const store = new MemoryStore();
+      const ws = await store.createWorkspace({ name: "Workspace Idempotente", persona: "P1" });
+
+      const customOpId = crypto.randomUUID();
+      const tx1 = await store.deductCredits(ws.id, 3, "generate_post", undefined, customOpId);
+      const tx2 = await store.deductCredits(ws.id, 3, "generate_post", undefined, customOpId);
+
+      expect(tx1.id).toBe(tx2.id);
+      expect(tx1.clientOperationId).toBe(customOpId);
+      expect(tx2.clientOperationId).toBe(customOpId);
+
+      const allTxs = await store.listCreditTransactions(ws.id);
+      expect(allTxs.length).toBe(1);
+
+      const balance = await store.getCreditBalance(ws.id);
+      expect(balance).toBe(7); // 10 base - 3 (apenas uma dedução de 3)
+    });
+
+    it("B-004: hydrateCreditTransactions deduplica por id e clientOperationId", async () => {
+      const store = new MemoryStore();
+      const ws = await store.createWorkspace({ name: "Workspace Hidratação", persona: "P1" });
+      const opId = crypto.randomUUID();
+
+      store.hydrateCreditTransactions([
+        {
+          id: "tx-cloud-1",
+          workspaceId: ws.id,
+          userId: null,
+          amount: -2,
+          balanceAfter: 8,
+          reason: "IA Post",
+          clientOperationId: opId,
+          createdAt: new Date().toISOString(),
+        },
+      ]);
+
+      // Re-hidratar com id diferente mas mesmo clientOperationId
+      store.hydrateCreditTransactions([
+        {
+          id: "tx-cloud-2",
+          workspaceId: ws.id,
+          userId: null,
+          amount: -2,
+          balanceAfter: 8,
+          reason: "IA Post Duplicado",
+          clientOperationId: opId,
+          createdAt: new Date().toISOString(),
+        },
+      ]);
+
+      const txs = await store.listCreditTransactions(ws.id);
+      expect(txs.length).toBe(1);
+      expect(txs[0]!.id).toBe("tx-cloud-1");
+    });
+
     it("createMediaItem e removeMediaItem disparam enqueue de upsert e delete", async () => {
       const store = new MemoryStore();
       const ws = await store.createWorkspace({ name: "Conta Media", persona: "P1" });
@@ -1222,6 +1278,48 @@ describe("MemoryStore", () => {
       const entry = store.pendingOutbox.find((o) => o.entity === "audit_event" && o.entityId === evt.id);
       expect(entry).toBeDefined();
       expect(entry!.operation).toBe("upsert");
+    });
+
+    it("auditProfile dispara enqueue para profile_audit, getLatestAudit e listAudits funcionam", async () => {
+      const store = new MemoryStore();
+      const ws = await store.createWorkspace({ name: "Conta Profile Audit", persona: "P1" });
+
+      const profile = {
+        id: "prof-1",
+        workspaceId: ws.id,
+        fullName: "Engenheiro Teste",
+        headline: "Engenheiro de Software Especialista em Sistemas Distribuídos e Cloud",
+        summary: "Mais de 10 anos de experiência com TypeScript, Go e arquitetura serverless em larga escala.",
+        experience: [],
+        skills: ["TypeScript", "PostgreSQL", "Cloud"],
+        languages: ["Português", "Inglês"],
+        createdAt: "2026-09-18T00:00:00Z",
+        updatedAt: "2026-09-18T00:00:00Z",
+      };
+
+      const audit = await store.auditProfile(profile);
+      expect(audit).toBeDefined();
+      expect(audit.workspaceId).toBe(ws.id);
+
+      // Verifica enqueue no outbox
+      const outboxEntry = store.pendingOutbox.find((o) => o.entity === "profile_audit" && o.entityId === audit.id);
+      expect(outboxEntry).toBeDefined();
+      expect(outboxEntry!.operation).toBe("insert");
+
+      // getLatestAudit e listAudits
+      const latest = await store.getLatestAudit(ws.id);
+      expect(latest?.id).toBe(audit.id);
+
+      const list = await store.listAudits(ws.id);
+      expect(list).toHaveLength(1);
+      expect(list[0]?.id).toBe(audit.id);
+
+      // hydrateProfileAudits
+      const store2 = new MemoryStore();
+      expect(await store2.getLatestAudit(ws.id)).toBeNull();
+      store2.hydrateProfileAudits([audit]);
+      const hydrated = await store2.getLatestAudit(ws.id);
+      expect(hydrated?.id).toBe(audit.id);
     });
   });
 });
