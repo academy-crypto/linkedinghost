@@ -1479,7 +1479,18 @@ export class MemoryStore implements AppStore {
     };
 
     this.members.set(member.id, member);
-    // TODO: Enqueue invite operation to cloud via outbox
+    // SYNC-01: registar no outbox para sincronizar na cloud.
+    // Payload projetado nas colunas reais de `workspace_members`.
+    this.enqueue("upsert", "workspace_member", member.id, {
+      id: member.id,
+      workspace_id: member.workspaceId,
+      user_id: member.userId,
+      email: member.email,
+      name: member.name,
+      role: member.role,
+      created_at: member.createdAt,
+      updated_at: member.updatedAt,
+    });
     return member;
   }
 
@@ -1490,7 +1501,8 @@ export class MemoryStore implements AppStore {
     }
 
     this.members.delete(memberId);
-    // TODO: Enqueue remove operation to cloud via outbox
+    // SYNC-01: registar delete no outbox para sincronizar na cloud.
+    this.enqueue("delete", "workspace_member", memberId, {});
   }
 
   // ── Media upload (avatar, imagens, comprovativos) ──────────────────────
