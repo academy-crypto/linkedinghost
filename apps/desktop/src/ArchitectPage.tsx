@@ -34,7 +34,7 @@ import {
   UnfoldVertical,
   Zap,
 } from "lucide-react";
-import type { ContentItem, PersonaType, StoryBankItem } from "@ghost/domain";
+import type { ContentItem, PersonaType, Profile, StoryBankItem } from "@ghost/domain";
 import { PERSONA_PRESETS, runGate } from "@ghost/domain";
 import { computeScheduledSlot } from "./lib/dates";
 
@@ -94,6 +94,14 @@ export default function ArchitectPage() {
   const [generatingHashtags, setGeneratingHashtags] = useState(false);
 
   const [error, setError] = useState<string | null>(null);
+  const [profileData, setProfileData] = useState<Profile | null>(null);
+
+  // Carregar dados de perfil (para badge de origem no tab Otimização de Perfil)
+  useEffect(() => {
+    if (ws) {
+      appState.store.getProfile(ws.id).then(setProfileData).catch(() => undefined);
+    }
+  }, [ws?.id]);
 
   // Carregar histórias do workspace
   useEffect(() => {
@@ -1066,7 +1074,29 @@ export default function ArchitectPage() {
 
       {/* ─── TAB 2: OTIMIZAÇÃO DE PERFIL (Headlines, About & Hashtags) ─────── */}
       {activeTab === "profile" && (
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+        <div className="space-y-6">
+          {/* Badge de origem dos dados do perfil */}
+          {profileData?.profileDataSource && (
+            <div className="flex items-center gap-2 rounded-xl border border-outline-variant/40 bg-surface-container-low px-4 py-2.5">
+              {profileData.profileDataSource === "csv_import" ? (
+                <>
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-tertiary/30 bg-tertiary/10 px-2.5 py-0.5 font-mono text-[11px] text-tertiary">
+                    ✓ Importado do LinkedIn
+                  </span>
+                  {profileData.profileImportedAt && (
+                    <span className="font-sans text-[11px] text-on-surface-variant">
+                      em {new Date(profileData.profileImportedAt).toLocaleDateString("pt-PT", { day: "2-digit", month: "short", year: "numeric" })}
+                    </span>
+                  )}
+                </>
+              ) : (
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-outline-variant/60 bg-surface-container px-2.5 py-0.5 font-mono text-[11px] text-outline">
+                  Preenchido manualmente
+                </span>
+              )}
+            </div>
+          )}
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
           {/* Headline Generator */}
           <div className="flex flex-col justify-between rounded-2xl border border-outline-variant bg-surface-container-low p-6">
             <div className="space-y-4">
@@ -1230,6 +1260,7 @@ export default function ArchitectPage() {
                 </div>
               )}
             </div>
+          </div>
           </div>
         </div>
       )}

@@ -9,6 +9,20 @@
 const POSTS_URL = "https://api.linkedin.com/rest/posts";
 const ME_URL = "https://api.linkedin.com/v2/userinfo";
 
+/**
+ * Versão da LinkedIn API REST a usar nos pedidos.
+ * O LinkedIn depreca versões periodicamente — actualizar aqui para todos
+ * os endpoints de uma só vez. Formato: YYYYMM.
+ *
+ * Open Permissions (self-serve) — limites desta versão:
+ *  - /v2/userinfo devolve apenas: sub, name, given_name, family_name, picture,
+ *    locale e, com scope `email`, o email.
+ *  - /rest/posts permite publicar, editar e apagar posts do membro autenticado.
+ *  - Sem acesso a página de empresa, feed, conexões ou dados de perfil além dos acima.
+ *  - Sem refresh token neste nível de acesso; tokens duram 60 dias.
+ */
+export const LINKEDIN_API_VERSION = "202401";
+
 export interface LinkedInConfig {
   accessToken: string;
   /** URI da imagem da pessoa/empresa (para o author do post). */
@@ -64,7 +78,7 @@ export async function getMe(config: LinkedInConfig): Promise<LinkedInUser> {
   const resp = await fetch(ME_URL, {
     headers: {
       Authorization: `Bearer ${config.accessToken}`,
-      "LinkedIn-Version": "202401",
+      "LinkedIn-Version": LINKEDIN_API_VERSION,
     },
   });
   if (resp.status === 401 || resp.status === 403) throw new TokenExpiredError();
@@ -131,7 +145,7 @@ export async function createPost(config: LinkedInConfig, input: CreatePostInput)
     headers: {
       Authorization: `Bearer ${config.accessToken}`,
       "Content-Type": "application/json",
-      "LinkedIn-Version": "202401",
+      "LinkedIn-Version": LINKEDIN_API_VERSION,
     },
     body: JSON.stringify(payload),
   });

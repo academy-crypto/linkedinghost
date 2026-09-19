@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useRef, useEffect, useState } from "react";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -7,6 +7,8 @@ import {
   Brain,
   Check,
   CheckCircle2,
+  ExternalLink,
+  FileText,
   HelpCircle,
   Loader2,
   PieChart,
@@ -14,6 +16,7 @@ import {
   Sparkles,
   Terminal,
   TrendingUp,
+  Upload,
   Users,
 } from "lucide-react";
 import { parseBannedFramings, useOnboardingStore } from "./stores/onboarding";
@@ -119,6 +122,15 @@ export default function OnboardingPage() {
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState<{ item: ContentItem; gate: ContentGateResult } | null>(null);
+  const [csvImporting, setCsvImporting] = useState(false);
+  const [csvFeedback, setCsvFeedback] = useState<{ ok: boolean; message: string } | null>(null);
+  const [importedProfile, setImportedProfile] = useState<{
+    headline: string;
+    summary: string;
+    industry: string;
+    location: string;
+  } | null>(null);
+  const csvInputRef = useRef<HTMLInputElement>(null);
 
   // Auto-preenche o nome caso o utilizador tenha entrado via LinkedIn
   useEffect(() => {
@@ -236,15 +248,19 @@ export default function OnboardingPage() {
       setDraft(saved);
       appState.setDraft(saved);
 
-      // Auditoria básica de perfil
+      // Auditoria básica de perfil — usa dados do CSV se o utilizador importou
       const now = new Date().toISOString();
       const stubProfile: Profile = {
         id: crypto.randomUUID(),
         workspaceId: ws.id,
         fullName: appState.user?.name || ws.name,
         photoUrl: appState.user?.avatarUrl,
-        headline: "",
-        summary: "",
+        headline: importedProfile?.headline || "",
+        summary: importedProfile?.summary || "",
+        industry: importedProfile?.industry || undefined,
+        location: importedProfile?.location || undefined,
+        profileDataSource: importedProfile ? "csv_import" : "manual",
+        profileImportedAt: importedProfile ? now : undefined,
         experience: [],
         skills: [],
         languages: [],
@@ -630,10 +646,139 @@ export default function OnboardingPage() {
                     max={100}
                     value={onboarding.ssi}
                     onChange={(e) => useOnboardingStore.setState({ ssi: e.target.value })}
-                    placeholder="Ex: 82 — consulta no teu LinkedIn Social Selling Index"
+                    placeholder="Ex: 82 — o Ghost Profile estima automaticamente"
                     aria-label="SSI autorreportado (0 a 100)"
                     className="w-full rounded-xl border border-outline-variant/50 bg-surface-container px-4 py-2.5 text-sm text-on-surface placeholder:text-on-surface-variant/40 focus:border-primary focus:outline-none"
                   />
+                </div>
+              </div>
+
+              {/* ── ATALHOS LINKEDIN & IMPORTAÇÃO DE PERFIL ── */}
+              <div className="rounded-xl border border-outline-variant/40 bg-surface-container-low p-5 space-y-4">
+                <div className="flex items-center gap-2 mb-1">
+                  <FileText className="h-4 w-4 text-primary" />
+                  <span className="font-mono text-xs uppercase tracking-wider text-outline font-semibold">
+                    Dados do Perfil LinkedIn
+                  </span>
+                </div>
+                <p className="text-xs text-on-surface-variant leading-relaxed">
+                  Copia manualmente os campos abaixo do teu perfil LinkedIn, ou importa o{" "}
+                  <code className="font-mono text-[11px] bg-surface-container px-1 py-0.5 rounded">Profile.csv</code>{" "}
+                  do export oficial para acelerar o preenchimento.
+                </p>
+
+                {/* Atalhos */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <a
+                    href="https://www.linkedin.com/in/me/edit/intro/"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center gap-2.5 rounded-lg border border-outline-variant/40 bg-surface-container px-3.5 py-2.5 text-xs text-on-surface hover:border-primary/40 hover:bg-surface-container-high transition-colors"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5 text-primary shrink-0" />
+                    <div>
+                      <span className="font-semibold block">Editar Perfil LinkedIn</span>
+                      <span className="text-on-surface-variant">
+                        Copia: <strong>Headline</strong> e <strong>About</strong>
+                      </span>
+                    </div>
+                  </a>
+                  <a
+                    href="https://www.linkedin.com/analytics/profile-views/"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center gap-2.5 rounded-lg border border-outline-variant/40 bg-surface-container px-3.5 py-2.5 text-xs text-on-surface hover:border-primary/40 hover:bg-surface-container-high transition-colors"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5 text-primary shrink-0" />
+                    <div>
+                      <span className="font-semibold block">Analytics do Perfil</span>
+                      <span className="text-on-surface-variant">Visualizações e impressões</span>
+                    </div>
+                  </a>
+                </div>
+
+                {/* Import CSV */}
+                <div className="pt-1">
+                  <p className="text-[11px] text-on-surface-variant mb-2">
+                    Já tens o export de dados do LinkedIn?{" "}
+                    <a
+                      href="https://www.linkedin.com/mypreferences/d/download-my-data"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-primary hover:underline"
+                    >
+                      Descarrega aqui
+                    </a>{" "}
+                    e importa o ficheiro{" "}
+                    <code className="font-mono text-[11px] bg-surface-container px-1 rounded">Profile.csv</code>:
+                  </p>
+                  <div className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => csvInputRef.current?.click()}
+                      disabled={csvImporting}
+                      className="flex items-center gap-2 rounded-lg border border-primary/40 bg-primary/8 px-4 py-2 text-xs font-semibold text-primary hover:bg-primary/15 transition-colors disabled:opacity-50"
+                    >
+                      <Upload className="h-3.5 w-3.5" />
+                      {csvImporting ? "A importar..." : "Importar Profile.csv"}
+                    </button>
+                    <input
+                      ref={csvInputRef}
+                      type="file"
+                      accept=".csv,.zip"
+                      className="hidden"
+                      aria-label="Importar Profile.csv do LinkedIn"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        setCsvImporting(true);
+                        setCsvFeedback(null);
+                        try {
+                          const { parseLinkedInProfileCsv } = await import("./lib/linkedinCsvImport");
+                          const result = await parseLinkedInProfileCsv(file);
+                          if (!result.ok) {
+                            setCsvFeedback({ ok: false, message: result.error });
+                          } else {
+                            if (result.headline && !onboarding.name) {
+                              useOnboardingStore.setState({ name: result.headline });
+                            }
+                            // Guardar para uso no handleGenerate (stubProfile)
+                            setImportedProfile({
+                              headline: result.headline,
+                              summary: result.summary,
+                              industry: result.industry,
+                              location: result.location,
+                            });
+                            const discarded = result.discardedFields;
+                            const discardMsg = discarded.length > 0
+                              ? ` Campos descartados por privacidade: ${discarded.join(", ")}.`
+                              : "";
+                            setCsvFeedback({
+                              ok: true,
+                              message: `Perfil importado com sucesso: Headline, About, Industry e Localização preenchidos.${discardMsg}`,
+                            });
+                          }
+                        } catch {
+                          setCsvFeedback({ ok: false, message: "Erro inesperado ao processar o ficheiro." });
+                        } finally {
+                          setCsvImporting(false);
+                          if (csvInputRef.current) csvInputRef.current.value = "";
+                        }
+                      }}
+                    />
+                  </div>
+                  {csvFeedback && (
+                    <div className={`mt-2 flex items-start gap-2 rounded-lg px-3 py-2 text-[11px] ${
+                      csvFeedback.ok
+                        ? "bg-tertiary/10 border border-tertiary/30 text-tertiary"
+                        : "bg-error/10 border border-error/30 text-error"
+                    }`}>
+                      {csvFeedback.ok
+                        ? <CheckCircle2 className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+                        : <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />}
+                      <span>{csvFeedback.message}</span>
+                    </div>
+                  )}
                 </div>
               </div>
 

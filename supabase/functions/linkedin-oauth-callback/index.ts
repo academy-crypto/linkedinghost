@@ -114,7 +114,14 @@ Deno.serve(async (req: Request) => {
   }
   const secretId = typeof secret === "string" ? secret : secret?.id;
 
-  // Guardar refresh_token se fornecido pelo LinkedIn
+  // OPEN-PERMISSIONS-NOTE: Em apps self-serve (Open Permissions, sem aprovação
+  // de Partner), o LinkedIn NÃO inclui refresh_token na resposta de token.
+  // Este bloco é inócuo — `refreshToken` será sempre `undefined` neste nível de
+  // acesso — mas é mantido para compatibilidade futura: se o app obtiver acesso
+  // Partner, o LinkedIn começará a devolver refresh_token e este código passa a
+  // exercitar-se sem necessitar de alteração. O path de renovação na DB
+  // (refresh_linkedin_token) distingue os dois casos via presença/ausência do
+  // segredo 'linkedin_refresh_token_<workspace_id>' no Vault.
   if (refreshToken) {
     await supabase.rpc("vault_upsert_secret", {
       name: `linkedin_refresh_token_${conn.workspace_id}`,

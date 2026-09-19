@@ -1064,7 +1064,7 @@ export default function ProgressPage() {
             <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
               <div className="md:col-span-7">
                 <label className="block text-xs text-[#8e897f] mb-1.5" htmlFor="ssi-score">
-                  SSI Autorreportado (Social Selling Index 0–100) — Cole o valor direto do teu LinkedIn:
+                  SSI Estimado (Social Selling Index 0–100) — O Ghost Profile calcula automaticamente:
                 </label>
                 <input
                   id="ssi-score"
@@ -1079,6 +1079,13 @@ export default function ProgressPage() {
                   className="w-full bg-[#181715] border border-[#2e2b27] rounded-xl px-3.5 py-2.5 text-xs font-mono text-white focus:outline-none focus:border-[#cf7a5e] transition-colors"
                 />
                 {ssiError && <span className="mt-1 block text-xs text-[#e8a55a] font-mono">{ssiError}</span>}
+                <p className="mt-2 text-[11px] text-[#706b62] leading-relaxed">
+                  ℹ️ Desde agosto de 2026, a página{" "}
+                  <span className="font-mono text-[#a09d96]">linkedin.com/sales/ssi</span>{" "}
+                  passou a exigir Sales Navigator para a maioria das contas. O score calculado
+                  pelo Ghost Profile é a alternativa gratuita disponível — não um substituto
+                  inferior, mas a única métrica de SSI acessível a contas standard.
+                </p>
               </div>
 
               <div className="md:col-span-5 flex flex-col justify-end gap-2.5">

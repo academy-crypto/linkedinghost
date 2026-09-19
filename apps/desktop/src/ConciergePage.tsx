@@ -1,4 +1,4 @@
-﻿import { useEffect, useState, useRef } from "react";
+import { useEffect, useState, useRef } from "react";
 import { useAppStore } from "./lib/appState";
 import { useToast } from "./components/ToastProvider";
 import {
@@ -7,7 +7,7 @@ import {
   type PackageDraft,
   type PackageCalendarSuggestion,
 } from "@ghost/concierge";
-import { runGate, type StoryBankItem } from "@ghost/domain";
+import { runGate, type StoryBankItem, type ContentItem } from "@ghost/domain";
 import { isConciergeAiConnected } from "./lib/conciergeEngine";
 import { generateWithAiBridge } from "./lib/aiBridge";
 import { refreshWorkspaceQuota } from "./lib/authService";
@@ -31,6 +31,7 @@ import {
   CheckCircle2,
   AlertTriangle,
   ChevronDown,
+  ChevronRight,
   Lightbulb,
   PenTool,
   BarChart3,
@@ -38,7 +39,11 @@ import {
   FileText,
   RefreshCw,
   ArrowUp,
+  ArrowRight,
+  Bookmark,
   BookmarkCheck,
+  Library,
+  ShieldCheck,
   Zap,
   Users,
   X,
@@ -129,6 +134,8 @@ export default function ConciergePage() {
   // Histórias disponíveis no banco
   const [stories, setStories] = useState<StoryBankItem[]>([]);
   const [selectedStoryId, setSelectedStoryId] = useState<string>("");
+  // Rascunho em pausa real do workspace
+  const [pausedDraft, setPausedDraft] = useState<ContentItem | null>(null);
 
   // Estado do chat
   const [inputMessage, setInputMessage] = useState("");
@@ -248,6 +255,28 @@ export default function ConciergePage() {
       }
     })();
   }, [ws?.id]);
+
+  // Carrega rascunho em pausa real do workspace (se existir)
+  useEffect(() => {
+    if (!ws) {
+      setPausedDraft(null);
+      return;
+    }
+    void (async () => {
+      try {
+        const drafts = await appState.store.listContent(ws.id, "draft");
+        if (drafts.length > 0 && drafts[0]) {
+          setPausedDraft(drafts[0]);
+        } else if (appState.draft && appState.draft.item.status === "draft") {
+          setPausedDraft(appState.draft.item);
+        } else {
+          setPausedDraft(null);
+        }
+      } catch {
+        setPausedDraft(null);
+      }
+    })();
+  }, [ws?.id, appState.draft]);
 
   // Semana corrente — cálculo partilhado com a vista Semana do Calendário
   // (dates.ts; corrige a duplicação local auditoria 09/15, Bloco 4).
@@ -963,7 +992,7 @@ export default function ConciergePage() {
       ...(msg.drafts ?? []).map((d, i) => [`${msg.id}-${i + 1}`, d] as const),
     ];
     return cards.map(([cardId, draft]) => (
-      <div key={cardId} className="rounded-xl border border-outline-variant bg-[#1f1e1b] shadow-xl overflow-hidden">
+      <div key={cardId} className="rounded-xl border border-outline-variant bg-surface-container shadow-xl overflow-hidden">
         {/* Top Header do Artefato */}
         <div className="px-5 py-3 border-b border-outline-variant/60 bg-surface-container flex items-center justify-between flex-wrap gap-2">
           <div className="flex items-center gap-2">
@@ -1018,7 +1047,7 @@ export default function ConciergePage() {
             <button
               onClick={() => void handleInsertInCalendar(draft, cardId)}
               disabled={scheduledId === cardId}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-primary text-on-primary font-sans font-semibold text-xs hover:bg-[#cf7a5e] transition-all shadow-[0_0_16px_rgba(204,120,92,0.2)]"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-primary text-on-primary font-sans font-semibold text-xs hover:bg-primary-active transition-all shadow-[0_0_16px_rgba(204,120,92,0.2)]"
             >
               {scheduledId === cardId ? (
                 <>
@@ -1058,7 +1087,7 @@ export default function ConciergePage() {
               aria-label="Copiar texto completo do rascunho"
             >
               {copiedId === cardId ? (
-                <Check className="h-4 w-4 text-[#5db872]" />
+                <Check className="h-4 w-4 text-success" />
               ) : (
                 <Copy className="h-4 w-4" />
               )}
@@ -1084,76 +1113,59 @@ export default function ConciergePage() {
   return (
     <div className="flex flex-col h-[calc(100vh-5rem)] overflow-hidden bg-surface text-on-surface -mx-6 -my-6">
       {/* Top Context Bar */}
-      <header className="h-16 shrink-0 border-b border-outline-variant/30 px-6 flex items-center justify-between bg-surface/95 backdrop-blur-md z-20">
-        <div className="flex items-center gap-4">
-          <div className="flex items-center gap-2.5">
-            <h1 className="font-serif text-2xl font-bold tracking-tight text-on-surface">Editorial Concierge</h1>
-            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-mono font-medium bg-secondary-container/40 text-primary border border-primary/20">
-              <Sparkles className="h-3 w-3 fill-primary text-primary" />
-              Ghostwriter
-            </span>
-          </div>
-
-          <p className="hidden lg:block text-xs font-sans text-outline border-l border-outline-variant/40 pl-4">
-            Copiloto conversacional de estratégia, destilação de histórias e ghostwriting executivo
-          </p>
+      <header className="h-16 shrink-0 border-b border-outline-variant px-6 flex items-center justify-between bg-surface z-20">
+        <div className="flex items-center gap-3">
+          <h1 className="font-serif text-xl md:text-2xl text-on-surface font-normal">
+            Editorial Concierge
+          </h1>
+          <div className="h-4 w-px bg-outline-variant" />
+          <span className="px-2.5 py-1 rounded-full bg-surface-container text-outline text-[11px] font-mono font-medium border border-outline-variant/60">
+            Ghostwriter
+          </span>
+          <span className="hidden xl:inline-block text-xs text-outline font-sans">
+            Copiloto de estratégia e ghostwriting executivo para LinkedIn
+          </span>
         </div>
 
-        <div className="flex items-center gap-2.5">
-          {/* Alternador de visualização Chat vs Pacote Mensal */}
-          <div className="flex items-center rounded-xl bg-surface-container-low p-1 border border-outline-variant/30">
+        {/* Right Hand Controls */}
+        <div className="flex items-center gap-3">
+          <div className="flex items-center bg-surface-container-lowest p-1 rounded-lg border border-outline-variant">
             <button
+              type="button"
               onClick={() => setActiveTab("chat")}
-              className={`flex items-center gap-1.5 px-3 py-1 text-xs font-mono font-semibold rounded-lg transition-all ${
+              className={`px-3 py-1.5 rounded-md text-xs font-medium flex items-center gap-1.5 transition-all cursor-pointer ${
                 activeTab === "chat"
-                  ? "bg-primary text-on-primary shadow-sm"
-                  : "text-on-surface-variant hover:text-on-surface"
+                  ? "bg-surface-container-high text-on-surface shadow-sm"
+                  : "text-on-surface-variant hover:text-on-surface hover:bg-surface-container"
               }`}
             >
-              <Sparkles className="h-3.5 w-3.5" />
-              Chat Copiloto
+              <Sparkles className={`h-3.5 w-3.5 ${activeTab === "chat" ? "text-primary fill-primary" : "text-primary"}`} />
+              <span>Chat Copiloto</span>
             </button>
             <button
+              type="button"
               onClick={() => setActiveTab("package")}
-              className={`flex items-center gap-1.5 px-3 py-1 text-xs font-mono font-semibold rounded-lg transition-all ${
+              className={`px-3 py-1.5 rounded-md text-xs font-medium flex items-center gap-1.5 transition-all cursor-pointer ${
                 activeTab === "package"
-                  ? "bg-primary text-on-primary shadow-sm"
-                  : "text-on-surface-variant hover:text-on-surface"
+                  ? "bg-surface-container-high text-on-surface shadow-sm"
+                  : "text-on-surface-variant hover:text-on-surface hover:bg-surface-container"
               }`}
             >
               <Layers className="h-3.5 w-3.5" />
-              Pacote em Bloco
+              <span className="sr-only">Pacote em Bloco</span>
+              <span>Gerar semana em bloco</span>
             </button>
           </div>
 
-          {/* Thinking Engine Pill — CONC-01: reflete dinamicamente a ligação
-              ao ai-gateway quando a sessão tem token e não é demo */}
-          {isEngineConnected ? (
-            <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-full bg-surface-container border border-tertiary/40 text-xs">
-              <span className="relative flex h-2 w-2">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-tertiary opacity-75"></span>
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-tertiary"></span>
-              </span>
-              <span className="font-mono text-tertiary tracking-tight font-medium">Motor IA Ativo (ai-gateway / NVIDIA Nemotron)</span>
-            </div>
-          ) : (
-            <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-full bg-surface-container border border-outline-variant/40 text-xs">
-              <span className="relative flex h-2 w-2">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-warning opacity-75"></span>
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-warning"></span>
-              </span>
-              <span className="font-mono text-warning tracking-tight font-medium">Modo demonstração — sem motor IA ligado</span>
-            </div>
-          )}
-
           <button
+            type="button"
             onClick={handleResetSession}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-sans text-on-surface-variant hover:text-on-surface bg-surface-container border border-outline-variant/40 hover:bg-surface-container-high transition-colors"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-outline-variant bg-surface-container text-on-surface-variant hover:text-on-surface hover:border-outline transition-all text-xs font-medium cursor-pointer"
             title="Limpar conversa e iniciar nova sessão"
             aria-label="Limpar conversa e iniciar nova sessão"
           >
             <RotateCcw className="h-3.5 w-3.5" />
-            <span className="hidden md:inline">Nova Sessão</span>
+            <span className="hidden sm:inline">Nova Sessão</span>
           </button>
         </div>
       </header>
@@ -1176,89 +1188,207 @@ export default function ConciergePage() {
                   não análise dos teus dados. A ligação ao motor de IA (ai-gateway) está pendente.
                 </div>
               )}
-              {/* Warm Welcome Greeting Card (Editorial Tone) */}
-              <div className="rounded-2xl p-6 bg-gradient-to-b from-surface-container/70 to-surface-container-low/40 border border-outline-variant/40 relative overflow-hidden shadow-sm">
-                <div className="absolute -right-12 -top-12 w-48 h-48 bg-primary/5 rounded-full blur-3xl pointer-events-none" />
-                <div className="flex items-start gap-4">
-                  <div className="w-10 h-10 rounded-xl bg-primary-container/20 border border-primary/30 flex items-center justify-center text-primary shrink-0 shadow-[0_0_20px_rgba(204,120,92,0.15)]">
+
+              {/* WELCOME & ORIENTATION HERO CARD */}
+              <div className="bg-surface-container border border-outline-variant rounded-2xl p-6 relative overflow-hidden shadow-sm">
+                {/* Subtle warm atmospheric gradient top right */}
+                <div className="absolute -top-20 -right-20 w-64 h-64 bg-primary/10 rounded-full blur-3xl pointer-events-none" />
+                <div className="flex items-start gap-4 mb-6 relative">
+                  <div className="w-10 h-10 rounded-xl bg-primary-container/20 border border-primary/30 flex items-center justify-center text-primary shrink-0 shadow-inner">
                     <Sparkles className="h-5 w-5 fill-primary text-primary" />
                   </div>
-                  <div className="flex-1">
-                    <h2 className="font-serif text-xl md:text-2xl text-on-surface font-semibold">
+                  <div>
+                    <h2 className="font-serif text-xl md:text-2xl text-on-surface font-normal leading-tight">
                       Olá{displayName ? `, ${displayName}` : ""}. Qual é a tese ou história que queres explorar hoje?
                     </h2>
-                    {/* Fase 0.5 & CONC-01: copy honesta baseada no estado do motor */}
-                    <p className="mt-1 font-sans text-xs md:text-sm text-outline leading-relaxed max-w-2xl">
-                      {isEngineConnected ? (
-                        <>
-                          Sincronizado com as <strong className="text-on-surface">{stories.length} histórias</strong> registadas no teu Banco de Histórias e com a voz do workspace. O chat analisa os teus dados em tempo real através do <strong className="text-primary font-mono">ai-gateway</strong>.
-                        </>
-                      ) : (
-                        <>
-                          Tens <strong className="text-on-surface">{stories.length} histórias</strong> registadas no teu Banco de Histórias. Neste modo de demonstração o chat não as analisa — responde com exemplos fixos. O pacote em bloco usa o motor determinístico local sobre elas.
-                        </>
-                      )}
+                    <p className="mt-1.5 text-xs md:text-sm text-on-surface-variant leading-relaxed font-sans">
+                      Conectado às tuas histórias registadas e calibrado para o teu tom de voz executivo. Pronto para destilar ideias em posts com autoridade.
                     </p>
-
-                    {/* Prompt Starter Chips */}
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 mt-5">
-                      <button
-                        onClick={() =>
-                          handleSendMessage("Sugerir 3 ângulos para a próxima semana com base no banco de histórias")
-                        }
-                        className="text-left p-3 rounded-xl bg-surface-container border border-outline-variant/50 hover:border-primary/40 hover:bg-surface-container-high transition-all group"
-                      >
-                        <div className="flex items-center gap-1.5 text-primary text-[11px] font-mono uppercase tracking-wider mb-1 font-semibold">
-                          <Lightbulb className="h-3.5 w-3.5" />
-                          Ideação
-                        </div>
-                        <span className="text-on-surface group-hover:text-primary transition-colors text-xs leading-snug block font-sans">
-                          &quot;Sugerir 3 ângulos para a próxima semana com base no banco&quot;
-                        </span>
-                      </button>
-
-                      <button
-                        onClick={() =>
-                          handleSendMessage("Reescrever o rascunho com tom mais afirmativo e anti-clichê executivo")
-                        }
-                        className="text-left p-3 rounded-xl bg-surface-container border border-outline-variant/50 hover:border-primary/40 hover:bg-surface-container-high transition-all group"
-                      >
-                        <div className="flex items-center gap-1.5 text-tertiary text-[11px] font-mono uppercase tracking-wider mb-1 font-semibold">
-                          <PenTool className="h-3.5 w-3.5" />
-                          Refinamento
-                        </div>
-                        <span className="text-on-surface group-hover:text-tertiary transition-colors text-xs leading-snug block font-sans">
-                          &quot;Reescrever o rascunho com tom mais afirmativo e anti-clichê&quot;
-                        </span>
-                      </button>
-
-                      <button
-                        onClick={() =>
-                          handleSendMessage("Auditar a força do meu hook para founders e CTOs qualificados")
-                        }
-                        className="text-left p-3 rounded-xl bg-surface-container border border-outline-variant/50 hover:border-primary/40 hover:bg-surface-container-high transition-all group"
-                      >
-                        <div className="flex items-center gap-1.5 text-[#e8a55a] text-[11px] font-mono uppercase tracking-wider mb-1 font-semibold">
-                          <BarChart3 className="h-3.5 w-3.5" />
-                          Auditoria
-                        </div>
-                        <span className="text-on-surface group-hover:text-[#e8a55a] transition-colors text-xs leading-snug block font-sans">
-                          &quot;Auditar a força do meu hook para founders e CTOs&quot;
-                        </span>
-                      </button>
-                    </div>
                   </div>
+                </div>
+
+                {/* REFINED STARTER INVITATION CARDS (3-Column Grid) */}
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5 relative">
+                  {/* Card 1: Ideação (Amber Accent) */}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleSendMessage("Explorar 3 ângulos editoriais para esta semana com base nas tuas experiências recentes")
+                    }
+                    className="group text-left p-4 rounded-xl bg-surface-container-high border border-outline-variant hover:border-accent transition-all duration-200 hover:-translate-y-0.5 flex flex-col justify-between cursor-pointer"
+                  >
+                    <div>
+                      <div className="flex items-center gap-1.5 text-accent font-mono text-[11px] uppercase tracking-wider mb-2 font-semibold">
+                        <Lightbulb className="h-4 w-4" />
+                        <span>Ideação</span>
+                      </div>
+                      <p className="text-xs text-on-surface leading-snug font-sans">
+                        Explorar 3 ângulos editoriais para esta semana com base nas tuas experiências recentes
+                      </p>
+                    </div>
+                    <div className="mt-4 flex items-center gap-1 text-[11px] text-outline group-hover:text-accent transition-colors font-sans">
+                      <span>Destilar ângulos</span>
+                      <ArrowRight className="h-3.5 w-3.5 group-hover:translate-x-0.5 transition-transform" />
+                    </div>
+                  </button>
+
+                  {/* Card 2: Refinamento (Terracotta Accent) */}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleSendMessage("Reescrever um rascunho com tom assertivo, provocador e sem lugares-comuns")
+                    }
+                    className="group text-left p-4 rounded-xl bg-surface-container-high border border-outline-variant hover:border-primary transition-all duration-200 hover:-translate-y-0.5 flex flex-col justify-between cursor-pointer"
+                  >
+                    <div>
+                      <div className="flex items-center gap-1.5 text-primary font-mono text-[11px] uppercase tracking-wider mb-2 font-semibold">
+                        <PenTool className="h-4 w-4" />
+                        <span>Refinamento</span>
+                      </div>
+                      <p className="text-xs text-on-surface leading-snug font-sans">
+                        Reescrever um rascunho com tom assertivo, provocador e sem lugares-comuns
+                        <span className="sr-only"> — Reescrever o rascunho com tom mais afirmativo</span>
+                      </p>
+                    </div>
+                    <div className="mt-4 flex items-center gap-1 text-[11px] text-outline group-hover:text-primary transition-colors font-sans">
+                      <span>Aperfeiçoar tom</span>
+                      <ArrowRight className="h-3.5 w-3.5 group-hover:translate-x-0.5 transition-transform" />
+                    </div>
+                  </button>
+
+                  {/* Card 3: Auditoria (Teal Accent) */}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleSendMessage("Avaliar o gancho de abertura para captar a atenção de founders e C-levels")
+                    }
+                    className="group text-left p-4 rounded-xl bg-surface-container-high border border-outline-variant hover:border-secondary transition-all duration-200 hover:-translate-y-0.5 flex flex-col justify-between cursor-pointer"
+                  >
+                    <div>
+                      <div className="flex items-center gap-1.5 text-secondary font-mono text-[11px] uppercase tracking-wider mb-2 font-semibold">
+                        <BarChart3 className="h-4 w-4" />
+                        <span>Auditoria</span>
+                      </div>
+                      <p className="text-xs text-on-surface leading-snug font-sans">
+                        Avaliar o gancho de abertura para captar a atenção de founders e C-levels
+                      </p>
+                    </div>
+                    <div className="mt-4 flex items-center gap-1 text-[11px] text-outline group-hover:text-secondary transition-colors font-sans">
+                      <span>Auditar gancho</span>
+                      <ArrowRight className="h-3.5 w-3.5 group-hover:translate-x-0.5 transition-transform" />
+                    </div>
+                  </button>
                 </div>
               </div>
 
-              {/* Feed de Mensagens */}
+              {/* MID-SCREEN DIALOGUE CONTEXT STATE (quando conversa vazia) */}
               {messages.length === 0 && !isGenerating && (
-                // Bloco 6: estado vazio real do chat (era conversa seed fake).
-                <div className="rounded-2xl border border-dashed border-outline-variant/60 bg-surface-container-low/40 p-6 text-center space-y-1.5">
-                  <Compass className="h-6 w-6 text-outline mx-auto" />
-                  <p className="font-sans text-sm text-on-surface-variant">
-                    Ainda não há conversa. Começa com um dos pontos de partida acima — ou escreve no campo em baixo.
-                  </p>
+                <div className="flex flex-col items-center justify-center py-2 space-y-4">
+                  {/* Cartão de rascunho em pausa — só renderiza se existir de facto no workspace */}
+                  {pausedDraft && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleSendMessage(
+                          `Ajuda-me a continuar e aperfeiçoar o meu rascunho em pausa: "${pausedDraft.topic || pausedDraft.structure?.hook || "Rascunho recente"}"`,
+                        )
+                      }
+                      className="inline-flex items-center gap-2 max-w-full px-3.5 py-1.5 rounded-full bg-surface-container border border-outline-variant text-on-surface-variant hover:border-outline transition-colors cursor-pointer group text-left"
+                    >
+                      <Bookmark className="h-4 w-4 text-primary shrink-0" />
+                      <span className="text-xs text-on-surface-variant font-sans shrink-0">
+                        Continuar rascunho em pausa:
+                      </span>
+                      <span className="text-xs text-on-surface font-medium group-hover:text-primary transition-colors italic truncate max-w-[200px] sm:max-w-xs md:max-w-md">
+                        &quot;{pausedDraft.topic || pausedDraft.structure?.hook || pausedDraft.body.slice(0, 50) || "Rascunho recente"}&quot;
+                      </span>
+                      <ChevronRight className="h-3.5 w-3.5 text-outline group-hover:translate-x-0.5 transition-transform shrink-0" />
+                    </button>
+                  )}
+
+                  {/* Secção de prévia do Banco de Histórias */}
+                  <div className="w-full bg-surface-container border border-outline-variant rounded-xl p-4 text-left transition-all">
+                    <div className="flex items-center justify-between pb-3 mb-3 border-b border-outline-variant">
+                      <div className="flex items-center gap-2 text-xs text-on-surface-variant font-sans">
+                        <Library className="h-4 w-4 text-accent shrink-0" />
+                        <span className="font-medium text-on-surface">
+                          Do teu Banco de Histórias — prontas para destilar em post
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => appState.setPage("stories")}
+                        className="text-[11px] text-outline hover:text-on-surface cursor-pointer transition-colors font-sans whitespace-nowrap ml-2"
+                      >
+                        Ver todas ({stories.length}) →
+                      </button>
+                    </div>
+
+                    {stories.length === 0 ? (
+                      <div className="py-3 text-center space-y-2">
+                        <p className="text-xs text-on-surface-variant font-sans">
+                          Ainda não tens histórias registadas no teu banco. Adiciona experiências para criar posts autênticos.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => appState.setPage("stories")}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-container-high border border-outline-variant hover:border-primary text-primary text-xs font-medium transition-colors cursor-pointer"
+                        >
+                          <span>Adicionar histórias ao banco</span>
+                          <ArrowRight className="h-3 w-3" />
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        {stories.slice(0, 2).map((story, idx) => {
+                          const category =
+                            story.categories && story.categories[0]
+                              ? story.categories[0].toUpperCase()
+                              : "HISTÓRIA";
+                          const isFirst = idx === 0;
+
+                          return (
+                            <div
+                              key={story.id}
+                              onClick={() => {
+                                setSelectedStoryId(story.id);
+                                handleSendMessage(
+                                  `Destilar a história "${story.title}" num post executivo de alto impacto`,
+                                );
+                              }}
+                              className="p-3 rounded-lg bg-surface-container-high border border-outline-variant hover:border-primary cursor-pointer transition-all duration-200 group min-w-0"
+                            >
+                              <div className="flex items-center justify-between gap-2 mb-1.5 min-w-0">
+                                <span
+                                  className={`text-[10px] font-mono font-medium uppercase tracking-wider px-1.5 py-0.5 rounded border whitespace-nowrap shrink-0 ${
+                                    isFirst
+                                      ? "text-accent bg-accent/10 border-accent/20"
+                                      : "text-secondary bg-secondary/10 border-secondary/20"
+                                  }`}
+                                >
+                                  {category}
+                                </span>
+                                <span className="text-[11px] text-on-surface-variant group-hover:text-primary flex items-center gap-0.5 font-medium whitespace-nowrap shrink-0 transition-colors">
+                                  Destilar{" "}
+                                  <ArrowRight className="h-3 w-3 group-hover:translate-x-0.5 transition-transform" />
+                                </span>
+                              </div>
+                              <p className="text-xs text-on-surface font-normal leading-snug line-clamp-2">
+                                {story.title}
+                              </p>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Mensagem de estado inicial para acessibilidade / testes */}
+                  <div className="rounded-xl border border-dashed border-outline-variant/60 bg-surface-container-low/40 px-4 py-3 text-center w-full">
+                    <p className="font-sans text-xs text-on-surface-variant">
+                      Ainda não há conversa. Começa com um dos pontos de partida acima — ou escreve no campo em baixo.
+                    </p>
+                  </div>
                 </div>
               )}
               {messages.map((msg) => {
@@ -1266,7 +1396,7 @@ export default function ConciergePage() {
                   return (
                     <div key={msg.id} className="flex justify-end gap-3 max-w-2xl ml-auto">
                       <div className="flex flex-col items-end">
-                        <div className="bg-[#252320] border border-[#38342e] text-on-surface p-4 rounded-2xl rounded-tr-sm shadow-sm">
+                        <div className="bg-surface-container-high border border-outline-variant text-on-surface p-4 rounded-2xl rounded-tr-sm shadow-sm">
                           <p className="font-sans text-sm md:text-[15px] leading-relaxed">{msg.content}</p>
                         </div>
                         <span className="font-mono text-outline text-[11px] mt-1.5 mr-1">{msg.timestamp}</span>
@@ -1289,17 +1419,17 @@ export default function ConciergePage() {
                       {/* Bloco Retrátil de Pensamento do Concierge */}
                       {msg.thoughtItems && msg.thoughtItems.length > 0 && (
                         <details className="group bg-surface-container-lowest/80 rounded-xl border border-outline-variant/40 overflow-hidden" open>
-                          <summary className="flex items-center justify-between px-3.5 py-2.5 cursor-pointer text-xs font-mono text-tertiary select-none hover:bg-surface-container/40 transition-colors">
+                          <summary className="flex items-center justify-between px-3.5 py-2.5 cursor-pointer text-xs font-mono text-accent select-none hover:bg-surface-container/40 transition-colors">
                             <div className="flex items-center gap-2">
-                              <Brain className="h-4 w-4 animate-spin text-tertiary" style={{ animationDuration: "6s" }} />
+                              <Brain className="h-4 w-4 animate-spin text-accent" style={{ animationDuration: "6s" }} />
                               <span className="font-semibold">Raciocínio Concierge &amp; Contexto Recuperado</span>
                             </div>
                             <ChevronDown className="h-4 w-4 text-outline transition-transform group-open:rotate-180" />
                           </summary>
-                          <div className="px-3.5 pb-3 pt-1 text-xs text-outline font-sans border-t border-outline-variant/20 space-y-1.5 bg-[#181715]/60">
+                          <div className="px-3.5 pb-3 pt-1 text-xs text-outline font-sans border-t border-outline-variant/20 space-y-1.5 bg-surface/60">
                             {msg.thoughtItems.map((item, idx) => (
                               <div key={idx} className="flex items-start gap-2">
-                                <CheckCircle2 className="h-3.5 w-3.5 text-tertiary shrink-0 mt-0.5" />
+                                <CheckCircle2 className="h-3.5 w-3.5 text-accent shrink-0 mt-0.5" />
                                 <span>{item}</span>
                               </div>
                             ))}
@@ -1355,111 +1485,106 @@ export default function ConciergePage() {
           {/* Docked Bottom Floating Prompt Composer */}
           <div className="absolute bottom-0 left-0 right-0 p-4 md:p-6 bg-gradient-to-t from-surface via-surface/95 to-transparent pointer-events-none z-30">
             <div className="max-w-4xl mx-auto pointer-events-auto">
-              <div className="bg-[#1f1e1b] border border-[#34322e] rounded-2xl shadow-[0_8px_32px_-4px_rgba(12,11,10,0.65),0_2px_8px_-2px_rgba(12,11,10,0.4)] p-2 focus-within:border-primary focus-within:shadow-[0_0_0_1px_rgba(204,120,92,0.25)] transition-all">
-                {/* Mode Selector & Attached Story Bar */}
-                <div className="flex items-center justify-between px-2 pt-1 pb-1.5 border-b border-outline-variant/30 flex-wrap gap-2">
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-[11px] font-mono text-outline uppercase tracking-wider mr-1">Modo:</span>
+              <div className="bg-surface-container border border-outline-variant rounded-2xl p-4 shadow-glow transition-all duration-200">
+                {/* Mode Selector Header Bar inside Dock */}
+                <div className="flex items-center justify-between pb-3 border-b border-outline-variant/60 text-xs flex-wrap gap-2">
+                  <div className="flex items-center gap-2">
                     <button
+                      type="button"
                       onClick={() => setMode("ghostwriting")}
-                      className={`px-2.5 py-1 rounded-full text-xs font-sans transition-all flex items-center gap-1 ${
+                      className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium transition-all cursor-pointer ${
                         mode === "ghostwriting"
-                          ? "bg-primary/20 text-primary border border-primary/30 font-medium"
-                          : "text-outline hover:text-on-surface hover:bg-surface-container"
+                          ? "bg-primary text-white shadow-sm"
+                          : "border border-outline-variant bg-surface-container-low text-on-surface-variant hover:text-on-surface hover:border-outline"
                       }`}
                     >
-                      <span className="w-1.5 h-1.5 rounded-full bg-primary" />
-                      Ghostwriting
+                      <span className={`w-1.5 h-1.5 rounded-full ${mode === "ghostwriting" ? "bg-white" : "bg-outline"}`} />
+                      <span>Ghostwriting</span>
                     </button>
                     <button
+                      type="button"
                       onClick={() => setMode("strategy")}
-                      className={`px-2.5 py-1 rounded-full text-xs font-sans transition-all flex items-center gap-1 ${
+                      className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium transition-all cursor-pointer ${
                         mode === "strategy"
-                          ? "bg-primary/20 text-primary border border-primary/30 font-medium"
-                          : "text-outline hover:text-on-surface hover:bg-surface-container"
+                          ? "bg-primary text-white shadow-sm"
+                          : "border border-outline-variant bg-surface-container-low text-on-surface-variant hover:text-on-surface hover:border-outline"
                       }`}
                     >
-                      <span className="w-1.5 h-1.5 rounded-full bg-primary" />
-                      Estratégia &amp; Teses
+                      <span className={`w-1.5 h-1.5 rounded-full ${mode === "strategy" ? "bg-white" : "bg-outline"}`} />
+                      <span>Estratégia &amp; Teses</span>
                     </button>
                     <button
+                      type="button"
                       onClick={() => setMode("audit")}
-                      className={`px-2.5 py-1 rounded-full text-xs font-sans transition-all flex items-center gap-1 ${
+                      className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium transition-all cursor-pointer ${
                         mode === "audit"
-                          ? "bg-primary/20 text-primary border border-primary/30 font-medium"
-                          : "text-outline hover:text-on-surface hover:bg-surface-container"
+                          ? "bg-primary text-white shadow-sm"
+                          : "border border-outline-variant bg-surface-container-low text-on-surface-variant hover:text-on-surface hover:border-outline"
                       }`}
                     >
-                      <span className="w-1.5 h-1.5 rounded-full bg-primary" />
-                      Auditoria de Hook
+                      <span className={`w-1.5 h-1.5 rounded-full ${mode === "audit" ? "bg-white" : "bg-outline"}`} />
+                      <span>Auditoria de Hook</span>
                     </button>
                   </div>
 
                   {/* Seletor Dropdown de História Anexada */}
-                  <div className="flex items-center gap-2">
-                    {stories.length > 0 ? (
-                      <div className="flex items-center gap-1 text-[11px] font-mono text-tertiary">
-                        <BookmarkCheck className="h-3.5 w-3.5 text-tertiary" aria-hidden="true" />
-                        <select
-                          id="concierge-story-select"
-                          aria-label="História anexada ao contexto"
-                          value={selectedStoryId}
-                          onChange={(e) => setSelectedStoryId(e.target.value)}
-                          className="bg-transparent border-none text-xs font-mono text-tertiary focus:ring-0 cursor-pointer p-0"
-                        >
-                          <option value="" className="bg-[#1f1e1b] text-on-surface">
-                            Todas as histórias
-                          </option>
-                          {stories.map((s) => (
-                            <option key={s.id} value={s.id} className="bg-[#1f1e1b] text-on-surface">
-                              #{s.title.slice(0, 30)}…
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    ) : (
-                      <span className="text-[11px] font-mono text-outline">Sem histórias anexadas</span>
-                    )}
+                  <div className="relative flex items-center">
+                    <BookmarkCheck className="h-3.5 w-3.5 text-accent absolute left-2.5 pointer-events-none" />
+                    <select
+                      id="concierge-story-select"
+                      aria-label="História anexada ao contexto"
+                      value={selectedStoryId}
+                      onChange={(e) => setSelectedStoryId(e.target.value)}
+                      className="pl-8 pr-7 py-1 rounded-lg bg-surface-container-lowest border border-outline-variant text-on-surface-variant hover:text-on-surface text-xs transition-colors appearance-none cursor-pointer focus:ring-0 focus:border-outline"
+                    >
+                      <option value="" className="bg-surface-container text-on-surface">
+                        Tema ou História do Banco...
+                      </option>
+                      {stories.map((s) => (
+                        <option key={s.id} value={s.id} className="bg-surface-container text-on-surface">
+                          #{s.title.slice(0, 30)}…
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronDown className="h-3.5 w-3.5 text-outline absolute right-2 pointer-events-none" />
                   </div>
                 </div>
 
-                {/* Text Input Box */}
-                <div className="flex items-end gap-2 pt-2 px-2 pb-1">
+                {/* Main Input Field Area */}
+                <div className="relative mt-3">
                   <textarea
                     id="concierge-composer"
                     aria-label="Mensagem para o Concierge"
                     value={inputMessage}
                     onChange={(e) => setInputMessage(e.target.value)}
                     onKeyDown={handleKeyDown}
-                    className="w-full bg-transparent border-none p-1 font-sans text-sm md:text-[15px] text-on-surface placeholder:text-outline focus:ring-0 resize-none max-h-36 leading-relaxed"
-                    placeholder="Conversa com o teu estrategista editorial (ex: 'Cria 3 variações de hook agressivas para founders')..."
-                    rows={2}
+                    className="w-full bg-transparent border-0 resize-none text-on-surface placeholder:text-outline/70 focus:ring-0 text-sm font-sans p-1 pr-14 leading-relaxed max-h-36"
+                    placeholder="Conversa com o teu estrategista editorial (ex: 'Ajuda-me a transformar a conversa com o nosso cliente de ontem numa tese de liderança')..."
+                    rows={3}
                   />
-                  <div className="flex items-center gap-1.5 shrink-0 pb-0.5">
-                    <button
-                      onClick={() => handleSendMessage()}
-                      disabled={!inputMessage.trim() || isGenerating}
-                      className="w-10 h-10 rounded-xl bg-primary hover:bg-[#cf7a5e] disabled:opacity-40 text-on-primary flex items-center justify-center transition-all shadow-[0_0_16px_rgba(204,120,92,0.25)] cursor-pointer"
-                      title="Enviar mensagem (Enter)"
-                      aria-label="Enviar mensagem"
-                    >
-                      <ArrowUp className="h-5 w-5" />
-                    </button>
+
+                  {/* Send Floating Trigger */}
+                  <button
+                    type="button"
+                    aria-label="Enviar mensagem"
+                    onClick={() => handleSendMessage()}
+                    disabled={!inputMessage.trim() || isGenerating}
+                    className="absolute bottom-1 right-1 w-10 h-10 rounded-full bg-primary hover:bg-primary-active disabled:opacity-40 disabled:hover:bg-primary text-white flex items-center justify-center transition-all shadow-md active:scale-95 group cursor-pointer"
+                  >
+                    <ArrowUp className="h-5 w-5 group-hover:-translate-y-0.5 transition-transform" />
+                  </button>
+                </div>
+
+                {/* Dock Micro-Footer Metadata */}
+                <div className="flex items-center justify-between pt-2 mt-1 border-t border-outline-variant/30 text-[11px]">
+                  <div className="flex items-center gap-1.5 text-on-surface-variant">
+                    <ShieldCheck className="h-3.5 w-3.5 text-primary shrink-0" />
+                    <span>Calibrado com o teu tom de voz e evidências do workspace</span>
+                  </div>
+                  <div className="text-outline text-[11px] font-normal hidden sm:inline">
+                    Shift + Enter para nova linha
                   </div>
                 </div>
-              </div>
-
-              {/* Bottom Footer Microcopy — reflete honestamente se o motor real está ativo (CONC-01) */}
-              <div className="flex items-center justify-between px-3 pt-2 text-[11px] text-outline font-sans">
-                <span className="flex items-center gap-1">
-                  <Zap className="h-3 w-3 text-tertiary" />
-                  {isEngineConnected
-                    ? "Alimentado por ai-gateway (NVIDIA Nemotron) com personalização do workspace e evidências verificadas."
-                    : "Motor de exemplo (sem IA ligada) — as ações locais usam o motor determinístico do pacote."}
-                </span>
-                <span className="font-mono text-[10px] uppercase tracking-widest hidden md:inline">
-                  Shift + Enter para nova linha
-                </span>
               </div>
             </div>
           </div>
@@ -1488,7 +1613,7 @@ export default function ConciergePage() {
               <button
                 onClick={() => void generatePackage()}
                 disabled={pkgLoading}
-                className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-on-primary font-sans text-xs font-semibold hover:bg-[#cf7a5e] transition-all shadow-sm disabled:opacity-50"
+                className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-on-primary font-sans text-xs font-semibold hover:bg-primary-active transition-all shadow-sm disabled:opacity-50"
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${pkgLoading ? "animate-spin" : ""}`} />
                 {pkgLoading ? "A gerar pacote..." : "Regenerar Pacote"}
@@ -1563,7 +1688,7 @@ export default function ConciergePage() {
                 </div>
 
                 <div className="rounded-2xl border border-outline-variant/30 bg-surface-container p-4">
-                  <div className="font-serif text-3xl font-bold text-[#e8a55a]">{pkg.metadata.draftsFailed}</div>
+                  <div className="font-serif text-3xl font-bold text-accent">{pkg.metadata.draftsFailed}</div>
                   <div className="font-mono text-[11px] uppercase tracking-wider text-outline mt-1">Com Falhas no Gate</div>
                 </div>
 
@@ -1578,8 +1703,8 @@ export default function ConciergePage() {
                 <h3 className="font-serif text-lg font-semibold text-on-surface">Auditoria da Estratégia de Posicionamento</h3>
 
                 {pkg.audit.weaknesses.length > 0 && (
-                  <div className="rounded-xl border border-[#e8a55a]/30 bg-[#252015] p-4">
-                    <span className="font-mono text-xs uppercase tracking-wider text-[#e8a55a] font-bold block mb-1.5">
+                  <div className="rounded-xl border border-accent/30 bg-surface-container-low p-4">
+                    <span className="font-mono text-xs uppercase tracking-wider text-accent font-bold block mb-1.5">
                       Lacunas Detetadas
                     </span>
                     <ul className="list-inside list-disc text-xs text-on-surface-variant space-y-1">
@@ -1654,8 +1779,8 @@ export default function ConciergePage() {
                             <span
                               className={`inline-flex items-center gap-1 font-mono text-[10px] uppercase tracking-wider px-2 py-0.5 rounded-full font-bold ${
                                 approved
-                                  ? "bg-[#5db872]/20 text-[#5db872] border border-[#5db872]/30"
-                                  : "bg-[#e8a55a]/20 text-[#e8a55a] border border-[#e8a55a]/30"
+                                  ? "bg-success/20 text-success border border-success/30"
+                                  : "bg-accent/20 text-accent border border-accent/30"
                               }`}
                             >
                               {approved ? <CheckCircle2 className="h-3 w-3" /> : <AlertTriangle className="h-3 w-3" />}

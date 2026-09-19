@@ -139,16 +139,29 @@ export async function resolveAccessToken(
   }
 
   const result = data as
-    | { ok?: boolean; refreshed?: boolean; token?: string | null; error?: string }
+    | { ok?: boolean; refreshed?: boolean; token?: string | null; error?: string; detail?: string }
     | null;
 
   if (!result || result.ok !== true || !result.token) {
     const raw = result?.error ?? "resposta sem token";
 
-    // A mensagem tem de dizer ao utilizador o que ele pode fazer, e as duas
-    // situações são diferentes: um token que caducou pede "reconectar", um token
-    // que nunca existiu pede o mesmo mas por outra razão. Distinguir exige saber
-    // se a ligação estava perto de expirar — daí `connectionExpiresAt`.
+    // OPEN-PERMISSIONS-NOTE: Em Open Permissions (self-serve), o LinkedIn não
+    // devolve refresh_token. Ao fim de 60 dias o access_token expira e
+    // refresh_linkedin_token devolve {ok: false, error: 'reauth_required'}.
+    // Este código é distinto de erros internos (credenciais em falta, etc.)
+    // e deve produzir uma mensagem clara que indique ao utilizador o que fazer.
+    if (raw === "reauth_required") {
+      return {
+        ok: false,
+        error:
+          "O teu token LinkedIn expirou (duração de 60 dias). " +
+          "Vai a Definições > Conexão LinkedIn e clica em \"Reconectar LinkedIn\" para retomar a publicação.",
+        detail: result?.detail ?? raw,
+      };
+    }
+
+    // Para outros erros (credenciais em falta, falha de rede, ligação em estado
+    // inválido), distinguir por proximidade de expiração para dar contexto útil.
     const wasNearExpiry =
       !!connectionExpiresAt &&
       Date.now() >= new Date(connectionExpiresAt).getTime() - REFRESH_MARGIN_MS;

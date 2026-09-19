@@ -31,8 +31,10 @@ interface NavItem {
   label: string;
   icon: LucideIcon;
   badge?: string;
-  badgeColor?: "primary" | "tertiary" | "outline";
+  badgeColor?: "primary" | "accent" | "outline";
   pulse?: boolean;
+  statusDot?: "success" | "primary" | "accent";
+  usesAi?: boolean;
 }
 
 interface NavCategory {
@@ -46,7 +48,7 @@ export const NAV: NavCategory[] = [
     id: "overview",
     title: "Visão Geral",
     items: [
-      { key: "dashboard", label: "Dashboard", icon: LayoutDashboard, badge: "Live", badgeColor: "primary" },
+      { key: "dashboard", label: "Dashboard", icon: LayoutDashboard, statusDot: "success", pulse: true },
       { key: "progress", label: "Progresso", icon: TrendingUp },
     ],
   },
@@ -54,21 +56,15 @@ export const NAV: NavCategory[] = [
     id: "content",
     title: "Conteúdo & Media",
     items: [
-      { key: "calendar", label: "Calendário editorial", icon: CalendarDays },
+      { key: "calendar", label: "Calendário editorial", icon: CalendarDays, statusDot: "success", pulse: true },
       { key: "stories", label: "Banco de Histórias", icon: Library },
-      { key: "architect", label: "The Architect", icon: HardHat, badge: "IA", badgeColor: "outline" },
-      // O badge do Concierge é derivado da sessão em tempo de render
-      // (`isConciergeAiConnected`, mais abaixo), não desta tabela estática.
-      // Os valores aqui são só o estado de repouso antes de haver sessão —
-      // a constante `CONCIERGE_AI_ENGINE_CONNECTED` que existia aqui estava
-      // fixa em `false` e contradizia o motor já ligado.
+      { key: "architect", label: "The Architect", icon: HardHat, usesAi: true },
+      // O Concierge reflete o redesenho com ícone e indicador de motor
       {
         key: "concierge",
-        label: "Concierge",
+        label: "Editorial Concierge",
         icon: Sparkles,
-        badge: "DEMO",
-        badgeColor: "outline",
-        pulse: false,
+        statusDot: "primary",
       },
       { key: "media", label: "Biblioteca de Media", icon: Image },
     ],
@@ -77,7 +73,7 @@ export const NAV: NavCategory[] = [
     id: "network",
     title: "Rede & Growth",
     items: [
-      { key: "leads", label: "Leads & CRM Social", icon: UserPlus },
+      { key: "leads", label: "Leads & CRM Social", icon: UserPlus, statusDot: "success", pulse: true },
       { key: "analytics", label: "Analytics", icon: BarChart3 },
     ],
   },
@@ -306,9 +302,25 @@ export default function Sidebar({
                               </span>
 
                               <div className="flex items-center gap-1.5 ml-2 shrink-0">
-                                {((item.key === "concierge" ? isConciergeConnected : item.pulse)) && (
-                                  <span className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse" />
-                                )}
+                                {item.usesAi ? (
+                                  <span className="text-accent flex items-center justify-center" title="Assistência por IA">
+                                    <Sparkles size={14} />
+                                  </span>
+                                ) : item.statusDot === "success" ? (
+                                  <span className="flex items-center justify-center p-0.5">
+                                    <span
+                                      className={`w-2 h-2 rounded-full bg-success ${item.pulse ? "animate-pulse" : ""}`}
+                                      title="Online / Atualizado"
+                                    />
+                                  </span>
+                                ) : item.statusDot === "primary" ? (
+                                  <span className="flex items-center justify-center pr-0.5">
+                                    <span
+                                      className={`w-2 h-2 rounded-full ${isActive ? "bg-primary" : "bg-primary/50"}`}
+                                      title={isConciergeConnected ? "Motor IA Conectado" : "Editorial Concierge"}
+                                    />
+                                  </span>
+                                ) : null}
 
                                 {(() => {
                                   let badgeText = item.badge;
@@ -316,10 +328,7 @@ export default function Sidebar({
 
                                   if (item.key === "analytics" && ssi) {
                                     badgeText = `SSI ${ssi}`;
-                                    badgeColor = "tertiary";
-                                  } else if (item.key === "concierge") {
-                                    badgeText = isConciergeConnected ? "ON" : "DEMO";
-                                    badgeColor = isConciergeConnected ? "tertiary" : "outline";
+                                    badgeColor = "accent";
                                   }
 
                                   if (!badgeText) return null;
@@ -328,8 +337,8 @@ export default function Sidebar({
                                       className={`px-1.5 py-0.2 rounded font-mono text-[9px] uppercase tracking-wider font-semibold ${
                                         badgeColor === "primary"
                                           ? "bg-secondary-container text-primary border border-primary/30"
-                                          : badgeColor === "tertiary"
-                                            ? "bg-tertiary/15 text-tertiary border border-tertiary/30"
+                                          : badgeColor === "accent"
+                                            ? "bg-accent/15 text-accent border border-accent/30"
                                             : "bg-surface-container-high text-outline border border-outline-variant/50"
                                       }`}
                                     >
@@ -432,7 +441,7 @@ export default function Sidebar({
                     </div>
                   )}
                   <span
-                    className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 bg-tertiary border-2 border-surface-container-low rounded-full"
+                    className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 bg-success border-2 border-surface-container-low rounded-full"
                     title="Sessão Ativa"
                   />
                 </div>

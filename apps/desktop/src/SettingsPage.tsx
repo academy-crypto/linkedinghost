@@ -344,7 +344,15 @@ export default function SettingsPage() {
   const isTokenExpired = linkedInConn?.expiresAt
     ? new Date(linkedInConn.expiresAt).getTime() <= Date.now()
     : false;
+  // Token expira dentro de 24h — aviso antecipado para o utilizador agir antes de falhas
+  const isTokenExpiringSoon = !isTokenExpired && linkedInConn?.expiresAt
+    ? new Date(linkedInConn.expiresAt).getTime() <= Date.now() + 24 * 60 * 60 * 1000
+    : false;
   const isConnected = Boolean(linkedInConn && linkedInConn.status === "connected" && !isTokenExpired);
+  /** 'expired' = ligação existiu (status connected) mas o token de 60 dias expirou */
+  const isExpired = Boolean(linkedInConn && linkedInConn.status === "connected" && isTokenExpired);
+  /** 'needsReconnect' = qualquer razão para pedir ao utilizador que reconecte */
+  const needsReconnect = isExpired || (linkedInConn?.status === "revoked") || (linkedInConn?.status === "expired");
 
   const handleTestSync = async () => {
     if (!ws) return;
@@ -483,9 +491,19 @@ export default function SettingsPage() {
                   <span className="px-2 py-0.5 rounded-full text-xs font-mono font-medium bg-tertiary/15 text-tertiary border border-tertiary/30">
                     Ligação ativa
                   </span>
+                ) : needsReconnect ? (
+                  <span className="px-2 py-0.5 rounded-full text-xs font-mono font-medium bg-amber-500/15 text-amber-400 border border-amber-500/30 flex items-center gap-1">
+                    <AlertTriangle className="h-3 w-3" />
+                    Requer reautenticação
+                  </span>
                 ) : (
                   <span className="px-2 py-0.5 rounded-full text-xs font-mono font-medium bg-surface-container-high text-outline border border-outline-variant/60">
                     Não ligado
+                  </span>
+                )}
+                {isTokenExpiringSoon && !isTokenExpired && (
+                  <span className="px-2 py-0.5 rounded-full text-xs font-mono font-medium bg-amber-500/10 text-amber-400 border border-amber-500/20">
+                    Expira em breve
                   </span>
                 )}
                 {user?.demo && (
@@ -531,15 +549,23 @@ export default function SettingsPage() {
                 : "Testar Conexão"}
             </button>
 
-            {!isConnected && (
+            {(!isConnected) && (
               <button
                 onClick={() => void handleConnectLinkedIn()}
                 disabled={isConnectingLinkedIn}
                 data-testid="connect-linkedin-btn"
-                className="px-4 py-2 rounded-xl bg-primary-container text-on-primary font-sans text-xs font-semibold hover:bg-primary transition-colors flex items-center gap-2 cursor-pointer shadow-[0_0_16px_rgba(204,120,92,0.15)] disabled:opacity-60"
+                className={`px-4 py-2 rounded-xl font-sans text-xs font-semibold flex items-center gap-2 cursor-pointer shadow-sm disabled:opacity-60 transition-colors ${
+                  needsReconnect
+                    ? "bg-amber-500/20 border border-amber-500/40 text-amber-300 hover:bg-amber-500/30"
+                    : "bg-primary-container text-on-primary hover:bg-primary shadow-[0_0_16px_rgba(204,120,92,0.15)]"
+                }`}
               >
                 <RotateCw className={`h-3.5 w-3.5 ${isConnectingLinkedIn ? "animate-spin" : ""}`} />
-                {isConnectingLinkedIn ? "A redirecionar..." : "Conectar LinkedIn"}
+                {isConnectingLinkedIn
+                  ? "A redirecionar..."
+                  : needsReconnect
+                  ? "Reconectar LinkedIn"
+                  : "Conectar LinkedIn"}
               </button>
             )}
           </div>
@@ -559,6 +585,21 @@ export default function SettingsPage() {
               <AlertTriangle className="h-4 w-4 shrink-0 text-error" />
             )}
             <span className="font-medium">{syncTestMessage}</span>
+          </div>
+        )}
+
+        {/* Aviso de reautenticação necessária */}
+        {needsReconnect && (
+          <div className="border border-amber-500/30 bg-amber-500/8 rounded-xl p-4 flex items-start gap-3 text-xs">
+            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400 mt-0.5" />
+            <div>
+              <p className="font-semibold text-amber-300 mb-1">Token LinkedIn expirado — reautenticação necessária</p>
+              <p className="text-amber-300/80 leading-relaxed">
+                O token de acesso do LinkedIn tem duração de <strong>60 dias</strong> e não é renovável
+                automaticamente neste plano de acesso (Open Permissions). Clica em{" "}
+                <strong>Reconectar LinkedIn</strong> acima para retomar a publicação agendada.
+              </p>
+            </div>
           </div>
         )}
 
@@ -613,16 +654,32 @@ export default function SettingsPage() {
               <span className="font-mono text-xs text-on-surface font-medium">
                 {linkedInConn?.connectedAt ? new Date(linkedInConn.connectedAt).toLocaleDateString("pt-PT") : "—"}
               </span>
+              {linkedInConn?.expiresAt && (
+                <span className={`font-mono text-[10px] mt-0.5 ${
+                  isTokenExpired ? "text-amber-400" : isTokenExpiringSoon ? "text-amber-400/70" : "text-outline/60"
+                }`}>
+                  {isTokenExpired
+                    ? "⚠ Expirado"
+                    : `Expira ${new Date(linkedInConn.expiresAt).toLocaleDateString("pt-PT")}`}
+                </span>
+              )}
             </div>
             <div className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border font-sans text-xs font-semibold ${
               isConnected
                 ? "bg-surface-container text-tertiary border-tertiary/30"
+                : needsReconnect
+                ? "bg-amber-500/10 text-amber-400 border-amber-500/30"
                 : "bg-surface-container-high text-outline border-outline-variant/60"
             }`}>
               {isConnected ? (
                 <>
                   <BadgeCheck className="h-4 w-4 text-tertiary" />
                   Sessão Ativa
+                </>
+              ) : needsReconnect ? (
+                <>
+                  <AlertTriangle className="h-4 w-4 text-amber-400" />
+                  Requer Reautenticação
                 </>
               ) : (
                 <>

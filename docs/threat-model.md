@@ -99,6 +99,16 @@ editorial, geração de conteúdo com gate de validação e gestão de contactos
   CSRF); a troca do código por token acontece server-side (Edge Function com
   client secret) e o token é guardado **cifrado no Supabase Vault** — o cliente
   só vê o `token_ref`, nunca o token em claro.
+- **Open Permissions (sem aprovação Partner)**: o app opera no tier self-serve
+  do LinkedIn Developer Portal. Limites explícitos deste tier: sem publicação em
+  página de empresa, sem leitura do feed do utilizador, **sem refresh token**
+  (tokens de acesso duram 60 dias e não são renováveis automaticamente), sem
+  agendamento nativo do lado do LinkedIn. O agendamento é responsabilidade
+  exclusiva da app (Supabase cron + Edge Function). A função
+  `refresh_linkedin_token` opera em modo *graceful*: se não existir
+  `refresh_token` no Vault (caso padrão neste tier), retorna o `access_token`
+  válido sem tentar renovação, ou `{ok: false, error: "reauth_required"}` se o
+  token já tiver expirado — em vez de falhar com erro enganoso.
 - **Publicação LinkedIn (Fase 4)**: `createPost` **exige `confirmed: true`**
   (RF-05) — sem confirmação explícita a publicação é bloqueada no código e
   testada.
