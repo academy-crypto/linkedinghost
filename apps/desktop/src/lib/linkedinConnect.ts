@@ -144,3 +144,50 @@ export async function persistOAuthStateBeforeRedirect(
     };
   }
 }
+
+/**
+ * Estado da ligação LinkedIn, tal como a UI de Definições o deve apresentar.
+ *
+ * AUDITORIA 2026-09-19 — a razão de isto ser uma função pura e não três
+ * ternários dentro do JSX: a regra tem um caso que se esquece sempre, e é
+ * precisamente o perigoso. `expires_at` nulo ou ilegível NÃO significa "o token
+ * está bom"; significa que não sabemos nada sobre ele. Acontece em ligações
+ * anteriores ao campo existir e sempre que o callback OAuth grava o token mas
+ * falha a actualizar a linha. O comportamento anterior (`expiresAt ? ... :
+ * false`) resolvia esse caso para "não expirado" e a UI mostrava "Ligação
+ * ativa" por cima de um token que podia estar morto há semanas — a publicação
+ * agendada falhava em silêncio e o utilizador não tinha como saber porquê.
+ *
+ * `expiring_soon` também conta como "requer reautenticação": um token que morre
+ * dentro de 24h vai levar consigo os posts agendados para amanhã, e avisar
+ * depois de o estrago estar feito não serve de nada.
+ */
+export type LinkedInConnectionUiState =
+  | "not_connected"
+  | "active"
+  | "expiring_soon"
+  | "needs_reconnect";
+
+/** Janela de aviso antes da expiração (24h), alinhada com `@ghost/linkedin`. */
+export const CONNECTION_EXPIRY_WARNING_MS = 24 * 60 * 60 * 1000;
+
+export interface LinkedInConnectionLike {
+  status?: string | null;
+  expiresAt?: string | null;
+}
+
+export function linkedInConnectionState(
+  conn: LinkedInConnectionLike | null | undefined,
+  now: number = Date.now(),
+): LinkedInConnectionUiState {
+  if (!conn || !conn.status) return "not_connected";
+  if (conn.status === "pending") return "not_connected";
+  if (conn.status !== "connected") return "needs_reconnect"; // revoked | expired | error
+
+  if (!conn.expiresAt) return "needs_reconnect";
+  const expiry = new Date(conn.expiresAt).getTime();
+  if (Number.isNaN(expiry)) return "needs_reconnect";
+  if (now >= expiry) return "needs_reconnect";
+  if (now >= expiry - CONNECTION_EXPIRY_WARNING_MS) return "expiring_soon";
+  return "active";
+}

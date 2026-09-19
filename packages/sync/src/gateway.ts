@@ -16,6 +16,23 @@ export interface SupabaseGatewayOptions {
   anonKey: string;
   /** Token de sessão do utilizador autenticado (RF-01) — usado para RLS por utilizador. */
   accessToken?: string;
+  /**
+   * Cliente Supabase já existente, a reutilizar.
+   *
+   * AUDITORIA 2026-09-19 — CLIENT-02. Este gateway era construído de novo a
+   * CADA ciclo de sincronização (a cada 2s após uma mutação, e a cada 60s pelo
+   * timer de segurança), e cada construção chamava `createClient`. Cada
+   * `createClient` traz consigo um `GoTrueClient` próprio, com o seu
+   * BroadcastChannel e o seu listener de `storage` sobre a MESMA chave de
+   * sessão no localStorage — daí o aviso "Multiple GoTrueClient instances
+   * detected in the same browser context", que aparecia repetido e com
+   * timestamps diferentes porque era literalmente uma instância nova por ciclo.
+   *
+   * O aviso não é cosmético: várias instâncias a disputar a mesma chave de
+   * sessão podem emitir eventos de auth cruzados e refrescar o token em
+   * paralelo. Quem chama passa agora o singleton da app.
+   */
+  client?: SupabaseClient;
 }
 
 /**
@@ -29,11 +46,16 @@ export class SupabaseGateway implements CloudGateway {
   private client: SupabaseClient;
 
   constructor(options: SupabaseGatewayOptions) {
-    this.client = createClient(options.url, options.anonKey, {
-      global: {
-        headers: options.accessToken ? { Authorization: `Bearer ${options.accessToken}` } : {},
-      },
-    });
+    // Reutilizar sempre que houver um cliente. Criar só quando não há nenhum
+    // (testes, contextos sem app à volta) — e nesse caso é uma instância só,
+    // não uma por ciclo.
+    this.client =
+      options.client ??
+      createClient(options.url, options.anonKey, {
+        global: {
+          headers: options.accessToken ? { Authorization: `Bearer ${options.accessToken}` } : {},
+        },
+      });
   }
 
   async upsert(table: string, row: Record<string, unknown>, onConflict: string): Promise<void> {

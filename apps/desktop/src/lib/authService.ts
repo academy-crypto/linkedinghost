@@ -201,7 +201,12 @@ export async function signInWithLinkedIn(): Promise<AuthResult> {
     };
   }
 
-  const c = getClient() ?? createClient(config.url, config.anonKey);
+  // CLIENT-02: só o singleton. O `?? createClient(...)` que aqui estava era um
+  // segundo ponto de instanciação — nunca alcançável com config válida, mas a
+  // existir bastava uma alteração em `getClient` para passar a criar um
+  // GoTrueClient paralelo sobre a mesma chave de sessão.
+  const c = getClient();
+  if (!c) return { user: null, error: "Cliente Supabase indisponível." };
 
   // O redirectTo deve apontar para a raiz da app — o supabase-js apanha
   // automaticamente o fragmento (#access_token=...) ou o ?code= ao voltar.

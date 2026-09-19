@@ -37,6 +37,19 @@ export interface PublishResult {
   inProgress?: boolean;
   /** true quando a resposta veio do registo de idempotência, sem nova chamada. */
   idempotent?: boolean;
+  /**
+   * Natureza da recusa do LinkedIn, quando houve uma.
+   *
+   * `reauth` — token expirado ou revogado; reconectar resolve.
+   * `scope` — a autorização não cobre publicar; reconectar E aceitar a
+   *   permissão resolve. Só "reconectar" não resolve, e dizê-lo punha o
+   *   utilizador num ciclo.
+   * `rate_limit` — limite diário da API; o post NÃO saiu, e esperar resolve.
+   * `rejected` — o LinkedIn recusou o pedido. É problema nosso, não dele.
+   */
+  failureKind?: "reauth" | "scope" | "rate_limit" | "rejected";
+  /** Segundos a esperar, quando o LinkedIn envia `Retry-After` num 429. */
+  retryAfterSeconds?: number;
 }
 
 export interface PublishOptions {
@@ -240,6 +253,8 @@ export async function publishToLinkedIn(
       ambiguous?: boolean;
       inProgress?: boolean;
       idempotent?: boolean;
+      failureKind?: "reauth" | "scope" | "rate_limit" | "rejected";
+      retryAfterSeconds?: number;
     };
     if (data.success && data.id) {
       return { success: true, id: data.id, idempotent: data.idempotent };
@@ -249,6 +264,10 @@ export async function publishToLinkedIn(
       error: data.error ?? "falha ao publicar no LinkedIn",
       ...(data.ambiguous ? { ambiguous: true } : {}),
       ...(data.inProgress ? { inProgress: true } : {}),
+      ...(data.failureKind ? { failureKind: data.failureKind } : {}),
+      ...(typeof data.retryAfterSeconds === "number"
+        ? { retryAfterSeconds: data.retryAfterSeconds }
+        : {}),
     };
   } catch (e) {
     return { success: false, error: (e as Error).message };

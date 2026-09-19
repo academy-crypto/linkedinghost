@@ -109,11 +109,72 @@ describe("parseLinkedInProfileCsv", () => {
   it("trata vírgulas dentro de aspas correctamente", async () => {
     const csvWithCommas =
       "First Name,Last Name,Maiden Name,Address,Birth Date,Headline,Summary,Industry,Zip Code,Geo Location,Twitter Handles,Websites,Instant Messengers\n" +
-      'Carlos,"Neves, Jr.",,,,\"Director, Partnerships & Alliances\",,Technology,,,,,';
+      'Carlos,"Neves, Jr.",,,,"Director, Partnerships & Alliances",,Technology,,,,,';
     const file = makeFile(csvWithCommas);
     const result = await parseLinkedInProfileCsv(file);
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.headline).toBe("Director, Partnerships & Alliances");
+  });
+});
+
+/**
+ * AUDITORIA 2026-09-19 — o bug do achado 4.
+ *
+ * O `Summary` do Profile.csv é o texto do About, que num perfil executivo tem
+ * quase sempre parágrafos. O LinkedIn exporta-o entre aspas com as quebras de
+ * linha lá dentro, como o RFC 4180 manda. O parser anterior fazia
+ * `split(/\r?\n/)` ANTES de tokenizar: cortava o About na primeira quebra e
+ * empurrava o resto para linhas que passavam a parecer registos novos, o que
+ * desalinhava tudo o que vem a seguir ao Summary — Industry, Zip Code e Geo
+ * Location ficavam vazios ou trocados.
+ */
+describe("Profile.csv com Summary multilinha (RFC 4180)", () => {
+  const MULTILINE_ROW =
+    'Ana,Silva,Maia,"Rua das Flores, 10","1990-05-15","CTO @ Nexus","Primeiro parágrafo do About.\n' +
+    "\n" +
+    "Segundo parágrafo, com vírgula e tudo.\n" +
+    'Terceira linha final.","Computer Software","1200-999","Lisbon, Portugal","@anasilva","https://ana.dev","Slack: @ana"';
+
+  const MULTILINE_CSV = `${VALID_HEADERS}\n${MULTILINE_ROW}`;
+
+  it("preserva o Summary inteiro, incluindo as quebras de linha", async () => {
+    const result = await parseLinkedInProfileCsv(makeFile(MULTILINE_CSV));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.summary).toContain("Primeiro parágrafo");
+    expect(result.summary).toContain("Segundo parágrafo");
+    expect(result.summary).toContain("Terceira linha final");
+  });
+
+  it("não desalinha as colunas que vêm depois do Summary", async () => {
+    const result = await parseLinkedInProfileCsv(makeFile(MULTILINE_CSV));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.industry).toBe("Computer Software");
+    expect(result.location).toBe("Lisbon, Portugal");
+    expect(result.headline).toBe("CTO @ Nexus");
+  });
+
+  it("continua a descartar os campos sensíveis num ficheiro multilinha", async () => {
+    const result = await parseLinkedInProfileCsv(makeFile(MULTILINE_CSV));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const serialized = JSON.stringify(result);
+    expect(serialized).not.toContain("Rua das Flores");
+    expect(serialized).not.toContain("1990-05-15");
+    expect(serialized).not.toContain("1200-999");
+    expect(serialized).not.toContain("Maia");
+    expect(result.discardedFields).toEqual(
+      expect.arrayContaining(["address", "birth date", "zip code", "maiden name"]),
+    );
+  });
+
+  it("aceita CRLF e BOM sem perder o primeiro header", async () => {
+    const csv = "\uFEFF" + `${VALID_HEADERS}\r\n${VALID_ROW}`;
+    const result = await parseLinkedInProfileCsv(makeFile(csv));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.headline).toBe("Chief Technology Officer @ Nexus");
   });
 });

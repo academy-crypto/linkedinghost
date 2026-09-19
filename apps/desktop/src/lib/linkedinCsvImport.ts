@@ -76,32 +76,77 @@ async function readFileAsText(file: File): Promise<string> {
 }
 
 /**
- * Parse simples de uma linha CSV (trata aspas e vírgulas dentro de aspas).
+ * Tokeniza um CSV inteiro em registos.
+ *
+ * AUDITORIA 2026-09-19 — porque é que isto deixou de ser "uma linha de cada
+ * vez". O campo `Summary` do Profile.csv é o texto do About, que é multilinha:
+ * o LinkedIn exporta-o entre aspas com as quebras de linha lá dentro, como o
+ * RFC 4180 manda. O parser anterior fazia `split(/\r?\n/)` ANTES de tokenizar,
+ * portanto cortava o About na primeira quebra e, pior, empurrava o resto do
+ * texto para linhas que passavam a parecer registos novos — as colunas a
+ * seguir ao Summary (Industry, Zip Code, Geo Location) ficavam desalinhadas ou
+ * vazias. Num perfil executivo, que é exactamente o público deste produto, o
+ * About tem quase sempre parágrafos.
+ *
+ * A varredura é de caracteres: a quebra de linha só termina um registo quando
+ * estamos fora de aspas.
  */
-function parseCsvLine(line: string): string[] {
-  const result: string[] = [];
-  let current = "";
+export function parseCsvRecords(text: string): string[][] {
+  const records: string[][] = [];
+  let record: string[] = [];
+  let field = "";
   let inQuotes = false;
 
-  for (let i = 0; i < line.length; i++) {
-    const ch = line[i];
-    if (ch === '"') {
-      if (inQuotes && line[i + 1] === '"') {
-        // Aspas escapadas dentro de um campo
-        current += '"';
-        i++;
+  // BOM do Excel/LinkedIn: se ficar, o primeiro header deixa de ser reconhecido.
+  const input = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
+
+  const endField = () => {
+    record.push(field.trim());
+    field = "";
+  };
+  const endRecord = () => {
+    endField();
+    // Ignora registos totalmente vazios (linhas em branco no fim do ficheiro).
+    if (record.some((v) => v.length > 0)) records.push(record);
+    record = [];
+  };
+
+  for (let i = 0; i < input.length; i++) {
+    const ch = input[i];
+
+    if (inQuotes) {
+      if (ch === '"') {
+        if (input[i + 1] === '"') {
+          field += '"'; // aspas escapadas
+          i++;
+        } else {
+          inQuotes = false;
+        }
       } else {
-        inQuotes = !inQuotes;
+        field += ch;
       }
-    } else if (ch === "," && !inQuotes) {
-      result.push(current.trim());
-      current = "";
+      continue;
+    }
+
+    if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ",") {
+      endField();
+    } else if (ch === "\r") {
+      // CRLF: o \n seguinte fecha o registo; um \r solitário também fecha.
+      if (input[i + 1] === "\n") i++;
+      endRecord();
+    } else if (ch === "\n") {
+      endRecord();
     } else {
-      current += ch;
+      field += ch;
     }
   }
-  result.push(current.trim());
-  return result;
+
+  // Último registo, quando o ficheiro não acaba em quebra de linha.
+  if (field.length > 0 || record.length > 0) endRecord();
+
+  return records;
 }
 
 /**
@@ -158,17 +203,18 @@ export async function parseLinkedInProfileCsv(
     return { ok: false, error: "Não foi possível ler o ficheiro." };
   }
 
-  // 4. Parse das linhas
-  const lines = text.split(/\r?\n/).filter((l) => l.trim().length > 0);
-  if (lines.length < 2) {
+  // 4. Tokenização do ficheiro inteiro (respeita aspas e quebras de linha dentro delas)
+  const records = parseCsvRecords(text);
+  if (records.length < 2) {
     return {
       ok: false,
       error: 'O ficheiro não tem dados. Verifica que exportaste o "Profile.csv" correcto do LinkedIn.',
     };
   }
 
-  // 5. Parse e validação dos headers
-  const headers = parseCsvLine(lines[0]!).map((h) => h.toLowerCase().replace(/"/g, "").trim());
+  // 5. Validação dos headers. O LinkedIn não garante a ordem das colunas, por
+  //    isso tudo o que se segue é procurado pelo NOME do header, nunca por índice.
+  const headers = records[0]!.map((h) => h.toLowerCase().trim());
   const missingRequired = REQUIRED_HEADERS.filter((req) => !headers.includes(req));
   if (missingRequired.length > 0) {
     return {
@@ -177,8 +223,8 @@ export async function parseLinkedInProfileCsv(
     };
   }
 
-  // 6. Parse da primeira linha de dados (o Profile.csv tem sempre uma linha só)
-  const values = parseCsvLine(lines[1]!).map((v) => v.replace(/^"|"$/g, "").trim());
+  // 6. Primeiro registo de dados (o Profile.csv tem sempre uma linha só)
+  const values = records[1]!;
 
   const get = (headerName: string): string => {
     const idx = headers.indexOf(headerName.toLowerCase());

@@ -1,6 +1,16 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { generatePkcePair, buildAuthorizeUrl, validateCallbackState, exchangeCodeForToken } from "../src/oauth.js";
-import { createPost, getMe, isTokenExpired, normalizeAuthorUrn, TokenExpiredError } from "../src/client.js";
+import {
+  createPost,
+  getMe,
+  InsufficientScopeError,
+  isTokenExpired,
+  LinkedInApiError,
+  normalizeAuthorUrn,
+  RateLimitedError,
+  TokenExpiredError,
+  tokenExpiryState,
+} from "../src/client.js";
 
 const CLIENT_ID = "test-client-id";
 const REDIRECT_URI = "http://localhost:3080/callback";
@@ -150,22 +160,69 @@ describe("LinkedIn client", () => {
     ).rejects.toThrow(TokenExpiredError);
   });
 
-  it("createPost lança TokenExpiredError em 403", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, status: 403 }));
-    await expect(
-      createPost(config, { text: "Post", authorUrn: "urn:li:person:abc", confirmed: true }),
-    ).rejects.toThrow(TokenExpiredError);
+  // AUDITORIA 2026-09-19: este teste afirmava o oposto — que um 403 devia virar
+  // TokenExpiredError. Era o bug: um scope em falta mandava o utilizador
+  // reconectar em ciclo, e reconectar não devolve uma permissão que ele nunca
+  // concedeu. O 403 tem agora erro próprio.
+  it("createPost lança InsufficientScopeError em 403, NÃO TokenExpiredError", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
+      ok: false,
+      status: 403,
+      text: () => Promise.resolve('{"serviceErrorCode":100,"message":"Not enough permissions"}'),
+    }));
+    const call = () =>
+      createPost(config, { text: "Post", authorUrn: "urn:li:person:abc", confirmed: true });
+    await expect(call()).rejects.toThrow(InsufficientScopeError);
+    await expect(call()).rejects.not.toThrow(TokenExpiredError);
   });
 
-  it("createPost lança erro genérico em 500", async () => {
+  it("createPost lança RateLimitedError em 429 e lê o Retry-After", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
+      ok: false,
+      status: 429,
+      headers: { get: (h: string) => (h.toLowerCase() === "retry-after" ? "120" : null) },
+      text: () => Promise.resolve("Too Many Requests"),
+    }));
+    await expect(
+      createPost(config, { text: "Post", authorUrn: "urn:li:person:abc", confirmed: true }),
+    ).rejects.toBeInstanceOf(RateLimitedError);
+
+    try {
+      await createPost(config, { text: "Post", authorUrn: "urn:li:person:abc", confirmed: true });
+    } catch (e) {
+      expect((e as RateLimitedError).retryAfterSeconds).toBe(120);
+    }
+  });
+
+  it("createPost em 400 é determinístico (o post NÃO foi criado)", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
+      ok: false,
+      status: 400,
+      text: () => Promise.resolve("payload inválido"),
+    }));
+    try {
+      await createPost(config, { text: "Post", authorUrn: "urn:li:person:abc", confirmed: true });
+      throw new Error("devia ter falhado");
+    } catch (e) {
+      expect(e).toBeInstanceOf(LinkedInApiError);
+      expect((e as LinkedInApiError).status).toBe(400);
+      expect((e as LinkedInApiError).deterministic).toBe(true);
+    }
+  });
+
+  it("createPost em 500 NÃO é determinístico (estado desconhecido)", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
       ok: false,
       status: 500,
       text: () => Promise.resolve("Internal Server Error"),
     }));
-    await expect(
-      createPost(config, { text: "Post", authorUrn: "urn:li:person:abc", confirmed: true }),
-    ).rejects.toThrow(/linkedin createPost falhou \(500\)/);
+    try {
+      await createPost(config, { text: "Post", authorUrn: "urn:li:person:abc", confirmed: true });
+      throw new Error("devia ter falhado");
+    } catch (e) {
+      expect(e).toBeInstanceOf(LinkedInApiError);
+      expect((e as LinkedInApiError).deterministic).toBe(false);
+    }
   });
 
   it("createPost lança TokenExpiredError se token está expirado (sem rede)", async () => {
@@ -196,6 +253,81 @@ describe("LinkedIn client", () => {
     // Caso 3: Armadilha de formato com prefixo duplicado
     await createPost(config, { text: "Post 3", authorUrn: "urn:li:person:urn:li:person:user_sub_999", confirmed: true });
     expect(capturedPayload.author).toBe("urn:li:person:user_sub_999");
+  });
+
+  it("createPost não envia shareMediaCategory (campo do schema legado ugcPosts)", async () => {
+    let capturedPayload: Record<string, unknown> = {};
+    vi.stubGlobal("fetch", vi.fn().mockImplementation((_url, init) => {
+      capturedPayload = JSON.parse(init.body);
+      return Promise.resolve({ ok: true, headers: { get: () => "post-1" } });
+    }));
+    await createPost(config, {
+      text: "Post",
+      authorUrn: "abc",
+      confirmed: true,
+      shareMediaCategory: "ARTICLE",
+      externalContentUrl: "https://exemplo.pt/artigo",
+    });
+    expect(capturedPayload).not.toHaveProperty("shareMediaCategory");
+    expect(capturedPayload.content).toEqual({ article: { source: "https://exemplo.pt/artigo" } });
+  });
+
+  it("createPost omite content.article quando não há URL (evita source: undefined)", async () => {
+    let capturedPayload: Record<string, unknown> = {};
+    vi.stubGlobal("fetch", vi.fn().mockImplementation((_url, init) => {
+      capturedPayload = JSON.parse(init.body);
+      return Promise.resolve({ ok: true, headers: { get: () => "post-2" } });
+    }));
+    await createPost(config, {
+      text: "Post",
+      authorUrn: "abc",
+      confirmed: true,
+      shareMediaCategory: "ARTICLE",
+    });
+    expect(capturedPayload).not.toHaveProperty("content");
+  });
+
+  it("getMe não envia LinkedIn-Version ao /v2/userinfo (endpoint OIDC não versionado)", async () => {
+    let capturedHeaders: Record<string, string> = {};
+    vi.stubGlobal("fetch", vi.fn().mockImplementation((_url, init) => {
+      capturedHeaders = init.headers;
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ sub: "u1", name: "N" }) });
+    }));
+    await getMe(config);
+    expect(capturedHeaders).not.toHaveProperty("LinkedIn-Version");
+    expect(capturedHeaders).not.toHaveProperty("X-Restli-Protocol-Version");
+    expect(capturedHeaders.Authorization).toBe("Bearer at-valid");
+  });
+
+  it("getMe aceita locale como string e como objecto", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: () => Promise.resolve({ sub: "u1", name: "N", locale: "en-US" }),
+    }));
+    expect((await getMe(config)).locale).toBe("en-US");
+
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: () => Promise.resolve({ sub: "u1", name: "N", locale: { country: "PT", language: "pt" } }),
+    }));
+    expect((await getMe(config)).locale).toEqual({ country: "PT", language: "pt" });
+  });
+
+  describe("tokenExpiryState", () => {
+    it("sem expiresAt devolve 'unknown' — nunca 'valid'", () => {
+      expect(tokenExpiryState({})).toBe("unknown");
+      expect(tokenExpiryState({ expiresAt: null as unknown as string })).toBe("unknown");
+      expect(tokenExpiryState({ expiresAt: "não é uma data" })).toBe("unknown");
+    });
+
+    it("distingue expirado, a expirar em 24h e válido", () => {
+      const now = Date.parse("2026-09-19T12:00:00.000Z");
+      expect(tokenExpiryState({ expiresAt: "2026-09-19T11:00:00.000Z" }, now)).toBe("expired");
+      expect(tokenExpiryState({ expiresAt: "2026-09-19T23:00:00.000Z" }, now)).toBe("expiring_soon");
+      expect(tokenExpiryState({ expiresAt: "2026-10-19T12:00:00.000Z" }, now)).toBe("valid");
+    });
   });
 });
 

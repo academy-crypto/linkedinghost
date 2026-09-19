@@ -773,17 +773,36 @@ export class MemoryStore implements AppStore {
       saveStoredWorkspace(updated);
     }
     // SYNC-02: sincronizar alterações de nome/persona/voz/perfil (payload
-    // projetado nas colunas reais de `workspaces`; owner_id não muda).
+    // projetado nas colunas reais de `workspaces`).
     //
     // FASE 2: `voice` e `profile` entram neste payload. É esta linha que faz a
     // diferença entre "a voz do utilizador é dado do workspace" e "a voz do
     // utilizador é o que estiver naquele browser".
+    //
+    // AUDITORIA 2026-09-19 — RLS-02, a causa raiz do 42501 em produção.
+    //
+    // O comentário anterior dizia "owner_id não muda", e por isso o campo era
+    // omitido. A premissa estava certa e a conclusão errada: o `SyncEngine`
+    // converte TODAS as operações não-delete num `upsert`, ou seja, um
+    // `INSERT ... ON CONFLICT (id) DO UPDATE`. O Postgres avalia o `WITH CHECK`
+    // da policy de INSERT sobre a linha PROPOSTA, antes de resolver o
+    // conflito — e a policy `workspace_owner_insert` exige
+    // `owner_id = auth.uid()`. Sem `owner_id` no payload, a linha proposta
+    // trazia `owner_id` nulo, `NULL = auth.uid()` dá NULL, e o resultado era
+    // exactamente `new row violates row-level security policy for table
+    // "workspaces"`.
+    //
+    // A policy está correcta. O que estava errado era o cliente mandar uma
+    // actualização com forma de inserção e sem o dono. `journalOwner` é o id
+    // da sessão a quem o outbox pertence (`bindUser`), portanto é o mesmo
+    // `auth.uid()` que a policy vai avaliar.
     this.enqueue("update", "workspace", id, {
       id,
       name: updated.name,
       persona: updated.persona,
       voice: updated.voice,
       profile: updated.profile,
+      ...(this.journalOwner ? { ownerId: this.journalOwner } : {}),
       updatedAt: updated.updatedAt,
     });
     return updated;
@@ -1580,18 +1599,29 @@ export class MemoryStore implements AppStore {
     };
 
     this.members.set(member.id, member);
-    // SYNC-01: registar no outbox para sincronizar na cloud.
-    // Payload projetado nas colunas reais de `workspace_members`.
-    this.enqueue("upsert", "workspace_member", member.id, {
-      id: member.id,
-      workspace_id: member.workspaceId,
-      user_id: member.userId,
-      email: member.email,
-      name: member.name,
-      role: member.role,
-      created_at: member.createdAt,
-      updated_at: member.updatedAt,
-    });
+    // AUDITORIA 2026-09-19 — OUTBOX-02. Aqui havia um `enqueue("upsert",
+    // "workspace_member", ...)` que NUNCA podia funcionar, e falhava de três
+    // maneiras ao mesmo tempo:
+    //
+    //   1. "workspace_member" não existe em `ENTITY_TABLES`, portanto
+    //      `tableFor()` lançava `sync: entidade desconhecida` antes sequer de
+    //      haver pedido de rede;
+    //   2. o payload trazia `id`, `email` e `name`, colunas que
+    //      `workspace_members` não tem (a chave primária é composta por
+    //      `workspace_id` + `user_id`);
+    //   3. `userId` era um `crypto.randomUUID()` inventado, que nunca
+    //      corresponderia a uma linha de `auth.users`.
+    //
+    // O efeito prático não era só "o convite não sincroniza". A entrada ficava
+    // no outbox a falhar para sempre, e como o `SyncEngine` percorre a fila
+    // inteira a cada ciclo, essa falha reaparecia na interface durante
+    // QUALQUER acção posterior sem relação nenhuma com convites — incluindo o
+    // upload de uma imagem no módulo de Media.
+    //
+    // O convite fica local até existir um fluxo server-side real (resolver o
+    // utilizador por email em `auth.users` e inserir em `workspace_members`
+    // sob a policy `owner_insert_member`). Enfileirar uma operação impossível
+    // não a aproxima de existir; só suja a fila.
     return member;
   }
 
@@ -1602,8 +1632,9 @@ export class MemoryStore implements AppStore {
     }
 
     this.members.delete(memberId);
-    // SYNC-01: registar delete no outbox para sincronizar na cloud.
-    this.enqueue("delete", "workspace_member", memberId, {});
+    // OUTBOX-02: mesma razão do `inviteMember` — "workspace_member" não está
+    // mapeado para tabela nenhuma e o delete genérico é por `id`, coluna que
+    // `workspace_members` não tem. Remoção local até haver fluxo server-side.
   }
 
   // ── Media upload (avatar, imagens, comprovativos) ──────────────────────

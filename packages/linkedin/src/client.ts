@@ -10,16 +10,22 @@ const POSTS_URL = "https://api.linkedin.com/rest/posts";
 const ME_URL = "https://api.linkedin.com/v2/userinfo";
 
 /**
- * Versão da LinkedIn API REST a usar nos pedidos.
+ * Versão da LinkedIn API REST a usar nos pedidos versionados (`/rest/*`).
  * O LinkedIn depreca versões periodicamente — actualizar aqui para todos
  * os endpoints de uma só vez. Formato: YYYYMM.
  *
  * Open Permissions (self-serve) — limites desta versão:
  *  - /v2/userinfo devolve apenas: sub, name, given_name, family_name, picture,
- *    locale e, com scope `email`, o email.
+ *    locale e, com scope `email`, o email e o email_verified.
  *  - /rest/posts permite publicar, editar e apagar posts do membro autenticado.
  *  - Sem acesso a página de empresa, feed, conexões ou dados de perfil além dos acima.
- *  - Sem refresh token neste nível de acesso; tokens duram 60 dias.
+ *  - Sem refresh token neste nível de acesso (só parceiros MDP aprovados);
+ *    tokens duram 60 dias e o membro tem de reautorizar.
+ *
+ * AUDITORIA 2026-09-19: `/v2/userinfo` é o endpoint OIDC e NÃO é versionado.
+ * Enviar-lhe `LinkedIn-Version` é, na melhor das hipóteses, ruído, e na pior um
+ * 426/400 que fazia o snapshot de identidade voltar `null` sem razão aparente.
+ * Os cabeçalhos versionados ficam restritos a `/rest/*`.
  */
 export const LINKEDIN_API_VERSION = "202501";
 export const RESTLI_PROTOCOL_VERSION = "2.0.0";
@@ -36,6 +42,7 @@ export interface CreatePostInput {
   text: string;
   visibility?: "PUBLIC" | "LOGGED_IN" | "CONNECTIONS";
   authorUrn: string;
+  /** Só é usado para decidir se há artigo anexado; o payload de /rest/posts não tem este campo. */
   shareMediaCategory?: "NONE" | "ARTICLE" | "IMAGE";
   externalContentUrl?: string;
   /** RF-05: confirmação explícita antes de publicar. */
@@ -47,13 +54,20 @@ export interface LinkedInUser {
   name: string;
   email: string | null;
   picture: string | null;
-  /** Devolvido pelo /v2/userinfo oficial (OIDC); ausente ⇒ undefined, nunca inventado. */
-  locale?: { country?: string; language?: string };
+  /**
+   * Devolvido pelo /v2/userinfo oficial (OIDC); ausente ⇒ undefined, nunca inventado.
+   *
+   * AUDITORIA 2026-09-19: a documentação oficial descreve `locale` como texto
+   * (ex.: "en-US") e as respostas reais trazem frequentemente um objecto
+   * (`{country, language}`). Aceitamos as duas formas — assumir só uma fazia o
+   * snapshot inteiro ser rejeitado pelo schema por causa de um campo decorativo.
+   */
+  locale?: { country?: string; language?: string } | string;
   emailVerified?: boolean;
 }
 
 /**
- * Erro específico para token expirado/inválido.
+ * Erro específico para token expirado/inválido (HTTP 401).
  * O chamador deve solicitar reautenticação em vez de fazer retry.
  */
 export class TokenExpiredError extends Error {
@@ -64,35 +78,154 @@ export class TokenExpiredError extends Error {
 }
 
 /**
+ * HTTP 403 — o token é válido mas a autorização não cobre a operação.
+ *
+ * AUDITORIA 2026-09-19: até aqui o 403 era convertido em `TokenExpiredError`,
+ * o que mandava o utilizador reconectar em loop. Reconectar NÃO resolve um
+ * scope em falta: se o membro autorizou a app sem `w_member_social` (ou se o
+ * produto "Share on LinkedIn" foi removido no Developer Portal), a nova ligação
+ * traz exactamente a mesma limitação. São problemas diferentes e precisam de
+ * mensagens diferentes.
+ */
+export class InsufficientScopeError extends Error {
+  /** Corpo devolvido pelo LinkedIn, para o log do servidor (nunca para o cliente). */
+  readonly body: string;
+  constructor(body = "") {
+    super(
+      "A ligação LinkedIn não tem permissão para publicar (scope w_member_social em falta ou revogado).",
+    );
+    this.name = "InsufficientScopeError";
+    this.body = body;
+  }
+}
+
+/**
+ * HTTP 429 — limite de taxa da API do LinkedIn.
+ *
+ * Os limites são diários (por aplicação e por membro), repõem-se à meia-noite
+ * UTC e não são publicados na documentação. O importante para quem chama: o
+ * pedido foi RECUSADO, logo o post não saiu, e repetir já a seguir volta a
+ * falhar.
+ */
+export class RateLimitedError extends Error {
+  /** Valor do cabeçalho `Retry-After`, em segundos, quando o LinkedIn o envia. */
+  readonly retryAfterSeconds?: number;
+  constructor(retryAfterSeconds?: number) {
+    super("Limite de chamadas à API do LinkedIn atingido.");
+    this.name = "RateLimitedError";
+    if (typeof retryAfterSeconds === "number") this.retryAfterSeconds = retryAfterSeconds;
+  }
+}
+
+/**
+ * Qualquer outra resposta de erro da API.
+ *
+ * `deterministic` é o campo que interessa a quem publica: `true` significa que
+ * o LinkedIn rejeitou o pedido de forma inequívoca (4xx) e o post NÃO foi
+ * criado; `false` significa que não sabemos (5xx). Sem esta distinção, uma
+ * recusa limpa por payload inválido era tratada como "o post pode ter saído" e
+ * exigia confirmação humana para sempre.
+ */
+export class LinkedInApiError extends Error {
+  readonly status: number;
+  readonly body: string;
+  readonly deterministic: boolean;
+  constructor(status: number, body: string) {
+    super(`linkedin: a API respondeu ${status}`);
+    this.name = "LinkedInApiError";
+    this.status = status;
+    this.body = body;
+    // 4xx = recusa do pedido (nada foi criado). 5xx = estado desconhecido.
+    this.deterministic = status >= 400 && status < 500;
+  }
+}
+
+/** Lê `Retry-After` em segundos; aceita segundos ou data HTTP. */
+function parseRetryAfter(raw: string | null): number | undefined {
+  if (!raw) return undefined;
+  const seconds = Number(raw.trim());
+  if (Number.isFinite(seconds) && seconds >= 0) return seconds;
+  const when = Date.parse(raw);
+  if (!Number.isNaN(when)) return Math.max(0, Math.round((when - Date.now()) / 1000));
+  return undefined;
+}
+
+/**
+ * Converte uma resposta de erro da API no erro tipado correspondente.
+ * Centralizado para que `getMe` e `createPost` não divirjam.
+ */
+async function toApiError(resp: Response): Promise<Error> {
+  if (resp.status === 401) return new TokenExpiredError();
+  if (resp.status === 403) return new InsufficientScopeError(await readBody(resp));
+  if (resp.status === 429) {
+    const header = typeof resp.headers?.get === "function" ? resp.headers.get("retry-after") : null;
+    return new RateLimitedError(parseRetryAfter(header));
+  }
+  return new LinkedInApiError(resp.status, (await readBody(resp)).slice(0, 500));
+}
+
+/** Lê o corpo sem nunca deixar que a leitura do corpo derrube o tratamento do erro. */
+async function readBody(resp: Response): Promise<string> {
+  try {
+    return typeof resp.text === "function" ? await resp.text() : "";
+  } catch {
+    return "";
+  }
+}
+
+/** Estado de validade do token, tal como a UI o deve apresentar. */
+export type TokenExpiryState = "valid" | "expiring_soon" | "expired" | "unknown";
+
+/** Janela em que se avisa o utilizador antes de o token morrer (24h). */
+export const TOKEN_EXPIRY_WARNING_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Classifica a validade do token a partir de `expiresAt`.
+ *
+ * AUDITORIA 2026-09-19: `unknown` existe porque a ausência de `expires_at` não
+ * é boa notícia. Uma ligação sem data de expiração é uma ligação sobre a qual
+ * não sabemos nada — tratá-la como válida era o que permitia à UI mostrar
+ * "Ligação ativa" com um token morto.
+ */
+export function tokenExpiryState(
+  config: Pick<LinkedInConfig, "expiresAt">,
+  now: number = Date.now(),
+): TokenExpiryState {
+  if (!config.expiresAt) return "unknown";
+  const expiryMs = new Date(config.expiresAt).getTime();
+  if (Number.isNaN(expiryMs)) return "unknown";
+  if (now >= expiryMs - 60_000) return "expired"; // margem de 60s
+  if (now >= expiryMs - TOKEN_EXPIRY_WARNING_MS) return "expiring_soon";
+  return "valid";
+}
+
+/**
  * Verifica se o token está expirado com base no campo `expiresAt` da config.
  * Retorna `true` se já passou ou se faltam menos de 60 segundos.
+ *
+ * Sem `expiresAt` devolve `false` de propósito: quem chama server-side já
+ * confirmou a validade em `refresh_linkedin_token` e não repassa a data. Para
+ * decidir o que MOSTRAR ao utilizador usa-se `tokenExpiryState`, que distingue
+ * "não sei" de "está bom".
  */
 export function isTokenExpired(config: Pick<LinkedInConfig, "expiresAt">): boolean {
-  if (!config.expiresAt) return false; // sem data → assume válido, a API confirmará
-  const expiryMs = new Date(config.expiresAt).getTime();
-  return Date.now() >= expiryMs - 60_000; // margem de 60s
+  return tokenExpiryState(config) === "expired";
 }
 
 /** Lê o perfil do utilizador autorizado (para guardar no CRM/integrações). */
 export async function getMe(config: LinkedInConfig): Promise<LinkedInUser> {
   if (isTokenExpired(config)) throw new TokenExpiredError();
+  // `/v2/userinfo` é OIDC e não versionado — só o Bearer.
   const resp = await fetch(ME_URL, {
-    headers: {
-      Authorization: `Bearer ${config.accessToken}`,
-      "LinkedIn-Version": LINKEDIN_API_VERSION,
-      "X-Restli-Protocol-Version": RESTLI_PROTOCOL_VERSION,
-    },
+    headers: { Authorization: `Bearer ${config.accessToken}` },
   });
-  if (resp.status === 401 || resp.status === 403) throw new TokenExpiredError();
-  if (!resp.ok) {
-    throw new Error(`linkedin getMe falhou (${resp.status})`);
-  }
+  if (!resp.ok) throw await toApiError(resp);
   const data = (await resp.json()) as {
     sub?: string;
     name?: string;
     email?: string | null;
     picture?: string | null;
-    locale?: { country?: string; language?: string } | null;
+    locale?: { country?: string; language?: string } | string | null;
     email_verified?: boolean;
   };
   return {
@@ -119,7 +252,10 @@ export function normalizeAuthorUrn(raw: string): string {
 
 /**
  * Cria/publica um post no LinkedIn.
- * @throws {TokenExpiredError} se o token estiver expirado ou a API devolver 401/403.
+ * @throws {TokenExpiredError} 401 — token expirado ou inválido.
+ * @throws {InsufficientScopeError} 403 — sem `w_member_social`.
+ * @throws {RateLimitedError} 429 — limite de taxa atingido.
+ * @throws {LinkedInApiError} outra resposta de erro da API.
  * @throws se `confirmed` não for true (RF-05).
  */
 export async function createPost(config: LinkedInConfig, input: CreatePostInput): Promise<{ id: string }> {
@@ -130,6 +266,13 @@ export async function createPost(config: LinkedInConfig, input: CreatePostInput)
   // Verificação de expiração antes da chamada de rede (evita gastar rate limit)
   if (isTokenExpired(config)) throw new TokenExpiredError();
 
+  // AUDITORIA 2026-09-19: `shareMediaCategory` pertence ao schema legado
+  // `/v2/ugcPosts` e não existe em `/rest/posts` — ia no corpo apenas para ser
+  // ignorado, ou rejeitado. E `content.article` só é válido com `source`
+  // preenchido: enviá-lo com `undefined` produzia um 400 opaco.
+  const hasArticle =
+    input.shareMediaCategory === "ARTICLE" && Boolean(input.externalContentUrl?.trim());
+
   const payload = {
     author: normalizeAuthorUrn(input.authorUrn),
     commentary: input.text,
@@ -137,9 +280,7 @@ export async function createPost(config: LinkedInConfig, input: CreatePostInput)
     distribution: { feedDistribution: "MAIN_FEED", targetEntities: [], thirdPartyDistributionChannels: [] },
     lifecycleState: "PUBLISHED",
     isReshareDisabledByAuthor: false,
-    ...(input.shareMediaCategory && input.shareMediaCategory !== "NONE"
-      ? { content: { article: { source: input.externalContentUrl } }, shareMediaCategory: input.shareMediaCategory }
-      : {}),
+    ...(hasArticle ? { content: { article: { source: input.externalContentUrl!.trim() } } } : {}),
   };
 
   const resp = await fetch(POSTS_URL, {
@@ -153,19 +294,10 @@ export async function createPost(config: LinkedInConfig, input: CreatePostInput)
     body: JSON.stringify(payload),
   });
 
-  // 401/403 = token inválido ou expirado → erro específico, não retry
-  if (resp.status === 401 || resp.status === 403) {
-    throw new TokenExpiredError();
-  }
-
-  if (!resp.ok) {
-    const text = await resp.text().catch(() => "");
-    throw new Error(`linkedin createPost falhou (${resp.status}) ${text}`);
-  }
+  if (!resp.ok) throw await toApiError(resp);
 
   // ID real do post — nunca fallback para UUID (garante que só marcamos como published com ID real)
   const id = resp.headers.get("x-restli-id");
   if (!id) throw new Error("linkedin createPost: API não retornou x-restli-id — post pode não ter sido criado.");
   return { id };
 }
-

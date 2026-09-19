@@ -29,7 +29,7 @@ import { useAppStore } from "./lib/appState";
 import { mensagemDeErro } from "./lib/copy";
 import { useOnboardingStore } from "./stores/onboarding";
 import { useToast } from "./components/ToastProvider";
-import { buildAuthorizeRedirect, persistOAuthStateBeforeRedirect } from "./lib/linkedinConnect";
+import { buildAuthorizeRedirect, linkedInConnectionState, persistOAuthStateBeforeRedirect } from "./lib/linkedinConnect";
 import { refreshWorkspaceQuota } from "./lib/authService";
 import ConfirmDialog from "./components/ConfirmDialog";
 import type { BillingRequest, IntegrationConnection, KeywordProfile, PersonaType, RedactionRule, ReferenceDocument, VoiceConfig, WorkspaceMember, WorkspaceRole } from "@ghost/domain";
@@ -341,18 +341,20 @@ export default function SettingsPage() {
     }
   };
 
-  const isTokenExpired = linkedInConn?.expiresAt
-    ? new Date(linkedInConn.expiresAt).getTime() <= Date.now()
-    : false;
-  // Token expira dentro de 24h — aviso antecipado para o utilizador agir antes de falhas
-  const isTokenExpiringSoon = !isTokenExpired && linkedInConn?.expiresAt
-    ? new Date(linkedInConn.expiresAt).getTime() <= Date.now() + 24 * 60 * 60 * 1000
-    : false;
-  const isConnected = Boolean(linkedInConn && linkedInConn.status === "connected" && !isTokenExpired);
+  // A decisão vive em `linkedInConnectionState` (ver a justificação lá): trata
+  // `expires_at` ausente como desconhecido, não como válido, e conta as últimas
+  // 24h como já a precisar de acção.
+  const connectionState = linkedInConnectionState(linkedInConn);
+  const isConnected = connectionState === "active";
+  const isTokenExpiringSoon = connectionState === "expiring_soon";
+  const isTokenExpired = Boolean(
+    linkedInConn?.expiresAt && new Date(linkedInConn.expiresAt).getTime() <= Date.now(),
+  );
   /** 'expired' = ligação existiu (status connected) mas o token de 60 dias expirou */
   const isExpired = Boolean(linkedInConn && linkedInConn.status === "connected" && isTokenExpired);
   /** 'needsReconnect' = qualquer razão para pedir ao utilizador que reconecte */
-  const needsReconnect = isExpired || (linkedInConn?.status === "revoked") || (linkedInConn?.status === "expired");
+  const needsReconnect =
+    connectionState === "needs_reconnect" || connectionState === "expiring_soon";
 
   const handleTestSync = async () => {
     if (!ws) return;
@@ -593,11 +595,20 @@ export default function SettingsPage() {
           <div className="border border-amber-500/30 bg-amber-500/8 rounded-xl p-4 flex items-start gap-3 text-xs">
             <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400 mt-0.5" />
             <div>
-              <p className="font-semibold text-amber-300 mb-1">Token LinkedIn expirado — reautenticação necessária</p>
+              <p className="font-semibold text-amber-300 mb-1">
+                {connectionState === "expiring_soon"
+                  ? "Token LinkedIn expira nas próximas 24h — reautenticação necessária"
+                  : isExpired
+                    ? "Token LinkedIn expirado — reautenticação necessária"
+                    : "Estado do token LinkedIn por confirmar — reautenticação necessária"}
+              </p>
               <p className="text-amber-300/80 leading-relaxed">
                 O token de acesso do LinkedIn tem duração de <strong>60 dias</strong> e não é renovável
-                automaticamente neste plano de acesso (Open Permissions). Clica em{" "}
-                <strong>Reconectar LinkedIn</strong> acima para retomar a publicação agendada.
+                automaticamente neste plano de acesso (Open Permissions).{" "}
+                {connectionState === "needs_reconnect" && !isExpired && linkedInConn?.status === "connected"
+                  ? "Esta ligação não tem data de validade registada, por isso não é possível garantir que o token ainda serve. "
+                  : ""}
+                Clica em <strong>Reconectar LinkedIn</strong> acima para retomar a publicação agendada.
               </p>
             </div>
           </div>

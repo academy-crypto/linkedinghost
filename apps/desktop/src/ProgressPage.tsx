@@ -1064,7 +1064,7 @@ export default function ProgressPage() {
             <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
               <div className="md:col-span-7">
                 <label className="block text-xs text-[#8e897f] mb-1.5" htmlFor="ssi-score">
-                  SSI Estimado (Social Selling Index 0–100) — O Ghost Profile calcula automaticamente:
+                  SSI do LinkedIn (Social Selling Index 0–100) — opcional, introduzido por ti:
                 </label>
                 <input
                   id="ssi-score"
@@ -1080,11 +1080,13 @@ export default function ProgressPage() {
                 />
                 {ssiError && <span className="mt-1 block text-xs text-[#e8a55a] font-mono">{ssiError}</span>}
                 <p className="mt-2 text-[11px] text-[#706b62] leading-relaxed">
-                  ℹ️ Desde agosto de 2026, a página{" "}
+                  ℹ️ A página{" "}
                   <span className="font-mono text-[#a09d96]">linkedin.com/sales/ssi</span>{" "}
-                  passou a exigir Sales Navigator para a maioria das contas. O score calculado
-                  pelo Ghost Profile é a alternativa gratuita disponível — não um substituto
-                  inferior, mas a única métrica de SSI acessível a contas standard.
+                  continua a abrir, mas em contas sem Sales Navigator mostra um aviso de que o
+                  acesso vai ser descontinuado e, no lugar do score, um estado vazio. Se ainda
+                  conseguires ver o teu número, regista-o aqui. O índice de maturidade do Ghost
+                  Profile é calculado a partir da tua atividade registada e é uma métrica
+                  própria — não é o SSI do LinkedIn nem o substitui.
                 </p>
               </div>
 

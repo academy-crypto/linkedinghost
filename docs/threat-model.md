@@ -109,6 +109,75 @@ editorial, geração de conteúdo com gate de validação e gestão de contactos
   `refresh_token` no Vault (caso padrão neste tier), retorna o `access_token`
   válido sem tentar renovação, ou `{ok: false, error: "reauth_required"}` se o
   token já tiver expirado — em vez de falhar com erro enganoso.
+- **Classificação de erros da API do LinkedIn (auditoria 2026-09-19)**: o
+  cliente (`packages/linkedin/src/client.ts`) passou a distinguir 401
+  (`TokenExpiredError`), 403 (`InsufficientScopeError`), 429
+  (`RateLimitedError`, com `Retry-After`) e restantes respostas
+  (`LinkedInApiError`, com flag `deterministic`). Antes, 403 virava "token
+  expirado" — o que mandava o utilizador reconectar em ciclo quando o problema
+  era falta de `w_member_social` — e tudo o que não fosse 401 caía em
+  `ambiguous` no módulo partilhado de publicação, incluindo 429 e 400. O efeito
+  era pior do que cosmético: uma recusa limpa (nada publicado) ficava registada
+  como "o post pode ter saído", bloqueava a chave de idempotência e exigia
+  confirmação humana de um post inexistente. O critério agora é o que a API
+  respondeu: 4xx fecha como `failed` com `failureKind`; 5xx e falhas sem
+  resposta HTTP mantêm `ambiguous`, porque aí a dúvida é real. Limites de taxa
+  do LinkedIn são diários (por aplicação e por membro), não são publicados e
+  repõem-se à meia-noite UTC — não se faz retry automático de publicação, por
+  risco de duplicar o post; a nova tentativa vem do ciclo seguinte da cron.
+- **TTL do `oauth_state` (auditoria 2026-09-19)**: o `state` era aceite sem
+  limite de idade, portanto uma linha `pending` criada há meses continuava a ser
+  uma porta aberta para um `state` que tivesse fugido (histórico do browser, log
+  de proxy, URL partilhado). Passou a ter 15 minutos, e é queimado também no
+  caminho de recusa.
+- **Redação aplicada a dados importados (auditoria 2026-09-19)**: as regras de
+  confidencialidade deixaram de valer só para o texto gerado. `Headline` e
+  `Summary` vindos do `Profile.csv` passam por `redactImportedProfile` antes de
+  serem persistidos — é onde o nome do empregador aparece com mais frequência, e
+  até aqui entrava em claro na BD e seguia daí para o prompt da IA.
+- **`token_ref` apagado ao iniciar uma reconexão (auditoria 2026-09-20)**:
+  `persistOAuthStateBeforeRedirect` põe `status = 'pending'` e
+  `token_ref = null` ANTES do redirect para o LinkedIn. Isto é **deliberado** e
+  fica aqui registado como decisão, não como efeito lateral. A razão é a
+  proteção anti-replay do callback: `linkedin-oauth-callback` só aceita um
+  `state` cuja linha tenha `token_ref` nulo, e é essa condição que impede que um
+  `code` capturado seja trocado uma segunda vez sobre uma ligação já
+  estabelecida. Preservar o `token_ref` antigo "até o novo fluxo confirmar
+  sucesso" obrigaria a inventar um segundo campo de estado intermédio e a
+  decidir quem o limpa quando o utilizador simplesmente fecha o separador — mais
+  superfície para um problema pior do que o que resolve.
+  **Custo aceite, e não é zero:** se o utilizador desistir no ecrã de
+  consentimento do LinkedIn, fica com a ligação inutilizável apesar de o token
+  antigo continuar válido no Vault, e tem de completar uma ligação nova. O
+  segredo antigo não é apagado do Vault (fica órfão até ao próximo
+  `vault_upsert_secret` com o mesmo nome o substituir), portanto não há perda de
+  dados, só de acesso. Mitigação a considerar numa próxima passagem: a UI
+  avisar, antes de abrir o LinkedIn, que interromper o fluxo obriga a completar
+  a ligação.
+- **Cliente Supabase único (auditoria 2026-09-20, CLIENT-02)**: o
+  `SupabaseGateway` era construído a cada ciclo de sincronização e cada
+  construção chamava `createClient`, ou seja, um `GoTrueClient` novo por ciclo,
+  todos com BroadcastChannel e listener de `storage` sobre a MESMA chave de
+  sessão. Além do aviso na consola, várias instâncias a disputar a mesma sessão
+  podem emitir eventos de auth cruzados e refrescar o token em paralelo. O
+  gateway passou a aceitar o cliente já existente e o `syncService` passa-lhe o
+  singleton de `authService`. O segundo ponto de instanciação em
+  `signInWithLinkedIn` (`getClient() ?? createClient(...)`) foi removido.
+- **Erros técnicos não chegam à interface (auditoria 2026-09-20, SYNC-ERR-01)**:
+  o `syncService` encaminhava para a UI, em texto cru, o que o Postgres
+  devolvia — incluindo `new row violates row-level security policy for table
+  "workspaces"`, que expõe nomes de tabelas e o mecanismo de autorização a quem
+  não os pode usar para nada. A tradução vive em `apps/desktop/src/lib/syncErrors.ts`
+  e é feita por CAUSA (permissão, rede, conflito, erro interno), não por tabela.
+  O detalhe original vai inteiro para `console.error` e nunca desaparece.
+- **Escritas impossíveis fora do outbox (auditoria 2026-09-20, OUTBOX-02)**:
+  `inviteMember`/`removeMember` enfileiravam a entidade `workspace_member`, que
+  não existe em `ENTITY_TABLES`, com um payload cujas colunas (`id`, `email`,
+  `name`) a tabela `workspace_members` não tem e um `user_id` inventado com
+  `crypto.randomUUID()`. A entrada falhava para sempre e, como o `SyncEngine`
+  percorre a fila inteira a cada ciclo, reaparecia na interface durante
+  qualquer acção posterior sem relação nenhuma. O convite fica local até existir
+  um fluxo server-side que resolva o utilizador por email em `auth.users`.
 - **Publicação LinkedIn (Fase 4)**: `createPost` **exige `confirmed: true`**
   (RF-05) — sem confirmação explícita a publicação é bloqueada no código e
   testada.

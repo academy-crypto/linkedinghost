@@ -1,6 +1,8 @@
 import { SyncEngine, createSupabaseGateway, type CloudGateway } from "@ghost/sync";
 import type { AppStore } from "./store";
 import type { SessionUser } from "./appState";
+import { getSupabaseClient } from "./authService";
+import { friendlySyncError } from "./syncErrors";
 
 /**
  * Gateway "demo": não contacta nenhuma cloud; marca as entradas como enviadas.
@@ -20,7 +22,31 @@ export interface SyncSummary {
   sent: number;
   failed: number;
   demo: boolean;
+  /**
+   * Mensagem para a interface. Já traduzida — nunca o texto do Postgres.
+   * Ver `syncErrors.ts` para a razão.
+   */
   error?: string;
+  /** Natureza da falha, para a UI escolher o que oferecer a seguir. */
+  errorKind?: string;
+}
+
+/**
+ * Devolve o cliente singleton, ou `null` se não houver nenhum utilizável.
+ *
+ * O `try` não é defensivo por hábito: `getSupabaseClient()` valida a
+ * configuração e LANÇA quando `VITE_SUPABASE_URL` está malformada (o erro
+ * existe para dizer qual variável está mal, e é útil). Deixar essa excepção
+ * subir daqui transformaria uma configuração torta numa sincronização que nem
+ * chega a tentar — que é o oposto do que este caminho deve fazer: sem cliente
+ * partilhado, cria-se um local e segue-se.
+ */
+function sharedSupabaseClient(): ReturnType<typeof getSupabaseClient> {
+  try {
+    return getSupabaseClient();
+  } catch {
+    return null;
+  }
 }
 
 function supabaseConfig(): { url: string; anonKey: string } | null {
@@ -34,26 +60,44 @@ export async function runSync(store: AppStore, user?: SessionUser | null): Promi
   const demo = !config || Boolean(user?.demo);
   try {
     const outbox = store.asOutboxSource();
+    // CLIENT-02: passar o singleton. Antes, cada ciclo de sync construía um
+    // gateway novo e cada gateway chamava `createClient` — uma instância de
+    // GoTrueClient por ciclo, sobre a mesma chave de sessão.
+    const shared = sharedSupabaseClient();
     const gateway: CloudGateway = !demo && config
-      ? createSupabaseGateway({ url: config.url, anonKey: config.anonKey, accessToken: user?.accessToken })
+      ? createSupabaseGateway({
+          url: config.url,
+          anonKey: config.anonKey,
+          accessToken: user?.accessToken,
+          ...(shared ? { client: shared } : {}),
+        })
       : new DemoGateway();
     const engine = new SyncEngine(outbox, gateway);
     const result = await engine.runOnce();
+
+    // MEDIA-04: a primeira mensagem de erro viaja até à UI (lastSync) — até
+    // aqui as falhas de flush existiam só no objeto de retorno e morriam
+    // ignoradas. SYNC-ERR-01: viaja TRADUZIDA; o original fica no diagnóstico.
+    const friendly = friendlySyncError(result.errors[0]?.message);
+    if (friendly) {
+      console.error("[sync] falha ao enviar entrada do outbox:", friendly.detail);
+    }
+
     return {
       sent: result.sent,
       failed: result.failed,
       demo,
-      // MEDIA-04: a primeira mensagem de erro viaja até à UI (lastSync) —
-      // até aqui as falhas de flush existiam só no objeto de retorno e
-      // morriam ignoradas.
-      error: result.errors[0]?.message,
+      ...(friendly ? { error: friendly.message, errorKind: friendly.kind } : {}),
     };
   } catch (err) {
+    const raw = err instanceof Error ? err.message : String(err);
+    const friendly = friendlySyncError(raw);
+    console.error("[sync] ciclo de sincronização falhou:", raw);
     return {
       sent: 0,
       failed: 0,
       demo,
-      error: err instanceof Error ? err.message : String(err),
+      ...(friendly ? { error: friendly.message, errorKind: friendly.kind } : {}),
     };
   }
 }

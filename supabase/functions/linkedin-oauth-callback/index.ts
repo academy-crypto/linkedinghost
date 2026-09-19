@@ -68,13 +68,34 @@ Deno.serve(async (req: Request) => {
   //    do fluxo). A troca só avança se o state bater (proteção CSRF).
   const { data: conn, error: connError } = await supabase
     .from("integration_connections")
-    .select("id, workspace_id, oauth_state, code_verifier, token_ref")
+    .select("id, workspace_id, oauth_state, code_verifier, token_ref, updated_at")
     .eq("oauth_state", state)
     .maybeSingle();
 
   if (connError || !conn || !conn.oauth_state || conn.token_ref) {
     const msg = "state inválido ou já utilizado (possível tentativa duplicada)";
     return wantsHtml ? htmlResponse("Sessão Expirada", msg, false, returnUrl) : json({ error: msg }, 403, cors);
+  }
+
+  // AUDITORIA 2026-09-19 — validade temporal do `state`.
+  //
+  // O `state` era aceite sem limite de idade: uma linha `pending` criada há
+  // meses continuava a ser uma porta aberta, e um `state` que tivesse fugido
+  // (histórico do browser, log de proxy, URL partilhado) podia ser usado a
+  // qualquer momento. O código de autorização do LinkedIn vive menos de um
+  // minuto, portanto um fluxo legítimo fecha-se em segundos; 15 minutos é
+  // folgado para um humano que hesita no ecrã de consentimento e continua a ser
+  // uma janela fechada.
+  const stateAgeMs = conn.updated_at ? Date.now() - new Date(conn.updated_at).getTime() : Number.NaN;
+  if (!Number.isFinite(stateAgeMs) || stateAgeMs > OAUTH_STATE_TTL_MS) {
+    // Queimar o `state` no caminho de recusa também: deixá-lo vivo permitiria
+    // tentar outra vez com o mesmo valor até acertar noutra condição.
+    await supabase
+      .from("integration_connections")
+      .update({ oauth_state: null, code_verifier: null, status: "error", updated_at: new Date().toISOString() })
+      .eq("id", conn.id);
+    const msg = "o pedido de autorização expirou — recomeça a ligação a partir de Definições";
+    return wantsHtml ? htmlResponse("Pedido Expirado", msg, false, returnUrl) : json({ error: msg }, 403, cors);
   }
 
   // 2) Trocar o código por token (server-side, com client secret).
@@ -223,20 +244,21 @@ function json(payload: unknown, status: number, headers: Record<string, string>)
   });
 }
 
-// Versão oficial alinhada com packages/linkedin/src/client.ts
-const LINKEDIN_API_VERSION = "202501";
-const RESTLI_PROTOCOL_VERSION = "2.0.0";
+/**
+ * Janela de validade do `state` OAuth. Ver a justificação no ponto onde é
+ * aplicado — um `state` sem prazo é uma porta que nunca se fecha.
+ */
+const OAUTH_STATE_TTL_MS = 15 * 60_000;
 
 async function fetchProfileSnapshot(
   accessToken: string,
 ): Promise<Record<string, unknown> | null> {
   try {
+    // `/v2/userinfo` é o endpoint OIDC e NÃO é versionado: mandar-lhe
+    // `LinkedIn-Version` não acrescenta nada e podia devolver 426/400, com o
+    // efeito visível de o snapshot de identidade voltar `null` sem razão.
     const resp = await fetch("https://api.linkedin.com/v2/userinfo", {
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        "LinkedIn-Version": LINKEDIN_API_VERSION,
-        "X-Restli-Protocol-Version": RESTLI_PROTOCOL_VERSION,
-      },
+      headers: { Authorization: `Bearer ${accessToken}` },
     });
     if (!resp.ok) return null;
     const data = await resp.json();
@@ -246,6 +268,9 @@ async function fetchProfileSnapshot(
       name: data.name ?? "",
       picture: data.picture ?? undefined,
       email: data.email ?? undefined,
+      // `locale` vem ora como texto ("en-US"), ora como objecto
+      // ({country, language}). Guarda-se tal como chegou; normalizar aqui era
+      // inventar um formato que o LinkedIn não garante.
       ...(data.locale ? { locale: data.locale } : {}),
       ...(typeof data.email_verified === "boolean" ? { emailVerified: data.email_verified } : {}),
       source: "linkedin_oidc_userinfo",

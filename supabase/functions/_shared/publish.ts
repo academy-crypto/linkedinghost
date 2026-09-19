@@ -27,7 +27,10 @@
 import {
   createPost,
   getMe,
+  InsufficientScopeError,
+  LinkedInApiError,
   normalizeAuthorUrn,
+  RateLimitedError,
   TokenExpiredError,
 } from "../../../packages/linkedin/src/index.deno.ts";
 
@@ -82,6 +85,18 @@ export interface PublishOutcome {
    * parece uma recusa de negócio, e leva a procurar o problema no sítio errado.
    */
   infrastructureFailure?: boolean;
+  /**
+   * Classificação da falha do lado do LinkedIn, quando `status === "failed"`.
+   *
+   * AUDITORIA 2026-09-19: sem isto, o cliente recebia uma string e tratava tudo
+   * como o mesmo problema. As três causas exigem acções diferentes do
+   * utilizador: `reauth` manda reconectar, `scope` manda rever a autorização da
+   * app (reconectar não resolve), `rate_limit` manda esperar. `rejected` é uma
+   * recusa do pedido (payload/estado) e é problema nosso, não dele.
+   */
+  failureKind?: "reauth" | "scope" | "rate_limit" | "rejected";
+  /** Segundos a esperar, quando o LinkedIn envia `Retry-After` num 429. */
+  retryAfterSeconds?: number;
 }
 
 export interface PublishContext {
@@ -304,9 +319,15 @@ export async function publishContentItem(
   //    escolher a mensagem de erro, e quem o conhece é quem chama (ver
   //    `PublishContentInput.connectionExpiresAt`). Ler aqui dois valores para
   //    usar um seria ruído.
+  //
+  //    `profile_snapshot` é lido aqui por uma razão de limite de taxa: os
+  //    limites do LinkedIn são diários e contam POR MEMBRO, e chamar
+  //    `/v2/userinfo` a cada publicação duplicava o consumo para obter um `sub`
+  //    que é estável e já foi apanhado no callback OAuth. O `getMe` continua
+  //    como recurso — mas deixa de ser o caminho normal.
   const { data: conn } = await ctx.client
     .from("integration_connections")
-    .select("status, token_ref")
+    .select("status, token_ref, profile_snapshot")
     .eq("workspace_id", input.workspaceId)
     .eq("provider", "linkedin")
     .maybeSingle();
@@ -326,16 +347,7 @@ export async function publishContentItem(
     // Um falhanço de renovação é visível na ligação: manter 'connected' faria o
     // utilizador acreditar que estava tudo bem. Fase 0.6 já corrigiu a copy que
     // dizia o contrário.
-    if (ctx.admin) {
-      const { error: markError } = await ctx.admin
-        .from("integration_connections")
-        .update({ status: "expired", updated_at: new Date().toISOString() })
-        .eq("workspace_id", input.workspaceId)
-        .eq("provider", "linkedin");
-      if (markError) {
-        console.error("publish: erro a marcar ligação como expired", markError);
-      }
-    }
+    await markConnectionExpired(ctx, input.workspaceId);
     await finishAttempt({ status: "failed", error: tokenRes.detail });
     return {
       status: "failed",
@@ -349,20 +361,47 @@ export async function publishContentItem(
   const accessToken = tokenRes.token;
 
   // 5) Autor sempre resolvido server-side. O cliente nunca declara quem é.
-  let authorUrn: string | null = null;
-  try {
-    const me = await getMe({ accessToken });
-    authorUrn = me.sub;
-  } catch (e) {
-    authorUrn = null;
-    console.error("publish: falha ao resolver o autor", e);
+  //
+  //    A ordem importa por causa do limite de taxa: o `sub` do membro é estável
+  //    e já foi apanhado no callback OAuth, portanto o snapshot é a fonte
+  //    normal. `getMe` fica como recurso para ligações anteriores ao LINK-01 ou
+  //    para o caso de o snapshot ter falhado — e quando falha, falha com a
+  //    mesma classificação de erro que a publicação, não com um "não foi
+  //    possível determinar o autor" que esconde um 401 ou um 429.
+  const snapshotSub =
+    typeof (conn as { profile_snapshot?: { sub?: unknown } }).profile_snapshot?.sub === "string"
+      ? ((conn as { profile_snapshot: { sub: string } }).profile_snapshot.sub || "").trim()
+      : "";
+
+  let authorUrn: string | null = snapshotSub || null;
+  if (!authorUrn) {
+    try {
+      const me = await getMe({ accessToken });
+      authorUrn = (me.sub ?? "").trim() || null;
+    } catch (e) {
+      console.error("publish: falha ao resolver o autor", e);
+      const classified = classifyLinkedInError(e);
+      if (classified) {
+        await finishAttempt({ status: "failed", error: classified.detail.slice(0, 1000) });
+        return { status: "failed", ...classified };
+      }
+      // Sem resposta HTTP do LinkedIn: não chegámos a publicar nada, logo isto
+      // é uma falha limpa — o `ambiguous` está reservado para o momento em que
+      // o pedido de publicação já saiu.
+      await finishAttempt({ status: "failed", error: "não foi possível contactar o LinkedIn" });
+      return {
+        status: "failed",
+        error: "não foi possível contactar o LinkedIn para confirmar a tua identidade. Tenta novamente.",
+        detail: e instanceof Error ? e.message : String(e),
+      };
+    }
   }
   if (!authorUrn) {
     await finishAttempt({ status: "failed", error: "não foi possível determinar o autor" });
     return {
       status: "failed",
       error: "não foi possível determinar o autor LinkedIn",
-      detail: "getMe devolveu um sub vazio",
+      detail: "nem o snapshot nem o /userinfo devolveram um sub",
     };
   }
 
@@ -375,20 +414,37 @@ export async function publishContentItem(
     await finishAttempt({ status: "succeeded", restli_id: post.id });
     return { status: "succeeded", restliId: post.id };
   } catch (err) {
-    if (err instanceof TokenExpiredError) {
-      await finishAttempt({ status: "failed", error: "token inválido/expirado" });
-      return {
-        status: "failed",
-        error: "token LinkedIn inválido/expirado — reconectar",
-        detail: "o LinkedIn recusou o token durante a publicação",
-      };
+    console.error("publish: erro ao publicar", err);
+
+    // AUDITORIA 2026-09-19 — a correcção central desta passagem.
+    //
+    // Até aqui, tudo o que não fosse `TokenExpiredError` era marcado
+    // `ambiguous`. Isso metia no mesmo saco duas coisas opostas: um timeout de
+    // rede, onde o LinkedIn PODE ter recebido o post, e um 429 ou um 400, onde
+    // o LinkedIn recusou o pedido e não criou nada. A consequência prática era
+    // séria: um rate limit deixava a chave de idempotência presa em `ambiguous`
+    // para sempre e obrigava o utilizador a ir confirmar ao perfil um post que
+    // nunca existiu.
+    //
+    // O critério passa a ser o que a API disse, não se houve erro: uma resposta
+    // HTTP de recusa (4xx) é determinística e fecha como `failed`; um 5xx ou
+    // uma falha sem resposta nenhuma continuam `ambiguous`, porque aí a dúvida
+    // é real.
+    const classified = classifyLinkedInError(err);
+    if (classified) {
+      if (classified.failureKind === "reauth" || classified.failureKind === "scope") {
+        // A ligação deixa de servir para publicar. Manter `connected` fazia o
+        // utilizador acreditar que estava tudo bem até ao próximo agendamento.
+        await markConnectionExpired(ctx, input.workspaceId);
+      }
+      await finishAttempt({ status: "failed", error: classified.detail.slice(0, 1000) });
+      return { status: "failed", ...classified };
     }
 
-    // Falha de rede/timeout DEPOIS de o pedido sair: não sabemos se o LinkedIn
-    // recebeu. Marcar `failed` convidaria a republicar e a duplicar o post;
-    // marcar `succeeded` seria mentira. `ambiguous` + confirmação humana.
+    // Falha de rede/timeout ou 5xx DEPOIS de o pedido sair: não sabemos se o
+    // LinkedIn recebeu. Marcar `failed` convidaria a republicar e a duplicar o
+    // post; marcar `succeeded` seria mentira. `ambiguous` + confirmação humana.
     const message = err instanceof Error ? err.message : String(err);
-    console.error("publish: erro ao publicar", err);
     await finishAttempt({
       status: "ambiguous",
       error: `resposta do LinkedIn não confirmada: ${message}`.slice(0, 1000),
@@ -400,4 +456,77 @@ export async function publishContentItem(
       detail: message,
     };
   }
+}
+
+/** Marca a ligação LinkedIn como `expired`, quando há service_role para isso. */
+async function markConnectionExpired(ctx: PublishContext, workspaceId: string): Promise<void> {
+  if (!ctx.admin) return;
+  const { error } = await ctx.admin
+    .from("integration_connections")
+    .update({ status: "expired", updated_at: new Date().toISOString() })
+    .eq("workspace_id", workspaceId)
+    .eq("provider", "linkedin");
+  if (error) console.error("publish: erro a marcar ligação como expired", error);
+}
+
+/**
+ * Traduz um erro do cliente LinkedIn na parte do `PublishOutcome` que descreve
+ * uma recusa DETERMINÍSTICA (o post não foi criado).
+ *
+ * Devolve `null` quando a falha não é determinística — rede, timeout, 5xx — e
+ * nesse caso quem chama decide se o estado certo é `ambiguous`. Esta função é
+ * o único sítio onde a tradução acontece, para que o caminho interactivo e a
+ * cron não divirjam no que dizem ao utilizador sobre o mesmo erro.
+ */
+export function classifyLinkedInError(err: unknown): Pick<
+  PublishOutcome,
+  "error" | "detail" | "failureKind" | "retryAfterSeconds"
+> | null {
+  if (err instanceof TokenExpiredError) {
+    return {
+      error:
+        "O LinkedIn recusou o token (expirado ou revogado). Vai a Definições > Conexão LinkedIn e reconecta a conta.",
+      detail: "HTTP 401 do LinkedIn durante a publicação",
+      failureKind: "reauth",
+    };
+  }
+
+  if (err instanceof InsufficientScopeError) {
+    // Reconectar NÃO resolve isto por si só: se a autorização foi concedida sem
+    // `w_member_social`, a ligação nova traz a mesma limitação. Dizer
+    // "reconectar" e mais nada punha o utilizador num ciclo.
+    return {
+      error:
+        "A ligação LinkedIn não tem permissão para publicar. Reconecta a conta e aceita a permissão de publicação (w_member_social) no ecrã do LinkedIn.",
+      detail: `HTTP 403 do LinkedIn: ${err.body || "sem corpo"}`,
+      failureKind: "scope",
+    };
+  }
+
+  if (err instanceof RateLimitedError) {
+    const wait =
+      typeof err.retryAfterSeconds === "number"
+        ? ` Tenta de novo daqui a cerca de ${Math.max(1, Math.round(err.retryAfterSeconds / 60))} minuto(s).`
+        : " Os limites do LinkedIn repõem-se diariamente.";
+    return {
+      error: `Limite de publicações da API do LinkedIn atingido — o post NÃO foi publicado.${wait}`,
+      detail: `HTTP 429 do LinkedIn${
+        typeof err.retryAfterSeconds === "number" ? ` (retry-after ${err.retryAfterSeconds}s)` : ""
+      }`,
+      failureKind: "rate_limit",
+      ...(typeof err.retryAfterSeconds === "number"
+        ? { retryAfterSeconds: err.retryAfterSeconds }
+        : {}),
+    };
+  }
+
+  if (err instanceof LinkedInApiError && err.deterministic) {
+    return {
+      error: `O LinkedIn recusou a publicação (erro ${err.status}) — o post não foi criado.`,
+      detail: `HTTP ${err.status} do LinkedIn: ${err.body || "sem corpo"}`,
+      failureKind: "rejected",
+    };
+  }
+
+  return null;
 }

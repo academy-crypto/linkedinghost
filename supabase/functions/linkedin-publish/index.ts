@@ -222,13 +222,28 @@ Deno.serve(async (req: Request) => {
       return json({ success: false, inProgress: true, error: outcome.error }, 200, cors);
     default:
       console.error("linkedin-publish: publicação falhou:", outcome.detail ?? outcome.error);
+      // AUDITORIA 2026-09-19 — fecho do contrato. `failureKind` existia no
+      // `PublishOutcome` desde a passagem anterior mas morria aqui: o cliente
+      // recebia uma string e tinha de adivinhar o que oferecer a seguir. As
+      // quatro causas pedem coisas diferentes ao utilizador — reconectar,
+      // rever a permissão, esperar, ou nada (o erro é nosso) — e uma string
+      // não distingue nenhuma delas de forma fiável.
+      //
+      // Acrescentar campos não parte quem já lia `error`: o contrato só cresce.
       // Uma falha de SERVIDOR (leitura da idempotência, registo da tentativa,
       // service_role em falta) mantém o 500 que esta função sempre devolveu. Uma
       // falha da publicação é 200 com `success:false`. A distinção não é
       // decorativa: esconder um erro de infraestrutura atrás de um 200 fá-lo
       // parecer uma recusa de negócio e manda procurar o problema no sítio errado.
       return json(
-        { success: false, error: outcome.error },
+        {
+          success: false,
+          error: outcome.error,
+          ...(outcome.failureKind ? { failureKind: outcome.failureKind } : {}),
+          ...(typeof outcome.retryAfterSeconds === "number"
+            ? { retryAfterSeconds: outcome.retryAfterSeconds }
+            : {}),
+        },
         outcome.infrastructureFailure ? 500 : 200,
         cors,
       );

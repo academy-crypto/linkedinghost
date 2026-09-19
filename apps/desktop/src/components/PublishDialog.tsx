@@ -4,6 +4,7 @@ import { publishToLinkedIn } from "../lib/publishService";
 import type { ContentItem } from "@ghost/domain";
 import Icon from "./Icon";
 import { AlertTriangle, CheckCircle2, Send } from "lucide-react";
+import { publishFailureCopy, type PublishFailureCopy } from "../lib/publishFailureCopy";
 
 /**
  * Diálogo de confirmação de publicação (RF-05 / T6.4.2).
@@ -36,6 +37,7 @@ export function PublishDialog({
   onClose,
   onPublishedReal,
   onConfirmedManual,
+  onGoToSettings,
 }: {
   item: ContentItem;
   /** JWT da sessão Supabase; omisso = modo demo (sem sessão). O token LinkedIn nunca chega aqui. */
@@ -50,11 +52,19 @@ export function PublishDialog({
    * pretendido é o mesmo: o conteúdo passa a `published`.
    */
   onConfirmedManual?: (id: string) => void;
+  /**
+   * Atalho para as Definições, oferecido quando a recusa é de reautenticação
+   * ou de permissão. Opcional de propósito: quem não o passa continua a ver a
+   * instrução escrita, e ninguém fica com um botão que não leva a lado nenhum.
+   */
+  onGoToSettings?: () => void;
 }) {
   const [confirmed, setConfirmed] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [result, setResult] = useState<{ kind: "success" | "simulated" | "ambiguous"; message: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** Copy já resolvida para a recusa, quando o servidor a classificou. */
+  const [failure, setFailure] = useState<PublishFailureCopy | null>(null);
   /**
    * Tentativas já feitas. Só avança quando o utilizador diz que o post NÃO saiu
    * — é o que muda a chave de idempotência e evita que a repetição colida com a
@@ -67,6 +77,7 @@ export function PublishDialog({
   const runPublish = async (attemptNumber: number) => {
     setPublishing(true);
     setError(null);
+    setFailure(null);
     try {
       const res = await publishToLinkedIn(item, true, accessToken, { attempt: attemptNumber });
       if (res.success && res.demo) {
@@ -89,6 +100,10 @@ export function PublishDialog({
             "Não foi possível confirmar se o post saiu. Verifica o teu perfil LinkedIn antes de tentar de novo.",
         });
       } else {
+        // Contrato `failureKind` (auditoria 2026-09-19): quando o servidor
+        // classificou a recusa, a interface deixa de mostrar uma string
+        // genérica e passa a dizer o que aconteceu e o que fazer a seguir.
+        setFailure(publishFailureCopy(res));
         setError(res.error ?? "Erro ao publicar");
       }
     } catch (e) {
@@ -171,12 +186,26 @@ export function PublishDialog({
         </label>
 
         {error && (
-          <p
+          <div
             className="mb-3 border-l-[3px] border-error bg-surface-container-high p-2 text-xs text-on-surface-variant"
             role="alert"
+            data-failure-kind={failure ? (failure.offersReconnect ? "reconnect" : "other") : "generic"}
           >
-            {error}
-          </p>
+            <p className="font-semibold text-on-surface">{failure ? failure.title : error}</p>
+            {failure && <p className="mt-1 leading-relaxed">{failure.hint}</p>}
+            {failure?.offersReconnect && onGoToSettings && (
+              <button
+                type="button"
+                className="mt-2 rounded-lg border border-outline-variant/60 px-3 py-1.5 font-semibold text-on-surface hover:bg-surface-container-highest"
+                onClick={() => {
+                  onClose();
+                  onGoToSettings();
+                }}
+              >
+                Ir a Definições
+              </button>
+            )}
+          </div>
         )}
 
         {result && (
@@ -224,7 +253,7 @@ export function PublishDialog({
             </>
           )}
 
-          {!result && (
+          {!result && !failure?.retryIsPointless && (
             <Button
               variant="cta"
               onClick={() => void handlePublish()}

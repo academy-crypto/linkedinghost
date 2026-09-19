@@ -28,6 +28,7 @@ import { GateResult } from "./components/GateResult";
 import { SourceBadge } from "./components/SourceBadge";
 import Icon from "./components/Icon";
 import type { ContentItem, ContentGateResult, PersonaType, Profile, StoryCategory } from "@ghost/domain";
+import { redactImportedProfile } from "@ghost/domain";
 
 // Tipos de arquétipos alinhados ao design system Warm Obsidian
 interface ArchetypeOption {
@@ -248,17 +249,39 @@ export default function OnboardingPage() {
       setDraft(saved);
       appState.setDraft(saved);
 
-      // Auditoria básica de perfil — usa dados do CSV se o utilizador importou
+      // Auditoria básica de perfil — usa dados do CSV se o utilizador importou.
+      //
+      // AUDITORIA 2026-09-19: o texto importado passa pelas MESMAS regras de
+      // redação que o texto escrito à mão. O `Summary` do Profile.csv é onde o
+      // nome do empregador aparece com mais frequência, e até aqui entrava em
+      // claro na base de dados e seguia daí para o prompt da IA — a regra que o
+      // utilizador acabava de definir duas etapas antes, no mesmo ecrã, não lhe
+      // era aplicada.
       const now = new Date().toISOString();
+      const { profile: safeImported, redactedFields } = redactImportedProfile(
+        {
+          headline: importedProfile?.headline,
+          summary: importedProfile?.summary,
+          industry: importedProfile?.industry,
+          location: importedProfile?.location,
+        },
+        [rule],
+      );
+      if (redactedFields.length > 0) {
+        setCsvFeedback({
+          ok: true,
+          message: `Perfil importado. As tuas regras de confidencialidade foram aplicadas a: ${redactedFields.join(", ")}.`,
+        });
+      }
       const stubProfile: Profile = {
         id: crypto.randomUUID(),
         workspaceId: ws.id,
         fullName: appState.user?.name || ws.name,
         photoUrl: appState.user?.avatarUrl,
-        headline: importedProfile?.headline || "",
-        summary: importedProfile?.summary || "",
-        industry: importedProfile?.industry || undefined,
-        location: importedProfile?.location || undefined,
+        headline: safeImported.headline || "",
+        summary: safeImported.summary || "",
+        industry: safeImported.industry || undefined,
+        location: safeImported.location || undefined,
         profileDataSource: importedProfile ? "csv_import" : "manual",
         profileImportedAt: importedProfile ? now : undefined,
         experience: [],
@@ -638,7 +661,7 @@ export default function OnboardingPage() {
 
                 <div>
                   <label className="mb-2 block font-mono text-xs uppercase tracking-widest text-on-surface-variant">
-                    SSI Estimado (0–100, Opcional)
+                    SSI do LinkedIn (0–100, Opcional)
                   </label>
                   <input
                     type="number"
@@ -646,15 +669,17 @@ export default function OnboardingPage() {
                     max={100}
                     value={onboarding.ssi}
                     onChange={(e) => useOnboardingStore.setState({ ssi: e.target.value })}
-                    placeholder="Ex: 82 — o Ghost Profile estima automaticamente"
-                    aria-label="SSI estimado (0 a 100)"
+                    placeholder="Ex: 82 — deixa vazio se não tiveres acesso"
+                    aria-label="SSI do LinkedIn (0 a 100)"
                     className="w-full rounded-xl border border-outline-variant/50 bg-surface-container px-4 py-2.5 text-sm text-on-surface placeholder:text-on-surface-variant/40 focus:border-primary focus:outline-none"
                   />
                   <p className="mt-1.5 text-[11px] text-on-surface-variant/60 leading-relaxed">
-                    ℹ️ Desde agosto de 2026, a página{" "}
+                    ℹ️ A página{" "}
                     <span className="font-mono">linkedin.com/sales/ssi</span>{" "}
-                    exige Sales Navigator. O Ghost Profile calcula a estimativa automaticamente — não
-                    precisas de introduzir este valor manualmente.
+                    ainda abre, mas em contas sem Sales Navigator mostra um aviso de
+                    descontinuação e nenhum score. Se conseguires ver o teu, escreve-o aqui; se
+                    não, deixa vazio — o Ghost Profile acompanha o teu progresso pela tua
+                    atividade registada, que é uma métrica própria e não o SSI do LinkedIn.
                   </p>
                 </div>
               </div>

@@ -24,11 +24,22 @@ export const LinkedInProfileSnapshotSchema = z.object({
   sub: z.string().optional(),
   name: z.string().optional(),
   picture: z.string().url().optional(),
+  /**
+   * AUDITORIA 2026-09-19: o `/v2/userinfo` do LinkedIn devolve `locale` ora
+   * como texto ("en-US"), tal como a documentação oficial o descreve, ora como
+   * objecto ({country, language}), que é o que aparece na maioria das respostas
+   * reais. Aceitar só uma das formas fazia o schema rejeitar o snapshot INTEIRO
+   * por causa de um campo decorativo — e a UI passava a mostrar "indisponível"
+   * para o nome e a foto que tinham chegado sem problema nenhum.
+   */
   locale: z
-    .object({
-      country: z.string().optional(),
-      language: z.string().optional(),
-    })
+    .union([
+      z.string().max(50),
+      z.object({
+        country: z.string().optional(),
+        language: z.string().optional(),
+      }),
+    ])
     .optional(),
   email: z.string().optional(),
   emailVerified: z.boolean().optional(),
