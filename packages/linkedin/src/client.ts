@@ -21,7 +21,8 @@ const ME_URL = "https://api.linkedin.com/v2/userinfo";
  *  - Sem acesso a página de empresa, feed, conexões ou dados de perfil além dos acima.
  *  - Sem refresh token neste nível de acesso; tokens duram 60 dias.
  */
-export const LINKEDIN_API_VERSION = "202401";
+export const LINKEDIN_API_VERSION = "202501";
+export const RESTLI_PROTOCOL_VERSION = "2.0.0";
 
 export interface LinkedInConfig {
   accessToken: string;
@@ -79,6 +80,7 @@ export async function getMe(config: LinkedInConfig): Promise<LinkedInUser> {
     headers: {
       Authorization: `Bearer ${config.accessToken}`,
       "LinkedIn-Version": LINKEDIN_API_VERSION,
+      "X-Restli-Protocol-Version": RESTLI_PROTOCOL_VERSION,
     },
   });
   if (resp.status === 401 || resp.status === 403) throw new TokenExpiredError();
@@ -146,6 +148,7 @@ export async function createPost(config: LinkedInConfig, input: CreatePostInput)
       Authorization: `Bearer ${config.accessToken}`,
       "Content-Type": "application/json",
       "LinkedIn-Version": LINKEDIN_API_VERSION,
+      "X-Restli-Protocol-Version": RESTLI_PROTOCOL_VERSION,
     },
     body: JSON.stringify(payload),
   });

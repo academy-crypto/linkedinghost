@@ -638,7 +638,7 @@ export default function OnboardingPage() {
 
                 <div>
                   <label className="mb-2 block font-mono text-xs uppercase tracking-widest text-on-surface-variant">
-                    SSI Autorreportado (0–100, Opcional)
+                    SSI Estimado (0–100, Opcional)
                   </label>
                   <input
                     type="number"
@@ -647,9 +647,15 @@ export default function OnboardingPage() {
                     value={onboarding.ssi}
                     onChange={(e) => useOnboardingStore.setState({ ssi: e.target.value })}
                     placeholder="Ex: 82 — o Ghost Profile estima automaticamente"
-                    aria-label="SSI autorreportado (0 a 100)"
+                    aria-label="SSI estimado (0 a 100)"
                     className="w-full rounded-xl border border-outline-variant/50 bg-surface-container px-4 py-2.5 text-sm text-on-surface placeholder:text-on-surface-variant/40 focus:border-primary focus:outline-none"
                   />
+                  <p className="mt-1.5 text-[11px] text-on-surface-variant/60 leading-relaxed">
+                    ℹ️ Desde agosto de 2026, a página{" "}
+                    <span className="font-mono">linkedin.com/sales/ssi</span>{" "}
+                    exige Sales Navigator. O Ghost Profile calcula a estimativa automaticamente — não
+                    precisas de introduzir este valor manualmente.
+                  </p>
                 </div>
               </div>
 
@@ -725,7 +731,7 @@ export default function OnboardingPage() {
                     <input
                       ref={csvInputRef}
                       type="file"
-                      accept=".csv,.zip"
+                      accept=".csv"
                       className="hidden"
                       aria-label="Importar Profile.csv do LinkedIn"
                       onChange={async (e) => {

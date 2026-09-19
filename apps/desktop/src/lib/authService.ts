@@ -218,20 +218,13 @@ export async function signInWithLinkedIn(): Promise<AuthResult> {
   });
 
   if (error) {
-    // Fallback gracioso: provider 'linkedin' legacy se linkedin_oidc não estiver ativo no Supabase.
-    // O type do supabase-js não inclui 'linkedin' (só 'linkedin_oidc'), pelo que fazemos cast
-    // controlado através de unknown em vez de `as any` para satisfazer @typescript-eslint/no-explicit-any.
-    const legacyProvider = "linkedin" as unknown as Parameters<typeof c.auth.signInWithOAuth>[0]["provider"];
-    const fallback = await c.auth.signInWithOAuth({
-      provider: legacyProvider,
-      options: {
-        redirectTo,
-        scopes: "r_liteprofile r_emailaddress w_member_social",
-      },
-    });
-    if (fallback.error) {
-      return { user: null, error: `LinkedIn OAuth não configurado no Supabase: ${fallback.error.message}. Ativa o provider LinkedIn OIDC em Authentication → Providers.` };
-    }
+    // Não há fallback: o provider 'linkedin' (v1) usa scopes r_liteprofile/r_emailaddress que a
+    // LinkedIn descontinuou. O único caminho suportado é 'linkedin_oidc' com OpenID Connect.
+    // Se chegar aqui, o projeto Supabase não tem o provider LinkedIn OIDC ativo.
+    return {
+      user: null,
+      error: `LinkedIn OAuth não configurado no Supabase: ${error.message}. Ativa o provider "Sign In with LinkedIn using OpenID Connect" em Authentication → Providers no dashboard do Supabase.`,
+    };
   }
 
   // O browser está a ser redirecionado para o LinkedIn — retornamos null.

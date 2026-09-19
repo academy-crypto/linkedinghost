@@ -223,6 +223,10 @@ function json(payload: unknown, status: number, headers: Record<string, string>)
   });
 }
 
+// Versão oficial alinhada com packages/linkedin/src/client.ts
+const LINKEDIN_API_VERSION = "202501";
+const RESTLI_PROTOCOL_VERSION = "2.0.0";
+
 async function fetchProfileSnapshot(
   accessToken: string,
 ): Promise<Record<string, unknown> | null> {
@@ -230,7 +234,8 @@ async function fetchProfileSnapshot(
     const resp = await fetch("https://api.linkedin.com/v2/userinfo", {
       headers: {
         Authorization: `Bearer ${accessToken}`,
-        "LinkedIn-Version": "202401",
+        "LinkedIn-Version": LINKEDIN_API_VERSION,
+        "X-Restli-Protocol-Version": RESTLI_PROTOCOL_VERSION,
       },
     });
     if (!resp.ok) return null;
