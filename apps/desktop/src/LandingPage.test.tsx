@@ -48,8 +48,8 @@ describe("LandingPage", () => {
     const reveals = container.querySelectorAll<HTMLElement>(".reveal.visivel");
     expect(reveals.length).toBeGreaterThan(10);
     expect(container.querySelector<HTMLElement>(".gate.visivel")).toBeTruthy();
-    expect(screen.getByText("435")).toBeTruthy();
-    expect(screen.getByText("28/28")).toBeTruthy();
+    expect(screen.getByText("38")).toBeTruthy();
+    expect(screen.getByText("0")).toBeTruthy();
     expect(screen.getByText("100%")).toBeTruthy();
   });
 

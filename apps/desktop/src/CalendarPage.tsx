@@ -1,43 +1,35 @@
 import { useEffect, useMemo, useState } from "react";
 import { useAppStore } from "./lib/appState";
 import { useToast } from "./components/ToastProvider";
-import { suggestCalendarTopics, generateFirstDraft } from "@ghost/content-engine";
+import { suggestCalendarTopics } from "@ghost/content-engine";
 import { formatWeekKey, formatDateLocal, mondayOfWeek } from "./lib/dates";
 import { generateDraftWithAI } from "./lib/generateAi";
 import { PublishDialog } from "./components/PublishDialog";
 import { AmbiguousPublishNotice } from "./components/AmbiguousPublishNotice";
 import {
-  CalendarDays,
-  CheckCircle2,
+  AlertTriangle,
   ChevronLeft,
   ChevronRight,
   Clock,
+  Copy,
   Edit3,
-  ExternalLink,
-  Flame,
-  Globe,
-  HelpCircle,
-  History,
   ImageIcon,
-  List,
   MessageSquare,
-  MoreHorizontal,
   Plus,
   Repeat,
   Send,
-  Share2,
-  ShieldCheck,
   Smartphone,
+  Sparkles,
   ThumbsUp,
-  TrendingUp,
   X,
-  Zap,
 } from "lucide-react";
-import type { StoryBankItem, CalendarEntry, ContentItem, ContentGateResult, ContentStatus, MediaItem } from "@ghost/domain";
+import type { StoryBankItem, CalendarEntry, ContentItem, MediaItem } from "@ghost/domain";
+
+// ─── Tipos e constantes ───────────────────────────────────────────────────────
 
 type ViewMode = "month" | "week" | "list";
-type StatusFilter = "all" | "scheduled" | "draft" | "approved" | "published" | "overdue" | "failed";
-type PillarFilter = "all" | "thought_leadership" | "case_study" | "personal_story";
+type ItemStatus = "scheduled" | "draft" | "approved" | "published" | "overdue" | "failed";
+type StatusFilter = "all" | "attention" | ItemStatus;
 
 interface CalendarDayItem {
   id: string;
@@ -45,372 +37,626 @@ interface CalendarDayItem {
   timeStr: string; // HH:MM
   title: string;
   body: string;
-  status: "scheduled" | "draft" | "approved" | "published" | "overdue" | "failed";
-  pillar: "thought_leadership" | "case_study" | "personal_story";
-  hookScore: number;
-  entry?: CalendarEntry;
+  status: ItemStatus;
+  entry: CalendarEntry;
   contentItem?: ContentItem;
 }
+
+const VIEW_MODES: { id: ViewMode; label: string }[] = [
+  { id: "month", label: "Mês" },
+  { id: "week", label: "Semana" },
+  { id: "list", label: "Lista" },
+];
+
+const WEEKDAYS_SHORT = ["SEG", "TER", "QUA", "QUI", "SEX", "SÁB", "DOM"];
+const WEEKDAY_NAMES = ["Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado", "Domingo"];
+
+const MAX_PER_DAY = 2; // cartões visíveis por célula no mês
+const MAX_ATTEMPTS = 5; // tentativas de publicação antes de parar
+const SLOT_HOUR = 9;
+const SLOT_MINUTE = 30;
+
+/** Uma única fonte de verdade para rótulo e cores de cada estado. */
+const STATUS_META: Record<ItemStatus, { label: string; chip: string; dot: string }> = {
+  scheduled: { label: "Agendado", chip: "border-secondary/30 bg-secondary/15 text-secondary", dot: "bg-secondary" },
+  approved: { label: "Aprovado", chip: "border-primary/30 bg-primary/15 text-primary", dot: "bg-primary" },
+  draft: { label: "Rascunho", chip: "border-outline-variant bg-surface-container text-outline", dot: "bg-outline" },
+  published: { label: "Publicado", chip: "border-emerald-500/30 bg-emerald-500/15 text-emerald-400", dot: "bg-emerald-400" },
+  overdue: { label: "Atrasado", chip: "border-amber-500/30 bg-amber-500/15 text-amber-400", dot: "bg-amber-400" },
+  failed: { label: "Falhou", chip: "border-error/30 bg-error/15 text-error", dot: "bg-error" },
+};
+
+const FILTER_ORDER: ItemStatus[] = ["scheduled", "overdue", "failed", "draft", "approved", "published"];
+
+// ─── Helpers ──────────────────────────────────────────────────────────────────
+
+function deriveStatus(e: CalendarEntry, ci?: ContentItem): ItemStatus {
+  if (e.status === "published" || !!e.publishedAt) return "published";
+  if (e.status === "scheduled") {
+    if (e.publishError || (e.publishAttemptCount ?? 0) >= MAX_ATTEMPTS) return "failed";
+    return new Date(e.scheduledFor).getTime() <= Date.now() ? "overdue" : "scheduled";
+  }
+  return ci?.status === "approved" ? "approved" : "draft";
+}
+
+function matchesFilter(status: ItemStatus, filter: StatusFilter): boolean {
+  if (filter === "all") return true;
+  if (filter === "attention") return status === "overdue" || status === "failed";
+  return status === filter;
+}
+
+/** Horário padrão de agendamento num dado dia. */
+function slotForDay(day: Date): Date {
+  const d = new Date(day);
+  d.setHours(SLOT_HOUR, SLOT_MINUTE, 0, 0);
+  return d;
+}
+
+/** Próximo horário livre: hoje às 09:30 se ainda não passou, senão amanhã. */
+function nextSlot(): Date {
+  const d = slotForDay(new Date());
+  if (d.getTime() <= Date.now()) d.setDate(d.getDate() + 1);
+  return d;
+}
+
+const formatSlot = (d: Date) =>
+  `${d.toLocaleDateString("pt-PT", { day: "2-digit", month: "2-digit" })} às ${d.toLocaleTimeString("pt-PT", {
+    hour: "2-digit",
+    minute: "2-digit",
+  })}`;
+
+// ─── Componentes pequenos ─────────────────────────────────────────────────────
+
+function StatusChip({ status }: { status: ItemStatus }) {
+  const meta = STATUS_META[status];
+  return (
+    <span className={`rounded-full border px-2 py-0.5 font-mono text-[10px] font-medium ${meta.chip}`}>
+      {meta.label}
+    </span>
+  );
+}
+
+function PostCard({
+  post,
+  selected,
+  onOpen,
+}: {
+  post: CalendarDayItem;
+  selected: boolean;
+  onOpen: (p: CalendarDayItem) => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={selected}
+      onClick={(e) => {
+        e.stopPropagation();
+        onOpen(post);
+      }}
+      className={`w-full rounded-lg border p-2 text-left transition-all ${selected
+          ? "border-secondary/60 bg-surface-container ring-1 ring-secondary/30"
+          : "border-outline-variant/30 bg-surface-container-high/90 hover:border-primary/60"
+        }`}
+    >
+      <div className="mb-1 flex items-center justify-between gap-1 font-mono text-[10px]">
+        <span className="flex items-center gap-1 text-secondary">
+          <Clock className="h-3 w-3" /> {post.timeStr}
+        </span>
+        <StatusChip status={post.status} />
+      </div>
+      <p className="line-clamp-2 font-sans text-xs font-medium leading-tight text-on-surface">{post.title}</p>
+    </button>
+  );
+}
+
+// ─── Painel lateral de detalhes ───────────────────────────────────────────────
+
+function PostDrawer({
+  post,
+  onClose,
+  onPublish,
+  onRetry,
+  onConfirmPublished,
+  onEdit,
+  onAnalytics,
+}: {
+  post: CalendarDayItem;
+  onClose: () => void;
+  onPublish: (p: CalendarDayItem) => void;
+  onRetry: (entry: CalendarEntry) => void;
+  onConfirmPublished: (entry: CalendarEntry) => void;
+  onEdit: () => void;
+  onAnalytics: () => void;
+}) {
+  const appState = useAppStore();
+  const ws = appState.workspace;
+  const user = appState.user;
+  const toast = useToast();
+  const [media, setMedia] = useState<MediaItem[]>([]);
+  const contentId = post.contentItem?.id;
+
+  // Galeria real do post (junção post_media).
+  useEffect(() => {
+    if (!contentId || !ws) {
+      setMedia([]);
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      try {
+        const rows = await appState.store.listPostMedia(contentId);
+        const all = await appState.store.listMediaItems(ws.id);
+        if (cancelled) return;
+        const byId = new Map(all.map((m) => [m.id, m]));
+        setMedia(rows.map((r) => byId.get(r.mediaId)).filter((m): m is MediaItem => !!m));
+      } catch {
+        if (!cancelled) setMedia([]);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [contentId, ws?.id]);
+
+  /**
+   * Estado INCERTO: a última tentativa (cron ou app) não confirmou se o post saiu.
+   * A entrada continua `scheduled` com erro preenchido (ver `finish_calendar_publish`).
+   * Só o humano decide entre repor a fila e confirmar que já saiu.
+   */
+  const { entry } = post;
+  const attempts = entry.publishAttemptCount ?? 0;
+  const isAmbiguous =
+    (entry.status === "scheduled" || post.status === "failed") && (!!entry.publishError || attempts >= MAX_ATTEMPTS);
+  const ambiguousMessage = isAmbiguous
+    ? (entry.publishError ??
+      (attempts >= MAX_ATTEMPTS
+        ? `Tentativas de publicação esgotadas (${MAX_ATTEMPTS}/${MAX_ATTEMPTS}). O agendamento automático parou.`
+        : null))
+    : null;
+
+  const paragraphs = post.body.split("\n\n").filter(Boolean);
+  const hashtags = (post.contentItem?.hashtags ?? []).map((h) => (h.startsWith("#") ? h : `#${h}`));
+  const when = new Date(entry.scheduledFor).toLocaleDateString("pt-PT", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+  });
+  const canPublish = !!post.contentItem && post.status !== "published";
+
+  const copyText = async () => {
+    try {
+      await navigator.clipboard.writeText(post.body);
+      toast.success("Texto copiado.");
+    } catch {
+      toast.error("Não foi possível copiar o texto.");
+    }
+  };
+
+  return (
+    <>
+      {/* Fundo escuro em ecrãs pequenos */}
+      <div
+        className="fixed inset-0 z-40 bg-black/60 backdrop-blur-xs xl:hidden"
+        onClick={onClose}
+        aria-hidden="true"
+      />
+      <aside className="fixed inset-y-0 right-0 z-50 flex h-full w-full max-w-full shrink-0 flex-col justify-between border-l border-outline-variant/50 bg-surface-container-lowest shadow-2xl sm:w-[380px] xl:relative xl:z-10 xl:h-screen xl:shadow-none">
+        <div className="flex items-start justify-between border-b border-outline-variant/40 p-5 pb-4">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="font-serif text-lg font-medium text-on-surface">Detalhes do post</h2>
+              <StatusChip status={post.status} />
+              {post.contentItem && (
+                <span className="rounded-full border border-outline-variant bg-surface-container px-2 py-0.5 font-mono text-[10px] font-medium text-outline">
+                  {post.contentItem.source === "ai_generated" ? "Gerado com IA" : "Motor local"}
+                </span>
+              )}
+            </div>
+            <p className="mt-1 font-sans text-xs capitalize text-outline">
+              {when} · {post.timeStr}
+            </p>
+          </div>
+          <button
+            onClick={onClose}
+            className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg p-2 text-outline transition-colors hover:bg-surface-container-high hover:text-on-surface"
+            title="Fechar painel (Esc)"
+            aria-label="Fechar painel de detalhes"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        <div className="flex flex-1 flex-col gap-4 overflow-y-auto p-5">
+          <div className="flex items-center justify-between px-1">
+            <span className="font-mono text-[10px] uppercase tracking-wider text-outline">Pré-visualização</span>
+            <span className="flex items-center gap-1 font-mono text-[10px] text-secondary">
+              <Smartphone className="h-3 w-3" /> Formato feed
+            </span>
+          </div>
+
+          <div className="flex flex-col gap-3 rounded-xl border border-outline-variant/70 bg-[#1c1b18] p-4 shadow-2xl">
+            <div className="flex items-center gap-2.5">
+              <div className="h-10 w-10 shrink-0 overflow-hidden rounded-full border border-primary/40">
+                {user?.avatarUrl ? (
+                  <img src={user.avatarUrl} alt={user.name} className="h-full w-full object-cover" />
+                ) : (
+                  <div className="flex h-full w-full items-center justify-center bg-surface-container-high font-serif text-sm font-semibold text-primary">
+                    {user?.name?.slice(0, 2).toUpperCase() ?? "EU"}
+                  </div>
+                )}
+              </div>
+              <span className="font-sans text-xs font-bold text-on-surface">{user?.name ?? "O teu nome"}</span>
+            </div>
+
+            {paragraphs.length === 0 ? (
+              <p className="py-4 text-center font-sans text-xs text-outline">
+                Este agendamento ainda não tem texto associado.
+              </p>
+            ) : (
+              <div className="flex flex-col gap-2.5 font-sans text-xs leading-relaxed">
+                <p className="font-medium text-on-surface">{paragraphs[0]}</p>
+                {paragraphs.slice(1).map((p, i) => (
+                  <p key={i} className="text-on-surface-variant">
+                    {p}
+                  </p>
+                ))}
+                {hashtags.length > 0 && <p className="font-mono text-xs text-[#70b5f9]">{hashtags.join(" ")}</p>}
+              </div>
+            )}
+
+            <div className="flex flex-col gap-2 rounded-lg border border-outline-variant/60 bg-surface-container-lowest p-3">
+              <div className="flex items-center justify-between font-mono text-[11px] text-outline">
+                <span className="flex items-center gap-1">
+                  <ImageIcon className="h-3 w-3" /> Galeria ({media.length})
+                </span>
+                <span data-testid="calendar-gallery-count">{media.length} imagem(ns)</span>
+              </div>
+              {media.length === 0 ? (
+                <p className="py-1 text-center font-mono text-[10px] text-outline" role="status">
+                  Sem imagens anexadas. Seleciona na Media em "Editar Rascunho" (Dashboard).
+                </p>
+              ) : (
+                <div className="flex flex-wrap gap-1.5">
+                  {media.map((m, i) => (
+                    <span
+                      key={m.id}
+                      className="flex max-w-[140px] items-center gap-1 rounded border border-outline-variant/40 bg-surface-container px-1.5 py-0.5 font-mono text-[10px] text-on-surface-variant"
+                      title={m.originalName}
+                    >
+                      <span className="font-bold text-primary">{i + 1}</span>
+                      <span className="truncate">{m.originalName}</span>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Barra de ações do LinkedIn: só ilustra o feed, não é interativa. */}
+            <div
+              className="grid grid-cols-4 gap-1 border-t border-outline-variant/30 pt-1 text-center font-sans text-[11px] text-outline"
+              aria-hidden="true"
+            >
+              <div className="flex items-center justify-center gap-1 py-1">
+                <ThumbsUp className="h-3.5 w-3.5" /> Gostar
+              </div>
+              <div className="flex items-center justify-center gap-1 py-1">
+                <MessageSquare className="h-3.5 w-3.5" /> Comentar
+              </div>
+              <div className="flex items-center justify-center gap-1 py-1">
+                <Repeat className="h-3.5 w-3.5" /> Partilhar
+              </div>
+              <div className="flex items-center justify-center gap-1 py-1">
+                <Send className="h-3.5 w-3.5" /> Enviar
+              </div>
+            </div>
+          </div>
+
+          {paragraphs.length > 0 && (
+            <button
+              type="button"
+              onClick={() => void copyText()}
+              className="flex items-center justify-center gap-1.5 self-start rounded-lg border border-outline-variant/60 px-3 py-1.5 font-sans text-xs text-outline transition-colors hover:border-primary/40 hover:text-on-surface"
+            >
+              <Copy className="h-3.5 w-3.5" /> Copiar texto
+            </button>
+          )}
+        </div>
+
+        <div className="flex flex-col gap-2.5 border-t border-outline-variant/50 bg-surface-container-low p-5">
+          {ambiguousMessage && (
+            <AmbiguousPublishNotice
+              message={ambiguousMessage}
+              onRetry={() => onRetry(entry)}
+              onConfirmPublished={() => onConfirmPublished(entry)}
+            />
+          )}
+
+          <div className="flex items-center gap-2">
+            <button
+              onClick={onEdit}
+              className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-outline-variant bg-surface-container-high px-3 py-2.5 font-sans text-xs font-semibold text-on-surface transition-colors hover:border-primary/40"
+            >
+              <Edit3 className="h-4 w-4" />
+              <span>Editar conteúdo</span>
+            </button>
+            {post.status !== "published" && (
+              <button
+                onClick={() => onPublish(post)}
+                disabled={!canPublish}
+                title={canPublish ? undefined : "Este agendamento não tem conteúdo associado."}
+                className="warm-glow flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-primary px-3 py-2.5 font-sans text-xs font-semibold text-[#581e08] transition-all hover:bg-[#cf7a5e] hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <Send className="h-4 w-4" />
+                <span>Publicar agora</span>
+              </button>
+            )}
+          </div>
+
+          {post.status === "scheduled" && (
+            <p className="text-center font-mono text-[10px] leading-tight text-outline">
+              Se não publicares antes, publicamos por ti à hora marcada, mesmo com a app fechada.
+            </p>
+          )}
+
+          <button
+            type="button"
+            onClick={onAnalytics}
+            className="w-full text-center font-sans text-[11px] text-outline underline-offset-2 transition-colors hover:text-on-surface hover:underline"
+          >
+            Ver o desempenho das publicações já feitas
+          </button>
+        </div>
+      </aside>
+    </>
+  );
+}
+
+// ─── Página ───────────────────────────────────────────────────────────────────
 
 export default function CalendarPage() {
   const appState = useAppStore();
   const ws = appState.workspace;
   const user = appState.user;
   const toast = useToast();
+
   const [currentDate, setCurrentDate] = useState(() => new Date());
   const [viewMode, setViewMode] = useState<ViewMode>("month");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
-  const [selectedPillar, setSelectedPillar] = useState<PillarFilter>("all");
 
   const [entries, setEntries] = useState<CalendarEntry[]>([]);
   const [contentIndex, setContentIndex] = useState<Record<string, ContentItem>>({});
+  const [loadingEntries, setLoadingEntries] = useState(false);
   const [suggestions, setSuggestions] = useState<{ topic: string; storyId: string | null }[]>([]);
   const [loadingSuggestions, setLoadingSuggestions] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Drawer de inspeção
-  const [selectedPost, setSelectedPost] = useState<CalendarDayItem | null>(null);
-  const [isDrawerOpen, setIsDrawerOpen] = useState(true);
-  const [publishingItem, setPublishingItem] = useState<ContentItem | null>(null);
+  // Guardamos só o id: o post aberto é sempre derivado do estado atual,
+  // por isso não há cópias a manter sincronizadas depois de publicar/repor.
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  // O alvo da publicação leva o id da entrada, para não marcar a entrada errada
+  // quando se publica a partir da lista sem abrir o painel.
+  const [publishing, setPublishing] = useState<{ item: ContentItem; entryId: string } | null>(null);
 
-  /**
-   * Uma entrada está em estado INCERTO quando a última tentativa (do cron ou da
-   * app) não conseguiu confirmar se o post saiu. A entrada continua `scheduled`
-   * com o erro preenchido — ver `finish_calendar_publish`.
-   *
-   * Fase 1: o ciclo de publicação passou a correr server-side, e é ele que produz
-   * a esmagadora maioria destes casos (timeout do LinkedIn depois de o pedido ter
-   * saído). Sem este painel o utilizador via uma entrada que falhava todas as
-   * horas sem lhe ser dito que a decisão era dele — as duas acções que a fase
-   * exige existiam só no diálogo de publicação interactivo, que é o caminho que
-   * deixou de ser o principal.
-   */
-  const isPublishAmbiguous =
-    !!selectedPost?.entry &&
-    (selectedPost.entry.status === "scheduled" || selectedPost.status === "failed") &&
-    (!!selectedPost.entry.publishError || (selectedPost.entry.publishAttemptCount ?? 0) >= 5);
+  // ─── Grelhas de datas ─────────────────────────────────────────────────────
 
-  /**
-   * O erro a mostrar no painel. Extraído para uma constante porque o TypeScript
-   * não consegue estreitar `selectedPost.entry` dentro do JSX a partir do
-   * booleano acima — e um `!` a calar o compilador seria pior do que dizer a
-   * verdade: se não há erro, não há painel nem mensagem.
-   */
-  const publishAmbiguousMessage = isPublishAmbiguous
-    ? (selectedPost?.entry?.publishError ??
-        ((selectedPost?.entry?.publishAttemptCount ?? 0) >= 5
-          ? "Tentativas de publicação esgotadas (5/5). O agendamento automático parou."
-          : null))
-    : null;
+  const monthDays = useMemo(() => {
+    const year = currentDate.getFullYear();
+    const month = currentDate.getMonth();
+    const lastDay = new Date(year, month + 1, 0);
+    const startOffset = (new Date(year, month, 1).getDay() + 6) % 7; // segunda = 0
+    const prevMonthLastDay = new Date(year, month, 0).getDate();
+    const cells: { date: Date; isCurrentMonth: boolean; dateStr: string }[] = [];
+    const push = (d: Date, isCurrentMonth: boolean) =>
+      cells.push({ date: d, isCurrentMonth, dateStr: formatDateLocal(d) });
 
-  /**
-   * Repõe a entrada para que o ciclo a volte a tentar.
-   *
-   * `publishedAt: null`, `publishError: null`, `publishClaimId: null` e
-   * `publishAttemptCount: 0` devolvem a entrada ao conjunto de elegíveis do cron.
-   */
-  const handleRetryScheduledPublish = async () => {
-    const entry = selectedPost?.entry;
-    if (!entry) return;
-    const updated = await appState.store.reopenCalendarEntry(entry.id);
-    if (!updated) return;
-    setEntries((prev) => prev.map((e) => (e.id === updated.id ? updated : e)));
-    setSelectedPost((prev) => (prev ? { ...prev, entry: updated, status: "scheduled" } : prev));
-    toast.info(
-      "Entrada reaberta: tentativas repostas a zero e pronta para novo ciclo de publicação.",
-    );
-  };
+    for (let i = startOffset - 1; i >= 0; i--) push(new Date(year, month - 1, prevMonthLastDay - i), false);
+    for (let d = 1; d <= lastDay.getDate(); d++) push(new Date(year, month, d), true);
+    const total = cells.length > 35 ? 42 : 35;
+    for (let d = 1; cells.length < total; d++) push(new Date(year, month + 1, d), false);
+    return cells;
+  }, [currentDate]);
 
-  /**
-   * O utilizador foi ao LinkedIn e viu o post. Marca como publicado — a mesma
-   * operação que uma resposta confirmada da API, com outra origem de confiança.
-   */
-  const handleConfirmPublishedManually = async () => {
-    const entry = selectedPost?.entry;
-    if (!entry) return;
-    const updated = await appState.store.markCalendarPublished(
-      entry.id,
-      new Date().toISOString(),
-      null,
-    );
-    if (!updated) return;
-    setEntries((prev) => prev.map((e) => (e.id === updated.id ? updated : e)));
-    setSelectedPost((prev) => (prev ? { ...prev, entry: updated } : prev));
-    toast.success("Marcado como publicado por confirmação tua.");
-  };
+  const weekDays = useMemo(() => {
+    const monday = mondayOfWeek(currentDate);
+    return WEEKDAY_NAMES.map((dayName, i) => {
+      const d = new Date(monday);
+      d.setDate(d.getDate() + i);
+      return { date: d, dateStr: formatDateLocal(d), dayName };
+    });
+  }, [currentDate]);
 
-  // Bloco 2: galeria real do post aberto no painel (substitui o cartão
-  // decorativo "Infográfico Executivo" — MEDIA-06: promessa vs entrega).
-  const [selectedMedia, setSelectedMedia] = useState<MediaItem[]>([]);
-  const selectedContentId = selectedPost?.contentItem?.id;
-  useEffect(() => {
-    if (!selectedContentId || !ws) {
-      setSelectedMedia([]);
-      return;
+  // Semanas a carregar. O mês mostra ~5 semanas, por isso carregamos todas,
+  // não só a da data atual. Chave igual à usada para escrever (formatWeekKey).
+  const visibleWeekKeys = useMemo(() => {
+    if (viewMode === "week") return [formatWeekKey(currentDate)];
+    const keys = new Set<string>();
+    for (let i = 0; i < monthDays.length; i += 7) {
+      const monday = monthDays[i];
+      if (monday) keys.add(formatWeekKey(monday.date));
     }
+    return [...keys];
+  }, [viewMode, currentDate, monthDays]);
+  const weekKeysSignature = visibleWeekKeys.join(",");
+
+  const rangeLabel = useMemo(() => {
+    if (viewMode === "week") {
+      const first = weekDays[0]?.date;
+      const last = weekDays[6]?.date;
+      if (!first || !last) return "";
+      const short = (d: Date) => d.toLocaleDateString("pt-PT", { day: "numeric", month: "short" });
+      return `${short(first)} – ${last.toLocaleDateString("pt-PT", { day: "numeric", month: "short", year: "numeric" })}`;
+    }
+    const label = currentDate.toLocaleDateString("pt-PT", { month: "long", year: "numeric" });
+    return label.charAt(0).toUpperCase() + label.slice(1);
+  }, [viewMode, currentDate, weekDays]);
+
+  // ─── Dados ────────────────────────────────────────────────────────────────
+
+  useEffect(() => {
+    if (!ws) return;
     let cancelled = false;
+    setLoadingEntries(true);
     void (async () => {
-      const rows = await appState.store.listPostMedia(selectedContentId);
-      const all = await appState.store.listMediaItems(ws.id);
-      if (cancelled) return;
-      const byId = new Map(all.map((m) => [m.id, m]));
-      setSelectedMedia(rows.map((r) => byId.get(r.mediaId)).filter((m): m is MediaItem => !!m));
+      try {
+        const [weeks, items] = await Promise.all([
+          Promise.all(visibleWeekKeys.map((k) => appState.store.listCalendarWeek(ws.id, k))),
+          appState.store.listContent(ws.id),
+        ]);
+        if (cancelled) return;
+        setEntries(weeks.flat());
+        setContentIndex(Object.fromEntries(items.map((i) => [i.id, i])));
+      } catch (e) {
+        if (!cancelled) setError(e instanceof Error ? e.message : "Erro ao carregar o calendário.");
+      } finally {
+        if (!cancelled) setLoadingEntries(false);
+      }
     })();
     return () => {
       cancelled = true;
     };
-  }, [selectedContentId, ws?.id]);
+  }, [ws?.id, weekKeysSignature]);
 
-  // Bloco 4 (auditoria 09/15 / R22): o cálculo da semana vem do helper
-  // partilhado de lib/dates.ts — é o MESMO que as páginas que escrevem
-  // entradas usam (Concierge/Architect via computeScheduledSlot),
-  // garantindo o invariant write == read do filtro listCalendarWeek.
-  const weekKey = useMemo(() => formatWeekKey(currentDate), [currentDate]);
-
-  // Carregar calendário e conteúdos da semana
+  const suggestionsWeekKey = useMemo(() => formatWeekKey(currentDate), [currentDate]);
   useEffect(() => {
     if (!ws) return;
-    appState.store.listCalendarWeek(ws.id, weekKey).then(setEntries);
-    appState.store
-      .listContent(ws.id)
-      .then((items) => {
-        setContentIndex(Object.fromEntries(items.map((i) => [i.id, i])));
-      })
-      .catch(() => undefined);
-  }, [ws?.id, weekKey]);
-
-  // Sugestões de temas
-  useEffect(() => {
-    if (!ws) return;
+    let cancelled = false;
     setLoadingSuggestions(true);
-    appState.store
-      .listStories(ws.id)
-      .then((stories) => {
-        appState.store
-          .getKeywordProfile(ws.id)
-          .then((kw) => {
-            if (!kw) {
-              setLoadingSuggestions(false);
-              return;
-            }
-            const s = suggestCalendarTopics({
-              workspaceId: ws.id,
-              weekKey,
-              keywordProfile: kw,
-              stories: stories.map((st) => ({
-                id: st.id,
-                title: st.title,
-                context: st.context,
-                categories: st.categories,
-                reuseCount: st.reuseCount,
-              })),
-            });
-            setSuggestions(s);
-            setLoadingSuggestions(false);
-          })
-          .catch(() => setLoadingSuggestions(false));
-      })
-      .catch(() => setLoadingSuggestions(false));
-  }, [ws?.id, weekKey]);
-
-  // Publicações reais do calendário
-  const allCalendarItems: CalendarDayItem[] = useMemo(() => {
-    const items: CalendarDayItem[] = [];
-
-    // Mapear entradas reais do store
-    for (const e of entries) {
-      const d = new Date(e.scheduledFor);
-      const dateStr = formatDateLocal(e.scheduledFor);
-      const timeStr = d.toLocaleTimeString("pt-PT", { hour: "2-digit", minute: "2-digit" });
-      const ci = e.contentItemId ? contentIndex[e.contentItemId] : undefined;
-
-      let itemStatus: CalendarDayItem["status"] = "draft";
-      if (e.status === "published" || !!e.publishedAt) {
-        itemStatus = "published";
-      } else if (e.status === "scheduled") {
-        const isPast = new Date(e.scheduledFor).getTime() <= Date.now();
-        const hasError = !!e.publishError;
-        const attemptsExhausted = (e.publishAttemptCount ?? 0) >= 5;
-        if (hasError || attemptsExhausted) {
-          itemStatus = "failed";
-        } else if (isPast) {
-          itemStatus = "overdue";
-        } else {
-          itemStatus = "scheduled";
+    void (async () => {
+      try {
+        const [stories, kw] = await Promise.all([
+          appState.store.listStories(ws.id),
+          appState.store.getKeywordProfile(ws.id),
+        ]);
+        if (cancelled) return;
+        if (!kw) {
+          setSuggestions([]);
+          return;
         }
-      } else if (ci?.status === "approved") {
-        itemStatus = "approved";
-      } else {
-        itemStatus = "draft";
+        setSuggestions(
+          suggestCalendarTopics({
+            workspaceId: ws.id,
+            weekKey: suggestionsWeekKey,
+            keywordProfile: kw,
+            stories: stories.map((st) => ({
+              id: st.id,
+              title: st.title,
+              context: st.context,
+              categories: st.categories,
+              reuseCount: st.reuseCount,
+            })),
+          }),
+        );
+      } catch {
+        if (!cancelled) setSuggestions([]);
+      } finally {
+        if (!cancelled) setLoadingSuggestions(false);
       }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [ws?.id, suggestionsWeekKey]);
 
-      items.push({
-        id: e.id,
-        dateStr,
-        timeStr,
-        title: e.topic ?? "Sem título",
-        body: ci?.body ?? "Rascunho editorial em preparação.",
-        status: itemStatus,
-        pillar: "thought_leadership",
-        hookScore: 92,
-        entry: e,
-        contentItem: ci,
-      });
+  const allCalendarItems: CalendarDayItem[] = useMemo(
+    () =>
+      [...entries]
+        .sort((a, b) => a.scheduledFor.localeCompare(b.scheduledFor))
+        .map((e) => {
+          const ci = e.contentItemId ? contentIndex[e.contentItemId] : undefined;
+          return {
+            id: e.id,
+            dateStr: formatDateLocal(e.scheduledFor),
+            timeStr: new Date(e.scheduledFor).toLocaleTimeString("pt-PT", { hour: "2-digit", minute: "2-digit" }),
+            title: e.topic ?? "Sem título",
+            body: ci?.body ?? "",
+            status: deriveStatus(e, ci),
+            entry: e,
+            contentItem: ci,
+          };
+        }),
+    [entries, contentIndex],
+  );
+
+  const filteredItems = useMemo(
+    () => allCalendarItems.filter((i) => matchesFilter(i.status, statusFilter)),
+    [allCalendarItems, statusFilter],
+  );
+
+  const itemsByDay = useMemo(() => {
+    const map = new Map<string, CalendarDayItem[]>();
+    for (const item of filteredItems) {
+      const list = map.get(item.dateStr) ?? [];
+      list.push(item);
+      map.set(item.dateStr, list);
     }
+    return map;
+  }, [filteredItems]);
 
-    // Se a sessão for explicitamente de demonstração (user?.demo === true) e não houver entradas reais:
-    if (user?.demo && items.length === 0) {
-      const today = new Date();
-      const formatOffset = (offsetDays: number) => {
-        const target = new Date(today);
-        target.setDate(today.getDate() + offsetDays);
-        return formatDateLocal(target);
-      };
+  const counts = useMemo(() => {
+    const c: Record<ItemStatus, number> = { scheduled: 0, draft: 0, approved: 0, published: 0, overdue: 0, failed: 0 };
+    for (const i of allCalendarItems) c[i.status] += 1;
+    return c;
+  }, [allCalendarItems]);
+  const attentionCount = counts.overdue + counts.failed;
 
-      items.push(
-        {
-          id: "demo-seed-1",
-          dateStr: formatOffset(-2),
-          timeStr: "10:15",
-          title: "[DEMO] Framework: The 3-Tier Enterprise Prompt Gate",
-          body: "A maioria das empresas que implementa IA falha no último milímetro: a validação determinística de tom e conformidade antes do dispatch.",
-          status: "approved",
-          pillar: "thought_leadership",
-          hookScore: 91,
-        },
-        {
-          id: "demo-seed-2",
-          dateStr: formatOffset(0),
-          timeStr: "09:30",
-          title: "[DEMO] The Future of Autonomous Agents",
-          body: "A maioria dos líderes comete o mesmo erro ao escalar equipas técnicas: contratar por skills de ontem em vez de adaptabilidade de amanhã.",
-          status: "scheduled",
-          pillar: "thought_leadership",
-          hookScore: 94,
-        },
-        {
-          id: "demo-seed-3",
-          dateStr: formatOffset(2),
-          timeStr: "14:00",
-          title: "[DEMO] Case Study: Scaling B2B SaaS",
-          body: "Como reduzimos o churn em 35% ao redesenhar os primeiros 14 dias de onboarding com métricas de valor imediato.",
-          status: "scheduled",
-          pillar: "case_study",
-          hookScore: 89,
-        },
-      );
-    }
+  const selectedPost = useMemo(
+    () => allCalendarItems.find((i) => i.id === selectedId) ?? null,
+    [allCalendarItems, selectedId],
+  );
 
-    return items;
-  }, [entries, contentIndex, user?.demo]);
-
-  // Post selecionado por defeito (o de hoje ou o primeiro disponível)
   useEffect(() => {
-    if (!selectedPost && allCalendarItems.length > 0) {
-      const todayStr = formatDateLocal(new Date());
-      const todayPost = allCalendarItems.find((i) => i.dateStr === todayStr) ?? allCalendarItems[0];
-      setSelectedPost(todayPost ?? null);
-    }
-  }, [allCalendarItems, selectedPost]);
+    if (!selectedId || publishing) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setSelectedId(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [selectedId, publishing]);
 
-  // Filtragem de itens
-  const filteredItems = useMemo(() => {
-    return allCalendarItems.filter((item) => {
-      if (statusFilter !== "all" && item.status !== statusFilter) return false;
-      if (selectedPillar !== "all" && item.pillar !== selectedPillar) return false;
-      return true;
+  // ─── Ações ────────────────────────────────────────────────────────────────
+
+  const openPost = (p: CalendarDayItem) => setSelectedId(p.id);
+
+  const replaceEntry = (updated: CalendarEntry) =>
+    setEntries((prev) => prev.map((e) => (e.id === updated.id ? updated : e)));
+
+  const handleRetry = async (entry: CalendarEntry) => {
+    const updated = await appState.store.reopenCalendarEntry(entry.id);
+    if (!updated) return;
+    replaceEntry(updated);
+    toast.info("Entrada reaberta: tentativas repostas a zero e pronta para novo ciclo de publicação.");
+  };
+
+  // O utilizador viu o post no LinkedIn: mesma operação que uma resposta
+  // confirmada da API, com outra origem de confiança.
+  const handleConfirmPublished = async (entry: CalendarEntry) => {
+    const updated = await appState.store.markCalendarPublished(entry.id, new Date().toISOString(), null);
+    if (!updated) return;
+    replaceEntry(updated);
+    toast.success("Marcado como publicado por confirmação tua.");
+  };
+
+  // Usado tanto pela publicação real como pela confirmação manual do diálogo.
+  const handlePublished = async (contentId: string) => {
+    await appState.store.updateContentStatus(contentId, "published");
+    if (publishing?.entryId) {
+      const updated = await appState.store.markCalendarPublished(publishing.entryId, new Date().toISOString(), null);
+      if (updated) replaceEntry(updated);
+    }
+    setContentIndex((prev) => {
+      const curr = prev[contentId];
+      return curr ? { ...prev, [contentId]: { ...curr, status: "published" } } : prev;
     });
-  }, [allCalendarItems, statusFilter, selectedPillar]);
-
-  // Cálculo da matriz mensal
-  const monthDays = useMemo(() => {
-    const year = currentDate.getFullYear();
-    const month = currentDate.getMonth();
-
-    const firstDay = new Date(year, month, 1);
-    const lastDay = new Date(year, month + 1, 0);
-
-    let startDayOfWeek = firstDay.getDay() - 1;
-    if (startDayOfWeek === -1) startDayOfWeek = 6;
-
-    const prevMonthLastDay = new Date(year, month, 0).getDate();
-    const days: { date: Date; isCurrentMonth: boolean; dateStr: string }[] = [];
-
-    // Dias do mês anterior
-    for (let i = startDayOfWeek - 1; i >= 0; i--) {
-      const d = new Date(year, month - 1, prevMonthLastDay - i);
-      days.push({
-        date: d,
-        isCurrentMonth: false,
-        dateStr: formatDateLocal(d),
-      });
-    }
-
-    // Dias do mês atual
-    for (let d = 1; d <= lastDay.getDate(); d++) {
-      const dt = new Date(year, month, d);
-      days.push({
-        date: dt,
-        isCurrentMonth: true,
-        dateStr: formatDateLocal(dt),
-      });
-    }
-
-    // Dias do próximo mês para completar 35 ou 42 células
-    const remaining = 35 - days.length >= 0 ? 35 - days.length : 42 - days.length;
-    for (let d = 1; d <= remaining; d++) {
-      const dt = new Date(year, month + 1, d);
-      days.push({
-        date: dt,
-        isCurrentMonth: false,
-        dateStr: formatDateLocal(dt),
-      });
-    }
-
-    return days;
-  }, [currentDate]);
-
-  // Dias da semana para o modo Semana (7 colunas alinhadas com as datas reais da semana)
-  const weekDays = useMemo(() => {
-    const monday = mondayOfWeek(currentDate);
-    const names = ["Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado", "Domingo"];
-    return Array.from({ length: 7 }, (_, i) => {
-      const d = new Date(monday);
-      d.setDate(d.getDate() + i);
-      return {
-        date: d,
-        dateStr: formatDateLocal(d),
-        dayName: names[i] ?? "",
-      };
-    });
-  }, [currentDate]);
-
-  // Navegação de datas
-  const handlePrev = () => {
-    const d = new Date(currentDate);
-    if (viewMode === "month") d.setMonth(d.getMonth() - 1);
-    else d.setDate(d.getDate() - 7);
-    setCurrentDate(d);
+    setPublishing(null);
   };
 
-  const handleNext = () => {
-    const d = new Date(currentDate);
-    if (viewMode === "month") d.setMonth(d.getMonth() + 1);
-    else d.setDate(d.getDate() + 7);
-    setCurrentDate(d);
+  const requestPublish = (p: CalendarDayItem) => {
+    if (p.contentItem) setPublishing({ item: p.contentItem, entryId: p.entry.id });
   };
 
-  const handleToday = () => {
-    setCurrentDate(new Date());
-  };
-
-  const monthLabel = currentDate.toLocaleDateString("pt-PT", { month: "long", year: "numeric" });
-  const capitalizedMonth = monthLabel.charAt(0).toUpperCase() + monthLabel.slice(1);
-
-  // Ação de geração rápida a partir de sugestão
-  const handleGenerateTopic = async (topic: string, storyId: string | null) => {
-    if (!ws) return;
+  const handleGenerateTopic = async (topic: string, storyId: string | null, slot: Date) => {
+    if (!ws || generating) return;
     setGenerating(true);
     setError(null);
     try {
@@ -418,65 +664,53 @@ export default function CalendarPage() {
       if (storyId) story = (await appState.store.listStories(ws.id)).find((s) => s.id === storyId) ?? null;
       const rules = await appState.store.listRedactionRules(ws.id);
       const kw = await appState.store.getKeywordProfile(ws.id);
-      const baseInput = {
-        workspaceId: ws.id,
-        story: story ?? { title: topic, context: "", fact: "", categories: ["learning"], number: undefined },
-        keywords: kw?.priorityKeywords ?? [],
-        voice: ws.voice,
-        redactionRules: rules,
-        topic,
-      };
+      const gen = await generateDraftWithAI(
+        appState.store,
+        ws,
+        {
+          workspaceId: ws.id,
+          story: story ?? { title: topic, context: "", fact: "", categories: ["learning"], number: undefined },
+          keywords: kw?.priorityKeywords ?? [],
+          voice: ws.voice,
+          redactionRules: rules,
+          topic,
+        },
+        undefined,
+        user?.accessToken,
+      );
 
-      const gen = await generateDraftWithAI(appState.store, ws, baseInput, undefined, user?.accessToken);
-
-      if ("source" in gen && gen.source === "ai") {
-        toast.success("Rascunho gerado via IA!");
-      } else {
-        toast.info(
-          "fallbackReason" in gen && gen.fallbackReason
-            ? `Gerado com motor local: ${gen.fallbackReason}`
-            : "Gerado com motor local.",
-        );
-      }
+      if ("source" in gen && gen.source === "ai") toast.success("Rascunho gerado com IA.");
+      else toast.info("Gerado com o motor de reserva, sem IA.");
 
       const saved = await appState.store.saveDraft(gen);
-      if (gen.gateResult.status === "approved") {
-        // Transiciona o content_item para "approved" para que seja publicável pelo cron server-side
-        await appState.store.updateContentStatus(saved.item.id, "approved");
 
-        const scheduledDate = new Date(currentDate);
-        scheduledDate.setHours(9, 30, 0, 0);
-
-        const entry = await appState.store.upsertCalendarEntry({
-          id: crypto.randomUUID(),
-          workspaceId: ws.id,
-          scheduledFor: scheduledDate.toISOString(),
-          weekKey,
-          topic,
-          status: "scheduled",
-          contentItemId: saved.item.id,
-          publishedAt: null,
-          publishError: null,
-        });
-
-        setEntries((prev) => [...prev, entry]);
-        setContentIndex((prev) => ({ ...prev, [saved.item.id]: { ...saved.item, status: "approved" } }));
-
-        // Selecionar o post recém-gerado
-        setSelectedPost({
-          id: entry.id,
-          dateStr: scheduledDate.toISOString().slice(0, 10),
-          timeStr: "09:30",
-          title: topic,
-          body: saved.item.body,
-          status: "scheduled",
-          pillar: "thought_leadership",
-          hookScore: 94,
-          entry,
-          contentItem: saved.item,
-        });
-        setIsDrawerOpen(true);
+      if (gen.gateResult.status !== "approved") {
+        toast.info(
+          "O rascunho foi guardado mas ainda não passou no gate editorial, por isso não foi agendado. Revê-o no The Architect.",
+        );
+        return;
       }
+
+      // Aprovado: passa a "approved" para ser publicável pelo cron server-side.
+      await appState.store.updateContentStatus(saved.item.id, "approved");
+      const entry = await appState.store.upsertCalendarEntry({
+        id: crypto.randomUUID(),
+        workspaceId: ws.id,
+        scheduledFor: slot.toISOString(),
+        weekKey: formatWeekKey(slot),
+        topic,
+        status: "scheduled",
+        contentItemId: saved.item.id,
+        publishedAt: null,
+        publishError: null,
+      });
+
+      setEntries((prev) => [...prev, entry]);
+      setContentIndex((prev) => ({ ...prev, [saved.item.id]: { ...saved.item, status: "approved" } }));
+      // Se o dia agendado está fora do período visível, leva o utilizador até lá.
+      if (!visibleWeekKeys.includes(entry.weekKey)) setCurrentDate(slot);
+      setSelectedId(entry.id);
+      toast.success(`Agendado para ${formatSlot(slot)}.`);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -484,75 +718,139 @@ export default function CalendarPage() {
     }
   };
 
+  const scheduleFirstSuggestion = (slot: Date) => {
+    const first = suggestions[0];
+    if (first) void handleGenerateTopic(first.topic, first.storyId, slot);
+    else appState.setPage("architect");
+  };
+
+  // Botão "+" de um dia futuro: agenda o primeiro tema sugerido nesse dia.
+  const renderAddButton = (day: Date, label: "icon" | "text") => {
+    const first = suggestions[0];
+    const slot = slotForDay(day);
+    if (!first || slot.getTime() <= Date.now()) return null;
+    return (
+      <button
+        type="button"
+        disabled={generating}
+        onClick={(e) => {
+          e.stopPropagation();
+          void handleGenerateTopic(first.topic, first.storyId, slot);
+        }}
+        title={`Agendar «${first.topic}» para ${formatSlot(slot)}`}
+        aria-label={`Agendar tema sugerido para ${formatSlot(slot)}`}
+        className={
+          label === "icon"
+            ? "rounded p-0.5 text-outline opacity-0 transition-opacity hover:text-primary focus:opacity-100 group-hover:opacity-100 disabled:cursor-not-allowed"
+            : "flex items-center justify-center gap-1 rounded-lg border border-dashed border-outline-variant/60 py-2 font-sans text-[11px] text-outline transition-colors hover:border-primary/50 hover:text-primary disabled:cursor-not-allowed"
+        }
+      >
+        <Plus className="h-3.5 w-3.5" />
+        {label === "text" && <span>Agendar</span>}
+      </button>
+    );
+  };
+
+  const handlePrev = () => {
+    const d = new Date(currentDate);
+    if (viewMode === "week") d.setDate(d.getDate() - 7);
+    else d.setMonth(d.getMonth() - 1);
+    setCurrentDate(d);
+  };
+
+  const handleNext = () => {
+    const d = new Date(currentDate);
+    if (viewMode === "week") d.setDate(d.getDate() + 7);
+    else d.setMonth(d.getMonth() + 1);
+    setCurrentDate(d);
+  };
+
+  const todayStr = formatDateLocal(new Date());
+  const primaryLabel = generating ? "A gerar rascunho…" : suggestions[0] ? "Agendar próximo tema" : "Criar no The Architect";
+
+  const emptyNotice =
+    !loadingEntries && filteredItems.length === 0 ? (
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed border-outline-variant/50 p-4">
+        <p className="font-sans text-sm text-on-surface-variant">
+          {allCalendarItems.length > 0
+            ? "Nenhuma publicação com este filtro neste período."
+            : "Ainda não há publicações neste período."}
+        </p>
+        {allCalendarItems.length > 0 ? (
+          <button
+            onClick={() => setStatusFilter("all")}
+            className="rounded-lg border border-outline-variant px-3 py-1.5 font-sans text-xs font-semibold text-primary hover:bg-surface-container-high"
+          >
+            Limpar filtro
+          </button>
+        ) : (
+          <button
+            onClick={() => scheduleFirstSuggestion(nextSlot())}
+            disabled={generating}
+            className="rounded-lg border border-outline-variant px-3 py-1.5 font-sans text-xs font-semibold text-primary hover:bg-surface-container-high disabled:opacity-50"
+          >
+            {suggestions[0] ? "Agendar o primeiro tema" : "Criar no The Architect"}
+          </button>
+        )}
+      </div>
+    ) : null;
+
   return (
-    <div className="-mx-3 -my-4 sm:-mx-6 sm:-my-6 flex h-[calc(100vh-2px)] overflow-hidden bg-background">
-      {/* ─── MAIN EDITORIAL CALENDAR WORKSPACE ───────────────────────────── */}
+    <div className="-mx-3 -my-4 flex h-[calc(100vh-2px)] overflow-hidden bg-background sm:-mx-6 sm:-my-6">
+      {/* ─── Área principal ─────────────────────────────────────────────── */}
       <div className="flex flex-1 flex-col overflow-hidden bg-background">
-        {/* Top Action Bar */}
         <header className="shrink-0 border-b border-outline-variant/40 bg-surface-container-lowest/50 p-6 pb-4 backdrop-blur-md">
           <div className="flex flex-col justify-between gap-4 md:flex-row md:items-center">
-            {/* Title & Subtitle */}
             <div>
               <h1 className="font-serif text-3xl font-normal tracking-tight text-on-surface md:text-4xl">
                 Calendário editorial
               </h1>
-              <div className="mt-1 flex items-center gap-2">
-                <span className="font-sans text-xs text-outline">{capitalizedMonth}</span>
-                <span className="text-[12px] text-outline-variant">•</span>
-                <span className="flex items-center gap-1.5 font-mono text-xs text-secondary">
-                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-secondary" />
-                  {allCalendarItems.length} publicações agendadas
-                </span>
+              <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 font-sans text-xs text-outline">
+                <span>{rangeLabel}</span>
+                <span className="font-mono text-secondary">{counts.scheduled} agendadas</span>
+                <span className="font-mono">{counts.published} publicadas</span>
+                {attentionCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setStatusFilter("attention")}
+                    className="flex items-center gap-1 rounded-full border border-error/30 bg-error/10 px-2 py-0.5 font-mono text-[11px] text-error hover:bg-error/20"
+                  >
+                    <AlertTriangle className="h-3 w-3" />
+                    {attentionCount} a precisar de atenção
+                  </button>
+                )}
+                {loadingEntries && <span className="font-mono text-[11px]">A atualizar…</span>}
               </div>
             </div>
 
-            {/* Controls Toolbar */}
             <div className="flex flex-wrap items-center gap-3">
-              {/* Segmented View Mode */}
               <div className="flex items-center rounded-xl border border-outline-variant/60 bg-surface-container-low p-1">
-                <button
-                  onClick={() => setViewMode("month")}
-                  className={`rounded-lg px-3 py-1.5 font-sans text-xs font-semibold transition-colors ${
-                    viewMode === "month"
-                      ? "bg-surface-container-high text-on-surface shadow-sm"
-                      : "text-outline hover:text-on-surface"
-                  }`}
-                >
-                  Mês
-                </button>
-                <button
-                  onClick={() => setViewMode("week")}
-                  className={`rounded-lg px-3 py-1.5 font-sans text-xs font-semibold transition-colors ${
-                    viewMode === "week"
-                      ? "bg-surface-container-high text-on-surface shadow-sm"
-                      : "text-outline hover:text-on-surface"
-                  }`}
-                >
-                  Semana
-                </button>
-                <button
-                  onClick={() => setViewMode("list")}
-                  className={`rounded-lg px-3 py-1.5 font-sans text-xs font-semibold transition-colors ${
-                    viewMode === "list"
-                      ? "bg-surface-container-high text-on-surface shadow-sm"
-                      : "text-outline hover:text-on-surface"
-                  }`}
-                >
-                  Lista
-                </button>
+                {VIEW_MODES.map((m) => (
+                  <button
+                    key={m.id}
+                    onClick={() => setViewMode(m.id)}
+                    aria-pressed={viewMode === m.id}
+                    className={`rounded-lg px-3 py-1.5 font-sans text-xs font-semibold transition-colors ${viewMode === m.id
+                        ? "bg-surface-container-high text-on-surface shadow-sm"
+                        : "text-outline hover:text-on-surface"
+                      }`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
               </div>
 
-              {/* Date Navigation */}
               <div className="flex items-center gap-1 rounded-xl border border-outline-variant/60 bg-surface-container-low p-1">
                 <button
                   onClick={handlePrev}
                   className="rounded-lg p-1 text-outline transition-colors hover:bg-surface-container-high hover:text-on-surface"
                   title="Período anterior"
+                  aria-label="Período anterior"
                 >
                   <ChevronLeft className="h-4 w-4" />
                 </button>
                 <button
-                  onClick={handleToday}
+                  onClick={() => setCurrentDate(new Date())}
                   className="rounded-lg px-2.5 py-1 font-sans text-xs font-medium text-on-surface transition-colors hover:bg-surface-container-high"
                 >
                   Hoje
@@ -561,326 +859,189 @@ export default function CalendarPage() {
                   onClick={handleNext}
                   className="rounded-lg p-1 text-outline transition-colors hover:bg-surface-container-high hover:text-on-surface"
                   title="Próximo período"
+                  aria-label="Próximo período"
                 >
                   <ChevronRight className="h-4 w-4" />
                 </button>
               </div>
 
-              {/* Filter Dropdown */}
               <select
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value as StatusFilter)}
-                aria-label="Filtrar por status"
+                aria-label="Filtrar por estado"
                 className="cursor-pointer rounded-xl border border-outline-variant/60 bg-surface-container-low px-3 py-1.5 font-sans text-xs font-semibold text-outline transition-colors hover:border-outline-variant hover:text-on-surface focus:outline-none"
               >
-                <option value="all">Todos os Status</option>
-                <option value="scheduled">Agendados</option>
-                <option value="overdue">Atrasados</option>
-                <option value="failed">Falhados</option>
-                <option value="draft">Rascunhos</option>
-                <option value="approved">Aprovados</option>
-                <option value="published">Publicados</option>
+                <option value="all">Todos os estados ({allCalendarItems.length})</option>
+                {attentionCount > 0 && <option value="attention">A precisar de atenção ({attentionCount})</option>}
+                {FILTER_ORDER.map((s) => (
+                  <option key={s} value={s}>
+                    {STATUS_META[s].label} ({counts[s]})
+                  </option>
+                ))}
               </select>
 
-              {/* Primary CTA Button */}
               <button
-                onClick={() => {
-                  const firstSug = suggestions[0];
-                  if (firstSug) {
-                    void handleGenerateTopic(firstSug.topic, firstSug.storyId);
-                  } else {
-                    appState.setPage("architect");
-                  }
-                }}
+                onClick={() => scheduleFirstSuggestion(nextSlot())}
                 disabled={generating}
-                className="warm-glow flex items-center gap-2 rounded-xl bg-primary px-4 py-2 font-sans text-sm font-semibold text-[#581e08] transition-all duration-150 hover:bg-[#cf7a5e] hover:text-white"
+                className="warm-glow flex items-center gap-2 rounded-xl bg-primary px-4 py-2 font-sans text-sm font-semibold text-[#581e08] transition-all duration-150 hover:bg-[#cf7a5e] hover:text-white disabled:opacity-60"
               >
                 <Plus className="h-4 w-4" />
-                <span>{generating ? "A Agendar..." : "Agendar Publicação"}</span>
+                <span>{primaryLabel}</span>
               </button>
             </div>
           </div>
 
-          {/* Secondary Row: AI Integration Badge & Pillar Filters */}
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-outline-variant/20 pt-3">
-            <div className="flex items-center gap-2">
-              <span className="flex items-center gap-1.5 rounded-full border border-primary/20 bg-primary/10 px-2.5 py-0.5 font-sans text-xs font-medium text-primary">
-                <Zap className="h-3 w-3" />
-                IA Integrada
+          {(loadingSuggestions || suggestions.length > 0) && (
+            <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-outline-variant/20 pt-3">
+              <span className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-outline">
+                <Sparkles className="h-3 w-3" /> Temas sugeridos
               </span>
+              {suggestions.length === 0 ? (
+                <span className="font-sans text-xs text-outline">A procurar temas…</span>
+              ) : (
+                suggestions.slice(0, 3).map((s) => {
+                  const slot = nextSlot();
+                  return (
+                    <button
+                      key={`${s.storyId ?? "sem-historia"}-${s.topic}`}
+                      type="button"
+                      disabled={generating}
+                      onClick={() => void handleGenerateTopic(s.topic, s.storyId, slot)}
+                      title={`Gerar rascunho e agendar para ${formatSlot(slot)}`}
+                      className="max-w-[260px] truncate rounded-full border border-primary/25 bg-primary/10 px-3 py-1 font-sans text-xs text-primary transition-colors hover:bg-primary/20 disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      {s.topic}
+                    </button>
+                  );
+                })
+              )}
             </div>
-
-            <div className="flex items-center gap-2">
-              <span className="font-mono text-[10px] uppercase tracking-wider text-outline">PILARES:</span>
-              <button
-                onClick={() => setSelectedPillar(selectedPillar === "thought_leadership" ? "all" : "thought_leadership")}
-                className={`rounded-full border px-2.5 py-0.5 font-mono text-[10px] transition-colors ${
-                  selectedPillar === "thought_leadership"
-                    ? "border-secondary bg-secondary/20 text-secondary"
-                    : "border-secondary/20 bg-secondary/10 text-secondary hover:bg-secondary/20"
-                }`}
-              >
-                Thought Leadership
-              </button>
-              <button
-                onClick={() => setSelectedPillar(selectedPillar === "case_study" ? "all" : "case_study")}
-                className={`rounded-full border px-2.5 py-0.5 font-mono text-[10px] transition-colors ${
-                  selectedPillar === "case_study"
-                    ? "border-primary bg-primary/20 text-primary"
-                    : "border-primary/20 bg-primary/10 text-primary hover:bg-primary/20"
-                }`}
-              >
-                Case Study
-              </button>
-              <button
-                onClick={() => setSelectedPillar(selectedPillar === "personal_story" ? "all" : "personal_story")}
-                className={`rounded-full border px-2.5 py-0.5 font-mono text-[10px] transition-colors ${
-                  selectedPillar === "personal_story"
-                    ? "border-accent bg-accent/20 text-accent"
-                    : "border-accent/20 bg-accent/10 text-accent hover:bg-accent/20"
-                }`}
-              >
-                Personal Story
-              </button>
-            </div>
-          </div>
+          )}
         </header>
 
-        {/* Error Alert */}
         {error && (
-          <div className="mx-6 mt-3 border-l-4 border-error bg-surface-container-high p-3 font-sans text-xs text-error">
-            {error}
+          <div
+            role="alert"
+            className="mx-6 mt-3 flex items-start justify-between gap-3 border-l-4 border-error bg-surface-container-high p-3 font-sans text-xs text-error"
+          >
+            <span>{error}</span>
+            <button onClick={() => setError(null)} aria-label="Fechar aviso" className="shrink-0 hover:opacity-70">
+              <X className="h-4 w-4" />
+            </button>
           </div>
         )}
 
-        {/* ─── CALENDAR GRID CANVAS ─────────────────────────────────────── */}
         <div className="flex flex-1 flex-col overflow-y-auto p-6 pt-4">
+          {emptyNotice}
+
+          {/* Mês */}
           {viewMode === "month" && (
             <div className="overflow-x-auto pb-4">
               <div className="min-w-[700px]">
-                {/* Days of Week Header */}
-              <div className="mb-2 grid grid-cols-7 gap-2">
-                <div className="py-1 text-center font-mono text-[11px] font-medium tracking-widest text-outline">
-                  SEG
-                </div>
-                <div className="py-1 text-center font-mono text-[11px] font-medium tracking-widest text-outline">
-                  TER
-                </div>
-                <div className="py-1 text-center font-mono text-[11px] font-medium tracking-widest text-outline">
-                  QUA
-                </div>
-                <div className="py-1 text-center font-mono text-[11px] font-medium tracking-widest text-outline">
-                  QUI
-                </div>
-                <div className="py-1 text-center font-mono text-[11px] font-medium tracking-widest text-outline">
-                  SEX
-                </div>
-                <div className="py-1 text-center font-mono text-[11px] font-medium tracking-widest text-primary/70">
-                  SÁB
-                </div>
-                <div className="py-1 text-center font-mono text-[11px] font-medium tracking-widest text-primary/70">
-                  DOM
-                </div>
-              </div>
-
-              {/* 7-Column Monthly Matrix */}
-              <div className="grid min-h-[640px] flex-1 grid-cols-7 gap-2.5">
-                {monthDays.map((cell, idx) => {
-                  const dayNumber = cell.date.getDate();
-                  const todayStr = formatDateLocal(new Date());
-                  const isToday = cell.dateStr === todayStr;
-                  const dayItems = filteredItems.filter((i) => i.dateStr === cell.dateStr);
-
-                  return (
+                <div className="mb-2 grid grid-cols-7 gap-2">
+                  {WEEKDAYS_SHORT.map((d, i) => (
                     <div
-                      key={idx}
-                      onClick={() => {
-                        if (dayItems.length > 0 && dayItems[0]) {
-                          setSelectedPost(dayItems[0]);
-                          setIsDrawerOpen(true);
-                        }
-                      }}
-                      className={`group relative flex min-h-[125px] flex-col gap-1.5 rounded-xl p-2 transition-all ${
-                        isToday
-                          ? "border-2 border-primary bg-surface-container-high/90 shadow-[0_0_24px_-2px_rgba(204,120,92,0.2)]"
-                          : cell.isCurrentMonth
-                            ? "border border-outline-variant/50 bg-surface-container-low hover:border-outline-variant"
-                            : "border border-outline-variant/30 bg-surface-container-lowest/40 opacity-40"
-                      }`}
+                      key={d}
+                      className={`py-1 text-center font-mono text-[11px] font-medium tracking-widest ${i >= 5 ? "text-primary/70" : "text-outline"
+                        }`}
                     >
-                      <div className="flex items-center justify-between">
-                        {isToday ? (
-                          <div className="flex items-center gap-1.5">
-                            <span className="flex h-6 w-6 items-center justify-center rounded-full bg-primary font-serif text-xs font-bold text-[#581e08]">
-                              {dayNumber}
-                            </span>
-                            <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-primary">
-                              Hoje
-                            </span>
-                          </div>
-                        ) : (
-                          <span
-                            className={`font-serif text-sm ${
-                              cell.isCurrentMonth ? "text-on-surface" : "text-outline"
-                            }`}
-                          >
-                            {dayNumber < 10 ? `0${dayNumber}` : dayNumber}
-                          </span>
-                        )}
+                      {d}
+                    </div>
+                  ))}
+                </div>
 
-                        {isToday ? (
-                          <span className="relative flex h-2 w-2">
-                            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-secondary opacity-75" />
-                            <span className="relative inline-flex h-2 w-2 rounded-full bg-secondary" />
-                          </span>
-                        ) : dayItems.length > 0 && dayItems[0] ? (
-                          <span
-                            className={`h-1.5 w-1.5 rounded-full ${
-                              dayItems[0].status === "approved"
-                                ? "bg-secondary"
-                                : dayItems[0].status === "draft"
-                                  ? "bg-accent"
-                                  : "bg-primary"
-                            }`}
-                          />
-                        ) : (
+                <div className="grid min-h-[640px] flex-1 grid-cols-7 gap-2.5">
+                  {monthDays.map((cell) => {
+                    const items = itemsByDay.get(cell.dateStr) ?? [];
+                    const shown = items.slice(0, MAX_PER_DAY);
+                    const hidden = items.length - shown.length;
+                    const isToday = cell.dateStr === todayStr;
+                    const dayNumber = cell.date.getDate();
+
+                    return (
+                      <div
+                        key={cell.dateStr}
+                        className={`group relative flex min-h-[125px] flex-col gap-1.5 rounded-xl p-2 transition-all ${isToday
+                            ? "border-2 border-primary bg-surface-container-high/90 shadow-[0_0_24px_-2px_rgba(204,120,92,0.2)]"
+                            : cell.isCurrentMonth
+                              ? "border border-outline-variant/50 bg-surface-container-low hover:border-outline-variant"
+                              : "border border-outline-variant/30 bg-surface-container-lowest/40 opacity-40"
+                          }`}
+                      >
+                        <div className="flex items-center justify-between">
+                          {isToday ? (
+                            <div className="flex items-center gap-1.5">
+                              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-primary font-serif text-xs font-bold text-[#581e08]">
+                                {dayNumber}
+                              </span>
+                              <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-primary">
+                                Hoje
+                              </span>
+                            </div>
+                          ) : (
+                            <span
+                              className={`font-serif text-sm ${cell.isCurrentMonth ? "text-on-surface" : "text-outline"}`}
+                            >
+                              {String(dayNumber).padStart(2, "0")}
+                            </span>
+                          )}
+                          {cell.isCurrentMonth && renderAddButton(cell.date, "icon")}
+                        </div>
+
+                        {shown.map((post) => (
+                          <PostCard key={post.id} post={post} selected={selectedId === post.id} onOpen={openPost} />
+                        ))}
+
+                        {hidden > 0 && (
                           <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              const firstSug = suggestions[0];
-                              if (firstSug) {
-                                void handleGenerateTopic(firstSug.topic, firstSug.storyId);
-                              }
+                            type="button"
+                            onClick={() => {
+                              setCurrentDate(cell.date);
+                              setViewMode("week");
                             }}
-                            className="p-0.5 text-outline opacity-0 transition-opacity hover:text-primary group-hover:opacity-100"
-                            title="Agendar neste dia"
+                            className="rounded-md px-1 py-0.5 text-left font-mono text-[10px] text-outline hover:text-primary"
                           >
-                            +
+                            +{hidden} {hidden === 1 ? "publicação" : "publicações"} · ver semana
                           </button>
                         )}
                       </div>
-
-                      {/* Post Cards scheduled on this day */}
-                      {dayItems.map((post) => {
-                        const isSelected = selectedPost?.id === post.id;
-                        return (
-                          <div
-                            key={post.id}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setSelectedPost(post);
-                              setIsDrawerOpen(true);
-                            }}
-                            className={`cursor-pointer rounded-lg p-2 transition-all ${
-                              isSelected
-                                ? "border border-secondary/60 bg-surface-container ring-1 ring-secondary/30"
-                                : "border border-outline-variant/30 bg-surface-container-high/90 hover:border-outline"
-                            }`}
-                          >
-                            <div className="mb-1 flex items-center justify-between font-mono text-[10px]">
-                              <span className="flex items-center gap-1 text-secondary">
-                                <Clock className="h-3 w-3" /> {post.timeStr}
-                              </span>
-                              <span className={`rounded px-1.5 py-0.2 uppercase font-bold text-[9px] ${
-                                post.status === "failed"
-                                  ? "bg-error/20 text-error"
-                                  : post.status === "overdue"
-                                    ? "bg-amber-500/20 text-amber-400"
-                                    : post.status === "published"
-                                      ? "bg-emerald-500/20 text-emerald-400"
-                                      : "bg-secondary/15 text-secondary"
-                              }`}>
-                                {post.status}
-                              </span>
-                            </div>
-                            <p className="line-clamp-2 font-sans text-xs font-medium leading-tight text-on-surface">
-                              {post.title}
-                            </p>
-                            <div className="mt-1 flex items-center gap-1 font-mono text-[10px] text-outline">
-                              <Zap className="h-3 w-3 text-accent" /> Hook: {post.hookScore}/100
-                            </div>
-                          </div>
-                        );
-                      })}
-
-                      {/* Sugestão rápida no dia de hoje caso esteja livre */}
-                      {isToday && cell.isCurrentMonth && dayItems.length === 0 && suggestions.length > 0 && (
-                        <div
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            const firstSug = suggestions[0];
-                            if (firstSug) {
-                              void handleGenerateTopic(firstSug.topic, firstSug.storyId);
-                            }
-                          }}
-                          className="cursor-pointer rounded-lg border border-dashed border-outline-variant p-1.5 text-center font-sans text-[11px] text-outline transition-colors hover:border-primary/50 hover:text-on-surface"
-                        >
-                          + Tema sugerido
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
+                    );
+                  })}
+                </div>
               </div>
             </div>
-          </div>
           )}
 
-          {/* Week Mode View */}
+          {/* Semana */}
           {viewMode === "week" && (
             <div className="overflow-x-auto pb-4">
               <div className="min-w-[700px]">
                 <div className="grid grid-cols-7 gap-3">
                   {weekDays.map((col) => {
-                    const dayPosts = filteredItems.filter((p) => p.dateStr === col.dateStr);
-                    const isToday = col.dateStr === formatDateLocal(new Date());
+                    const dayPosts = itemsByDay.get(col.dateStr) ?? [];
+                    const isToday = col.dateStr === todayStr;
                     return (
                       <div
                         key={col.dateStr}
-                        className={`flex min-h-[500px] flex-col rounded-xl border p-3 ${
-                          isToday
+                        className={`flex min-h-[500px] flex-col rounded-xl border p-3 ${isToday
                             ? "border-primary bg-surface-container-high/60 shadow-[0_0_24px_-2px_rgba(204,120,92,0.15)]"
                             : "border-outline-variant/40 bg-surface-container-low"
-                        }`}
+                          }`}
                       >
                         <div className="mb-3 border-b border-outline-variant/20 pb-2 text-center">
                           <span className="font-mono text-xs font-semibold text-outline">{col.dayName}</span>
-                          <span className="block font-serif text-xs text-on-surface/80">{col.dateStr.slice(8, 10)}/{col.dateStr.slice(5, 7)}</span>
+                          <span className="block font-serif text-xs text-on-surface/80">
+                            {col.dateStr.slice(8, 10)}/{col.dateStr.slice(5, 7)}
+                          </span>
                         </div>
-                        <div className="space-y-2">
+                        <div className="flex flex-col gap-2">
                           {dayPosts.map((p) => (
-                            <div
-                              key={p.id}
-                              onClick={() => {
-                                setSelectedPost(p);
-                                setIsDrawerOpen(true);
-                              }}
-                              className={`cursor-pointer rounded-lg border p-3 transition-all ${
-                                selectedPost?.id === p.id
-                                  ? "border-secondary/60 bg-surface-container ring-1 ring-secondary/30"
-                                  : "border-outline-variant/40 bg-surface-container hover:border-primary"
-                              }`}
-                            >
-                              <div className="flex items-center justify-between font-mono text-[10px]">
-                                <span className="text-secondary">{p.timeStr}</span>
-                                <span className={`rounded px-1.5 py-0.5 text-[9px] uppercase font-bold ${
-                                  p.status === "failed"
-                                    ? "bg-error/20 text-error"
-                                    : p.status === "overdue"
-                                      ? "bg-amber-500/20 text-amber-400"
-                                      : p.status === "published"
-                                        ? "bg-emerald-500/20 text-emerald-400"
-                                        : "bg-secondary/15 text-secondary"
-                                }`}>
-                                  {p.status}
-                                </span>
-                              </div>
-                              <h4 className="mt-1 line-clamp-2 font-serif text-sm font-medium text-on-surface">{p.title}</h4>
-                            </div>
+                            <PostCard key={p.id} post={p} selected={selectedId === p.id} onOpen={openPost} />
                           ))}
                           {dayPosts.length === 0 && (
-                            <p className="py-8 text-center font-mono text-[10px] text-outline/50">Livre</p>
+                            <p className="py-6 text-center font-mono text-[10px] text-outline/50">Livre</p>
                           )}
+                          {renderAddButton(col.date, "text")}
                         </div>
                       </div>
                     );
@@ -890,356 +1051,69 @@ export default function CalendarPage() {
             </div>
           )}
 
-          {/* List Mode View */}
+          {/* Lista */}
           {viewMode === "list" && (
             <div className="space-y-3">
-              {filteredItems.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-outline-variant/50 p-12 text-center">
-                  <p className="font-serif text-base text-on-surface">Nenhuma publicação encontrada neste período.</p>
-                  <p className="mt-1 font-mono text-xs text-outline">Altera os filtros ou agenda um novo tema com o botão acima.</p>
-                </div>
-              ) : (
-                filteredItems.map((p) => (
-                  <div
-                    key={p.id}
-                    onClick={() => {
-                      setSelectedPost(p);
-                      setIsDrawerOpen(true);
-                    }}
-                    className="flex cursor-pointer items-center justify-between rounded-xl border border-outline-variant/40 bg-surface-container-low p-4 hover:border-primary transition-colors"
-                  >
-                    <div className="space-y-1">
-                      <div className="flex items-center gap-2">
-                        <span className="font-mono text-xs text-secondary">{p.dateStr} às {p.timeStr}</span>
-                        <span className={`rounded px-2 py-0.5 font-mono text-[10px] uppercase font-bold ${
-                          p.status === "failed"
-                            ? "bg-error/20 text-error"
-                            : p.status === "overdue"
-                              ? "bg-amber-500/20 text-amber-400"
-                              : p.status === "published"
-                                ? "bg-emerald-500/20 text-emerald-400"
-                                : "bg-surface-container text-outline"
-                        }`}>
-                          {p.status}
+              {filteredItems.map((p) => (
+                <div
+                  key={p.id}
+                  className={`flex items-center justify-between gap-3 rounded-xl border bg-surface-container-low p-4 transition-colors ${selectedId === p.id ? "border-secondary/60" : "border-outline-variant/40 hover:border-primary"
+                    }`}
+                >
+                  <button type="button" onClick={() => openPost(p)} className="min-w-0 flex-1 space-y-1 text-left">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono text-xs text-secondary">
+                        {new Date(p.entry.scheduledFor).toLocaleDateString("pt-PT", {
+                          weekday: "short",
+                          day: "2-digit",
+                          month: "2-digit",
+                        })}{" "}
+                        às {p.timeStr}
+                      </span>
+                      <StatusChip status={p.status} />
+                      {p.entry.publishError && (
+                        <span className="max-w-[250px] truncate font-mono text-[10px] text-error">
+                          ({p.entry.publishError})
                         </span>
-                        {p.entry?.publishError && (
-                          <span className="truncate max-w-[250px] font-mono text-[10px] text-error">
-                            ({p.entry.publishError})
-                          </span>
-                        )}
-                      </div>
-                      <h3 className="font-serif text-base text-on-surface">{p.title}</h3>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      {p.status !== "published" && (
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            if (p.contentItem) setPublishingItem(p.contentItem);
-                          }}
-                          className="flex items-center gap-1.5 rounded-lg border border-outline-variant bg-surface-container px-3 py-1.5 font-sans text-xs font-semibold text-primary hover:bg-surface-container-high"
-                        >
-                          <Send className="h-3.5 w-3.5" /> Publicar
-                        </button>
                       )}
                     </div>
-                  </div>
-                ))
-              )}
+                    <h3 className="truncate font-serif text-base text-on-surface">{p.title}</h3>
+                  </button>
+                  {p.status !== "published" && p.contentItem && (
+                    <button
+                      onClick={() => requestPublish(p)}
+                      className="flex shrink-0 items-center gap-1.5 rounded-lg border border-outline-variant bg-surface-container px-3 py-1.5 font-sans text-xs font-semibold text-primary hover:bg-surface-container-high"
+                    >
+                      <Send className="h-3.5 w-3.5" /> Publicar agora
+                    </button>
+                  )}
+                </div>
+              ))}
             </div>
           )}
         </div>
       </div>
 
-      {/* ─── SLIDE-OVER INSPECTOR DRAWER (Right Rail, 380px wide) ───────── */}
-      {isDrawerOpen && selectedPost && (
-        <>
-          {/* Backdrop on mobile */}
-          <div
-            className="fixed inset-0 bg-black/60 backdrop-blur-xs z-40 xl:hidden"
-            onClick={() => setIsDrawerOpen(false)}
-            aria-hidden="true"
-          />
-          <aside className="fixed inset-y-0 right-0 z-50 w-full sm:w-[380px] max-w-full flex h-full shrink-0 flex-col justify-between border-l border-outline-variant/50 bg-surface-container-lowest shadow-2xl xl:relative xl:z-10 xl:h-screen xl:shadow-none">
-            {/* Drawer Header */}
-            <div className="flex items-center justify-between border-b border-outline-variant/40 p-5 pb-4">
-              <div className="flex flex-col">
-                <div className="flex items-center gap-2">
-                  <h2 className="font-serif text-lg font-medium text-on-surface">Detalhes do Post</h2>
-                  <span className={`rounded-full border px-2 py-0.5 font-mono text-[10px] font-medium ${
-                    selectedPost.status === "failed"
-                      ? "border-error/30 bg-error/15 text-error"
-                      : selectedPost.status === "overdue"
-                        ? "border-amber-500/30 bg-amber-500/15 text-amber-400"
-                        : selectedPost.status === "published"
-                          ? "border-emerald-500/30 bg-emerald-500/15 text-emerald-400"
-                          : "border-secondary/30 bg-secondary/15 text-secondary"
-                  }`}>
-                    {selectedPost.status === "failed"
-                      ? "Falha na Publicação"
-                      : selectedPost.status === "overdue"
-                        ? `Atrasado • ${selectedPost.timeStr}`
-                        : selectedPost.status === "published"
-                          ? "Publicado"
-                          : `Agendado • ${selectedPost.timeStr}`}
-                  </span>
-                  {selectedPost.contentItem?.source === "ai_generated" ? (
-                    <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] font-medium text-emerald-400">
-                      IA (Edge Function)
-                    </span>
-                  ) : (
-                    <span className="rounded-full border border-outline-variant bg-surface-container px-2 py-0.5 font-mono text-[10px] font-medium text-outline">
-                      Motor Local
-                    </span>
-                  )}
-                </div>
-                <p className="mt-1 font-mono text-[11px] text-outline">
-                  Pilar: Thought Leadership • Gate v0.3.0
-                </p>
-              </div>
-              <button
-                onClick={() => setIsDrawerOpen(false)}
-                className="rounded-lg p-2 min-w-[44px] min-h-[44px] flex items-center justify-center text-outline transition-colors hover:bg-surface-container-high hover:text-on-surface"
-                title="Fechar painel"
-                aria-label="Fechar painel de detalhes"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-          {/* Drawer Content (Feed Preview & Scoring) */}
-          <div className="flex flex-1 flex-col gap-4 overflow-y-auto p-5">
-            {/* AI Hook Score Card */}
-            <div className="flex items-center justify-between rounded-xl border border-outline-variant/60 bg-surface-container-low p-3.5">
-              <div className="flex items-center gap-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-secondary/30 bg-secondary/10 font-mono text-lg font-bold text-secondary">
-                  {selectedPost.hookScore}
-                </div>
-                <div>
-                  <span className="block font-sans text-xs font-medium text-on-surface">
-                    Hook Score Excelente
-                  </span>
-                  <span className="font-mono text-[11px] text-outline">
-                    89% probabilidade de retenção &gt; 3s
-                  </span>
-                </div>
-              </div>
-              <ShieldCheck className="h-5 w-5 text-secondary" />
-            </div>
-
-            {/* Live LinkedIn Feed Preview Frame */}
-            <div className="flex flex-col gap-2">
-              <div className="flex items-center justify-between px-1">
-                <span className="font-mono text-[10px] uppercase tracking-wider text-outline">
-                  PREVIEW REALISTA • LINKEDIN
-                </span>
-                <span className="flex items-center gap-1 font-mono text-[10px] text-secondary">
-                  <Smartphone className="h-3 w-3" /> Formato Feed
-                </span>
-              </div>
-
-              {/* Realistic LinkedIn Feed Card */}
-              <div className="flex flex-col gap-3 rounded-xl border border-outline-variant/70 bg-[#1c1b18] p-4 shadow-2xl">
-                {/* LinkedIn Author Header */}
-                <div className="flex items-start justify-between">
-                  <div className="flex items-center gap-2.5">
-                    <div className="relative h-10 w-10 shrink-0 overflow-hidden rounded-full border border-primary/40">
-                      {user?.avatarUrl ? (
-                        <img src={user.avatarUrl} alt={user.name} className="h-full w-full object-cover" />
-                      ) : (
-                        <div className="flex h-full w-full items-center justify-center bg-surface-container-high font-serif text-sm font-semibold text-primary">
-                          {user?.name?.slice(0, 2).toUpperCase() ?? "LA"}
-                        </div>
-                      )}
-                    </div>
-                    <div className="flex flex-col leading-tight">
-                      <div className="flex items-center gap-1">
-                        <span className="font-sans text-xs font-bold text-on-surface">
-                          {user?.name ?? "Luciano Amós"}
-                        </span>
-                        <span className="font-sans text-[10px] text-outline">• 1º</span>
-                      </div>
-                      <span className="line-clamp-1 font-sans text-[11px] text-outline">
-                        Founder &amp; Executive Ghostwriter • Top Voice
-                      </span>
-                      <span className="flex items-center gap-1 font-mono text-[10px] text-outline/80">
-                        1 h • Editado • <Globe className="h-2.5 w-2.5" />
-                      </span>
-                    </div>
-                  </div>
-                  <MoreHorizontal className="h-4 w-4 text-outline" />
-                </div>
-
-                {/* Post Copy */}
-                <div className="flex flex-col gap-2.5 font-sans text-xs leading-relaxed text-on-surface/90">
-                  <p className="font-medium text-on-surface">{(selectedPost.body ?? "").split("\n\n")[0] ?? ""}</p>
-                  {(selectedPost.body ?? "").split("\n\n").slice(1).map((paragraph, idx) => (
-                    <p key={idx} className="text-on-surface-variant">{paragraph}</p>
-                  ))}
-                  <p className="font-mono text-xs text-[#70b5f9]">
-                    #liderança #gestãodeequipa #decisão #b2b
-                  </p>
-                </div>
-
-                {/* Galeria real do post (junção post_media) — era um infográfico
-                    decorativo falso em 14/09; agora mostra os assets anexados. */}
-                <div className="flex flex-col gap-2 rounded-lg border border-outline-variant/60 bg-surface-container-lowest p-3">
-                  <div className="flex items-center justify-between font-mono text-[11px] text-outline">
-                    <span className="flex items-center gap-1">
-                      <ImageIcon className="h-3 w-3" /> Galeria ({selectedMedia.length})
-                    </span>
-                    <span data-testid="calendar-gallery-count">{selectedMedia.length} imagem(ns)</span>
-                  </div>
-                  {selectedMedia.length === 0 ? (
-                    <p className="py-2 text-center font-mono text-[10px] text-outline" role="status">
-                      Sem imagens anexadas — seleciona na Media em "Editar Rascunho" (Dashboard).
-                    </p>
-                  ) : (
-                    <div className="flex flex-wrap gap-1.5">
-                      {selectedMedia.map((m, i) => (
-                        <span
-                          key={m.id}
-                          className="flex max-w-[140px] items-center gap-1 rounded border border-outline-variant/40 bg-surface-container px-1.5 py-0.5 font-mono text-[10px] text-on-surface-variant"
-                          title={m.originalName}
-                        >
-                          <span className="font-bold text-primary">{i + 1}</span>
-                          <span className="truncate">{m.originalName}</span>
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                {/* Social Reactions Bar */}
-                <div className="flex items-center justify-between border-t border-outline-variant/40 pt-2 font-mono text-[11px] text-outline">
-                  <span className="flex items-center gap-1 text-on-surface-variant">
-                    <span className="flex -space-x-1">
-                      <span className="flex h-4 w-4 items-center justify-center rounded-full bg-primary text-[9px] text-[#581e08]">
-                        👍
-                      </span>
-                      <span className="flex h-4 w-4 items-center justify-center rounded-full bg-secondary text-[9px] text-[#003732]">
-                        💡
-                      </span>
-                    </span>
-                    184 reações
-                  </span>
-                  <span>42 comentários</span>
-                </div>
-                <div className="grid grid-cols-4 gap-1 border-t border-outline-variant/30 pt-1 text-center font-sans text-[11px] text-outline">
-                  <div className="flex cursor-pointer items-center justify-center gap-1 py-1 hover:text-on-surface">
-                    <ThumbsUp className="h-3.5 w-3.5" /> Gostar
-                  </div>
-                  <div className="flex cursor-pointer items-center justify-center gap-1 py-1 hover:text-on-surface">
-                    <MessageSquare className="h-3.5 w-3.5" /> Comentar
-                  </div>
-                  <div className="flex cursor-pointer items-center justify-center gap-1 py-1 hover:text-on-surface">
-                    <Repeat className="h-3.5 w-3.5" /> Partilhar
-                  </div>
-                  <div className="flex cursor-pointer items-center justify-center gap-1 py-1 hover:text-on-surface">
-                    <Send className="h-3.5 w-3.5" /> Enviar
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Drawer Footer Actions */}
-          <div className="flex flex-col gap-2.5 border-t border-outline-variant/50 bg-surface-container-low p-5">
-            {/* Estado incerto (Fase 1) — as duas decisões que só o humano pode tomar.
-                A entrada continua `scheduled` e o cron volta a pegá-la, mas com a
-                chave de idempotência estável ele NÃO republica: só gasta uma
-                tentativa e volta a parar aqui. Quem decide é quem está a ler. */}
-            {publishAmbiguousMessage && (
-              <AmbiguousPublishNotice
-                message={publishAmbiguousMessage}
-                onRetry={() => void handleRetryScheduledPublish()}
-                onConfirmPublished={() => void handleConfirmPublishedManually()}
-              />
-            )}
-
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => appState.setPage("architect")}
-                className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-outline-variant bg-surface-container-high px-3 py-2.5 font-sans text-xs font-semibold text-on-surface transition-colors hover:border-primary/40"
-              >
-                <Edit3 className="h-4 w-4" />
-                <span>Editar Conteúdo</span>
-              </button>
-              <button
-                onClick={() => {
-                  const targetItem =
-                    selectedPost.contentItem ??
-                    ({
-                      id: crypto.randomUUID(),
-                      workspaceId: ws?.id ?? crypto.randomUUID(),
-                      type: "post",
-                      topic: selectedPost.title,
-                      body: selectedPost.body,
-                      status: "ready" as ContentStatus,
-                      source: "template_offline",
-                      hashtags: ["liderança", "gestãodeequipa", "decisão", "b2b"],
-                      keywordsUsed: ["autonomia", "liderança"],
-                      storyBankItemId: null,
-                      aiRunId: null,
-                      lastGateResultId: null,
-                      scheduledFor: new Date().toISOString(),
-                      publishedAt: null,
-                      createdAt: new Date().toISOString(),
-                      updatedAt: new Date().toISOString(),
-                    } as ContentItem);
-
-                  setPublishingItem(targetItem);
-                }}
-                className="warm-glow flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-primary px-3 py-2.5 font-sans text-xs font-semibold text-[#581e08] transition-all hover:bg-[#cf7a5e] hover:text-white"
-              >
-                <CheckCircle2 className="h-4 w-4" />
-                <span>Confirmar &amp; Agendar</span>
-              </button>
-            </div>
-            <p className="text-center font-mono text-[10px] leading-tight text-outline">
-              Sincronização automática com LinkedIn API via Supabase Edge Functions
-            </p>
-          </div>
-        </aside>
-        </>
+      {/* ─── Painel de detalhes ──────────────────────────────────────────── */}
+      {selectedPost && (
+        <PostDrawer
+          post={selectedPost}
+          onClose={() => setSelectedId(null)}
+          onPublish={requestPublish}
+          onRetry={(entry) => void handleRetry(entry)}
+          onConfirmPublished={(entry) => void handleConfirmPublished(entry)}
+          onEdit={() => appState.setPage("architect")}
+          onAnalytics={() => appState.setPage("analytics")}
+        />
       )}
 
-      {/* ─── Modal Publish Dialog ───────────────────────────────────────── */}
-      {publishingItem && (
+      {publishing && (
         <PublishDialog
-          item={publishingItem}
+          item={publishing.item}
           accessToken={user?.accessToken}
-          onClose={() => setPublishingItem(null)}
-          onPublishedReal={async (id) => {
-            await appState.store.updateContentStatus(id, "published");
-            if (selectedPost?.entry?.id) {
-              const updated = await appState.store.markCalendarPublished(
-                selectedPost.entry.id,
-                new Date().toISOString(),
-                null,
-              );
-              if (updated) {
-                setEntries((prev) => prev.map((e) => (e.id === updated.id ? updated : e)));
-                setSelectedPost((prev) => (prev ? { ...prev, entry: updated, status: "published" } : prev));
-              }
-            }
-            setPublishingItem(null);
-          }}
-          onConfirmedManual={async (id) => {
-            await appState.store.updateContentStatus(id, "published");
-            if (selectedPost?.entry?.id) {
-              const updated = await appState.store.markCalendarPublished(
-                selectedPost.entry.id,
-                new Date().toISOString(),
-                null,
-              );
-              if (updated) {
-                setEntries((prev) => prev.map((e) => (e.id === updated.id ? updated : e)));
-                setSelectedPost((prev) => (prev ? { ...prev, entry: updated, status: "published" } : prev));
-              }
-            }
-            setPublishingItem(null);
-          }}
+          onClose={() => setPublishing(null)}
+          onPublishedReal={handlePublished}
+          onConfirmedManual={handlePublished}
         />
       )}
     </div>

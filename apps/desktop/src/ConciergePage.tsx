@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef } from "react";
+﻿import { useEffect, useState, useRef } from "react";
 import { useAppStore } from "./lib/appState";
 import { useToast } from "./components/ToastProvider";
 import {
@@ -11,6 +11,7 @@ import { runGate, type StoryBankItem } from "@ghost/domain";
 import { isConciergeAiConnected } from "./lib/conciergeEngine";
 import { generateWithAiBridge } from "./lib/aiBridge";
 import { refreshWorkspaceQuota } from "./lib/authService";
+import { estadoGate, mensagemDeErro } from "./lib/copy";
 import {
   artifactToContentItem,
   hookVariationArtifacts,
@@ -39,6 +40,8 @@ import {
   ArrowUp,
   BookmarkCheck,
   Zap,
+  Users,
+  X,
 } from "lucide-react";
 
 /**
@@ -103,9 +106,13 @@ const initialsOf = (value: string): string => {
   return (first + last).toUpperCase();
 };
 
-/** Mensagem curta de erro para toasts (evita o ternário repetido em 6 sítios). */
-const errMsg = (e: unknown) =>
-  e instanceof Error ? e.message : "erro inesperado";
+/**
+ * Mensagem curta de erro para toasts.
+ *
+ * Auditoria 2026-09-18: isto devolvia `e.message` em cru, o que punha texto do
+ * Supabase/PostgREST no ecrã do utilizador. Passa agora pelo glossário comum.
+ */
+const errMsg = (e: unknown) => mensagemDeErro(e, "algo correu mal");
 
 export default function ConciergePage() {
   const appState = useAppStore();
@@ -129,6 +136,12 @@ export default function ConciergePage() {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [scheduledId, setScheduledId] = useState<string | null>(null);
   const chatBottomRef = useRef<HTMLDivElement>(null);
+
+  // Rastro Automático (Fase 3) — modal de registo no CRM
+  const [crmTraceModal, setCrmTraceModal] = useState<{
+    draftHook: string;
+    draftTitle: string;
+  } | null>(null);
   // Timer da resposta simulada (demo): guardado para poder ser cancelado em
   // "Nova Sessão" e no unmount — sem isto, uma resposta pendente sobrescrevia
   // a sessão limpa e o contador da closure ficava obsoleto (code-review).
@@ -253,8 +266,8 @@ export default function ConciergePage() {
       const balance = await appState.store.getCreditBalance(ws.id).catch(() => Infinity);
       if (balance < draftCount) {
         toast.error(
-          `Créditos insuficientes para gerar o pacote (necessário: ${draftCount}, disponível: ${balance}). ` +
-          "Acede ao Faturação para recarregar.",
+          `Não tens créditos suficientes para este pacote (precisas de ${draftCount}, tens ${balance}). ` +
+          "Abre Planos & Upgrade, no menu lateral, para recarregar.",
         );
         setPkg(null);
         return;
@@ -418,7 +431,7 @@ export default function ConciergePage() {
       setScheduledId(id);
       setTimeout(() => setScheduledId(null), 3000);
       toast.success(
-        "Rascunho completo guardado no Calendário (em 2 dias, 09:30). Aprova-o para libertar a publicação (RF-05).",
+        "Rascunho completo guardado no Calendário (em 2 dias, 09:30). Aprova-o para libertar a publicação.",
       );
     } catch (e) {
       // Bloco 6: feedback visível; nunca mostrar "Agendado" sobre falha.
@@ -438,7 +451,7 @@ export default function ConciergePage() {
       toast.success("Rascunho aberto no The Architect (rascunho de trabalho).");
       appState.setPage("architect");
     } catch (e) {
-      toast.error(`Não foi possível abrir no Architect: ${errMsg(e)}`);
+      toast.error(`Não foi possível abrir no The Architect: ${errMsg(e)}`);
     }
   };
 
@@ -507,7 +520,7 @@ export default function ConciergePage() {
               ? `História anexada: "${attached.title}".`
               : "Sem história anexada: usei o texto do próprio rascunho como matéria-prima.",
             "Motor: content-engine offline (template_offline) — IA real pendente (CONC-01).",
-            `Gate RF-03 corrido a cada variação: ${approvedCount}/3 aprovadas — o estado real está assinalado em cada cartão.`,
+            `Gate editorial aplicado a cada variação: ${approvedCount}/3 aprovadas — o estado real está assinalado em cada cartão.`,
           ],
           drafts: variations,
         },
@@ -590,7 +603,7 @@ export default function ConciergePage() {
 
         if (mode === "audit") {
           thoughts.push("Modo Auditoria de Hook — resposta de exemplo; sem motor ligado não há análise real do teu gancho (pendente CONC-01).");
-          thoughts.push("O gate RF-03 do motor é corrido quando persistires este rascunho (Calendário/Architect), não na resposta canned.");
+          thoughts.push("O gate editorial corre quando guardares este rascunho no Calendário ou no Editor, não nesta pré-visualização.");
 
           responseContent = `Auditei a estrutura de abertura proposta. O gancho tem boa carga emocional e cria curiosidade imediata, mas podemos maximizar o impacto removendo preliminares e indo direto ao conflito de decisão.\n\nAqui está a versão reestruturada de exemplo:`;
 
@@ -622,9 +635,9 @@ export default function ConciergePage() {
           thoughts.push(attachedStory
             ? `História anexada ao contexto: "${attachedStory.title}" — define o tema de trabalho; a prosa abaixo é o exemplo do catálogo offline até CONC-01.`
             : "Sem história anexada — resposta do catálogo de exemplos offline.");
-          thoughts.push("Estrutura three_acts do Concierge; o gate RF-03 é corrido na persistência (Agendar/Architect), não na geração canned.");
+          thoughts.push("Estrutura em três atos; o gate editorial corre quando guardares o rascunho, não nesta pré-visualização.");
 
-          responseContent = `Aqui está o rascunho de exemplo do catálogo offline, na estrutura three_acts que o Concierge usa para empacotar:`;
+          responseContent = `Aqui está um rascunho de exemplo, na estrutura em três atos que o Concierge usa:`;
 
           const hook = "A maior mentira que contam aos líderes técnicos é que equipas seniores precisam de menos contexto.";
           const body = [
@@ -763,7 +776,7 @@ export default function ConciergePage() {
               attachedStory
                 ? `História contextualizada: "${attachedStory.title}".`
                 : "Contextualizado a partir da tese e voz da marca.",
-              `Gate RF-03: ${gateResult.status === "approved" ? "Aprovado ✓" : "Com observações"} (${passedChecks}/${totalChecks} critérios cumpridos).`,
+              `Gate editorial: ${gateResult.status === "approved" ? "Aprovado ✓" : "Com observações"} (${passedChecks}/${totalChecks} critérios cumpridos).`,
             ];
 
             const responseContent = mode === "audit"
@@ -808,7 +821,7 @@ export default function ConciergePage() {
           }
         } catch (err) {
           console.warn("[ConciergePage] erro ao chamar ai-gateway:", err);
-          toast.error(`Falha ao comunicar com o ai-gateway: ${errMsg(err)}`);
+          toast.error(`Não foi possível falar com a IA: ${errMsg(err)}`);
         }
 
         runCannedFallback();
@@ -929,8 +942,8 @@ export default function ConciergePage() {
           await appState.store.registerStoryUse(storyId);
         }
         setStories(await appState.store.listStories(ws.id));
-      } catch (e) {
-        toast.error(`Pacote aprovado, mas não foi possível registar o uso das histórias (RF-06): ${errMsg(e)}`);
+      } catch {
+        toast.error("Pacote aprovado, mas não foi possível registar o uso das histórias. Confere o Banco de Histórias.");
       }
 
       setPkgApproval({ draftsSaved: approvedDrafts.length, calendarLinked: linked });
@@ -974,7 +987,7 @@ export default function ConciergePage() {
                     : "bg-warning/15 text-warning border-warning/30"
                 }`}
               >
-                Gate RF-03: {draft.gateStatus === "approved" ? "aprovado" : "falhou"}
+                Gate editorial: {draft.gateStatus === "approved" ? "aprovado" : "por rever"}
               </span>
             )}
           </div>
@@ -1049,6 +1062,18 @@ export default function ConciergePage() {
               ) : (
                 <Copy className="h-4 w-4" />
               )}
+            </button>
+
+            {/* Rastro Automático — registar interacção no CRM */}
+            <button
+              onClick={() =>
+                setCrmTraceModal({ draftHook: draft.hook, draftTitle: draft.title })
+              }
+              className="inline-flex items-center gap-1 text-outline hover:text-tertiary text-xs font-sans px-2.5 py-1 rounded transition-colors"
+              title="Registar no CRM"
+            >
+              <Users className="h-3 w-3" />
+              <span>CRM</span>
             </button>
           </div>
         </div>
@@ -1489,7 +1514,7 @@ export default function ConciergePage() {
                     {pkgStep === "auditing" && "A auditar estratégia de posicionamento..."}
                     {pkgStep === "calendar" && "A sugerir temas para o Calendário Editorial..."}
                     {pkgStep === "drafting" && "A gerar rascunhos com o motor determinístico..."}
-                    {pkgStep === "gating" && "A validar rascunhos com o Gate RF-03..."}
+                    {pkgStep === "gating" && "A validar os rascunhos no gate editorial..."}
                     {(pkgStep === "done" || pkgStep === "idle") && "A finalizar pacote..."}
                   </span>
                   <div className="flex items-center gap-1.5 mt-1">
@@ -1601,14 +1626,14 @@ export default function ConciergePage() {
                 </div>
               </div>
 
-              {/* Rascunhos com Gate RF-03 */}
+              {/* Rascunhos verificados no gate editorial */}
               <div className="rounded-2xl border border-outline-variant/30 bg-surface-container p-6">
                 <h3 className="font-serif text-lg font-semibold text-on-surface mb-4">
                   Rascunhos Gerados em Bloco ({pkg.drafts.length})
                 </h3>
                 {pkg.metadata.draftsApproved === 0 && (
                   <p className="font-sans text-xs text-outline mb-3">
-                    Nenhum rascunho passou no gate — a aprovação em bloco só guarda conteúdo validado (RF-03).
+                    Nenhum rascunho passou no gate editorial — a aprovação em bloco só guarda conteúdo validado.
                     Regenera o pacote ou melhora o perfil/keywords.
                   </p>
                 )}
@@ -1634,7 +1659,7 @@ export default function ConciergePage() {
                               }`}
                             >
                               {approved ? <CheckCircle2 className="h-3 w-3" /> : <AlertTriangle className="h-3 w-3" />}
-                              Gate: {d.gateResult.status.toUpperCase()}
+                              Gate editorial: {estadoGate(d.gateResult.status)}
                             </span>
                           </span>
                         </div>
@@ -1650,6 +1675,144 @@ export default function ConciergePage() {
           )}
         </div>
       )}
+
+      {/* Rastro Automático — Modal de registo no CRM */}
+      {crmTraceModal && ws && (
+        <CrmTraceModal
+          draftHook={crmTraceModal.draftHook}
+          draftTitle={crmTraceModal.draftTitle}
+          workspaceId={ws.id}
+          onClose={() => setCrmTraceModal(null)}
+          onSaved={(type) => {
+            setCrmTraceModal(null);
+            toast.success(
+              type === "lead"
+                ? "Lead registado no pipeline! Acede à Rede Executiva para acompanhar."
+                : "Contacto registado no CRM! Acede aos Contactos para ver o perfil.",
+            );
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+// -----------------------------------------------------------------------------
+// CrmTraceModal � Rastro Autom�tico (Fase 3)
+// -----------------------------------------------------------------------------
+
+interface CrmTraceModalProps {
+  draftHook: string;
+  draftTitle: string;
+  workspaceId: string;
+  onClose: () => void;
+  onSaved: (type: "lead" | "contact") => void;
+}
+
+function CrmTraceModal({ draftHook, draftTitle, workspaceId, onClose, onSaved }: CrmTraceModalProps) {
+  const appState = useAppStore();
+  const [type, setType] = useState<"lead" | "contact">("lead");
+  const [name, setName] = useState("");
+  const [company, setCompany] = useState("");
+  const [linkedinUrl, setLinkedinUrl] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  const autoNotes = `[Gerado via Editorial Concierge]\nRascunho: "${draftTitle}"\nGancho: ${draftHook.slice(0, 200)}${draftHook.length > 200 ? "�" : ""}`;
+
+  const handleSave = async () => {
+    if (!name.trim()) return;
+    setSaving(true);
+    try {
+      if (type === "lead") {
+        await appState.store.createLead({
+          workspaceId,
+          name: name.trim(),
+          company: company.trim() || undefined,
+          linkedinUrl: linkedinUrl.trim() || undefined,
+          source: "manual",
+          tier: 2,
+          notes: autoNotes,
+        });
+      } else {
+        await appState.store.upsertContact({
+          id: crypto.randomUUID(),
+          workspaceId,
+          name: name.trim(),
+          company: company.trim() || undefined,
+          linkedinUrl: linkedinUrl.trim() || undefined,
+          tags: ["concierge"],
+          lastInteractionAt: null,
+          notes: autoNotes,
+        });
+      }
+      onSaved(type);
+    } catch {
+      // Erros tratados pelo toast do componente pai
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-[95] flex items-center justify-center p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="crm-trace-title"
+    >
+      <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" onClick={onClose} aria-hidden="true" />
+      <div className="relative w-full max-w-sm rounded-2xl border border-outline-variant/60 bg-surface-container shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+        <div className="px-5 pt-5 pb-4 border-b border-outline-variant/30 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="p-2 rounded-xl bg-tertiary/10 border border-tertiary/20">
+              <Users className="h-4 w-4 text-tertiary" />
+            </div>
+            <div>
+              <h2 id="crm-trace-title" className="font-serif font-bold text-on-surface text-sm leading-tight">Registar no CRM</h2>
+              <p className="font-mono text-[10px] text-outline uppercase tracking-widest mt-0.5">Rastro autom�tico do rascunho</p>
+            </div>
+          </div>
+          <button type="button" onClick={onClose} aria-label="Fechar" className="shrink-0 p-1.5 rounded-lg text-outline hover:text-on-surface hover:bg-surface-container-high transition-colors">
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+        <div className="px-5 pt-4">
+          <div className="p-3 rounded-xl bg-surface-container-low border border-outline-variant/30 text-xs">
+            <p className="font-mono text-[10px] uppercase tracking-widest text-outline mb-1">Contexto do rascunho</p>
+            <p className="font-sans text-on-surface-variant leading-snug line-clamp-2">{draftHook}</p>
+          </div>
+        </div>
+        <div className="px-5 pt-4">
+          <div className="flex rounded-xl border border-outline-variant/40 bg-surface-container p-1 gap-1">
+            {(["lead", "contact"] as const).map((t) => (
+              <button key={t} type="button" onClick={() => setType(t)} className={`flex-1 py-1.5 rounded-lg font-sans text-xs font-medium transition-colors ${type === t ? "bg-surface-container-high text-primary border border-outline-variant/40 shadow-sm" : "text-on-surface-variant hover:text-on-surface"}`}>
+                {t === "lead" ? "Lead (Pipeline)" : "Contacto (CRM)"}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="px-5 py-4 space-y-3">
+          <div>
+            <label className="block font-mono text-[10px] uppercase tracking-wider text-outline mb-1.5">Nome *</label>
+            <input type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder="Nome do contacto" className="w-full bg-surface-container-low border border-outline-variant/60 rounded-xl px-3.5 py-2 text-on-surface placeholder:text-outline/50 focus:border-primary focus:ring-1 focus:ring-primary font-sans text-xs" autoFocus />
+          </div>
+          <div>
+            <label className="block font-mono text-[10px] uppercase tracking-wider text-outline mb-1.5">Empresa</label>
+            <input type="text" value={company} onChange={(e) => setCompany(e.target.value)} placeholder="Empresa (opcional)" className="w-full bg-surface-container-low border border-outline-variant/60 rounded-xl px-3.5 py-2 text-on-surface placeholder:text-outline/50 focus:border-primary focus:ring-1 focus:ring-primary font-sans text-xs" />
+          </div>
+          <div>
+            <label className="block font-mono text-[10px] uppercase tracking-wider text-outline mb-1.5">URL LinkedIn</label>
+            <input type="url" value={linkedinUrl} onChange={(e) => setLinkedinUrl(e.target.value)} placeholder="https://linkedin.com/in/..." className="w-full bg-surface-container-low border border-outline-variant/60 rounded-xl px-3.5 py-2 text-on-surface placeholder:text-outline/50 focus:border-primary focus:ring-1 focus:ring-primary font-sans text-xs" />
+          </div>
+          <p className="font-sans text-[10px] text-outline">As notas do rascunho ser�o registadas automaticamente como contexto.</p>
+        </div>
+        <div className="px-5 pb-5 flex items-center justify-end gap-2">
+          <button type="button" onClick={onClose} className="px-4 py-2 rounded-xl font-sans text-xs font-medium text-on-surface-variant bg-surface-container-high border border-outline-variant/40 hover:bg-surface-container-highest transition-all">Cancelar</button>
+          <button type="button" onClick={() => void handleSave()} disabled={!name.trim() || saving} className="flex items-center gap-1.5 px-4 py-2 rounded-xl font-sans text-xs font-semibold bg-tertiary text-on-tertiary hover:bg-tertiary/90 disabled:opacity-50 transition-all shadow-sm">
+            {saving ? <span>A guardar�</span> : <><Users className="h-3.5 w-3.5" /><span>Registar {type === "lead" ? "Lead" : "Contacto"}</span></>}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

@@ -50,7 +50,9 @@ async function loginAndCompleteOnboarding(page: import("@playwright/test").Page)
   await expect(
     page.getByRole("heading", { name: /Primeiro Rascunho Editorial Gerado/i }),
   ).toBeVisible();
-  await expect(page.getByRole("status").filter({ hasText: /APPROVED/ }).first()).toBeVisible();
+  // Auditoria 2026-09-18: o estado do gate deixou de ser mostrado como enum em
+  // maiúsculas inglesas ("APPROVED") e passou a "Aprovado".
+  await expect(page.getByRole("status").filter({ hasText: /Aprovado/ }).first()).toBeVisible();
   await page.getByRole("button", { name: /Aceder ao Dashboard Editorial/i }).click();
 }
 

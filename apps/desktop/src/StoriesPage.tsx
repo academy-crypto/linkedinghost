@@ -1,14 +1,15 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useAppStore } from "./lib/appState";
+import { mensagemDeErro } from "./lib/copy";
 import { useToast } from "./components/ToastProvider";
 import { generateFirstDraft } from "@ghost/content-engine";
 import {
-  AlertTriangle,
   BookOpen,
   Check,
   CheckCircle2,
   FileText,
   Filter,
+  GitBranch,
   Lightbulb,
   Pencil,
   Percent,
@@ -24,6 +25,8 @@ import {
   Zap,
 } from "lucide-react";
 import Icon from "./components/Icon";
+import ConfirmDialog from "./components/ConfirmDialog";
+import FormatPickerModal from "./components/FormatPickerModal";
 import type { StoryBankItem, StoryCategory } from "@ghost/domain";
 
 const CATEGORY_CONFIG: Record<
@@ -101,8 +104,11 @@ export default function StoriesPage() {
   const [formSensitive, setFormSensitive] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
-  // Modal de Confirmação de Exclusão
+  // Modal de Confirmação de Exclusão (substituído por ConfirmDialog)
   const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  // Motor 1→7 — FormatPickerModal
+  const [formatPickerStory, setFormatPickerStory] = useState<StoryBankItem | null>(null);
 
   // Estado de transformação em rascunho
   const [transformingId, setTransformingId] = useState<string | null>(null);
@@ -119,7 +125,7 @@ export default function StoriesPage() {
       );
       setSuggested(sug);
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Erro ao carregar histórias.");
+      toast.error(mensagemDeErro(e, "Não foi possível carregar as tuas histórias. Tenta outra vez."));
     } finally {
       setLoading(false);
     }
@@ -191,7 +197,7 @@ export default function StoriesPage() {
       }
       closeDrawer();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Erro ao guardar história.");
+      toast.error(mensagemDeErro(e, "Não foi possível guardar a história. Tenta outra vez."));
     } finally {
       setSubmitting(false);
     }
@@ -204,7 +210,7 @@ export default function StoriesPage() {
       if (suggested?.id === id) setSuggested(null);
       toast.success("História removida com sucesso.");
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Erro ao remover história.");
+      toast.error(mensagemDeErro(e, "Não foi possível remover a história. Tenta outra vez."));
     } finally {
       setDeletingId(null);
     }
@@ -218,7 +224,7 @@ export default function StoriesPage() {
       setStories(updated);
       toast.info("Uso da história contabilizado (+1).");
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Erro ao registar uso.");
+      toast.error(mensagemDeErro(e, "Não foi possível registar o uso desta história. Tenta outra vez."));
     }
   };
 
@@ -254,7 +260,7 @@ export default function StoriesPage() {
         appState.setPage("architect");
       }, 500);
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Erro ao gerar rascunho da história.");
+      toast.error(mensagemDeErro(e, "Não foi possível gerar o rascunho a partir desta história. Tenta outra vez."));
     } finally {
       setTransformingId(null);
     }
@@ -562,6 +568,17 @@ export default function StoriesPage() {
                     </span>
                   </button>
 
+                  {/* Motor 1→7 */}
+                  <button
+                    type="button"
+                    onClick={() => setFormatPickerStory(story)}
+                    className="flex items-center gap-2 rounded-lg border border-outline-variant/40 bg-surface-container px-3.5 py-1.5 font-sans text-xs font-medium text-on-surface-variant transition-all duration-150 hover:border-primary/30 hover:bg-primary/8 hover:text-primary"
+                    title="Motor 1→7: gera 7 formatos a partir desta história"
+                  >
+                    <GitBranch className="h-3.5 w-3.5" />
+                    <span>7 Formatos</span>
+                  </button>
+
                   <div className="flex items-center gap-1">
                     <button
                       type="button"
@@ -780,42 +797,23 @@ export default function StoriesPage() {
         </>
       )}
 
-      {/* Modal de Confirmação de Remoção */}
-      {deletingId && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="delete-story-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
-        >
-          <div className="w-full max-w-sm rounded-2xl border border-outline-variant/50 bg-surface-container p-6 shadow-2xl space-y-4">
-            <div className="flex items-center gap-2.5 text-error">
-              <AlertTriangle className="h-5 w-5" />
-              <h3 id="delete-story-title" className="font-serif text-base font-bold text-on-surface">
-                Remover História
-              </h3>
-            </div>
-            <p className="font-sans text-xs text-on-surface-variant leading-relaxed">
-              Tens a certeza de que desejas apagar esta história do banco? Esta ação não pode ser revertida.
-            </p>
-            <div className="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setDeletingId(null)}
-                className="rounded-xl border border-outline-variant/40 px-4 py-2 text-xs font-medium text-on-surface-variant hover:bg-surface-container-high transition-colors"
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleDeleteStory(deletingId)}
-                className="rounded-xl bg-error-container/80 px-4 py-2 text-xs font-semibold text-error hover:bg-error-container transition-colors"
-              >
-                Sim, Remover
-              </button>
-            </div>
-          </div>
-        </div>
+      {/* ConfirmDialog — eliminar história */}
+      <ConfirmDialog
+        open={!!deletingId}
+        title="Remover história?"
+        description="Tens a certeza de que desejas apagar esta história do banco? Esta acção não pode ser revertida."
+        variant="danger"
+        confirmLabel="Sim, remover"
+        onConfirm={() => deletingId && void handleDeleteStory(deletingId)}
+        onCancel={() => setDeletingId(null)}
+      />
+
+      {/* Motor 1→7 — FormatPickerModal */}
+      {formatPickerStory && (
+        <FormatPickerModal
+          story={formatPickerStory}
+          onClose={() => setFormatPickerStory(null)}
+        />
       )}
     </div>
   );

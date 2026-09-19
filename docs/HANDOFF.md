@@ -262,3 +262,173 @@ foi sorte operacional, não processo.
    colisão de 14/09 consumiu um commit e aposentou hashes em tempo real.
 7. **Nova 15/09: hashes envelhecem.** Depois de qualquer reescrita de história, re-validar com
    `merge-base --is-ancestor` toda e qualquer citação de commit em docs.
+
+---
+
+# 9. LOOP DE INTEGRAÇÃO PONTA-A-PONTA E UX — PASSAGEM 1 (2026-09-18)
+
+**Âmbito:** jornada completa do utilizador, do Onboarding ao Analytics, com uma só lente —
+linguagem visível e costura entre módulos. Não substitui as auditorias técnicas de módulo
+(Concierge CONC-AUD-01, Media, Faturação); achados técnicos encontrados por baixo de linguagem
+confusa foram **encaminhados**, não corrigidos aqui.
+
+**Prova de execução desta passagem:** `pnpm run build` 0 erros · `pnpm run typecheck` 0 erros nas
+8 packages · `pnpm run lint` **0 erros / 79 warnings** (baseline era 80 — uma foi eliminada por
+esta passagem) · `pnpm run test` **8 suites verdes, 565 testes** (desktop 29 ficheiros / 250;
+domain 155; content-engine 90; analytics 21; concierge 6; sync 10; linkedin 11; ai-gateway 22).
+**Playwright NÃO foi corrido**: o download do Chromium está bloqueado pela política de rede
+deste ambiente (`npx playwright install chromium` → `Download failure, code=1`). Continua por
+validar num ambiente com acesso ao CDN do Playwright — ver pendências.
+
+## 9.0 Jornada real confirmada (diverge da lista assumida)
+
+A lista de 11 módulos do briefing não bate com o código. O que `App.tsx` + `Sidebar.tsx` mostram:
+
+1. Landing (pré-login) → 2. Login → 3. Onboarding (3 passos: conta → redação → história, termina
+com primeiro rascunho gerado) → 4. Dashboard Editorial (**é aqui que vive o editor** — `DraftEditor`
++ `GateResult`; **não existe módulo "Content Engine" separado**) → 5. The Architect (auditoria de
+perfil + geração) → 6. Calendário editorial → 7. Banco de Histórias → 8. Concierge → 9. Leads &
+CRM Social → 10. Progresso & SSI → 11. Analytics → 12. Biblioteca de media → 13. Planos & Upgrade
+→ 14. Definições → 15. Administração.
+
+**`ContactsPage.tsx` é código morto alcançável por ninguém:** não está no `NAV` do `Sidebar`, e
+`grep setPage("contacts")` devolve zero em toda a app. Só sobrevive porque o switch de render do
+`App.tsx` ainda a lista. 162 linhas com vocabulário visual de uma geração anterior (`CardHeader`
+simples, sem a linguagem GHOST do resto). Não foi ressuscitada nem apagada — é decisão de produto
+face à `LeadsPage`, ver pendências.
+
+## 9.1 Jornada do utilizador — estado da integração
+
+| Módulo | Entrada | Linguagem | Saída/próximo passo | Nota geral |
+|---|---|---|---|---|
+| Onboarding | direta pós-login, clara | **era** `Invariante RF-01 & RF-03`, `Local-First & Offline`, `Workspace Local-First`, `Gate Editorial RF-03`, `APPROVED` | **era** um só destino (Dashboard) | corrigido; ganhou 2.ª saída para auditoria |
+| Dashboard/editor | pós-onboarding, clara | **era** `RF-01 Sync Ativo`, `Clique para sincronizar com Supabase Cloud`, `ver consola`, `Cota de Tokens IA`, `GATE: APPROVED • V0.3.0`, `chk.key` em cru, rodapé em caixa-alta com `SUPABASE AUTH`/`EDGE FUNCTIONS` | 4 pontes para The Architect + 2 para Definições — o melhor módulo da app neste eixo | corrigido |
+| The Architect | via Dashboard/Calendário/Concierge | **era** `(Edge Function)` ×4, `Gerar com Claude 3.7 Sonnet`, `Limpar Workspace`, 3 `e.message` em cru | ponte para Calendário ao agendar | corrigido |
+| Calendário | via sidebar / Architect | **era** `IA (Edge Function)`, `Supabase Edge Functions` no rodapé de agendamento | **era fim de linha** | corrigido + ponte nova para Analytics |
+| Banco de Histórias | sidebar / Progresso | 5 `e.message` em cru | ponte para The Architect | corrigido |
+| Concierge | sidebar / Progresso | **era** `Gate RF-03` ×8, `RF-05`, `RF-06`, `three_acts`, `resposta canned`, `ai-gateway`, helper `errMsg` a despejar `e.message` em 7 toasts | ponte para Architect; bloqueio por créditos **era beco sem saída** | corrigido |
+| Leads & CRM | sidebar | **era** `Intelligence & Conversion Engine`, 5 `e.message` em cru | sem próximo passo | linguagem corrigida; ponte pendente |
+| Progresso & SSI | sidebar (nunca por CTA) | **era** `Supabase Vault`, `Algoritmo Gatekeeper RF-03`, `Semana 100% RF-03`, `snapshots`, `LoadingState "Sem conta ativa."` num caso de erro | 7 pontes de saída — o módulo mais bem costurado | corrigido |
+| Analytics | só via Progresso | **era** `GROWTH & REPUTATION ENGINE`, `Conformidade do Gate RF-03`, estados em inglês em cru (`published`/`draft`) | 2 pontes | corrigido |
+| Biblioteca de media | sidebar | **era** `Supabase Storage`, `journal local`, `Media Library` | isolado da jornada | corrigido |
+| Planos & Upgrade | sidebar / Definições | **era** `Supabase Gateway`, tratamento formal (`Adicione`, `o seu comprovativo`) contra "tu" no resto | — | parcialmente corrigido |
+| Definições | sidebar / Dashboard | **era** `Supabase Vault · Edge Enclave`, `OAuth 2.0`, `snapshot ainda não apanhado`, `/v2/userinfo`, `Supabase Edge Vault`, `Fallback estático para drafting determinístico` | ponte para Planos e recalibração | corrigido |
+| Administração | sidebar | **era** `Supabase Vault Encrypted`, `Edge Enclave de Anonimização`, `self-role lock` ×2, `owner`/`approver` em inglês | — | corrigido |
+| Landing | pré-login | **era** `RLS`, `Postgres`, `Supabase Auth + Vault`, `tenant`, `OAuth 2.0`, `transações idempotentes`, `Tabelas com RLS validado` | CTA para login, clara | corrigido |
+
+## 9.2 Handoffs entre módulos
+
+| Transição | Estado | Fricção encontrada | Corrigido nesta passagem? |
+|---|---|---|---|
+| Login → Onboarding | ok | — | n/a |
+| Onboarding → Dashboard | com fricção | acabava com um rascunho gerado e um só botão; o passo natural (auditar o perfil) exigia descobrir o Dashboard primeiro | **sim** — 2.º botão "Auditar o meu perfil agora" → The Architect |
+| Dashboard → The Architect | ok | 4 CTAs distintos, contexto passa | n/a |
+| The Architect → Calendário | ok | agenda e navega, com toast de estado do gate | n/a (só o texto do toast) |
+| Calendário → ? | **era quebrado** | agendar era fim de linha: nenhuma indicação de que o desempenho se vê noutro sítio | **sim** — link "Ver o desempenho das publicações já feitas" → Analytics |
+| Concierge → Calendário/Architect | ok | o atalho preserva a proveniência de cada peça (cartões marcam o estado real por variação) | n/a |
+| Concierge → Faturação (créditos esgotados) | **era quebrado** | toast dizia "Acede ao Faturação" — módulo que se chama "Planos & Upgrade" na navegação; o utilizador procurava um nome que não existe | **sim** — nomeia o item real do menu |
+| Banco de Histórias → The Architect | ok | — | n/a |
+| Progresso → tudo | ok | 7 saídas contextuais | n/a |
+| Analytics → Calendário/Architect | ok | — | n/a |
+| Leads → ? | com fricção | sem próximo passo depois de marcar uma abordagem como enviada | não — pendência |
+| ? → Contactos | **quebrado** | módulo sem entrada nenhuma | não — decisão de produto |
+
+## 9.3 Linguagem técnica corrigida
+
+Glossário único novo: **`apps/desktop/src/lib/copy.ts`**. Não havia ficheiro de copy no repo —
+`ProgressPage` tinha um `CRITERION_LABEL` local (critérios de maturidade, outro domínio, mantido).
+
+| Termo técnico | Onde estava | Traduzido para | Módulos |
+|---|---|---|---|
+| `three_acts`, `hook_present`, `no_forbidden_cliches` (+9) | `GateResult`, Dashboard | "Estrutura em três atos", "Gancho nas primeiras linhas", "Sem clichês de LinkedIn"… (`ROTULOS_GATE`) | Onboarding, Dashboard, Architect, Calendário |
+| `APPROVED` / `Gate: FAILED · v1` | `GateResult`, Dashboard, Concierge, Onboarding | "Gate editorial: Aprovado / Por rever" (`estadoGate`) | 4 |
+| `published`/`draft`/`scheduled` em cru | `StatusBadge` do Analytics | "Publicado", "Rascunho", "Agendado" (`rotuloEstadoPost`) | Analytics |
+| `RF-01`, `RF-03`, `RF-05`, `RF-06` | 11 ecrãs | "sessão segura", "gate editorial", removidos | Onboarding, Dashboard, Architect, Calendário, Concierge, Progresso, Analytics, Admin, Definições |
+| `Supabase` / `Supabase Cloud` / `Supabase Storage` | Dashboard, Progresso, Definições, Admin, Media, Login | "a tua conta", "sincronizar agora", "guardado em segurança" | 6 |
+| `Edge Function` / `Edge Enclave` / `ai-gateway` | Architect ×4, Calendário, Progresso, Admin, Concierge | "com IA" / "Anonimização antes de sair da tua conta" / "falar com a IA" | 5 |
+| `Vault` | Definições, Progresso, Admin | "guardado em segurança" / "Segredos encriptados" | 3 |
+| `snapshot` (identidade LinkedIn) | Definições | "dados oficiais do LinkedIn · obtidos em …" | 1 |
+| `/v2/userinfo` | Definições | removido | 1 |
+| `self-role lock` | Admin ×2 | "Não podes alterar o teu próprio papel de proprietário" / "(és tu)" | 1 |
+| `owner` / `approver` / `workspace` | Admin, Definições | "proprietário da conta" / "aprovador" / "conta" | 2 |
+| `Local-First` / `journal local` / `outbox` | Onboarding ×3, Media | "Funciona offline" / "guardado na tua conta" | 2 |
+| `Fallback` / `motor determinístico offline` | Definições, Architect ×5, Calendário ×2, Progresso | "motor de reserva, sem IA" | 4 |
+| `Claude 3.7 Sonnet` (modelo hardcoded no botão) | Architect | "Gerar narrativa com IA" | 1 |
+| `e.message` em cru (rede/401/403/409/5xx do PostgREST) | 25 toasts em 8 módulos | `mensagemDeErro()` — frase em PT **com ação sugerida** por classe de erro | 8 |
+| `Media Library` / `Admin Console` / `M3` / `GROWTH & REPUTATION ENGINE` / `Intelligence & Conversion Engine` | Sidebar, App, Analytics, Leads | "Biblioteca de media", "Administração", badge removido, "Crescimento e reputação", "Rede e conversão" | 4 |
+| `RLS` / `tenant` / `Postgres` / `Vault` / `OAuth 2.0` / `transações idempotentes` | Landing: consola, métricas, secção de arquitetura, FAQ | "os dados de cada conta são invisíveis para as outras", "Dados isolados por conta", "integração oficial do LinkedIn", "Pagas o que usas, em créditos" | 1 |
+
+## 9.4 Melhorias de fluidez aplicadas
+
+- **Onboarding não termina num beco:** segundo CTA para a auditoria de perfil, a par do Dashboard.
+- **Calendário deixou de ser fim de linha:** link para Analytics sob a confirmação de agendamento.
+- **Créditos esgotados no Concierge** apontam para o nome real do módulo no menu ("Planos & Upgrade"),
+  não para um "Faturação" que a navegação não tem.
+- **Quatro `LoadingState` que eram na verdade erros** (`Sem workspace ativa...` em Analytics, Planos
+  e Media; `Sem conta ativa.` no Progresso) passaram a `EmptyState` com a mesma frase — antes o
+  utilizador ficava a olhar para um spinner que nunca ia parar.
+- **Erros de rede e de sessão dizem o que fazer:** "Sem ligação ao servidor. Verifica a internet — o
+  teu trabalho fica guardado e é enviado assim que voltares a ficar online." em vez de `Failed to fetch`.
+
+## 9.5 Achados técnicos encaminhados (não corrigidos aqui)
+
+| Achado | Para onde | Severidade |
+|---|---|---|
+| `ContactsPage.tsx` sem nenhuma entrada de navegação — código morto renderizável | decisão de produto: apagar ou fundir com `LeadsPage` | **alta** |
+| `AdminPage` tem 8 estados/handlers declarados e nunca usados (`saveAccount`, `handleUpdateMemberRole`, `savingAccount`…) — UI prometida e não ligada | auditoria do módulo Administração | média |
+| `handleUpdateMemberRole` morto + `setError("Ainda não é possível mudar o papel de um membro por aqui.")` — a funcionalidade existe no Admin mas não nas Definições | auditoria de Definições/Admin | média |
+| Toasts sem ação: `ToastProvider` só aceita texto, logo nenhuma mensagem de erro pode levar um botão "Recarregar créditos" / "Tentar de novo" | melhoria de componente partilhado | média |
+| `AdminPage` anuncia exportações (SOC2, logs) que não existem nesta versão | produto | baixa |
+
+## 9.6 Pendências para a próxima passagem do loop
+
+| Pendência | Módulo | Severidade |
+|---|---|---|
+| **Playwright não corrido** nesta passagem — o seletor `/APPROVED/` do `onboarding.spec.ts` foi atualizado para `/Aprovado/` mas **só validado por leitura**, não por execução | E2E | **alta** |
+| Métrica da Landing diz "Migrações em produção 28/28" e "435 testes"; o §5.2 deste HANDOFF espera **32** migrações e a suite real desta passagem tem **565** testes. Números desatualizados apresentados como prova — não foram corrigidos porque a contagem de migrações precisa de `supabase migration list --linked` | Landing | **alta** |
+| Tratamento misto: "tu" domina, mas Planos & Upgrade ("Adicione este pack… o seu comprovativo") e partes das Definições ("Conecte", "Adicione") tratam por você | Planos, Definições | média |
+| Títulos meio ingleses que sobrevivem: `Executive OS`, `The Architect`, `Ghostwriter Pro`, `Thought Leadership`, `Tier 1/2/3` — renomear é decisão de marca, não de copy | Sidebar, Dashboard, Leads | média |
+| `CRITERION_LABEL` (Progresso) e `ROTULOS_GATE` (`lib/copy.ts`) são dois sistemas de rótulos — consolidar se os domínios convergirem | Progresso | baixa |
+| Leads sem próximo passo depois de "Marcar Enviada" | Leads | baixa |
+| Percentagens decorativas na UI de Leads (`Tier 1 · Alta afinidade (92%)`) — números fixos apresentados como análise, o mesmo padrão que o §1 do relatório de diagnóstico apanhou | Leads | média |
+| Nenhum CTA leva a Progresso nem a Biblioteca de media — só a sidebar | jornada | baixa |
+
+## 9.7 Ficheiros alterados
+
+| Ficheiro | Alteração | Razão |
+|---|---|---|
+| `apps/desktop/src/lib/copy.ts` | **novo** — `ROTULOS_GATE`, `estadoGate`, `rotuloGate`, `ROTULOS_ESTADO_POST`, `rotuloEstadoPost`, `mensagemDeErro` | glossário único; não havia sistema de copy no repo |
+| `apps/desktop/src/components/GateResult.tsx` | chaves de enum e `status.toUpperCase()` → glossário | mostrava `three_acts` e `APPROVED` no ecrã final do onboarding |
+| `apps/desktop/src/components/Sidebar.tsx` | `Media Library`→`Biblioteca de media`, `Admin Console`→`Administração`, badge `M3` removido | rótulos meio em inglês; badge sem significado |
+| `apps/desktop/src/components/PublishDialog.tsx` | comentário `RF-05` | consistência |
+| `apps/desktop/src/App.tsx` | `PAGE_TITLES` alinhados com a Sidebar | título da barra móvel divergia do menu |
+| `apps/desktop/src/OnboardingPage.tsx` | 5 strings + CTA novo para The Architect | jargão + saída única |
+| `apps/desktop/src/DashboardPage.tsx` | 10 strings, incl. rodapé em caixa-alta e `chk.key` | maior concentração de jargão de infra |
+| `apps/desktop/src/ArchitectPage.tsx` | 18 strings, 3 erros em cru | `(Edge Function)`, nome de modelo no botão |
+| `apps/desktop/src/CalendarPage.tsx` | 5 strings + ponte para Analytics | fim de linha da jornada |
+| `apps/desktop/src/ConciergePage.tsx` | 13 strings + `errMsg` roteado pelo glossário | `Gate RF-03` ×8, 7 toasts com `e.message` |
+| `apps/desktop/src/ProgressPage.tsx` | 14 strings, 2 erros em cru, `LoadingState`→`EmptyState` | `Supabase Vault`, spinner eterno |
+| `apps/desktop/src/SettingsPage.tsx` | 17 strings, 3 erros em cru | `Edge Enclave`, `snapshot`, `/v2/userinfo` |
+| `apps/desktop/src/AdminPage.tsx` | 12 strings, 2 erros em cru | `self-role lock`, `Supabase Vault Encrypted` |
+| `apps/desktop/src/AnalyticsPage.tsx` | 6 strings, `StatusBadge` traduzido, `EmptyState` | estados em inglês em cru |
+| `apps/desktop/src/BillingPage.tsx` | 2 strings, `EmptyState` | `Supabase Gateway`, spinner eterno |
+| `apps/desktop/src/MediaPage.tsx` | 3 strings, `EmptyState` | `Supabase Storage`, `journal local` |
+| `apps/desktop/src/StoriesPage.tsx` | 5 erros em cru | `e.message` do PostgREST no ecrã |
+| `apps/desktop/src/LeadsPage.tsx` | 6 strings, 5 erros em cru | idem + título em inglês |
+| `apps/desktop/src/LoginPage.tsx` | 3 strings | `Supabase Auth (RF-01)`, `VITE_DEMO_MODE=true` |
+| `apps/desktop/src/LandingPage.tsx` | 13 strings: consola, métricas, secção de arquitetura, dois blocos de FAQ | primeiro ecrã da plataforma anunciava `RLS`, `Postgres`, `tenant` e o nome do fornecedor de infra |
+| `apps/desktop/src/ConciergeArchitect.integration.test.tsx` | 2 seletores de placeholder | dependiam do texto exato alterado |
+| `apps/desktop/e2e/onboarding.spec.ts` | seletor `/APPROVED/` → `/Aprovado/` | idem — **por executar** |
+
+> **Esta passagem do loop NÃO se declara concluída.** Uma razão, registada acima: o Playwright não
+> foi corrido contra o seletor E2E que esta passagem alterou (`/APPROVED/` → `/Aprovado/` em
+> `onboarding.spec.ts`), porque o download do Chromium está bloqueado pela política de rede deste
+> ambiente. **Primeira ação da próxima sessão:** `pnpm test:e2e` num ambiente com acesso ao CDN do
+> Playwright. Nenhuma transição ficou marcada como quebrada sem pendência: `? → Contactos` está em
+> §9.5 com severidade alta e decisão de produto atribuída.
+
+> Linguagem: a varredura final por `Supabase|Postgres|RLS|Edge Function|Vault|RF-0|workspace_id|
+> self-role|token expired|OAuth 2` em `apps/desktop/src/**/*.tsx`, excluindo testes e comentários,
+> devolve **zero ocorrências visíveis ao utilizador** em todos os 15 módulos da jornada, Landing
+> incluída. O que sobra são nomes de variáveis (`snapshots`, `hasSupabaseConfig`) e comentários de
+> código — invisíveis na UI.

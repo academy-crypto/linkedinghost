@@ -23,9 +23,10 @@ import {
   CheckCircle2,
 } from "lucide-react";
 import { useAppStore } from "./lib/appState";
-import { LoadingState } from "./components/ui";
+import { EmptyState, LoadingState } from "./components/ui";
 import { refreshWorkspaceQuota } from "./lib/authService";
 import Icon from "./components/Icon";
+import ConfirmDialog from "./components/ConfirmDialog";
 import {
   getPlanPrice,
   generatePaymentRef,
@@ -47,17 +48,17 @@ import {
 const PAYMENT_INSTRUCTIONS: Record<PaymentMethod, { title: string; details: string; badge: string }> = {
   transferencia: {
     title: "Transferência Bancária (IBAN)",
-    details: "IBAN: AO06.0040.0000.8972.1234.5019.2 · Banco: BAI · Beneficiário: GHOST PROFILE LDA",
-    badge: "BAI Angola",
+    details: "IBAN: AO06.0000.9926.8878.1416.8 · Banco: BIC · Beneficiário: LUCIANO CALUFELE AMÓS",
+    badge: "BIC Angola",
   },
   multicaixa_express: {
     title: "Multicaixa Express",
-    details: "Envia o montante para o terminal associado ao número 923 456 789 no aplicativo Multicaixa Express.",
+    details: "Envia o montante para o terminal associado ao número 951 387 893 no aplicativo Multicaixa Express.",
     badge: "Instantâneo",
   },
   unitel_money: {
     title: "UNITEL Money",
-    details: "Transfere o valor para a carteira móvel UNITEL Money: 923 456 789 (Ghost Profile Oficial).",
+    details: "Transfere o valor para a carteira móvel UNITEL Money: 942 479 552 (Ghost Profile Oficial).",
     badge: "Carteira Móvel",
   },
   referencia: {
@@ -80,6 +81,7 @@ export default function BillingPage() {
   const [loadingBalance, setLoadingBalance] = useState<boolean>(true);
   const [loading, setLoading] = useState(false);
   const [toast, setToast] = useState<{ message: string; ok: boolean } | null>(null);
+  const [confirmSuspendOpen, setConfirmSuspendOpen] = useState(false);
 
   const showToast = (message: string, ok: boolean) => {
     setToast({ message, ok });
@@ -108,7 +110,7 @@ export default function BillingPage() {
     if (ws?.id) void refreshWorkspaceQuota(ws.id);
   }, [ws?.id]);
 
-  if (!ws) return <LoadingState message="Sem workspace ativa..." />;
+  if (!ws) return <EmptyState message="Escolhe uma conta para veres o plano e os créditos." />;
 
   const handleSubmit = async () => {
     if (!ws) return;
@@ -164,7 +166,7 @@ export default function BillingPage() {
         <div className="flex flex-col items-start md:items-end gap-2 shrink-0">
           <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#1c1b19] border border-[#2e2b27] shadow-sm">
             <span className="w-2 h-2 rounded-full bg-[#77d7ca] animate-pulse" />
-            <span className="font-mono text-xs text-[#ded9d2]">Supabase Gateway</span>
+            <span className="font-mono text-xs text-[#ded9d2]">Pagamento seguro</span>
             <span className="text-[#38342e] font-mono">·</span>
             <span className="font-mono text-xs text-[#a09d96] flex items-center gap-1">
               <Icon icon={Lock} size={12} className="text-[#77d7ca]" />
@@ -179,11 +181,10 @@ export default function BillingPage() {
         <div
           role="alert"
           aria-live="polite"
-          className={`flex items-center gap-3 border p-4 rounded-xl text-sm ${
-            toast.ok
-              ? "border-[#77d7ca]/40 bg-[#77d7ca]/10 text-[#77d7ca]"
-              : "border-[#cf7a5e]/50 bg-[#cf7a5e]/10 text-[#ffb59d]"
-          }`}
+          className={`flex items-center gap-3 border p-4 rounded-xl text-sm ${toast.ok
+            ? "border-[#77d7ca]/40 bg-[#77d7ca]/10 text-[#77d7ca]"
+            : "border-[#cf7a5e]/50 bg-[#cf7a5e]/10 text-[#ffb59d]"
+            }`}
         >
           <Icon icon={toast.ok ? CheckCircle : XCircle} size={18} />
           <span className="font-medium">{toast.message}</span>
@@ -206,22 +207,20 @@ export default function BillingPage() {
           <button
             onClick={() => setCycle("monthly")}
             aria-pressed={cycle === "monthly"}
-            className={`px-4 py-2 rounded-lg text-xs font-medium transition-all ${
-              cycle === "monthly"
-                ? "bg-[#cf7a5e] text-[#141311] font-semibold shadow"
-                : "text-[#a09d96] hover:text-white"
-            }`}
+            className={`px-4 py-2 rounded-lg text-xs font-medium transition-all ${cycle === "monthly"
+              ? "bg-[#cf7a5e] text-[#141311] font-semibold shadow"
+              : "text-[#a09d96] hover:text-white"
+              }`}
           >
             Faturação Mensal
           </button>
           <button
             onClick={() => setCycle("annual")}
             aria-pressed={cycle === "annual"}
-            className={`px-4 py-2 rounded-lg text-xs font-medium transition-all flex items-center gap-2 ${
-              cycle === "annual"
-                ? "bg-[#cf7a5e] text-[#141311] font-semibold shadow"
-                : "text-[#a09d96] hover:text-white"
-            }`}
+            className={`px-4 py-2 rounded-lg text-xs font-medium transition-all flex items-center gap-2 ${cycle === "annual"
+              ? "bg-[#cf7a5e] text-[#141311] font-semibold shadow"
+              : "text-[#a09d96] hover:text-white"
+              }`}
           >
             <span>Faturação Anual</span>
             <span className="bg-[#141311]/40 text-white text-[10px] font-mono uppercase px-1.5 py-0.5 rounded-full border border-white/20">
@@ -242,13 +241,12 @@ export default function BillingPage() {
           return (
             <div
               key={tier}
-              className={`rounded-2xl p-5 flex flex-col justify-between transition-all duration-200 relative ${
-                isHero
-                  ? "bg-[#1c1b19] border-2 border-[#cf7a5e] shadow-xl shadow-[#cf7a5e]/10 -translate-y-1"
-                  : isSelected
-                    ? "bg-[#1c1b19] border-2 border-[#77d7ca] shadow-lg"
-                    : "bg-[#1c1b19]/80 border border-[#2e2b27] hover:border-[#38342e]"
-              }`}
+              className={`rounded-2xl p-5 flex flex-col justify-between transition-all duration-200 relative ${isHero
+                ? "bg-[#1c1b19] border-2 border-[#cf7a5e] shadow-xl shadow-[#cf7a5e]/10 -translate-y-1"
+                : isSelected
+                  ? "bg-[#1c1b19] border-2 border-[#77d7ca] shadow-lg"
+                  : "bg-[#1c1b19]/80 border border-[#2e2b27] hover:border-[#38342e]"
+                }`}
             >
               {/* Badge Popular / Hero */}
               {isHero && (
@@ -265,11 +263,10 @@ export default function BillingPage() {
                     <p className="text-[11px] text-[#8e897f] mt-0.5 leading-snug">{plan.description}</p>
                   </div>
                   <div
-                    className={`w-8 h-8 rounded-lg flex items-center justify-center text-xs shrink-0 border ${
-                      isHero
-                        ? "bg-[#cf7a5e]/20 text-[#ffb59d] border-[#cf7a5e]/40"
-                        : "bg-[#211f1d] text-[#8e897f] border-[#2e2b27]"
-                    }`}
+                    className={`w-8 h-8 rounded-lg flex items-center justify-center text-xs shrink-0 border ${isHero
+                      ? "bg-[#cf7a5e]/20 text-[#ffb59d] border-[#cf7a5e]/40"
+                      : "bg-[#211f1d] text-[#8e897f] border-[#2e2b27]"
+                      }`}
                   >
                     <Icon icon={tier === "free" ? User : tier === "platinum" ? Building : Sparkles} size={16} />
                   </div>
@@ -312,13 +309,12 @@ export default function BillingPage() {
                 <button
                   onClick={() => setSelectedPlan(tier)}
                   aria-pressed={isSelected}
-                  className={`w-full py-2.5 px-3 rounded-xl font-mono text-xs font-semibold transition-all flex items-center justify-center gap-1.5 ${
-                    isSelected
-                      ? "bg-[#77d7ca] text-[#141311] shadow-md shadow-[#77d7ca]/20"
-                      : isHero
-                        ? "bg-[#cf7a5e] hover:bg-[#e58e72] text-[#141311] shadow"
-                        : "bg-[#211f1d] hover:bg-[#2b2a28] text-white border border-[#2e2b27]"
-                  }`}
+                  className={`w-full py-2.5 px-3 rounded-xl font-mono text-xs font-semibold transition-all flex items-center justify-center gap-1.5 ${isSelected
+                    ? "bg-[#77d7ca] text-[#141311] shadow-md shadow-[#77d7ca]/20"
+                    : isHero
+                      ? "bg-[#cf7a5e] hover:bg-[#e58e72] text-[#141311] shadow"
+                      : "bg-[#211f1d] hover:bg-[#2b2a28] text-white border border-[#2e2b27]"
+                    }`}
                 >
                   {isSelected ? (
                     <>
@@ -409,7 +405,7 @@ export default function BillingPage() {
               </p>
             </div>
             <button
-              onClick={() => showToast("Adicione este pack no formulário abaixo ao submeter o seu comprovativo.", true)}
+              onClick={() => showToast("Adiciona este pacote no formulário abaixo ao submeteres o teu comprovativo.", true)}
               className="mt-4 w-full py-2 px-3 rounded-lg bg-[#211f1d] hover:bg-[#2b2a28] text-white font-mono text-xs border border-[#2e2b27] transition-colors flex items-center justify-center gap-1.5"
             >
               <span>Selecionar Booster</span>
@@ -434,7 +430,7 @@ export default function BillingPage() {
               </p>
             </div>
             <button
-              onClick={() => showToast("Adicione este pack no formulário abaixo ao submeter o seu comprovativo.", true)}
+              onClick={() => showToast("Adiciona este pacote no formulário abaixo ao submeteres o teu comprovativo.", true)}
               className="mt-4 w-full py-2 px-3 rounded-lg bg-[#cf7a5e] hover:bg-[#e58e72] text-[#141311] font-mono text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 shadow-sm"
             >
               <Icon icon={Zap} size={14} />
@@ -457,7 +453,7 @@ export default function BillingPage() {
               </p>
             </div>
             <button
-              onClick={() => showToast("Adicione este pack no formulário abaixo ao submeter o seu comprovativo.", true)}
+              onClick={() => showToast("Adiciona este pacote no formulário abaixo ao submeteres o teu comprovativo.", true)}
               className="mt-4 w-full py-2 px-3 rounded-lg bg-[#211f1d] hover:bg-[#2b2a28] text-white font-mono text-xs border border-[#2e2b27] transition-colors flex items-center justify-center gap-1.5"
             >
               <span>Selecionar Booster</span>
@@ -605,7 +601,7 @@ export default function BillingPage() {
               <div className="absolute -right-6 -bottom-6 w-24 h-24 bg-[#cf7a5e]/10 rounded-full blur-xl pointer-events-none" />
               <div className="flex items-center justify-between mb-6">
                 <Icon icon={CreditCard} size={22} className="text-[#a09d96]" />
-                <span className="font-bold tracking-wider text-white font-mono text-xs">MULTICAIXA / BAI</span>
+                <span className="font-bold tracking-wider text-white font-mono text-xs">MULTICAIXA / BIC</span>
               </div>
               <div className="space-y-1">
                 <div className="font-mono text-white tracking-widest text-sm">
@@ -714,22 +710,20 @@ export default function BillingPage() {
                         </td>
                         <td className="py-3 px-2">
                           <span
-                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-medium border ${
-                              r.status === "approved"
-                                ? "bg-[#77d7ca]/15 text-[#77d7ca] border-[#77d7ca]/30"
-                                : r.status === "rejected"
-                                  ? "bg-[#cf7a5e]/15 text-[#ffb59d] border-[#cf7a5e]/30"
-                                  : "bg-[#e8a55a]/15 text-[#e8a55a] border-[#e8a55a]/30"
-                            }`}
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-mono font-medium border ${r.status === "approved"
+                              ? "bg-[#77d7ca]/15 text-[#77d7ca] border-[#77d7ca]/30"
+                              : r.status === "rejected"
+                                ? "bg-[#cf7a5e]/15 text-[#ffb59d] border-[#cf7a5e]/30"
+                                : "bg-[#e8a55a]/15 text-[#e8a55a] border-[#e8a55a]/30"
+                              }`}
                           >
                             <span
-                              className={`w-1.5 h-1.5 rounded-full ${
-                                r.status === "approved"
-                                  ? "bg-[#77d7ca]"
-                                  : r.status === "rejected"
-                                    ? "bg-[#cf7a5e]"
-                                    : "bg-[#e8a55a]"
-                              }`}
+                              className={`w-1.5 h-1.5 rounded-full ${r.status === "approved"
+                                ? "bg-[#77d7ca]"
+                                : r.status === "rejected"
+                                  ? "bg-[#cf7a5e]"
+                                  : "bg-[#e8a55a]"
+                                }`}
                             />
                             {r.status === "approved"
                               ? "Aprovado"
@@ -785,16 +779,25 @@ export default function BillingPage() {
         </div>
 
         <button
-          onClick={() => {
-            if (confirm("Deseja entrar em contacto para esclarecimentos sobre a subscrição Ghost Profile?")) {
-              showToast("O suporte executivo entrará em contacto.", true);
-            }
-          }}
+          onClick={() => setConfirmSuspendOpen(true)}
           className="font-mono text-xs text-[#a09d96] hover:text-[#ffb59d] transition-colors underline underline-offset-4 shrink-0"
         >
           Suspender plano temporariamente ou suporte fiscal
         </button>
       </section>
+      <ConfirmDialog
+        open={confirmSuspendOpen}
+        title="Suspender plano ou obter suporte fiscal?"
+        description="O suporte executivo Ghost Profile entrará em contacto contigo para tratar da suspensão ou esclarecimentos fiscais. Confirmas o pedido?"
+        variant="warning"
+        confirmLabel="Sim, entrar em contacto"
+        cancelLabel="Cancelar"
+        onConfirm={() => {
+          setConfirmSuspendOpen(false);
+          showToast("O suporte executivo entrará em contacto.", true);
+        }}
+        onCancel={() => setConfirmSuspendOpen(false)}
+      />
     </div>
   );
 }

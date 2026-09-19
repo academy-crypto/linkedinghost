@@ -292,7 +292,7 @@ describe("Handoff Concierge → The Architect", () => {
     );
 
     // O editor mostra o rascunho que veio do Concierge...
-    const editor = (await screen.findByPlaceholderText(/Escreva ou edite o rascunho executivo/)) as HTMLTextAreaElement;
+    const editor = (await screen.findByPlaceholderText(/Escreve ou edita o rascunho/)) as HTMLTextAreaElement;
     await waitFor(() => expect(editor.value).toContain("comprar tempo, não capacidade"));
     // ...e não o post de exemplo com métricas inventadas.
     expect(editor.value).not.toMatch(/-40% no tempo até autonomia real/);
@@ -309,7 +309,7 @@ describe("The Architect — persistência do rascunho", () => {
       </ToastProvider>,
     );
 
-    const editor = (await screen.findByPlaceholderText(/Escreva ou edite o rascunho executivo/)) as HTMLTextAreaElement;
+    const editor = (await screen.findByPlaceholderText(/Escreve ou edita o rascunho/)) as HTMLTextAreaElement;
     const texto = [
       "Despedimo-nos da reunião semanal de estado e ninguém deu por falta dela.",
       "Durante meses, doze pessoas passaram uma hora a repetir o que já estava escrito no quadro.",

@@ -26,6 +26,7 @@ import {
   Info,
 } from "lucide-react";
 import { useAppStore } from "./lib/appState";
+import { mensagemDeErro } from "./lib/copy";
 import { LoadingState } from "./components/ui";
 import Icon from "./components/Icon";
 import {
@@ -116,7 +117,7 @@ export default function AdminPage() {
   // Decidir pedido de upgrade
   const decide = async (id: string, status: PaymentStatus) => {
     if (!canDecide) {
-      showToast("Sem permissão: apenas owner ou approver podem aprovar/rejeitar pedidos.", false);
+      showToast("Só o proprietário ou um aprovador da conta podem decidir estes pedidos.", false);
       return;
     }
     setDeciding((prev) => ({ ...prev, [id]: true }));
@@ -132,7 +133,7 @@ export default function AdminPage() {
       const label = status === "approved" ? "aprovado" : "rejeitado";
       showToast(`Pedido ${label} com sucesso.`, true);
     } catch (e) {
-      showToast(e instanceof Error ? e.message : "Erro ao decidir pedido.", false);
+      showToast(mensagemDeErro(e, "Não foi possível registar a decisão. Tenta outra vez."), false);
     } finally {
       setDeciding((prev) => ({ ...prev, [id]: false }));
     }
@@ -142,13 +143,13 @@ export default function AdminPage() {
   const handleRoleChange = async (member: WorkspaceMember, newRole: WorkspaceRole) => {
     if (!ws) return;
     if (!isOwner) {
-      showToast("Apenas o owner do workspace pode alterar papéis de membros.", false);
+      showToast("Só o proprietário da conta pode alterar o papel dos membros.", false);
       return;
     }
 
     // Bloqueio de auto-rebaixamento
     if (member.userId === currentUserId && newRole !== "owner") {
-      showToast("Não podes alterar ou rebaixar o teu próprio papel de owner (self-role lock).", false);
+      showToast("Não podes alterar o teu próprio papel de proprietário.", false);
       return;
     }
 
@@ -158,7 +159,7 @@ export default function AdminPage() {
       setMembers((prev) => prev.map((m) => (m.id === member.id ? updated : m)));
       showToast(`Papel de ${member.name ?? member.email ?? "membro"} atualizado para ${newRole}.`, true);
     } catch (e) {
-      showToast(e instanceof Error ? e.message : "Erro ao alterar papel do membro.", false);
+      showToast(mensagemDeErro(e, "Não foi possível alterar o papel deste membro. Tenta outra vez."), false);
     } finally {
       setUpdatingMember((prev) => ({ ...prev, [member.id]: false }));
     }
@@ -217,7 +218,7 @@ export default function AdminPage() {
           <div className="flex flex-wrap items-center gap-2.5">
             <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#1c1b19] border border-[#2e2b27] text-xs font-mono text-[#77d7ca]">
               <span className="w-1.5 h-1.5 rounded-full bg-[#77d7ca] animate-pulse" />
-              <span>Supabase Vault Encrypted</span>
+              <span>Segredos encriptados</span>
             </div>
             <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#1c1b19] border border-[#2e2b27] text-xs font-mono text-[#a09d96]">
               <Icon icon={Shield} size={13} className="text-[#77d7ca]" />
@@ -264,7 +265,7 @@ export default function AdminPage() {
 
         <div className="flex items-center gap-2.5">
           <button
-            onClick={() => showToast("Exportação de relatório SOC2 não disponível nesta versão — funcionalidade requer integração de backend.", false)}
+            onClick={() => showToast("A exportação do relatório de conformidade ainda não está disponível nesta versão.", false)}
             className="px-3.5 py-2 rounded-xl bg-[#211f1d] hover:bg-[#2b2a28] text-xs font-mono text-[#ded9d2] border border-[#2e2b27] transition-colors flex items-center gap-1.5 opacity-60 cursor-not-allowed"
             title="Disponível em versão futura"
           >
@@ -348,7 +349,7 @@ export default function AdminPage() {
           </div>
           <div className="mt-4 space-y-1">
             <span className="font-serif text-2xl font-bold text-[#8e897f]">—</span>
-            <p className="font-mono text-[11px] text-[#8e897f]">Edge Enclave de Anonimização</p>
+            <p className="font-mono text-[11px] text-[#8e897f]">Anonimização antes de sair da tua conta</p>
           </div>
           <div className="mt-3 pt-3 border-t border-[#2e2b27] flex items-center gap-2 text-xs font-mono text-[#8e897f]">
             <span className="w-2 h-2 rounded-full bg-[#8e897f]" />
@@ -675,7 +676,7 @@ export default function AdminPage() {
                           {isSelf ? (
                             <div className="inline-flex items-center gap-1.5 text-xs font-mono text-[#a09d96] bg-[#181715] px-3 py-1 rounded-lg border border-[#2e2b27]">
                               <span className="font-semibold text-white uppercase">{m.role}</span>
-                              <span className="text-[10px] text-[#cf7a5e]">(self-role lock)</span>
+                              <span className="text-[10px] text-[#cf7a5e]">(és tu)</span>
                             </div>
                           ) : (
                             <select
@@ -727,11 +728,11 @@ export default function AdminPage() {
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6 pt-2">
-            {/* Política 1: Gate RF-03 */}
+            {/* Política 1: gate editorial */}
             <div className="p-5 rounded-xl bg-[#181715] border border-[#2e2b27] flex flex-col justify-between space-y-4">
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="font-serif font-semibold text-white text-sm">Gate RF-03 Obrigatório</span>
+                  <span className="font-serif font-semibold text-white text-sm">Gate editorial obrigatório</span>
                   <input
                     type="checkbox"
                     checked={gateRf03Enabled}
@@ -822,7 +823,7 @@ export default function AdminPage() {
                 SEM EVENTOS
               </span>
               <button
-                onClick={() => showToast("Exportação de logs não disponível nesta versão — requer integração de backend.", false)}
+                onClick={() => showToast("A exportação do registo de atividade ainda não está disponível nesta versão.", false)}
                 className="p-1 text-[#8e897f] hover:text-white transition-colors opacity-50 cursor-not-allowed"
                 title="Disponível em versão futura"
               >

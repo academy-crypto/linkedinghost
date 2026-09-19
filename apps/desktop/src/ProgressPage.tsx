@@ -26,8 +26,9 @@ import {
   Zap,
 } from "lucide-react";
 import { useAppStore } from "./lib/appState";
+import { mensagemDeErro } from "./lib/copy";
 import { useToast } from "./components/ToastProvider";
-import { LoadingState } from "./components/ui";
+import { EmptyState, LoadingState } from "./components/ui";
 import Icon from "./components/Icon";
 import type {
   MaturityLevel,
@@ -75,7 +76,7 @@ const LEVEL_CONFIG: Record<
   consistent_content: {
     code: "M3",
     title: "Autoridade Reconhecida",
-    description: "Gate RF-03 aprovado, densidade de narrativas e engajamento qualificado.",
+    description: "Rascunhos aprovados no gate editorial, densidade de narrativas e interação qualificada.",
     badgeStyle: "bg-[#cf7a5e]/15 text-[#ffb59d] border-[#cf7a5e]/30",
   },
   topical_authority: {
@@ -154,16 +155,16 @@ export default function ProgressPage() {
       );
       setCoaching(out);
       if (out.source === "ai") {
-        toast.success("Recomendações estratégicas geradas via IA (Edge Function)!");
+        toast.success("Recomendações estratégicas geradas com IA.");
       } else {
         toast.info(
           out.fallbackReason
-            ? `Recomendações geradas localmente: ${out.fallbackReason}`
+            ? "Recomendações geradas com o motor de reserva, sem IA."
             : "Recomendações geradas com o motor determinístico local.",
         );
       }
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Erro ao gerar recomendações.");
+      toast.error(mensagemDeErro(e, "Não foi possível gerar recomendações agora. Tenta outra vez."));
     } finally {
       setCoachingLoading(false);
     }
@@ -182,7 +183,7 @@ export default function ProgressPage() {
       const snaps = await appState.store.listMaturitySnapshots(ws.id);
       setSnapshots(snaps);
     } catch (e) {
-      const msg = e instanceof Error ? e.message : "Erro ao calcular maturidade.";
+      const msg = mensagemDeErro(e, "Não foi possível calcular a tua maturidade agora. Tenta outra vez.");
       setRecalcError(msg);
       toast.error(msg);
     } finally {
@@ -215,7 +216,7 @@ export default function ProgressPage() {
     [result]
   );
 
-  if (!ws) return <LoadingState message="Sem conta ativa." />;
+  if (!ws) return <EmptyState message="Escolhe uma conta para veres o teu progresso." />;
 
   // SSI-01: validação inteira (rejeita decimais) via parseSsi
   const parsedSsi = parseSsi(ssi);
@@ -289,10 +290,10 @@ export default function ProgressPage() {
             <span className={`w-1.5 h-1.5 rounded-full ${linkedIn?.tokenValid ? "bg-[#77d7ca]" : "bg-[#e8a55a]"}`} />
             <span>
               {linkedIn?.tokenValid
-                ? "Sincronizado via Supabase Vault · LinkedIn Ativo"
+                ? "LinkedIn ligado e a sincronizar"
                 : linkedIn?.connected
-                  ? "LinkedIn ligado, token caducado · Supabase Ativo"
-                  : "Modo Local / Demonstração · Supabase Ativo"}
+                  ? "LinkedIn ligado · autorização caducada"
+                  : "Sem LinkedIn ligado — estás a ver dados de demonstração"}
             </span>
           </div>
         </div>
@@ -559,7 +560,7 @@ export default function ProgressPage() {
                 </p>
               </div>
               <div className="flex items-center gap-3">
-                <span className="text-xs font-mono text-[#8e897f]">Algoritmo Gatekeeper RF-03</span>
+                <span className="text-xs font-mono text-[#8e897f]">Critérios do Gate Editorial</span>
                 <span className="px-2 py-0.5 text-[10px] font-mono uppercase bg-[#77d7ca]/15 text-[#77d7ca] border border-[#77d7ca]/30 rounded">
                   Auditoria Ativa
                 </span>
@@ -985,7 +986,7 @@ export default function ProgressPage() {
                   <Icon icon={ShieldCheck} size={16} />
                 </div>
                 <div>
-                  <h5 className="text-xs font-semibold text-white">Semana 100% RF-03</h5>
+                  <h5 className="text-xs font-semibold text-white">Semana sem falhas no gate</h5>
                   <p className="text-[11px] text-[#8e897f] mt-0.5">Zero clichês detetados no gate</p>
                   <span className="text-[9px] font-mono text-[#706b62] mt-1 block">Anti-Clichê</span>
                 </div>
@@ -1021,9 +1022,9 @@ export default function ProgressPage() {
               <div className="mt-6 pt-5 border-t border-[#2e2b27]/70">
                 <div className="flex items-center justify-between mb-3">
                   <span className="font-mono text-xs uppercase tracking-wider text-[#a09d96] font-semibold">
-                    Evolução Histórica ({snapshots.length} snapshots)
+                    Evolução ({snapshots.length} medições)
                   </span>
-                  <span className="text-[11px] font-mono text-[#706b62]">Gravados no banco local e cloud</span>
+                  <span className="text-[11px] font-mono text-[#706b62]">Guardado na tua conta</span>
                 </div>
 
                 <div className="flex items-center gap-3 overflow-x-auto pb-2">

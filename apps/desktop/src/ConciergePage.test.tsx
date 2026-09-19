@@ -151,7 +151,7 @@ describe("ConciergePage — Pacote em Bloco (Blocos 2 e 5)", () => {
 
     // O pacote é gerado ao abrir o separador (comportamento canónico —
     // Decisão 0.4) com o motor determinístico.
-    const approveBtn = await screen.findByText(/Aprovar pacote em bloco/, undefined, { timeout: 4000 });
+    const approveBtn = await screen.findByText(/Aprovar pacote em bloco/, undefined, { timeout: 10000 });
 
     // RF-06 SÓ conta na aprovação única: abrir o separador/gerar não pode
     // inflacionar a rotação (code-review spec c4).

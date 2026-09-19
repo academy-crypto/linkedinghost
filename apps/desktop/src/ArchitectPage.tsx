@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useAppStore } from "./lib/appState";
+import { mensagemDeErro } from "./lib/copy";
 import { useToast } from "./components/ToastProvider";
 import { generateDraftWithAI } from "./lib/generateAi";
 import { generateFirstDraft } from "@ghost/content-engine";
@@ -174,12 +175,12 @@ export default function ArchitectPage() {
       setDraftBody(out.item.body);
       appState.setDraft({ item: out.item, gate: out.gateResult });
       if (out.source === "ai") {
-        toast.success("Narrativa executiva gerada via IA (Edge Function)!");
+        toast.success("Narrativa gerada com IA.");
       } else {
         toast.info(
           out.fallbackReason
             ? `Narrativa gerada localmente: ${out.fallbackReason}`
-            : "Narrativa gerada localmente (motor offline).",
+            : "Narrativa gerada com o motor de reserva, sem IA.",
         );
       }
     } catch (e) {
@@ -203,7 +204,7 @@ export default function ArchitectPage() {
       });
       setDraftBody(offline.item.body);
       appState.setDraft({ item: offline.item, gate: offline.gateResult });
-      toast.info("Narrativa gerada com o motor determinístico offline.");
+      toast.info("Narrativa gerada com o motor de reserva, sem IA.");
     } finally {
       setGeneratingDraft(false);
     }
@@ -338,8 +339,8 @@ export default function ArchitectPage() {
 
       toast.success(
         saved.gate.status === "approved"
-          ? "Rascunho guardado e agendado para amanhã às 09:30. Aprova-o para libertar a publicação (RF-05)."
-          : `Rascunho guardado e agendado (gate: ${saved.gate.status}). Corrige os avisos e aprova para publicar.`,
+          ? "Rascunho guardado e agendado para amanhã às 09:30. Aprova-o para libertar a publicação."
+          : "Rascunho guardado e agendado, mas ainda com avisos no gate editorial. Corrige-os e aprova para publicar.",
       );
       appState.setPage("calendar");
     } catch (e) {
@@ -366,16 +367,16 @@ export default function ArchitectPage() {
       );
       setHeadlines(splitLines(out.text));
       if (out.source === "ai") {
-        toast.success("3 variantes de headline geradas via IA (Edge Function)!");
+        toast.success("3 variantes de headline geradas com IA.");
       } else {
         toast.info(
           out.fallbackReason
             ? `Headlines geradas localmente: ${out.fallbackReason}`
-            : "Headlines geradas com motor local determinístico.",
+            : "Headlines geradas com o motor de reserva, sem IA.",
         );
       }
     } catch (e) {
-      const msg = e instanceof Error ? e.message : "Falha ao gerar headlines";
+      const msg = mensagemDeErro(e, "Não foi possível gerar as headlines. Tenta outra vez.");
       setError(msg);
       toast.error(msg);
     } finally {
@@ -401,16 +402,16 @@ export default function ArchitectPage() {
       );
       setAbout(out.text);
       if (out.source === "ai") {
-        toast.success("Secção About gerada via IA (Edge Function)!");
+        toast.success("Secção Sobre gerada com IA.");
       } else {
         toast.info(
           out.fallbackReason
             ? `Secção About gerada localmente: ${out.fallbackReason}`
-            : "Secção About gerada com motor local determinístico.",
+            : "Secção Sobre gerada com o motor de reserva, sem IA.",
         );
       }
     } catch (e) {
-      const msg = e instanceof Error ? e.message : "Falha ao gerar about";
+      const msg = mensagemDeErro(e, "Não foi possível gerar a secção Sobre. Tenta outra vez.");
       setError(msg);
       toast.error(msg);
     } finally {
@@ -438,16 +439,16 @@ export default function ArchitectPage() {
         extractHashtags(out.text).length > 0 ? extractHashtags(out.text) : splitLines(out.text),
       );
       if (out.source === "ai") {
-        toast.success("Hashtags estratégicas geradas via IA (Edge Function)!");
+        toast.success("Hashtags estratégicas geradas com IA.");
       } else {
         toast.info(
           out.fallbackReason
             ? `Hashtags geradas localmente: ${out.fallbackReason}`
-            : "Hashtags geradas com motor local determinístico.",
+            : "Hashtags geradas com o motor de reserva, sem IA.",
         );
       }
     } catch (e) {
-      const msg = e instanceof Error ? e.message : "Falha ao gerar hashtags";
+      const msg = mensagemDeErro(e, "Não foi possível gerar as hashtags. Tenta outra vez.");
       setError(msg);
       toast.error(msg);
     } finally {
@@ -521,7 +522,7 @@ export default function ArchitectPage() {
               toast.info("Campos limpos.");
             }}
             className="flex items-center gap-1.5 rounded-xl border border-outline-variant/60 bg-surface-container-low px-3 py-1.5 font-sans text-xs text-on-surface-variant transition-colors hover:bg-surface-container hover:text-primary"
-            title="Limpar Workspace"
+            title="Limpar campos"
           >
             <RefreshCw className="h-3.5 w-3.5" />
             <span>Limpar</span>
@@ -726,7 +727,7 @@ export default function ArchitectPage() {
                   <label className="font-sans text-xs font-semibold text-on-surface">
                     Ideia Central / Tópico Bruto
                   </label>
-                  <span title="Insira um facto, número ou desafio real">
+                  <span title="Escreve um facto, número ou desafio real">
                     <Info className="h-3.5 w-3.5 text-outline" />
                   </span>
                 </div>
@@ -793,7 +794,7 @@ export default function ArchitectPage() {
               className="warm-glow flex w-full items-center justify-center gap-3 rounded-xl bg-primary px-5 py-3.5 font-sans text-xs font-bold text-[#581e08] shadow-lg transition-all hover:bg-[#cf7a5e] hover:text-white active:scale-[0.99]"
             >
               <Sparkles className="h-4 w-4" />
-              <span>{generatingDraft ? "A gerar narrativa..." : "Gerar com Claude 3.7 Sonnet"}</span>
+              <span>{generatingDraft ? "A gerar narrativa..." : "Gerar narrativa com IA"}</span>
               <span className="rounded bg-black/20 px-2 py-0.5 font-mono text-[10px] font-normal text-white">
                 (~1.250 tokens)
               </span>
@@ -878,7 +879,7 @@ export default function ArchitectPage() {
                   onChange={(e) => setDraftBody(e.target.value)}
                   rows={14}
                   className="w-full resize-y border-0 bg-transparent p-0 font-sans text-xs leading-relaxed text-on-surface placeholder:text-outline focus:outline-none"
-                  placeholder="Escreva ou edite o rascunho executivo..."
+                  placeholder="Escreve ou edita o rascunho aqui..."
                 />
               </div>
 
@@ -976,7 +977,7 @@ export default function ArchitectPage() {
                       <TrendingUp className="h-4 w-4 text-primary" />
                       <h4 className="font-sans text-xs font-bold text-on-surface">Impacto Estimado no SSI</h4>
                     </div>
-                    <span title="Social Selling Index LinkedIn Model">
+                    <span title="SSI — Social Selling Index do LinkedIn">
                       <HelpCircle className="h-3.5 w-3.5 text-outline" />
                     </span>
                   </div>

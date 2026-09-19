@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useAppStore } from "./lib/appState";
+import { estadoGate, rotuloGate } from "./lib/copy";
 import { runSync } from "./lib/syncService";
 import { DraftEditor } from "./components/DraftEditor";
 import { MediaGalleryPicker } from "./components/MediaGalleryPicker";
@@ -171,8 +172,8 @@ export default function DashboardPage() {
               disabled={syncing}
               title={
                 appState.lastSync && appState.lastSync.failed > 0
-                  ? `Última sincronização falhou (${appState.lastSync.failed}): ${appState.lastSync.error ?? "ver consola"}`
-                  : "Clique para sincronizar com Supabase Cloud"
+                  ? `A última sincronização não terminou (${appState.lastSync.failed} por enviar). Clica para tentar de novo.`
+                  : "Clica para sincronizar agora"
               }
               className={`flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[11px] transition-all ${
                 appState.lastSync && appState.lastSync.failed > 0
@@ -184,10 +185,10 @@ export default function DashboardPage() {
                 appState.lastSync && appState.lastSync.failed > 0 ? "bg-error" : "bg-secondary"
               }`} />
               {syncing
-                ? "A Sincronizar..."
+                ? "A sincronizar..."
                 : appState.lastSync && appState.lastSync.failed > 0
-                  ? `Sync: ${appState.lastSync.failed} falha${appState.lastSync.failed > 1 ? "s" : ""}`
-                  : "RF-01 Sync Ativo"}
+                  ? `${appState.lastSync.failed} por sincronizar`
+                  : "Tudo sincronizado"}
             </button>
           </div>
           <p className="mt-1 font-sans text-sm text-on-surface-variant">
@@ -255,14 +256,14 @@ export default function DashboardPage() {
           </div>
         </div>
 
-        {/* Metric Card 2: Cota de Tokens IA */}
+        {/* Metric Card 2: utilização mensal de IA */}
         <div className="relative flex flex-col justify-between overflow-hidden rounded-2xl border border-outline-variant/30 bg-surface-container-low p-6 transition-all hover:border-outline-variant/60">
           <div className="flex items-start justify-between">
             <span className="font-mono text-xs uppercase tracking-wider text-outline">
-              Cota de Tokens IA (The Architect)
+              Utilização de IA este mês
             </span>
             <span className="rounded border border-secondary/30 bg-secondary/10 px-2 py-0.5 font-mono text-[10px] text-secondary">
-              Groq AI Gateway
+              Plano mensal
             </span>
           </div>
           <div className="my-4">
@@ -429,7 +430,7 @@ export default function DashboardPage() {
                       </div>
                       {activeGate && (
                         <span className="rounded border border-secondary/30 bg-secondary/10 px-2 py-0.5 font-mono text-[10px] font-bold text-secondary">
-                          GATE: {activeGate.status.toUpperCase()} • V0.3.0
+                          Gate editorial: {estadoGate(activeGate.status)}
                         </span>
                       )}
                     </div>
@@ -488,7 +489,7 @@ export default function DashboardPage() {
                           <div key={chk.key} className="flex items-center gap-2 rounded-lg border border-outline-variant/20 bg-surface-dim/60 p-2">
                             <CheckCircle2 className={`h-4 w-4 shrink-0 ${chk.passed ? "text-secondary" : "text-outline"}`} />
                             <span>
-                              <strong className="text-on-surface">{chk.key}:</strong> {chk.message}
+                              <strong className="text-on-surface">{rotuloGate(chk.key)}:</strong> {chk.message}
                             </span>
                           </div>
                         ))}
@@ -768,7 +769,7 @@ export default function DashboardPage() {
       <footer className="mt-12 border-t border-outline-variant/20 bg-transparent pt-6">
         <div className="mx-auto flex w-full max-w-4xl flex-col items-center justify-between gap-4 text-center md:flex-row">
           <p className="font-mono text-[11px] uppercase tracking-widest text-outline text-left">
-            AUTENTICAÇÃO VIA SUPABASE AUTH (RF-01). A TUA SESSÃO É USADA NO SYNC E NAS EDGE FUNCTIONS.
+            SESSÃO SEGURA E ENCRIPTADA. OS TEUS DADOS SINCRONIZAM ENTRE O DESKTOP E A WEB.
           </p>
           <div className="flex items-center gap-6 font-mono text-[11px] uppercase tracking-widest text-outline">
             <span className="cursor-pointer transition-colors hover:text-primary">Termos de Serviço</span>

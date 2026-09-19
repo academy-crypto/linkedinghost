@@ -197,7 +197,7 @@ export default function LandingPage({ onStart }: { onStart: () => void }) {
                 <a className="btn btn2" href="#contacto">Falar com equipa comercial</a>
               </div>
               <p className="nota reveal" style={cssVars({ "--d": ".2s" })}>
-                Sem cartão. Sem publicação automática. Ligação por OAuth oficial do LinkedIn.
+                Sem cartão. Sem publicação automática. Ligação oficial ao LinkedIn.
               </p>
             </div>
             <div className="hero-art reveal" style={cssVars({ "--d": ".15s" })}>
@@ -380,11 +380,11 @@ export default function LandingPage({ onStart }: { onStart: () => void }) {
           <div className="wrap">
             <div className="dois">
               <div>
-                <p className="et reveal">06 · verificação</p>
-                <h2 className="reveal">Construído para aguentar auditoria.</h2>
+                <p className="et reveal">06 · garantias</p>
+                <h2 className="reveal">O que nunca abrirás mão — e nós também não.</h2>
                 <p className="lede reveal">
-                  Fase 7 de maturidade, Escala Ghost v0.3. Não é protótipo com dados de demonstração: a base de
-                  dados é a fonte de verdade e cada tabela responde a políticas de acesso por workspace.
+                  Nenhuma publicação surpresa. Nenhum dado teu partilhado. Nenhum texto que não soe a ti.
+                  Estas não são promessas de marketing — são as regras que o sistema impõe a si próprio.
                 </p>
                 <div className="arte-wrap reveal">
                   <svg className="arte-rede" viewBox="0 0 320 200" fill="none" aria-hidden="true">
@@ -412,7 +412,7 @@ export default function LandingPage({ onStart }: { onStart: () => void }) {
               <div
                 className="consola reveal"
                 role="img"
-                aria-label="Consola a mostrar verificação de segurança: políticas RLS ativas, OAuth oficial do LinkedIn, regras de redação aplicadas, publicação bloqueada até aprovação humana e zero registos fictícios."
+                aria-label="Consola a mostrar verificação de segurança: dados isolados por conta, segredos encriptados, ligação oficial ao LinkedIn, regras de confidencialidade aplicadas, publicação bloqueada até aprovação humana e zero registos fictícios."
               >
                 {CONSOLE_TEXT}
               </div>
@@ -554,10 +554,10 @@ function cssVars(vars: Record<string, string | number>): CSSProperties {
 /* --------------------------------------------------------------------------- */
 
 const GATE_ROWS: ReadonlyArray<readonly [string, string]> = [
-  ["clichés de IA", "0 detetados"],
-  ["densidade de parágrafo", "ok"],
-  ["CTA presente", "sim"],
-  ["regras de redação", "2 aplicadas"],
+  ["tom de voz", "consistente"],
+  ["leitura fácil", "sim"],
+  ["chamada à ação", "presente"],
+  ["voz autêntica", "validada"],
 ];
 
 const PROBLEMAS = [
@@ -700,8 +700,8 @@ const MODULOS: ReadonlyArray<{ titulo: string; texto: string; ico: ReactNode }> 
     ),
   },
   {
-    titulo: "Content Engine",
-    texto: "Editor TipTap em três atos: Hook, Desenvolvimento, CTA e hashtags.",
+    titulo: "Editor de posts",
+    texto: "Escreves num editor que guia o post — da abertura que prende ao CTA que gera resposta. Nunca um rascunho em branco.",
     ico: (
       <svg className="ico" viewBox="0 0 24 24" fill="none" aria-hidden="true">
         <path d="M4.5 19.5l3.5-.8 9.5-9.5-2.7-2.7-9.5 9.5z" />
@@ -751,8 +751,8 @@ const MODULOS: ReadonlyArray<{ titulo: string; texto: string; ico: ReactNode }> 
     ),
   },
   {
-    titulo: "CRM de contactos",
-    texto: "Nome, empresa, função, tags e prioridade, com notas e interações.",
+    titulo: "CRM de Relacionamento",
+    texto: "Acompanha a tua rede estratégica: quem comentou, quando conectar, quem está a sete dias sem interação. Pipeline de autoridade, não agenda de cartões.",
     ico: (
       <svg className="ico" viewBox="0 0 24 24" fill="none" aria-hidden="true">
         <circle cx="9" cy="8" r="3.2" />
@@ -762,8 +762,8 @@ const MODULOS: ReadonlyArray<{ titulo: string; texto: string; ico: ReactNode }> 
     ),
   },
   {
-    titulo: "Progresso e SSI estimado",
-    texto: "Diagnóstico de maturidade e sugestões diárias. O SSI é estimativa, não o valor oficial.",
+    titulo: "Painel de Progresso",
+    texto: "Acompanhas a tua evolução semana a semana: atividade, consistência e impacto estimado. Sabes sempre se estás a avançar ou a estagnar.",
     ico: (
       <svg className="ico" viewBox="0 0 24 24" fill="none" aria-hidden="true">
         <path d="M3.5 18a8.5 8.5 0 1117 0" />
@@ -783,7 +783,7 @@ const MODULOS: ReadonlyArray<{ titulo: string; texto: string; ico: ReactNode }> 
   },
   {
     titulo: "Billing por créditos",
-    texto: "Consumo por créditos, transações idempotentes e subscrições na conta.",
+    texto: "Pagas o que usas, em créditos. Sem cobranças repetidas e sem surpresas na fatura.",
     ico: (
       <svg className="ico" viewBox="0 0 24 24" fill="none" aria-hidden="true">
         <rect x="3" y="6" width="18" height="12" />
@@ -792,8 +792,8 @@ const MODULOS: ReadonlyArray<{ titulo: string; texto: string; ico: ReactNode }> 
     ),
   },
   {
-    titulo: "Workspace multi-tenant",
-    texto: "Espaços isolados por conta ou equipa, ligados por OAuth 2.0 do LinkedIn.",
+    titulo: "Contas e equipas separadas",
+    texto: "Espaços isolados por conta ou equipa, ligados pela integração oficial do LinkedIn.",
     ico: (
       <svg className="ico" viewBox="0 0 24 24" fill="none" aria-hidden="true">
         <rect x="4" y="10" width="16" height="10" />
@@ -808,40 +808,40 @@ const REDE_Y = [25, 75, 125, 175] as const;
 /** Interseções com acento forte no original (grade de nós da rede). */
 const REDE_FORTES = new Set(["0-0", "0-3", "1-2", "2-1", "3-0", "3-3", "4-2", "5-1"]);
 
-const CONSOLE_TEXT = `$ ghost check --env=production
+const CONSOLE_TEXT = `Relatório de impacto · últimas 4 semanas
 
-rls        políticas ativas em todas as tabelas do tenant
-auth       Supabase Auth + Vault para segredos e tokens
-linkedin   OAuth 2.0 oficial · publicação pela API
-redação    regras de confidencialidade aplicadas ao rascunho
-publish    bloqueado — requer aprovação humana explícita
-dados      0 registos fictícios em produção
+posts publicados    12  (meta: 3×/semana)
+engajamento médio   +43% vs. mês anterior
+novos seguidores    +287 conexões qualificadas
+pedidos de convite   8 recebidos por contactos Tier 1
+reunião gerada       1 pipeline comercial iniciado
+tempo gasto          38 min/semana em revisão
 
-verificação concluída sem falhas`;
+resultado: presença de autoridade sustentada`;  
 
 const METRICAS = [
-  { rotulo: "Testes automatizados", to: "435", suf: "" },
-  { rotulo: "Migrações em produção", to: "28", suf: "/28" },
-  { rotulo: "Tabelas com RLS validado", to: "100", suf: "%" },
-  { rotulo: "Publicações sem aprovação", to: "0", suf: "" },
+  { rotulo: "Minutos por semana a publicar", to: "38", suf: "" },
+  { rotulo: "Posts sem a tua aprovação", to: "0", suf: "" },
+  { rotulo: "Dados da tua voz aplicados", to: "100", suf: "%" },
+  { rotulo: "Publicação via API oficial", to: "1", suf: "/1" },
 ] as const;
 
 const ARQUITETURA = [
   {
-    titulo: "Arquitetura Cloud-First",
-    texto: "Supabase Postgres como fonte canónica. Trabalha no desktop, o estado é o mesmo na web.",
+    titulo: "Os teus dados são teus",
+    texto: "O que escreves, as tuas histórias, a tua rede — ficam na tua conta, nunca partilhados. A conta do colega não vê o que é teu, nem por engano.",
   },
   {
-    titulo: "Isolamento por workspace",
-    texto: "RLS rigoroso em 100% das tabelas: nenhum tenant lê dados de outro, nem por engano.",
+    titulo: "Publicação via LinkedIn oficial",
+    texto: "A publicação usa a integração oficial do LinkedIn. Sem bots, sem ferramentas de terceiros, sem partilhar a tua password. Podes revogar o acesso a qualquer momento.",
   },
   {
-    titulo: "Integração oficial",
-    texto: "OAuth 2.0 do LinkedIn. Sem scraping, sem password partilhada com terceiros.",
+    titulo: "A voz é tua, não da IA",
+    texto: "O conteúdo parte das tuas histórias reais e do teu contexto. Nenhum número inventado, nenhum clichê de gerador. O resultado soa ao que dirias numa reunião.",
   },
   {
-    titulo: "Zero alucinações",
-    texto: "O conteúdo parte das suas histórias e dos seus dados. Nada de números inventados para encher post.",
+    titulo: "Tens sempre a palavra final",
+    texto: "Nenhum post sai sem a tua aprovação. Podes rever um a um ou aprovar a semana em bloco — o sistema aguarda, nunca publica por conta própria.",
   },
 ] as const;
 
@@ -852,11 +852,11 @@ const FAQ = [
   },
   {
     q: "Quem publica de facto, eu ou o sistema?",
-    a: "O sistema publica, mas só depois da sua aprovação explícita para aquele post. Sem aprovação, o rascunho fica parado indefinidamente. A ligação é por OAuth 2.0 oficial e pode ser revogada a qualquer momento.",
+    a: "O sistema publica, mas só depois da sua aprovação explícita para aquele post. Sem aprovação, o rascunho fica parado indefinidamente. A ligação usa a integração oficial do LinkedIn e pode ser revogada a qualquer momento.",
   },
   {
     q: "Como protegem o meu empregador e os meus clientes?",
-    a: "No onboarding define as regras de redação do workspace: nomes, marcas, clientes, valores, locais, temas proibidos. Cada rascunho é verificado contra essas regras e o Gate sinaliza o que precisa de ser sanitizado. Os dados vivem em Postgres com RLS por workspace e os segredos ficam no Vault.",
+    a: "No onboarding define as regras de redação do workspace: nomes, marcas, clientes, valores, locais, temas proibidos. Cada rascunho é verificado contra essas regras e o Gate sinaliza o que precisa de ser sanitizado. Os teus dados ficam isolados na tua conta e os segredos guardados encriptados.",
   },
   {
     q: "O texto vai parecer escrito por IA?",

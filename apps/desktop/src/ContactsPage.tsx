@@ -1,162 +1,870 @@
-import { useEffect, useState } from "react";
-import { Users } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import {
+  Users,
+  UserPlus,
+  ExternalLink,
+  Clock,
+  AlertTriangle,
+  CheckCircle2,
+  MessageSquare,
+  Sparkles,
+  Filter,
+  Search,
+  Trash2,
+  Edit2,
+  ArrowRight,
+  Plus,
+  RefreshCw,
+  Shield,
+  Send,
+  Calendar,
+} from "lucide-react";
 import { useAppStore } from "./lib/appState";
-import Icon from "./components/Icon";
-import { Card, CardHeader, Button, EmptyState } from "./components/ui";
-import { suggestNextAction } from "./lib/networkingSuggestions";
-import type { Contact, ContactPriority } from "@ghost/domain";
+import { useToast } from "./components/ToastProvider";
+import { mensagemDeErro } from "./lib/copy";
+import ConfirmDialog from "./components/ConfirmDialog";
+import {
+  suggestNextAction,
+  type NetworkingSuggestion,
+} from "./lib/networkingSuggestions";
+import {
+  APPROACH_MIN_COMMENT_DAYS,
+  type Contact,
+  type ContactPriority,
+  type ContactTier,
+  type ContactConnectionPhase,
+} from "@ghost/domain";
 
 /**
- * CRM de contactos (PRD P1): networking de alto nível com contexto da relação
- * para personalizar follow-up. Dados cifrados em repouso no SQLite real.
+ * CRM de Contactos & Pipeline de Relacionamento (PRD P1 + RF-4.1 + RF-4.2).
+ * Implementa o Protocolo de Parasitagem Ética, Tiers de relacionamento,
+ * alertas automáticos de inatividade (7 dias) e integração com Leads.
  */
 
-const PRIORITY_CONFIG: Record<ContactPriority, { label: string; color: string }> = {
-  high: { label: "alta", color: "bg-[#3a2f0a] text-[#e4c56a]" },
-  medium: { label: "média", color: "bg-secondary text-secondary-foreground" },
-  low: { label: "baixa", color: "bg-surface text-on-surface-variant" },
+export const TIER_CONFIG: Record<
+  ContactTier,
+  { label: string; badge: string; border: string; desc: string }
+> = {
+  1: {
+    label: "Tier 1 · Elite",
+    badge: "bg-[#3a2f0a] text-[#e4c56a] border-[#e4c56a]/30",
+    border: "border-l-[#e4c56a]",
+    desc: "Alvos estratégicos C-Level e decisores principais.",
+  },
+  2: {
+    label: "Tier 2 · Nicho",
+    badge: "bg-primary/10 text-primary border-primary/30",
+    border: "border-l-primary",
+    desc: "Pares do setor, influenciadores e potenciais parceiros.",
+  },
+  3: {
+    label: "Tier 3 · Suporte",
+    badge: "bg-surface-container text-outline border-outline-variant/40",
+    border: "border-l-outline",
+    desc: "Comunidade alargada e amplificadores de conteúdo.",
+  },
 };
 
-const FIELD_CLASS =
-  "w-full border border-outline-variant bg-surface px-3 py-1.5 text-sm text-on-surface placeholder:text-on-surface-variant";
+export const PHASE_CONFIG: Record<
+  ContactConnectionPhase,
+  { label: string; badgeClass: string; icon: typeof Clock }
+> = {
+  observing: {
+    label: "A Observar",
+    badgeClass: "bg-surface-container text-on-surface-variant border-outline-variant/30",
+    icon: Clock,
+  },
+  commenting: {
+    label: "Parasitagem Ativa (Comentários)",
+    badgeClass: "bg-primary/15 text-primary border-primary/30",
+    icon: MessageSquare,
+  },
+  connect_requested: {
+    label: "Convite Enviado",
+    badgeClass: "bg-secondary-container/20 text-secondary border-secondary-container/40",
+    icon: Send,
+  },
+  connected: {
+    label: "Conectado",
+    badgeClass: "bg-tertiary-container/20 text-tertiary border-tertiary/40",
+    icon: CheckCircle2,
+  },
+  relationship: {
+    label: "Relação Ativa & Follow-up",
+    badgeClass: "bg-tertiary-container/35 text-tertiary border-tertiary/60 font-semibold",
+    icon: Sparkles,
+  },
+};
 
-export default function ContactsPage() {
+export const PRIORITY_CONFIG: Record<ContactPriority, { label: string; color: string }> = {
+  high: { label: "Alta", color: "bg-[#3a2f0a] text-[#e4c56a]" },
+  medium: { label: "Média", color: "bg-secondary/15 text-secondary" },
+  low: { label: "Baixa", color: "bg-surface-container text-on-surface-variant" },
+};
+
+interface ContactsPageProps {
+  onConvertToLead?: (contact: Contact) => void;
+  onNavigateToLeads?: () => void;
+}
+
+export default function ContactsPage({ onConvertToLead, onNavigateToLeads }: ContactsPageProps) {
   const appState = useAppStore();
   const ws = appState.workspace;
+  const toast = useToast();
+
   const [contacts, setContacts] = useState<Contact[]>([]);
-  const [name, setName] = useState("");
-  const [company, setCompany] = useState("");
-  const [role, setRole] = useState("");
-  const [tags, setTags] = useState("");
-  const [priority, setPriority] = useState<ContactPriority>("medium");
+  const [loading, setLoading] = useState(true);
+
+  // Confirmação de eliminação
+  const [confirmDelete, setConfirmDelete] = useState<{ id: string; name: string } | null>(null);
+
+  // Filtros e pesquisa
+  const [searchQuery, setSearchQuery] = useState("");
+  const [tierFilter, setTierFilter] = useState<string>("all");
+  const [phaseFilter, setPhaseFilter] = useState<string>("all");
+  const [onlyInactive, setOnlyInactive] = useState(false);
+
+  // Modal de criação / edição
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [editingContact, setEditingContact] = useState<Contact | null>(null);
+
+  // Campos do formulário
+  const [formName, setFormName] = useState("");
+  const [formCompany, setFormCompany] = useState("");
+  const [formRole, setFormRole] = useState("");
+  const [formLinkedinUrl, setFormLinkedinUrl] = useState("");
+  const [formEmail, setFormEmail] = useState("");
+  const [formTags, setFormTags] = useState("");
+  const [formPriority, setFormPriority] = useState<ContactPriority>("medium");
+  const [formTier, setFormTier] = useState<ContactTier>(2);
+  const [formPhase, setFormPhase] = useState<ContactConnectionPhase>("observing");
+  const [formNotes, setFormNotes] = useState("");
+
+  const loadContacts = async () => {
+    if (!ws) return;
+    setLoading(true);
+    try {
+      const list = await appState.store.listContacts(ws.id);
+      setContacts(list);
+    } catch (e) {
+      toast.error(mensagemDeErro(e, "Não foi possível carregar a lista de contactos."));
+    } finally {
+      setLoading(false);
+    }
+  };
 
   useEffect(() => {
-    if (!ws) return;
-    appState.store.listContacts(ws.id).then(setContacts);
+    void loadContacts();
   }, [ws?.id]);
 
-  const handleAdd = async () => {
-    if (!ws || !name.trim()) return;
-    const contact = await appState.store.upsertContact({
-      id: crypto.randomUUID(),
-      workspaceId: ws.id,
-      name: name.trim(),
-      company: company.trim() || undefined,
-      role: role.trim() || undefined,
-      tags: tags.split(",").map((t) => t.trim()).filter(Boolean),
-      priority,
-      lastInteractionAt: null,
-    });
-    setContacts((prev) => [...prev, contact].sort((a, b) => a.name.localeCompare(b.name)));
-    setName("");
-    setCompany("");
-    setRole("");
-    setTags("");
-    setPriority("medium");
+  // Abre modal para criação
+  const handleOpenCreate = () => {
+    setEditingContact(null);
+    setFormName("");
+    setFormCompany("");
+    setFormRole("");
+    setFormLinkedinUrl("");
+    setFormEmail("");
+    setFormTags("");
+    setFormPriority("medium");
+    setFormTier(2);
+    setFormPhase("observing");
+    setFormNotes("");
+    setIsModalOpen(true);
   };
 
-  const handleRemove = async (id: string) => {
-    await appState.store.removeContact(id);
-    setContacts((prev) => prev.filter((c) => c.id !== id));
+  // Abre modal para edição
+  const handleOpenEdit = (contact: Contact) => {
+    setEditingContact(contact);
+    setFormName(contact.name);
+    setFormCompany(contact.company ?? "");
+    setFormRole(contact.role ?? "");
+    setFormLinkedinUrl(contact.linkedinUrl ?? "");
+    setFormEmail(contact.email ?? "");
+    setFormTags(contact.tags.join(", "));
+    setFormPriority(contact.priority);
+    setFormTier(contact.tier);
+    setFormPhase(contact.connectionPhase);
+    setFormNotes(contact.notes ?? "");
+    setIsModalOpen(true);
   };
+
+  const handleSaveContact = async () => {
+    if (!ws || !formName.trim()) {
+      toast.warning("Indica pelo menos o nome do contacto.");
+      return;
+    }
+
+    try {
+      const tags = formTags
+        .split(",")
+        .map((t) => t.trim())
+        .filter(Boolean);
+
+      const contactData = {
+        id: editingContact ? editingContact.id : crypto.randomUUID(),
+        workspaceId: ws.id,
+        name: formName.trim(),
+        company: formCompany.trim() || undefined,
+        role: formRole.trim() || undefined,
+        linkedinUrl: formLinkedinUrl.trim() || undefined,
+        email: formEmail.trim() || undefined,
+        tags,
+        priority: formPriority,
+        tier: formTier,
+        connectionPhase: formPhase,
+        notes: formNotes.trim() || undefined,
+        commentActivityStartedAt:
+          editingContact?.commentActivityStartedAt ??
+          (formPhase === "commenting" ? new Date().toISOString() : null),
+        lastInteractionAt: editingContact?.lastInteractionAt ?? new Date().toISOString(),
+      };
+
+      const saved = await appState.store.upsertContact(contactData);
+
+      setContacts((prev) => {
+        const filtered = prev.filter((c) => c.id !== saved.id);
+        return [...filtered, saved].sort((a, b) => a.name.localeCompare(b.name));
+      });
+
+      setIsModalOpen(false);
+      toast.success(
+        editingContact
+          ? "Contacto atualizado com sucesso."
+          : "Contacto adicionado à tua rede com sucesso.",
+      );
+    } catch (e) {
+      toast.error(mensagemDeErro(e, "Erro ao guardar contacto."));
+    }
+  };
+
+  const handleRemove = async (id: string, name: string) => {
+    // Abre o ConfirmDialog em vez de window.confirm
+    setConfirmDelete({ id, name });
+  };
+
+  const handleConfirmRemove = async () => {
+    if (!confirmDelete) return;
+    const { id, name } = confirmDelete;
+    setConfirmDelete(null);
+    try {
+      await appState.store.removeContact(id);
+      setContacts((prev) => prev.filter((c) => c.id !== id));
+      toast.info(`Contacto "${name}" removido.`);
+    } catch (e) {
+      toast.error(mensagemDeErro(e, "Não foi possível remover o contacto."));
+    }
+  };
+
+  // Registar interação imediata (atualiza lastInteractionAt e inicia comentários se aplicável)
+  const handleRecordInteraction = async (contact: Contact, type: "comment" | "dm" | "meeting") => {
+    try {
+      const now = new Date().toISOString();
+      const updated = await appState.store.upsertContact({
+        ...contact,
+        lastInteractionAt: now,
+        lastDMAt: type === "dm" ? now : contact.lastDMAt,
+        commentActivityStartedAt:
+          type === "comment" && !contact.commentActivityStartedAt
+            ? now
+            : contact.commentActivityStartedAt,
+        connectionPhase:
+          type === "comment" && contact.connectionPhase === "observing"
+            ? "commenting"
+            : contact.connectionPhase,
+      });
+
+      setContacts((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+      toast.success(`Interação registada com ${contact.name}!`);
+    } catch (e) {
+      toast.error(mensagemDeErro(e, "Não foi possível registar a interação."));
+    }
+  };
+
+  // Promover contacto diretamente para o pipeline de Leads
+  const handlePromoteToLead = async (contact: Contact) => {
+    if (!ws) return;
+    try {
+      const created = await appState.store.createLead({
+        workspaceId: ws.id,
+        name: contact.name,
+        company: contact.company,
+        position: contact.role,
+        linkedinUrl: contact.linkedinUrl,
+        email: contact.email,
+        source: "manual",
+        tier: contact.tier,
+        notes: `Promovido de Contacto da Rede. ${contact.notes ? `Notas: ${contact.notes}` : ""}`,
+      });
+
+      toast.success(
+        `"${contact.name}" foi promovido a Oportunidade no funil de Leads!`,
+      );
+
+      if (onConvertToLead) {
+        onConvertToLead(contact);
+      } else if (onNavigateToLeads) {
+        onNavigateToLeads();
+      }
+    } catch (e) {
+      toast.error(mensagemDeErro(e, "Não foi possível converter em lead."));
+    }
+  };
+
+  // Cálculos de Parasitagem e Alertas
+  const contactAnalysis = useMemo(() => {
+    const nowMs = Date.now();
+    const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
+
+    return contacts.map((c) => {
+      const suggestion: NetworkingSuggestion = suggestNextAction(c);
+
+      // Cálculo de dias de atividade de comentários
+      let commentDays = 0;
+      if (c.commentActivityStartedAt) {
+        const startMs = new Date(c.commentActivityStartedAt).getTime();
+        commentDays = Math.max(0, Math.floor((nowMs - startMs) / (24 * 60 * 60 * 1000)));
+      }
+
+      // Alerta de 7 dias sem interação
+      let isInactive = false;
+      let daysSinceInteraction = 0;
+      if (c.lastInteractionAt) {
+        const lastMs = new Date(c.lastInteractionAt).getTime();
+        daysSinceInteraction = Math.floor((nowMs - lastMs) / (24 * 60 * 60 * 1000));
+        isInactive = daysSinceInteraction >= 7;
+      } else {
+        // Se nunca interagiu e não está em "observing", considera inativo
+        isInactive = c.connectionPhase !== "observing";
+      }
+
+      return {
+        contact: c,
+        suggestion,
+        commentDays,
+        isInactive,
+        daysSinceInteraction,
+      };
+    });
+  }, [contacts]);
+
+  // Estatísticas de Relacionamento
+  const stats = useMemo(() => {
+    const total = contacts.length;
+    const tier1 = contacts.filter((c) => c.tier === 1).length;
+    const commenting = contacts.filter((c) => c.connectionPhase === "commenting").length;
+    const readyToConnect = contactAnalysis.filter(
+      (item) =>
+        item.contact.connectionPhase === "commenting" &&
+        item.suggestion.allowed === true,
+    ).length;
+    const inactiveCount = contactAnalysis.filter((item) => item.isInactive).length;
+
+    return { total, tier1, commenting, readyToConnect, inactiveCount };
+  }, [contacts, contactAnalysis]);
+
+  // Filtragem
+  const filteredItems = useMemo(() => {
+    return contactAnalysis.filter((item) => {
+      const c = item.contact;
+      const matchesSearch =
+        !searchQuery ||
+        c.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        (c.company && c.company.toLowerCase().includes(searchQuery.toLowerCase())) ||
+        (c.role && c.role.toLowerCase().includes(searchQuery.toLowerCase())) ||
+        c.tags.some((t) => t.toLowerCase().includes(searchQuery.toLowerCase()));
+
+      const matchesTier = tierFilter === "all" || c.tier.toString() === tierFilter;
+      const matchesPhase = phaseFilter === "all" || c.connectionPhase === phaseFilter;
+      const matchesInactive = !onlyInactive || item.isInactive;
+
+      return matchesSearch && matchesTier && matchesPhase && matchesInactive;
+    });
+  }, [contactAnalysis, searchQuery, tierFilter, phaseFilter, onlyInactive]);
 
   return (
-    <div className="space-y-6">
-      <h1 className="font-serif text-2xl font-bold text-on-surface">Contactos (CRM)</h1>
-
-      {/* Novo contacto */}
-      <Card>
-        <CardHeader>Novo contacto</CardHeader>
-        <div className="grid w-full grid-cols-1 gap-2 overflow-x-auto sm:grid-cols-2">
-          <input
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="Nome"
-            aria-label="Nome do contacto"
-            data-testid="contact-name"
-            className={FIELD_CLASS}
-          />
-          <input
-            value={company}
-            onChange={(e) => setCompany(e.target.value)}
-            placeholder="Empresa"
-            aria-label="Empresa do contacto"
-            data-testid="contact-company"
-            className={FIELD_CLASS}
-          />
-          <input
-            value={role}
-            onChange={(e) => setRole(e.target.value)}
-            placeholder="Função"
-            aria-label="Função do contacto"
-            data-testid="contact-role"
-            className={FIELD_CLASS}
-          />
-          <input
-            value={tags}
-            onChange={(e) => setTags(e.target.value)}
-            placeholder="Tags (separadas por vírgula)"
-            aria-label="Tags do contacto"
-            data-testid="contact-tags"
-            className={FIELD_CLASS}
-          />
-          <select
-            value={priority}
-            onChange={(e) => setPriority(e.target.value as ContactPriority)}
-            aria-label="Prioridade do contacto"
-            data-testid="contact-priority"
-            className={FIELD_CLASS}
-          >
-            <option value="high">Prioridade: alta</option>
-            <option value="medium">Prioridade: média</option>
-            <option value="low">Prioridade: baixa</option>
-          </select>
+    <div className="space-y-6 pb-12">
+      {/* Barra de Título & Ações Principais */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-outline-variant/30 pb-5">
+        <div>
+          <div className="flex items-center gap-2 font-mono text-xs uppercase tracking-widest text-primary">
+            <span>Rede Executiva</span>
+            <span className="text-outline">/</span>
+            <span className="text-secondary">Parasitagem Ética</span>
+          </div>
+          <h1 className="mt-1 font-serif text-2xl md:text-3xl font-bold tracking-tight text-on-surface">
+            Contactos Estratégicos & Networking
+          </h1>
+          <p className="mt-1 text-xs text-on-surface-variant max-w-2xl leading-relaxed">
+            Gestão de relacionamentos orientada pelo protocolo dos 14 dias de comentários prévios,
+            alocação em Tiers e alertas de cadência para conexões C-Level.
+          </p>
         </div>
-        <Button onClick={() => void handleAdd()} disabled={!name.trim()} className="mt-3">
-          Adicionar contacto
-        </Button>
-      </Card>
 
-      {/* Lista */}
-      <Card>
-        <CardHeader>Todos os contactos ({contacts.length})</CardHeader>
-        {contacts.length === 0 ? (
-          <EmptyState message="Nenhum contacto ainda. Adiciona o primeiro acima." icon={<Icon icon={Users} />} />
-        ) : (
-          <ul className="divide-y">
-            {contacts.map((c) => {
-              const s = suggestNextAction(c);
-              return (
-                <li key={c.id} className="flex items-center justify-between py-3 text-sm">
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate font-medium text-on-surface">{c.name}</div>
-                    <div className="text-xs text-on-surface-variant">
-                      {[c.company, c.role].filter(Boolean).join(" · ") || "—"}
-                      <span className={`ml-2 px-1.5 py-0.5 text-xs font-medium ${PRIORITY_CONFIG[c.priority].color}`}>
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => void loadContacts()}
+            className="inline-flex items-center gap-2 rounded-xl border border-outline-variant/40 bg-surface-container px-3.5 py-2 text-xs font-medium text-on-surface hover:border-primary/40 transition-all"
+          >
+            <RefreshCw className="h-3.5 w-3.5 text-outline" />
+            <span>Atualizar</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleOpenCreate}
+            data-testid="contact-add-btn"
+            className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-on-primary shadow-sm hover:bg-primary/90 transition-all active:scale-[0.98]"
+          >
+            <UserPlus className="h-4 w-4" />
+            <span>+ Novo Contacto</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Cartões de Indicadores Estratégicos */}
+      <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+        <div className="p-3.5 rounded-xl bg-surface-container border border-outline-variant/40">
+          <span className="font-mono text-[10px] uppercase tracking-wider text-on-surface-variant">
+            Total na Rede
+          </span>
+          <p className="text-xl font-bold font-serif text-on-surface mt-1">{stats.total}</p>
+          <span className="text-[10px] text-outline">Contactos monitorizados</span>
+        </div>
+
+        <div className="p-3.5 rounded-xl bg-surface-container border border-outline-variant/40">
+          <span className="font-mono text-[10px] uppercase tracking-wider text-[#e4c56a]">
+            Tier 1 Elite
+          </span>
+          <p className="text-xl font-bold font-serif text-[#e4c56a] mt-1">{stats.tier1}</p>
+          <span className="text-[10px] text-outline">Alvos de maior valor</span>
+        </div>
+
+        <div className="p-3.5 rounded-xl bg-surface-container border border-outline-variant/40">
+          <span className="font-mono text-[10px] uppercase tracking-wider text-primary">
+            Parasitagem Ativa
+          </span>
+          <p className="text-xl font-bold font-serif text-primary mt-1">{stats.commenting}</p>
+          <span className="text-[10px] text-outline">Em ciclo de comentários</span>
+        </div>
+
+        <div className="p-3.5 rounded-xl bg-surface-container border border-outline-variant/40">
+          <span className="font-mono text-[10px] uppercase tracking-wider text-tertiary">
+            Prontos para Conectar
+          </span>
+          <p className="text-xl font-bold font-serif text-tertiary mt-1">{stats.readyToConnect}</p>
+          <span className="text-[10px] text-outline">≥14 dias cumpridos</span>
+        </div>
+
+        <div className={`p-3.5 rounded-xl border ${stats.inactiveCount > 0 ? "bg-error/5 border-error/30" : "bg-surface-container border-outline-variant/40"}`}>
+          <span className={`font-mono text-[10px] uppercase tracking-wider ${stats.inactiveCount > 0 ? "text-error font-semibold" : "text-outline"}`}>
+            7+ Dias Sem Interação
+          </span>
+          <p className={`text-xl font-bold font-serif mt-1 ${stats.inactiveCount > 0 ? "text-error" : "text-on-surface"}`}>
+            {stats.inactiveCount}
+          </p>
+          <span className="text-[10px] text-outline">Risco de arrefecimento</span>
+        </div>
+      </div>
+
+      {/* Barra de Filtros e Busca */}
+      <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3 p-3 rounded-xl bg-surface-container border border-outline-variant/30">
+        <div className="relative flex-1">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-outline" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Pesquisar por nome, empresa, cargo ou tag..."
+            className="w-full bg-surface-container-high border border-outline-variant/40 rounded-lg pl-9 pr-3 py-1.5 text-xs text-on-surface placeholder:text-outline focus:outline-none focus:border-primary/50"
+          />
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            value={tierFilter}
+            onChange={(e) => setTierFilter(e.target.value)}
+            className="bg-surface-container-high border border-outline-variant/40 rounded-lg px-2.5 py-1.5 text-xs text-on-surface focus:outline-none"
+          >
+            <option value="all">Todos os Tiers</option>
+            <option value="1">Tier 1 · Elite</option>
+            <option value="2">Tier 2 · Nicho</option>
+            <option value="3">Tier 3 · Suporte</option>
+          </select>
+
+          <select
+            value={phaseFilter}
+            onChange={(e) => setPhaseFilter(e.target.value)}
+            className="bg-surface-container-high border border-outline-variant/40 rounded-lg px-2.5 py-1.5 text-xs text-on-surface focus:outline-none"
+          >
+            <option value="all">Todas as Fases</option>
+            <option value="observing">A Observar</option>
+            <option value="commenting">Parasitagem Ativa</option>
+            <option value="connect_requested">Convite Enviado</option>
+            <option value="connected">Conectado</option>
+            <option value="relationship">Relação Ativa</option>
+          </select>
+
+          <button
+            type="button"
+            onClick={() => setOnlyInactive(!onlyInactive)}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
+              onlyInactive
+                ? "bg-error/15 border-error/40 text-error font-semibold"
+                : "bg-surface-container-high border-outline-variant/40 text-on-surface-variant hover:text-on-surface"
+            }`}
+          >
+            <AlertTriangle className="h-3 w-3" />
+            <span>Apenas Inativos (&gt;7d)</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Lista de Contactos com Estética Executiva */}
+      {loading ? (
+        <div className="p-12 text-center text-xs text-outline">A carregar contactos da rede...</div>
+      ) : filteredItems.length === 0 ? (
+        <div className="p-12 text-center rounded-xl border border-dashed border-outline-variant/50 bg-surface-container/40">
+          <Users className="h-8 w-8 text-outline mx-auto mb-2 opacity-50" />
+          <h3 className="font-serif text-base font-semibold text-on-surface">Nenhum contacto encontrado</h3>
+          <p className="text-xs text-on-surface-variant mt-1 max-w-sm mx-auto">
+            {searchQuery || tierFilter !== "all" || phaseFilter !== "all" || onlyInactive
+              ? "Tenta ajustar os filtros para ver outros contactos."
+              : "Começa por adicionar os teus primeiros alvos C-Level e decisores estratégicos."}
+          </p>
+          <button
+            type="button"
+            onClick={handleOpenCreate}
+            className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-on-primary text-xs font-semibold"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            <span>Adicionar Primeiro Contacto</span>
+          </button>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 gap-3">
+          {filteredItems.map(({ contact: c, suggestion, commentDays, isInactive, daysSinceInteraction }) => {
+            const tierInfo = TIER_CONFIG[c.tier];
+            const phaseInfo = PHASE_CONFIG[c.connectionPhase];
+            const PhaseIcon = phaseInfo.icon;
+
+            return (
+              <div
+                key={c.id}
+                className={`p-4 rounded-xl bg-surface-container border border-outline-variant/40 border-l-4 ${tierInfo.border} hover:border-outline-variant transition-all`}
+              >
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                  {/* Informações Principais do Perfil */}
+                  <div className="flex-1 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="font-serif text-base font-bold text-on-surface truncate">
+                        {c.name}
+                      </h3>
+
+                      {/* Badge de Tier */}
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono uppercase tracking-wider border ${tierInfo.badge}`}>
+                        {tierInfo.label}
+                      </span>
+
+                      {/* Badge de Fase */}
+                      <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] border ${phaseInfo.badgeClass}`}>
+                        <PhaseIcon className="h-2.5 w-2.5" />
+                        <span>{phaseInfo.label}</span>
+                      </span>
+
+                      {/* Alerta de Inatividade (>7 dias) */}
+                      {isInactive && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] bg-error/15 text-error border border-error/30 font-medium">
+                          <AlertTriangle className="h-2.5 w-2.5" />
+                          <span>{daysSinceInteraction > 0 ? `${daysSinceInteraction}d sem interação` : "Sem interação recente"}</span>
+                        </span>
+                      )}
+
+                      {/* Prioridade */}
+                      <span className={`px-1.5 py-0.2 text-[10px] rounded ${PRIORITY_CONFIG[c.priority].color}`}>
                         {PRIORITY_CONFIG[c.priority].label}
                       </span>
+                    </div>
+
+                    <div className="mt-1 flex flex-wrap items-center gap-x-3 text-xs text-on-surface-variant">
+                      <span>{[c.role, c.company].filter(Boolean).join(" na ") || "Sem cargo definido"}</span>
+
+                      {c.linkedinUrl && (
+                        <a
+                          href={c.linkedinUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 text-primary hover:underline text-[11px]"
+                        >
+                          <span>Perfil LinkedIn</span>
+                          <ExternalLink className="h-2.5 w-2.5" />
+                        </a>
+                      )}
+
                       {c.tags.length > 0 && (
-                        <span className="ml-2 text-primary">{c.tags.map((t) => `#${t}`).join(" ")}</span>
+                        <div className="flex items-center gap-1">
+                          {c.tags.map((t) => (
+                            <span key={t} className="text-[10px] text-outline font-mono">
+                              #{t}
+                            </span>
+                          ))}
+                        </div>
                       )}
                     </div>
-                    {/* ADMIN-01: ApproachGuard (RF-4.2) — próxima ação sugerida, gerada offline. */}
-                    <div className="mt-1 flex flex-wrap items-center gap-x-2 text-xs">
-                      <span className="font-mono text-[10px] uppercase tracking-widest text-on-surface-variant">
-                        Próxima ação
+
+                    {/* Barra de Progresso da Parasitagem Ética (14 dias mínimos de comentário) */}
+                    {c.connectionPhase === "commenting" && (
+                      <div className="mt-2.5 p-2 rounded-lg bg-surface-container-high border border-outline-variant/30 flex items-center gap-3">
+                        <div className="flex-1">
+                          <div className="flex items-center justify-between text-[11px] mb-1">
+                            <span className="font-mono text-on-surface-variant">
+                              Atividade de comentários: <strong className="text-primary">{commentDays} de {APPROACH_MIN_COMMENT_DAYS} dias</strong>
+                            </span>
+                            <span className="text-[10px] text-outline">
+                              {suggestion.allowed ? "✓ Conexão autorizada" : `${APPROACH_MIN_COMMENT_DAYS - commentDays} dias restantes`}
+                            </span>
+                          </div>
+                          <div className="w-full h-1.5 rounded-full bg-surface-container overflow-hidden">
+                            <div
+                              className={`h-full transition-all duration-300 ${suggestion.allowed ? "bg-tertiary" : "bg-primary"}`}
+                              style={{ width: `${Math.min(100, Math.round((commentDays / APPROACH_MIN_COMMENT_DAYS) * 100))}%` }}
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Próxima Ação Sugerida pelo Motor ApproachGuard */}
+                    <div className="mt-2 flex items-center gap-2 text-xs">
+                      <span className="font-mono text-[10px] uppercase tracking-wider text-outline">
+                        Diretriz:
                       </span>
-                      <span className={s.allowed ? "text-on-surface" : "text-[#e4c56a]"}>{s.action}</span>
-                      <span className="text-on-surface-variant/60">· offline</span>
+                      <span className={suggestion.allowed ? "text-tertiary font-medium" : "text-on-surface"}>
+                        {suggestion.action}
+                      </span>
                     </div>
                   </div>
-                  <Button variant="danger" onClick={() => void handleRemove(c.id)} className="ml-3 shrink-0" aria-label={`Remover contacto ${c.name}`}>
-                    Remover
-                  </Button>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </Card>
+
+                  {/* Ações Rápidas à Direita */}
+                  <div className="flex flex-wrap items-center gap-2 pt-2 lg:pt-0 border-t lg:border-t-0 border-outline-variant/30 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => void handleRecordInteraction(c, "comment")}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-surface-container-high hover:bg-surface-container-highest text-on-surface border border-outline-variant/40 text-xs transition-colors"
+                      title="Registar comentário de valor hoje"
+                    >
+                      <MessageSquare className="h-3 w-3 text-primary" />
+                      <span>Comentei hoje</span>
+                    </button>
+
+                    {/* Promover a Lead */}
+                    <button
+                      type="button"
+                      onClick={() => void handlePromoteToLead(c)}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-primary/15 hover:bg-primary/25 text-primary border border-primary/30 text-xs font-medium transition-colors"
+                      title="Converter contacto em oportunidade no funil de leads"
+                    >
+                      <Sparkles className="h-3 w-3" />
+                      <span>Promover a Lead</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleOpenEdit(c)}
+                      className="p-1.5 rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors"
+                      title="Editar contacto"
+                      aria-label={`Editar ${c.name}`}
+                    >
+                      <Edit2 className="h-3.5 w-3.5" />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => void handleRemove(c.id, c.name)}
+                      className="p-1.5 rounded-lg text-error hover:bg-error/15 transition-colors"
+                      title="Remover contacto"
+                      aria-label={`Remover ${c.name}`}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Modal de Criação / Edição de Contacto */}
+      {isModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-xs">
+          <div className="w-full max-w-lg rounded-2xl bg-surface-container p-6 border border-outline-variant/60 shadow-xl space-y-4 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-outline-variant/30 pb-3">
+              <h2 className="font-serif text-lg font-bold text-on-surface">
+                {editingContact ? "Editar Contacto Estratégico" : "Novo Contacto de Rede"}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setIsModalOpen(false)}
+                className="text-on-surface-variant hover:text-on-surface text-sm"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="space-y-3 text-xs">
+              <div>
+                <label className="block text-on-surface-variant mb-1 font-medium">Nome *</label>
+                <input
+                  value={formName}
+                  onChange={(e) => setFormName(e.target.value)}
+                  placeholder="ex: Dr. António Ferreira"
+                  data-testid="contact-name"
+                  className="w-full rounded-lg border border-outline-variant/50 bg-surface-container-high px-3 py-2 text-on-surface focus:outline-none focus:border-primary"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-on-surface-variant mb-1 font-medium">Empresa</label>
+                  <input
+                    value={formCompany}
+                    onChange={(e) => setFormCompany(e.target.value)}
+                    placeholder="ex: Banco Nacional"
+                    data-testid="contact-company"
+                    className="w-full rounded-lg border border-outline-variant/50 bg-surface-container-high px-3 py-2 text-on-surface focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-on-surface-variant mb-1 font-medium">Função / Cargo</label>
+                  <input
+                    value={formRole}
+                    onChange={(e) => setFormRole(e.target.value)}
+                    placeholder="ex: Administrador Executivo"
+                    data-testid="contact-role"
+                    className="w-full rounded-lg border border-outline-variant/50 bg-surface-container-high px-3 py-2 text-on-surface focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-on-surface-variant mb-1 font-medium">LinkedIn URL</label>
+                  <input
+                    value={formLinkedinUrl}
+                    onChange={(e) => setFormLinkedinUrl(e.target.value)}
+                    placeholder="https://linkedin.com/in/..."
+                    className="w-full rounded-lg border border-outline-variant/50 bg-surface-container-high px-3 py-2 text-on-surface focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-on-surface-variant mb-1 font-medium">Email</label>
+                  <input
+                    value={formEmail}
+                    onChange={(e) => setFormEmail(e.target.value)}
+                    placeholder="contacto@empresa.com"
+                    className="w-full rounded-lg border border-outline-variant/50 bg-surface-container-high px-3 py-2 text-on-surface focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2">
+                <div>
+                  <label className="block text-on-surface-variant mb-1 font-medium">Tier</label>
+                  <select
+                    value={formTier}
+                    onChange={(e) => setFormTier(Number(e.target.value) as ContactTier)}
+                    className="w-full rounded-lg border border-outline-variant/50 bg-surface-container-high px-2.5 py-2 text-on-surface focus:outline-none"
+                  >
+                    <option value={1}>Tier 1 (Elite)</option>
+                    <option value={2}>Tier 2 (Nicho)</option>
+                    <option value={3}>Tier 3 (Suporte)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-on-surface-variant mb-1 font-medium">Fase da Parasitagem</label>
+                  <select
+                    value={formPhase}
+                    onChange={(e) => setFormPhase(e.target.value as ContactConnectionPhase)}
+                    className="w-full rounded-lg border border-outline-variant/50 bg-surface-container-high px-2.5 py-2 text-on-surface focus:outline-none"
+                  >
+                    <option value="observing">A Observar</option>
+                    <option value="commenting">Comentários</option>
+                    <option value="connect_requested">Convite Enviado</option>
+                    <option value="connected">Conectado</option>
+                    <option value="relationship">Relação Ativa</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-on-surface-variant mb-1 font-medium">Prioridade</label>
+                  <select
+                    value={formPriority}
+                    onChange={(e) => setFormPriority(e.target.value as ContactPriority)}
+                    data-testid="contact-priority"
+                    className="w-full rounded-lg border border-outline-variant/50 bg-surface-container-high px-2.5 py-2 text-on-surface focus:outline-none"
+                  >
+                    <option value="high">Alta</option>
+                    <option value="medium">Média</option>
+                    <option value="low">Baixa</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-on-surface-variant mb-1 font-medium">Tags (separadas por vírgula)</label>
+                <input
+                  value={formTags}
+                  onChange={(e) => setFormTags(e.target.value)}
+                  placeholder="banca, c-level, investidor, angola"
+                  data-testid="contact-tags"
+                  className="w-full rounded-lg border border-outline-variant/50 bg-surface-container-high px-3 py-2 text-on-surface focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-on-surface-variant mb-1 font-medium">Notas & Contexto da Relação</label>
+                <textarea
+                  value={formNotes}
+                  onChange={(e) => setFormNotes(e.target.value)}
+                  rows={3}
+                  placeholder="Pontos de ligação em comum, temas de interesse ou histórico de conversas..."
+                  className="w-full rounded-lg border border-outline-variant/50 bg-surface-container-high px-3 py-2 text-on-surface focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-3 border-t border-outline-variant/30">
+              <button
+                type="button"
+                onClick={() => setIsModalOpen(false)}
+                className="px-4 py-2 rounded-xl text-xs font-medium text-on-surface-variant hover:text-on-surface"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleSaveContact()}
+                className="px-4 py-2 rounded-xl bg-primary text-on-primary text-xs font-semibold hover:bg-primary/90 shadow-sm"
+              >
+                {editingContact ? "Atualizar Contacto" : "Guardar Contacto"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Confirmação de eliminação de contacto */}
+      <ConfirmDialog
+        open={!!confirmDelete}
+        title={`Remover "${confirmDelete?.name}"?`}
+        description="Vais remover este contacto da tua rede. As notas e o historial de interacções serão eliminados. Esta acção não pode ser revertida."
+        variant="danger"
+        confirmLabel="Sim, remover"
+        onConfirm={() => void handleConfirmRemove()}
+        onCancel={() => setConfirmDelete(null)}
+      />
     </div>
   );
 }

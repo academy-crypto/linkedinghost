@@ -26,10 +26,12 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { useAppStore } from "./lib/appState";
+import { mensagemDeErro } from "./lib/copy";
 import { useOnboardingStore } from "./stores/onboarding";
 import { useToast } from "./components/ToastProvider";
 import { buildAuthorizeRedirect, persistOAuthStateBeforeRedirect } from "./lib/linkedinConnect";
 import { refreshWorkspaceQuota } from "./lib/authService";
+import ConfirmDialog from "./components/ConfirmDialog";
 import type { BillingRequest, IntegrationConnection, KeywordProfile, PersonaType, RedactionRule, ReferenceDocument, VoiceConfig, WorkspaceMember, WorkspaceRole } from "@ghost/domain";
 
 type ReferenceContentType = "branding" | "seo" | "industry" | "voice";
@@ -97,10 +99,17 @@ export default function SettingsPage() {
   const [newMemberEmail, setNewMemberEmail] = useState("");
   const [inviteError, setInviteError] = useState<string | null>(null);
 
+  // Confirm Dialog — ações destrutivas
+  const [pendingDestruct, setPendingDestruct] = useState<{
+    title: string;
+    description: string;
+    onConfirm: () => void;
+  } | null>(null);
+
   useEffect(() => {
     const searchParams = new URLSearchParams(window.location.search);
     if (searchParams.get("connected") === "linkedin") {
-      setOauthSuccessMsg("Conta do LinkedIn conectada com sucesso via OAuth 2.0!");
+      setOauthSuccessMsg("Conta do LinkedIn ligada com sucesso.");
       window.history.replaceState({}, document.title, window.location.pathname);
       setTimeout(() => setOauthSuccessMsg(null), 6000);
     }
@@ -310,7 +319,7 @@ export default function SettingsPage() {
   const handleRemoveMember = async (member: WorkspaceMember) => {
     if (!ws) return;
     if (member.role === "owner") {
-      setError("Não é possível remover o proprietário do workspace.");
+      setError("O proprietário da conta não pode ser removido.");
       return;
     }
     try {
@@ -326,7 +335,7 @@ export default function SettingsPage() {
     if (!ws) return;
     try {
       // Placeholder for future role update functionality
-      setError("A alteração de papéis ainda não está disponível.");
+      setError("Ainda não é possível mudar o papel de um membro por aqui.");
     } catch (e) {
       setError((e as Error).message);
     }
@@ -363,15 +372,15 @@ export default function SettingsPage() {
         setSyncTestStatus("failed");
         setSyncTestSuccess(false);
         const failureMsg = !conn || conn.status !== "connected"
-          ? "Conexão falhou: nenhuma conta LinkedIn conectada ou autorização revogada."
-          : "Conexão falhou: o token da sessão expirou. Conecte novamente.";
+          ? "Não há nenhuma conta do LinkedIn ligada, ou a autorização foi retirada. Liga a conta para continuar."
+          : "A autorização do LinkedIn caducou. Liga a conta outra vez para retomar a publicação.";
         setSyncTestMessage(failureMsg);
         toast.error(failureMsg);
       }
     } catch (err) {
       setSyncTestStatus("failed");
       setSyncTestSuccess(false);
-      const errMsg = "Conexão falhou: " + ((err as Error).message || "erro ao contactar o servidor.");
+      const errMsg = mensagemDeErro(err, "Não foi possível contactar o LinkedIn agora. Tenta outra vez dentro de instantes.");
       setSyncTestMessage(errMsg);
       toast.error(errMsg);
     } finally {
@@ -402,7 +411,7 @@ export default function SettingsPage() {
       });
 
       if (!persistRes.ok) {
-        setError(persistRes.error ?? "Falha ao registar estado OAuth no servidor.");
+        setError(mensagemDeErro(persistRes.error, "Não foi possível iniciar a ligação ao LinkedIn. Tenta outra vez."));
         setIsConnectingLinkedIn(false);
         return;
       }
@@ -414,7 +423,7 @@ export default function SettingsPage() {
       // Redireciona o utilizador para o fluxo de autorização OAuth PKCE do LinkedIn
       window.location.href = res.url;
     } catch (err) {
-      setError((err as Error).message || "Falha ao iniciar autenticação OAuth com o LinkedIn.");
+      setError(mensagemDeErro(err, "Não foi possível iniciar a ligação ao LinkedIn. Tenta outra vez."));
       setIsConnectingLinkedIn(false);
     }
   };
@@ -439,7 +448,7 @@ export default function SettingsPage() {
             <span className="relative inline-flex rounded-full h-2 w-2 bg-tertiary"></span>
           </span>
           <span className="font-mono text-xs text-tertiary font-medium">
-            Sincronizado via Supabase Vault · Edge Enclave
+            Definições sincronizadas e guardadas em segurança
           </span>
         </div>
       </header>
@@ -472,7 +481,7 @@ export default function SettingsPage() {
                 <h2 className="font-serif text-xl font-medium text-on-surface">Conexão LinkedIn &amp; Identidade Executiva</h2>
                 {isConnected ? (
                   <span className="px-2 py-0.5 rounded-full text-xs font-mono font-medium bg-tertiary/15 text-tertiary border border-tertiary/30">
-                    OAuth 2.0 Ativo
+                    Ligação ativa
                   </span>
                 ) : (
                   <span className="px-2 py-0.5 rounded-full text-xs font-mono font-medium bg-surface-container-high text-outline border border-outline-variant/60">
@@ -588,10 +597,10 @@ export default function SettingsPage() {
                   "dados do LinkedIn" sem origem; indisponível é o estado honesto. */}
               <p className="font-mono text-[10px] text-outline/80 mt-1" data-testid="linkedin-snapshot-provenance">
                 {linkedInConn?.profileSnapshot
-                  ? `Identidade: LinkedIn /v2/userinfo · apanhado ${new Date(linkedInConn.snapshotSyncedAt ?? linkedInConn.profileSnapshot.fetchedAt).toLocaleString("pt-PT")}`
+                  ? `Dados oficiais do LinkedIn · obtidos em ${new Date(linkedInConn.snapshotSyncedAt ?? linkedInConn.profileSnapshot.fetchedAt).toLocaleString("pt-PT")}`
                   : isConnected
-                    ? "Identidade oficial: indisponível (snapshot ainda não apanhado — reconectar para obter)"
-                    : "Identidade oficial: indisponível (sem ligação LinkedIn)"}
+                    ? "Ainda não recebemos os dados oficiais do LinkedIn. Liga a conta outra vez para os obter."
+                    : "Sem dados oficiais — liga a tua conta do LinkedIn."}
               </p>
             </div>
           </div>
@@ -709,7 +718,7 @@ export default function SettingsPage() {
               {rules.length === 0 ? (
                 <tr>
                   <td colSpan={4} className="py-6 text-center text-xs font-sans text-outline">
-                    Nenhuma regra de sanitização registada. Adicione uma regra abaixo para proteger dados confidenciais.
+                    Ainda não tens regras de confidencialidade. Adiciona uma abaixo para proteger nomes de clientes, números e marcas.
                   </td>
                 </tr>
               ) : (
@@ -792,7 +801,13 @@ export default function SettingsPage() {
                                 <Pencil className="h-3.5 w-3.5" />
                               </button>
                               <button
-                                onClick={() => void removeRule(rule.id)}
+                                onClick={() =>
+                                  setPendingDestruct({
+                                    title: "Remover regra NDA?",
+                                    description: `A regra "${rule.forbiddenTerm}" será eliminada permanentemente.`,
+                                    onConfirm: () => void removeRule(rule.id),
+                                  })
+                                }
                                 className="p-1 text-outline hover:text-error hover:bg-surface-container rounded transition-colors"
                                 title="Remover"
                               >
@@ -998,7 +1013,7 @@ export default function SettingsPage() {
                 )}
               </div>
               <p className="font-sans text-xs text-outline mt-1.5 leading-relaxed">
-                Fallback estático para drafting determinístico sem chamadas a APIs públicas externas.
+                Motor de reserva: escreve sem IA e sem enviar nada para fora, quando preferes trabalhar offline.
               </p>
             </div>
           </div>
@@ -1008,7 +1023,7 @@ export default function SettingsPage() {
         <div className="p-3.5 rounded-xl bg-surface-container-lowest border border-outline-variant/40 flex items-center gap-3">
           <Lock className="h-4 w-4 text-tertiary shrink-0" />
           <p className="font-mono text-[11px] text-outline leading-relaxed">
-            Todas as chamadas LLM utilizam encriptação AES-256 e anonimização de NDA em trânsito (Supabase Edge Vault). Nenhuma informação proprietária é armazenada em buffers de treino.
+            Tudo o que envias para a IA viaja encriptado e passa pelas tuas regras de confidencialidade antes de sair. Nada do teu conteúdo é usado para treinar modelos.
           </p>
         </div>
       </section>
@@ -1023,7 +1038,7 @@ export default function SettingsPage() {
               <h3 className="font-serif text-lg font-medium text-on-surface">Keywords de Posicionamento</h3>
             </div>
             <p className="font-sans text-xs text-outline leading-relaxed">
-              Termos monitorizados para ampliação de autoridade nos posts do LinkedIn e no cálculo do Gate RF-03.
+              Termos monitorizados para reforçar a tua autoridade nos posts e usados nos critérios do gate editorial.
             </p>
 
             <div className="space-y-3 mt-4">
@@ -1094,7 +1109,13 @@ export default function SettingsPage() {
                       <span className="font-mono text-[10px] text-outline uppercase">{d.contentType}</span>
                     </div>
                     <button
-                      onClick={() => void removeDoc(d.id)}
+                      onClick={() =>
+                        setPendingDestruct({
+                          title: "Remover documento de referência?",
+                          description: `O documento "${d.title}" será removido permanentemente da biblioteca.`,
+                          onConfirm: () => void removeDoc(d.id),
+                        })
+                      }
                       className="text-outline hover:text-error transition-colors p-1"
                       title="Remover"
                     >
@@ -1196,7 +1217,13 @@ export default function SettingsPage() {
                         <span className="text-xs text-outline">Não aplicável</span>
                       ) : (
                         <button
-                          onClick={() => void handleRemoveMember(member)}
+                          onClick={() =>
+                            setPendingDestruct({
+                              title: "Remover membro?",
+                              description: `${member.name || member.email} será removido do workspace. O acesso será revogado imediatamente.`,
+                              onConfirm: () => void handleRemoveMember(member),
+                            })
+                          }
                           className="text-outline hover:text-error transition-colors text-sm"
                           title="Remover membro"
                         >
@@ -1334,6 +1361,18 @@ export default function SettingsPage() {
           </div>
         </div>
       )}
+      <ConfirmDialog
+        open={pendingDestruct !== null}
+        title={pendingDestruct?.title ?? ""}
+        description={pendingDestruct?.description}
+        variant="danger"
+        confirmLabel="Sim, remover"
+        onConfirm={() => {
+          pendingDestruct?.onConfirm();
+          setPendingDestruct(null);
+        }}
+        onCancel={() => setPendingDestruct(null)}
+      />
     </div>
   );
 }

@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import ConfirmDialog from "./ConfirmDialog";
 import type { Workspace } from "@ghost/domain";
 import type { LucideIcon } from "lucide-react";
 import {
@@ -46,12 +47,12 @@ export const NAV: NavCategory[] = [
     title: "Visão Geral",
     items: [
       { key: "dashboard", label: "Dashboard", icon: LayoutDashboard, badge: "Live", badgeColor: "primary" },
-      { key: "progress", label: "Progresso", icon: TrendingUp, badge: "M3", badgeColor: "tertiary" },
+      { key: "progress", label: "Progresso", icon: TrendingUp },
     ],
   },
   {
     id: "content",
-    title: "Conteúdo",
+    title: "Conteúdo & Media",
     items: [
       { key: "calendar", label: "Calendário editorial", icon: CalendarDays },
       { key: "stories", label: "Banco de Histórias", icon: Library },
@@ -69,6 +70,7 @@ export const NAV: NavCategory[] = [
         badgeColor: "outline",
         pulse: false,
       },
+      { key: "media", label: "Biblioteca de Media", icon: Image },
     ],
   },
   {
@@ -79,16 +81,19 @@ export const NAV: NavCategory[] = [
       { key: "analytics", label: "Analytics", icon: BarChart3 },
     ],
   },
-  {
-    id: "account",
-    title: "Conta & Governança",
-    items: [
-      { key: "media", label: "Media Library", icon: Image },
-      { key: "billing", label: "Planos & Upgrade", icon: CreditCard },
-      { key: "settings", label: "Definições", icon: Settings },
-      { key: "admin", label: "Admin Console", icon: ShieldCheck },
-    ],
-  },
+];
+
+/** Itens do submenu do perfil do utilizador (Conta & Governança) */
+interface ProfileMenuItem {
+  key: Page;
+  label: string;
+  icon: LucideIcon;
+}
+
+const PROFILE_MENU: ProfileMenuItem[] = [
+  { key: "settings", label: "Definições de conta", icon: Settings },
+  { key: "billing", label: "Planos & Upgrade", icon: CreditCard },
+  { key: "admin", label: "Administração", icon: ShieldCheck },
 ];
 
 interface SidebarProps {
@@ -126,10 +131,67 @@ export default function Sidebar({
     Object.fromEntries(NAV.map((cat) => [cat.id, true])),
   );
 
+  // Estado do dropdown do perfil do utilizador
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const profileMenuRef = useRef<HTMLDivElement>(null);
+
+  // Confirmação de logout
+  const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
+
+  // Fechar dropdown ao clicar fora
+  useEffect(() => {
+    if (!profileMenuOpen) return;
+    const handleClickOutside = (e: MouseEvent) => {
+      if (profileMenuRef.current && !profileMenuRef.current.contains(e.target as Node)) {
+        setProfileMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, [profileMenuOpen]);
+
+  // Fechar dropdown ao premir Escape
+  useEffect(() => {
+    if (!profileMenuOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setProfileMenuOpen(false);
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [profileMenuOpen]);
+
   const toggleCategory = (id: string) =>
     setOpen((prev) => ({ ...prev, [id]: !(prev[id] ?? true) }));
 
+  const handleProfileNavigate = (target: Page) => {
+    setProfileMenuOpen(false);
+    onNavigate(target);
+    onCloseMobile?.();
+  };
+
+  const handleSignOutFromMenu = () => {
+    setProfileMenuOpen(false);
+    // Não faz logout imediato — abre confirmação
+    setLogoutConfirmOpen(true);
+  };
+
+  const handleConfirmSignOut = () => {
+    setLogoutConfirmOpen(false);
+    onSignOut();
+  };
+
   return (
+    <>
+    <ConfirmDialog
+      open={logoutConfirmOpen}
+      title="Terminar sessão?"
+      description="Vais sair do Ghost Profile. O teu progresso está guardado na cloud e podes voltar a entrar quando quiseres."
+      variant="logout"
+      confirmLabel="Sim, sair"
+      cancelLabel="Ficar"
+      onConfirm={handleConfirmSignOut}
+      onCancel={() => setLogoutConfirmOpen(false)}
+    />
     <aside
       aria-label="Navegação Global Ghost Profile"
       className={`fixed inset-y-0 left-0 z-50 lg:static h-screen flex flex-col justify-between shrink-0 bg-surface-container-lowest border-r border-outline-variant select-none transition-transform lg:transition-all duration-300 ${
@@ -141,19 +203,30 @@ export default function Sidebar({
         {/* Brand & Collapse Trigger Header */}
         <div className="p-4 pb-3 border-b border-surface-container flex items-center justify-between">
           <div className="flex items-center gap-3">
-            {/* Monograma GP Shield */}
-            <div className="w-9 h-9 rounded-xl bg-secondary-container/60 border border-primary-container/40 flex items-center justify-center shadow-[0_0_16px_rgba(204,120,92,0.18)] shrink-0">
+            {/* Monograma GP Shield — clicável → Dashboard */}
+            <button
+              type="button"
+              onClick={() => { onNavigate("dashboard"); onCloseMobile?.(); }}
+              aria-label="Ir para o Dashboard"
+              title="Dashboard"
+              className="w-9 h-9 rounded-xl bg-secondary-container/60 border border-primary-container/40 flex items-center justify-center shadow-[0_0_16px_rgba(204,120,92,0.18)] shrink-0 hover:bg-secondary-container/90 hover:border-primary/40 transition-all duration-150 cursor-pointer"
+            >
               <span className="font-serif font-bold text-primary text-base tracking-tight">GP</span>
-            </div>
+            </button>
             {(!collapsed || mobileOpen) && (
-              <div className="flex flex-col min-w-0">
+              <button
+                type="button"
+                onClick={() => { onNavigate("dashboard"); onCloseMobile?.(); }}
+                aria-label="Ir para o Dashboard"
+                className="flex flex-col min-w-0 text-left hover:opacity-80 transition-opacity cursor-pointer"
+              >
                 <span className="font-serif font-bold text-primary tracking-tight text-base leading-tight truncate">
                   Ghost Profile
                 </span>
                 <span className="font-mono text-outline uppercase tracking-widest text-[10px]">
                   Executive OS
                 </span>
-              </div>
+              </button>
             )}
           </div>
 
@@ -280,68 +353,150 @@ export default function Sidebar({
 
       {/* Footer Anchor: Executive Identity & Session */}
       <div className="p-3 border-t border-surface-container bg-surface-container-lowest/80 backdrop-blur-sm">
-        {!collapsed && (
-          <div className="p-2.5 rounded-xl bg-surface-container-low border border-outline-variant/60 flex items-center justify-between hover:border-outline transition-colors duration-150">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="relative shrink-0">
-                {userAvatar ? (
-                  <img
-                    src={userAvatar}
-                    alt={userName ?? userEmail}
-                    className="w-8 h-8 rounded-full object-cover border border-outline-variant"
-                  />
-                ) : (
-                  <div className="w-8 h-8 rounded-full bg-surface-container-high border border-outline-variant flex items-center justify-center text-primary font-serif font-bold text-xs">
-                    {(userName || userEmail).slice(0, 2).toUpperCase()}
-                  </div>
-                )}
-                <span
-                  className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 bg-tertiary border-2 border-surface-container-low rounded-full"
-                  title="Sessão Ativa"
-                />
+
+        {/* Profile Card — clicável → abre dropdown de conta & governança */}
+        <div ref={profileMenuRef} className="relative">
+          {/* Dropdown do perfil */}
+          {profileMenuOpen && (
+            <div
+              className="absolute bottom-full left-0 right-0 mb-2 rounded-xl border border-outline-variant/60 bg-surface-container shadow-2xl overflow-hidden z-50"
+              role="menu"
+              aria-label="Menu do perfil"
+            >
+              {/* Cabeçalho do dropdown */}
+              <div className="px-3 py-2.5 border-b border-outline-variant/40 bg-surface-container-low">
+                <p className="font-sans text-xs font-semibold text-on-surface truncate">
+                  {userName || userEmail.split("@")[0]}
+                </p>
+                <p className="font-mono text-[10px] text-outline truncate">{userEmail}</p>
               </div>
 
-              <div className="flex flex-col min-w-0">
-                <div className="flex items-center gap-1">
-                  <span className="font-sans text-xs font-semibold text-on-surface truncate">
-                    {userName || userEmail.split("@")[0]}
-                  </span>
-                  {userProvider === "linkedin" && (
-                    <span className="px-1 rounded bg-[#0077b5]/20 text-[#70b5f9] text-[9px] font-mono font-bold leading-none py-0.5">
-                      in
-                    </span>
-                  )}
-                </div>
-                <span className="font-mono text-[10px] text-outline truncate">
-                  {userEmail}
-                </span>
-              </div>
-            </div>
-          </div>
-        )}
+              {/* Itens de conta & governança */}
+              {PROFILE_MENU.map((menuItem) => (
+                <button
+                  key={menuItem.key}
+                  type="button"
+                  role="menuitem"
+                  onClick={() => handleProfileNavigate(menuItem.key)}
+                  className={`w-full flex items-center gap-2.5 px-3 py-2.5 text-xs font-sans transition-colors duration-100 ${
+                    page === menuItem.key
+                      ? "bg-secondary-container/30 text-primary"
+                      : "text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface"
+                  }`}
+                >
+                  <Icon icon={menuItem.icon} size={15} className="shrink-0 text-outline" />
+                  <span>{menuItem.label}</span>
+                </button>
+              ))}
 
-        {/* Identity Meta & Sair */}
-        <div className={`mt-2.5 px-1 flex items-center ${collapsed ? "justify-center" : "justify-between"} text-outline text-xs`}>
-          {!collapsed && workspace && (
-            <div className="flex items-center gap-1.5 font-mono text-[10px] truncate">
-              <span className="text-outline truncate">{workspace.name}</span>
-              <span className="text-outline-variant">·</span>
-              <span className="text-primary font-bold">{workspace.persona}</span>
+              {/* Divider + Sair */}
+              <div className="border-t border-outline-variant/40">
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={handleSignOutFromMenu}
+                  className="w-full flex items-center gap-2.5 px-3 py-2.5 text-xs font-sans text-outline hover:text-error hover:bg-error/5 transition-colors duration-100"
+                >
+                  <Icon icon={LogOut} size={15} className="shrink-0" />
+                  <span>Terminar sessão</span>
+                </button>
+              </div>
             </div>
           )}
 
-          <button
-            type="button"
-            onClick={onSignOut}
-            aria-label="Terminar sessão"
-            className="inline-flex items-center gap-1 text-outline hover:text-error transition-colors duration-150 font-sans text-xs p-1"
-            title="Sair da sessão"
-          >
-            <Icon icon={LogOut} size={15} />
-            {!collapsed && <span>Sair</span>}
-          </button>
+          {/* Profile card trigger — versão expandida */}
+          {!collapsed && (
+            <button
+              type="button"
+              onClick={() => setProfileMenuOpen((o) => !o)}
+              aria-label="Abrir menu do perfil"
+              aria-expanded={profileMenuOpen}
+              aria-haspopup="menu"
+              className={`w-full p-2.5 rounded-xl border transition-all duration-150 flex items-center justify-between ${
+                profileMenuOpen
+                  ? "bg-surface-container border-primary/30 shadow-[0_0_12px_rgba(204,120,92,0.12)]"
+                  : "bg-surface-container-low border-outline-variant/60 hover:border-outline hover:bg-surface-container"
+              }`}
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="relative shrink-0">
+                  {userAvatar ? (
+                    <img
+                      src={userAvatar}
+                      alt={userName ?? userEmail}
+                      className="w-8 h-8 rounded-full object-cover border border-outline-variant"
+                    />
+                  ) : (
+                    <div className="w-8 h-8 rounded-full bg-surface-container-high border border-outline-variant flex items-center justify-center text-primary font-serif font-bold text-xs">
+                      {(userName || userEmail).slice(0, 2).toUpperCase()}
+                    </div>
+                  )}
+                  <span
+                    className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 bg-tertiary border-2 border-surface-container-low rounded-full"
+                    title="Sessão Ativa"
+                  />
+                </div>
+
+                <div className="flex flex-col min-w-0 text-left">
+                  <div className="flex items-center gap-1">
+                    <span className="font-sans text-xs font-semibold text-on-surface truncate">
+                      {userName || userEmail.split("@")[0]}
+                    </span>
+                    {userProvider === "linkedin" && (
+                      <span className="px-1 rounded bg-[#0077b5]/20 text-[#70b5f9] text-[9px] font-mono font-bold leading-none py-0.5">
+                        in
+                      </span>
+                    )}
+                  </div>
+                  <span className="font-mono text-[10px] text-outline truncate">
+                    {userEmail}
+                  </span>
+                </div>
+              </div>
+
+              <Icon
+                icon={ChevronDown}
+                size={14}
+                className={`shrink-0 text-outline transition-transform duration-200 ${profileMenuOpen ? "rotate-180" : ""}`}
+              />
+            </button>
+          )}
+
+          {/* Profile card trigger — versão colapsada (só avatar) */}
+          {collapsed && (
+            <button
+              type="button"
+              onClick={() => setProfileMenuOpen((o) => !o)}
+              aria-label="Abrir menu do perfil"
+              aria-expanded={profileMenuOpen}
+              aria-haspopup="menu"
+              className="mx-auto flex items-center justify-center w-10 h-10 rounded-full border border-outline-variant hover:border-primary/40 transition-colors"
+            >
+              {userAvatar ? (
+                <img
+                  src={userAvatar}
+                  alt={userName ?? userEmail}
+                  className="w-8 h-8 rounded-full object-cover"
+                />
+              ) : (
+                <div className="w-8 h-8 rounded-full bg-surface-container-high flex items-center justify-center text-primary font-serif font-bold text-xs">
+                  {(userName || userEmail).slice(0, 2).toUpperCase()}
+                </div>
+              )}
+            </button>
+          )}
         </div>
+
+        {/* Workspace identity (só quando expandido) */}
+        {!collapsed && workspace && (
+          <div className="mt-2 px-1 flex items-center gap-1.5 font-mono text-[10px] truncate">
+            <span className="text-outline truncate">{workspace.name}</span>
+            <span className="text-outline-variant">·</span>
+            <span className="text-primary font-bold">{workspace.persona}</span>
+          </div>
+        )}
       </div>
     </aside>
+    </>
   );
 }

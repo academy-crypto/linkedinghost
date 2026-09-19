@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ArrowLeft, ArrowRight, CheckCircle2 } from "lucide-react";
 import { useAppStore, type SessionUser } from "./lib/appState";
+import { mensagemDeErro } from "./lib/copy";
 import { useOnboardingStore } from "./stores/onboarding";
 import { signIn, signUp, signInWithLinkedIn, hasSupabaseConfig, fetchWorkspaceFromCloud, hydrateFromCloud } from "./lib/authService";
 import Icon from "./components/Icon";
@@ -85,7 +86,7 @@ export default function LoginPage({ onBackToLanding }: { onBackToLanding?: () =>
         // O setLoading permanece true até o redirect acontecer.
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Falha ao autenticar com o LinkedIn.");
+      setError(mensagemDeErro(err, "Não foi possível entrar com o LinkedIn. Tenta outra vez."));
       setLoading(false);
     }
   };
@@ -322,8 +323,8 @@ export default function LoginPage({ onBackToLanding }: { onBackToLanding?: () =>
 
         <p className="mt-8 text-center font-mono text-[10px] uppercase tracking-widest text-on-surface-variant/60">
           {cloud
-            ? "Autenticação via Supabase Auth (RF-01). A tua sessão é usada no sync e nas Edge Functions."
-            : "Modo demo: sem Supabase configurado e com VITE_DEMO_MODE=true, qualquer email/password abre uma sessão local."}
+            ? "A tua sessão fica ligada a esta conta e é o que mantém tudo sincronizado entre o desktop e a web."
+            : "Modo de demonstração: qualquer email e palavra-passe abrem uma sessão local, sem dados reais."}
         </p>
       </main>
     </div>

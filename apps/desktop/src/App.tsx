@@ -345,7 +345,12 @@ function AppShell() {
           {page === "dashboard" && <DashboardPage />}
           {page === "calendar" && <CalendarPage />}
           {page === "stories" && <StoriesPage />}
-          {page === "contacts" && <ContactsPage />}
+          {page === "contacts" && (
+            <ContactsPage
+              onConvertToLead={() => setPage("leads")}
+              onNavigateToLeads={() => setPage("leads")}
+            />
+          )}
           {page === "leads" && <LeadsPage />}
           {page === "analytics" && <AnalyticsPage />}
           {page === "architect" && <ArchitectPage />}

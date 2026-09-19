@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { parseBannedFramings, useOnboardingStore } from "./stores/onboarding";
 import { useAppStore } from "./lib/appState";
+import { estadoGate } from "./lib/copy";
 import { parseSsi } from "./lib/ssi";
 import { generateFirstDraft } from "@ghost/content-engine";
 import { GateResult } from "./components/GateResult";
@@ -285,7 +286,7 @@ export default function OnboardingPage() {
                   Primeiro Rascunho Editorial Gerado
                 </h2>
                 <p className="text-xs text-on-surface-variant">
-                  Validado com os 11 critérios de integridade do Gate Editorial RF-03
+                  Verificado contra os critérios do gate editorial
                 </p>
               </div>
             </div>
@@ -302,7 +303,7 @@ export default function OnboardingPage() {
                   role="status"
                   aria-live="polite"
                 >
-                  {draft.gate.status.toUpperCase()}
+                  {estadoGate(draft.gate.status)}
                 </span>
                 <span className="text-xs text-on-surface-variant">
                   ({draft.gate.failedReasons.length === 0
@@ -330,7 +331,13 @@ export default function OnboardingPage() {
               <GateResult gate={draft.gate} />
             </div>
 
-            <div className="flex justify-end pt-4 border-t border-outline-variant/30">
+            <div className="flex flex-wrap justify-end gap-3 pt-4 border-t border-outline-variant/30">
+              <button
+                onClick={() => useAppStore.getState().setPage("architect")}
+                className="inline-flex items-center gap-2 rounded-xl border border-outline-variant/50 px-5 py-3 font-sans text-sm font-medium text-on-surface-variant transition-colors hover:bg-surface-container hover:text-on-surface"
+              >
+                <span>Auditar o meu perfil agora</span>
+              </button>
               <button
                 onClick={() => useAppStore.getState().setPage("dashboard")}
                 className="inline-flex items-center gap-2 rounded-xl bg-primary-container px-6 py-3 font-sans text-sm font-semibold text-on-primary-container shadow-lg transition-all hover:bg-primary/90 active:scale-[0.98]"
@@ -445,7 +452,7 @@ export default function OnboardingPage() {
               </button>
             ) : (
               <span className="text-xs text-outline font-mono hidden sm:inline">
-                Local-First & Offline
+                Funciona offline
               </span>
             )}
           </div>
@@ -589,7 +596,7 @@ export default function OnboardingPage() {
                       </span>
                     </div>
                     <span className="font-mono text-[11px] text-outline">
-                      {appState.user?.email || "Workspace Local-First"}
+                      {appState.user?.email || "Conta local"}
                     </span>
                   </div>
                   <span title="Perfil Sincronizado">
@@ -1101,11 +1108,11 @@ export default function OnboardingPage() {
           <div className="flex items-center gap-2.5">
             <span className="h-2 w-2 rounded-full bg-tertiary animate-pulse" />
             <span className="font-mono text-[11px] text-on-surface-variant">
-              Ghost Profile Executive Onboarding & Architecture Sync
+              Ghost Profile · configuração inicial
             </span>
           </div>
           <span className="font-mono text-[11px] text-outline hidden sm:inline">
-            Invariante RF-01 & RF-03
+            Sessão segura · gate editorial ativo
           </span>
         </div>
       </footer>

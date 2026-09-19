@@ -121,7 +121,7 @@ export default function MediaPage() {
 
   useEffect(() => () => { if (confirmTimer.current) clearTimeout(confirmTimer.current); }, []);
 
-  if (!ws) return <LoadingState message="Sem workspace ativa..." />;
+  if (!ws) return <EmptyState message="Escolhe uma conta para veres os teus ficheiros." />;
 
   const handleUpload = async () => {
     if (!file) {
@@ -253,7 +253,7 @@ export default function MediaPage() {
         <p className="mt-2 text-[11px] text-on-surface-variant">
           Formatos aceites: PNG, JPEG, WebP, GIF{kind === "comprovativo" || kind === "other" ? " e PDF" : ""} · máximo {formatSize(MAX_BYTES)}.
           {" "}{cloud
-            ? "O ficheiro é enviado para o armazenamento cloud (Supabase Storage) e os metadados sincronizam; nada de bytes fica no journal local."
+            ? "O ficheiro é guardado em segurança na tua conta e fica disponível no desktop e na web."
             : "Modo demo: só metadados são registados, o ficheiro não sai do dispositivo (armazenamento cloud desligado)."}
         </p>
         {error && (
@@ -266,7 +266,7 @@ export default function MediaPage() {
       <Card>
         <CardHeader>Ficheiros ({items.length})</CardHeader>
         {loading ? (
-          <LoadingState message="A carregar media..." />
+          <LoadingState message="A carregar os teus ficheiros..." />
         ) : items.length === 0 ? (
           <EmptyState message="Nenhum ficheiro ainda. Carrega uma imagem acima." icon={<Icon icon={FileText} />} />
         ) : (

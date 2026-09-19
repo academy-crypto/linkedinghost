@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useAppStore } from "./lib/appState";
+import { mensagemDeErro } from "./lib/copy";
 import { useToast } from "./components/ToastProvider";
+import ConfirmDialog from "./components/ConfirmDialog";
 import {
   ArrowRight,
   Bookmark,
@@ -120,6 +122,9 @@ export default function LeadsPage() {
   const [formTier, setFormTier] = useState<LeadTier>(2);
   const [formNotes, setFormNotes] = useState("");
 
+  // Confirm Dialog — remover lead
+  const [deletingLeadId, setDeletingLeadId] = useState<string | null>(null);
+
   const loadLeads = async () => {
     if (!ws) return;
     setLoading(true);
@@ -131,7 +136,7 @@ export default function LeadsPage() {
         setLeadNotes(list[0].notes ?? "");
       }
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Erro ao carregar leads.");
+      toast.error(mensagemDeErro(e, "Não foi possível carregar a tua lista. Tenta outra vez."));
     } finally {
       setLoading(false);
     }
@@ -189,7 +194,7 @@ export default function LeadsPage() {
       setFormTier(2);
       setFormNotes("");
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Erro ao criar lead.");
+      toast.error(mensagemDeErro(e, "Não foi possível adicionar este contacto. Tenta outra vez."));
     }
   };
 
@@ -202,7 +207,7 @@ export default function LeadsPage() {
         toast.info(`Lead movido para estágio: ${STATUS_CONFIG[newStatus].label}`);
       }
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Erro ao atualizar estágio.");
+      toast.error(mensagemDeErro(e, "Não foi possível mudar o estágio. Tenta outra vez."));
     }
   };
 
@@ -225,7 +230,7 @@ export default function LeadsPage() {
         toast.success("Notas estratégicas gravadas.");
       }
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Erro ao gravar notas.");
+      toast.error(mensagemDeErro(e, "Não foi possível guardar as notas. Tenta outra vez."));
     }
   };
 
@@ -239,7 +244,7 @@ export default function LeadsPage() {
       }
       toast.success("Lead removido do pipeline.");
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Erro ao remover lead.");
+      toast.error(mensagemDeErro(e, "Não foi possível remover este contacto. Tenta outra vez."));
     }
   };
 
@@ -301,7 +306,7 @@ export default function LeadsPage() {
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-outline-variant/30 pb-6">
         <div>
           <div className="flex items-center gap-2 font-mono text-xs uppercase tracking-widest text-primary">
-            <span>Intelligence & Conversion Engine</span>
+            <span>Rede e conversão</span>
             <span className="text-outline">/</span>
             <span className="text-tertiary">Warm Social Funnel</span>
           </div>
@@ -705,7 +710,7 @@ export default function LeadsPage() {
 
                 <button
                   type="button"
-                  onClick={() => handleRemoveLead(selectedLead.id)}
+                  onClick={() => setDeletingLeadId(selectedLead.id)}
                   title="Remover lead"
                   className="rounded-lg p-1.5 text-outline hover:bg-error-container/20 hover:text-error transition-colors"
                 >
@@ -948,7 +953,7 @@ export default function LeadsPage() {
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        void handleRemoveLead(lead.id);
+                        setDeletingLeadId(lead.id);
                       }}
                       className="rounded p-1 text-outline hover:text-error transition-colors"
                     >
@@ -1136,6 +1141,18 @@ export default function LeadsPage() {
           </div>
         </>
       )}
+      <ConfirmDialog
+        open={deletingLeadId !== null}
+        title="Remover lead do pipeline?"
+        description="Este lead será removido permanentemente do teu pipeline. Esta ação não pode ser revertida."
+        variant="danger"
+        confirmLabel="Sim, remover"
+        onConfirm={() => {
+          if (deletingLeadId) void handleRemoveLead(deletingLeadId);
+          setDeletingLeadId(null);
+        }}
+        onCancel={() => setDeletingLeadId(null)}
+      />
     </div>
   );
 }

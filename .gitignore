@@ -62,3 +62,4 @@ supabase/.storage_v1/
 .vercel/
 env
 env.secrets
+apps/desktop/src.zip

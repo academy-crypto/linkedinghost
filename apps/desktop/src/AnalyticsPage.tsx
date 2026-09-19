@@ -1,34 +1,30 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
+  Activity,
   AlertCircle,
   ArrowUpRight,
   Award,
   BarChart3,
   Bookmark,
-  Calendar,
-  Check,
-  CheckCircle2,
   Clock,
   Eye,
   FileDown,
   FileText,
   MessageSquare,
-  Minus,
   RefreshCw,
-  Share2,
   Sparkles,
   Target,
   ThumbsUp,
-  Timer,
   TrendingDown,
   TrendingUp,
+  UploadCloud,
   Zap,
 } from "lucide-react";
 import { useAppStore } from "./lib/appState";
 import { useToast } from "./components/ToastProvider";
-import { LoadingState, StatusBadge } from "./components/ui";
-import Icon from "./components/Icon";
-import type { TimePoint, WorkspaceAnalytics } from "@ghost/analytics";
+import { EmptyState, LoadingState, StatusBadge } from "./components/ui";
+import { rotuloEstadoPost } from "./lib/copy";
+import type { WorkspaceAnalytics } from "@ghost/analytics";
 import { weightedScore, type ContentItem, type PostEngagement } from "@ghost/domain";
 
 const PERIODS = [
@@ -38,36 +34,409 @@ const PERIODS = [
   { label: "Ano", days: 365 },
 ] as const;
 
+const WEEKDAYS = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"] as const;
+
+const PILLAR_LABELS = [
+  "1. Estabelecer Marca Pessoal",
+  "2. Localizar Pessoas Certas",
+  "3. Interagir com Insights",
+  "4. Construir Relações",
+] as const;
+
+const PILLAR_COLORS = [
+  "var(--color-primary, #c97c5e)",
+  "var(--color-tertiary, #7a9e87)",
+  "var(--color-secondary, #8e7f6e)",
+  "var(--color-outline, #8a8278)",
+] as const;
+
+type Pillars = (number | null)[];
+const EMPTY_PILLARS: Pillars = [null, null, null, null];
+
+// ─── Helpers ──────────────────────────────────────────────────────────────────
+
+/** Ponto de histórico SSI importado do CSV do LinkedIn */
+interface SsiDataPoint {
+  date: string;
+  score: number;
+}
+
 /**
- * FIXTURE-01: dado desconhecido renderiza "indisponível" — nunca um número
- * inventado (invariante do produto). 0 é um valor conhecido e passa.
+ * Parse do CSV de exportação do LinkedIn Analytics.
+ * Colunas esperadas: Date, Social selling index (separador vírgula ou ponto e vírgula).
  */
+function parseSsiCsv(raw: string): SsiDataPoint[] {
+  const lines = raw.trim().split(/\r?\n/);
+  if (lines.length < 2) return [];
+
+  const sep = lines[0]?.includes(";") ? ";" : ",";
+  const cols = (lines[0]?.toLowerCase() ?? "").split(sep).map((c) => c.trim().replace(/"/g, ""));
+  const dateIdx = cols.findIndex((c) => c.includes("date") || c.includes("data"));
+  const ssiIdx = cols.findIndex(
+    (c) => c.includes("social selling") || c.includes("ssi") || c.includes("index"),
+  );
+  if (dateIdx === -1 || ssiIdx === -1) return [];
+
+  const results: SsiDataPoint[] = [];
+  for (let i = 1; i < lines.length; i++) {
+    const line = lines[i];
+    if (!line?.trim()) continue;
+    const parts = line.split(sep).map((p) => p.trim().replace(/"/g, ""));
+    const rawDate = parts[dateIdx] ?? "";
+    const score = parseFloat(parts[ssiIdx] ?? "");
+    if (!rawDate || isNaN(score)) continue;
+    results.push({ date: rawDate, score: Math.round(score) });
+  }
+  return results.sort((a, b) => a.date.localeCompare(b.date));
+}
+
+function readStored(key: string): unknown {
+  try {
+    const saved = localStorage.getItem(key);
+    return saved ? JSON.parse(saved) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeStored(key: string, value: unknown) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    /* quota */
+  }
+}
+
+/** Dado desconhecido renderiza "indisponível", nunca um número inventado. 0 é valor conhecido. */
 function metricOrUnavailable(v: number | undefined | null): string {
   return typeof v === "number" ? v.toLocaleString("pt-PT") : "indisponível";
 }
 
-function ChangeIndicator({ change }: { change?: number }) {
-  if (change === undefined) return null;
-  if (change > 0) {
-    return (
-      <span className="inline-flex items-center gap-0.5 text-xs text-[#5db872] font-mono font-medium">
-        <TrendingUp className="h-3 w-3" /> +{change}%
-      </span>
-    );
+function fmt(v: number | null, digits = 1): string {
+  return v === null ? "indisponível" : v.toLocaleString("pt-PT", { maximumFractionDigits: digits });
+}
+
+const interactionsOf = (e: PostEngagement) => (e.likes ?? 0) + (e.comments ?? 0) + (e.saves ?? 0);
+
+function bestGroup(items: { key: string; score: number }[]) {
+  const map = new Map<string, { sum: number; n: number }>();
+  for (const it of items) {
+    const curr = map.get(it.key) ?? { sum: 0, n: 0 };
+    curr.sum += it.score;
+    curr.n += 1;
+    map.set(it.key, curr);
   }
-  if (change < 0) {
-    return (
-      <span className="inline-flex items-center gap-0.5 text-xs text-[#e8a55a] font-mono font-medium">
-        <TrendingDown className="h-3 w-3" /> {change}%
-      </span>
-    );
+  // Com um único grupo não há comparação possível.
+  if (map.size < 2) return null;
+  let best: { key: string; avg: number; n: number } | null = null;
+  for (const [key, { sum, n }] of map) {
+    const avg = sum / n;
+    if (!best || avg > best.avg) best = { key, avg, n };
   }
+  return best;
+}
+
+const shortDate = (iso: string) =>
+  new Date(iso).toLocaleDateString("pt-PT", { day: "2-digit", month: "2-digit" });
+
+// ─── Card SSI ─────────────────────────────────────────────────────────────────
+
+function SsiCard({ workspaceId }: { workspaceId: string }) {
+  const toast = useToast();
+  const historyKey = `ghost_ssi_history_${workspaceId}`;
+  const pillarsKey = `ghost_ssi_pillars_${workspaceId}`;
+
+  const [history, setHistory] = useState<SsiDataPoint[]>([]);
+  const [pillars, setPillars] = useState<Pillars>(EMPTY_PILLARS);
+  const [editing, setEditing] = useState<number | null>(null);
+  const [draft, setDraft] = useState("");
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const skipBlur = useRef(false);
+
+  // Recarrega quando o workspace muda (o valor inicial pode chegar antes do ws).
+  useEffect(() => {
+    const h = readStored(historyKey);
+    setHistory(
+      Array.isArray(h)
+        ? (h as SsiDataPoint[]).filter((p) => typeof p?.date === "string" && typeof p?.score === "number")
+        : [],
+    );
+    const p = readStored(pillarsKey);
+    setPillars(
+      Array.isArray(p) && p.length === 4
+        ? (p as unknown[]).map((v) => (typeof v === "number" ? v : null))
+        : EMPTY_PILLARS,
+    );
+    setEditing(null);
+  }, [historyKey, pillarsKey]);
+
+  const pillarsComplete = pillars.every((v) => v !== null);
+  const pillarsSum = pillarsComplete ? Math.round(pillars.reduce<number>((a, v) => a + (v ?? 0), 0)) : null;
+  const lastReading = history[history.length - 1];
+
+  // Histórico importado tem prioridade; senão a soma dos 4 pilares (o SSI é a soma deles).
+  const score: number | null = lastReading ? lastReading.score : pillarsSum;
+  const delta = history.length >= 2 ? (lastReading?.score ?? 0) - (history[history.length - 2]?.score ?? 0) : null;
+
+  const startEdit = (idx: number) => {
+    skipBlur.current = false;
+    setEditing(idx);
+    setDraft(pillars[idx] !== null ? String(pillars[idx]) : "");
+  };
+
+  const commitPillar = (idx: number) => {
+    const raw = draft.trim().replace(",", ".");
+    let value: number | null = null;
+    if (raw !== "") {
+      const n = parseFloat(raw);
+      if (isNaN(n) || n < 0 || n > 25) {
+        setEditing(null);
+        return;
+      }
+      value = Math.round(n * 10) / 10;
+    }
+    const next = [...pillars];
+    next[idx] = value;
+    setPillars(next);
+    writeStored(pillarsKey, next);
+    setEditing(null);
+  };
+
+  const handleCsv = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const parsed = parseSsiCsv((ev.target?.result as string) ?? "");
+      if (parsed.length === 0) {
+        toast.error("Formato CSV não reconhecido. Exporta o ficheiro do LinkedIn Analytics > Social Selling Index.");
+        return;
+      }
+      const merged = [...history];
+      for (const pt of parsed) {
+        if (!merged.find((m) => m.date === pt.date)) merged.push(pt);
+      }
+      merged.sort((a, b) => a.date.localeCompare(b.date));
+      setHistory(merged);
+      writeStored(historyKey, merged);
+      toast.success(`${parsed.length} entradas SSI importadas com sucesso!`);
+    };
+    reader.readAsText(file);
+    e.target.value = "";
+  };
+
+  const sparkline = (() => {
+    if (history.length < 2) return null;
+    const min = Math.min(...history.map((p) => p.score)) - 2;
+    const max = Math.max(...history.map((p) => p.score)) + 2;
+    const range = max - min || 1;
+    const toY = (s: number) => 64 - ((s - min) / range) * 60;
+    const toX = (i: number) => (i / (history.length - 1)) * 300;
+    const line = history.map((p, i) => `${toX(i)},${toY(p.score)}`).join(" ");
+    const area =
+      `M 0,${toY(history[0]!.score)} ` +
+      history.slice(1).map((p, i) => `L ${toX(i + 1)},${toY(p.score)}`).join(" ") +
+      " L 300,64 L 0,64 Z";
+    return { line, area, lastX: toX(history.length - 1), lastY: toY(history[history.length - 1]!.score) };
+  })();
+
   return (
-    <span className="inline-flex items-center gap-0.5 text-xs text-outline font-mono font-medium">
-      <Minus className="h-3 w-3" /> 0%
-    </span>
+    <div className="flex flex-col justify-between rounded-2xl border border-outline-variant/30 bg-surface-container p-6 shadow-sm">
+      <div>
+        <span className="font-mono text-[10px] uppercase tracking-wider text-outline">
+          LINKEDIN SOCIAL SELLING INDEX
+        </span>
+        <h3 className="font-serif text-lg font-bold text-on-surface mt-0.5">Social Selling Index (SSI)</h3>
+
+        <div className="my-4 flex items-center gap-5">
+          <div className="relative flex h-24 w-24 shrink-0 items-center justify-center">
+            <svg className="h-full w-full -rotate-90 transform" viewBox="0 0 36 36">
+              <path
+                className="text-surface-container-highest stroke-current"
+                d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
+                fill="none"
+                strokeWidth="3"
+              />
+              {score !== null && (
+                <path
+                  className="text-primary stroke-current"
+                  d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
+                  fill="none"
+                  strokeDasharray={`${score}, 100`}
+                  strokeLinecap="round"
+                  strokeWidth="3"
+                />
+              )}
+            </svg>
+            <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+              <span className="font-serif text-2xl font-bold text-on-surface leading-none">{score ?? "—"}</span>
+              <span className="font-mono text-[10px] text-outline">/ 100</span>
+            </div>
+          </div>
+
+          <div className="flex-1 space-y-1">
+            {delta !== null ? (
+              <div
+                className={`flex items-center gap-1 font-sans text-xs font-semibold ${delta >= 0 ? "text-[#5db872]" : "text-warning"
+                  }`}
+              >
+                {delta >= 0 ? <TrendingUp className="h-3.5 w-3.5" /> : <TrendingDown className="h-3.5 w-3.5" />}
+                <span>
+                  {delta > 0 ? `+${delta}` : delta} pts desde a última leitura
+                </span>
+              </div>
+            ) : null}
+            <p className="font-sans text-xs text-on-surface-variant leading-relaxed">
+              {history.length > 0
+                ? `${history.length} leituras importadas do LinkedIn.`
+                : pillarsSum !== null
+                  ? "Soma dos 4 pilares que inseriste."
+                  : "Importa o CSV do LinkedIn ou preenche os 4 pilares para ver o teu SSI."}
+            </p>
+          </div>
+        </div>
+
+        {/* 4 pilares editáveis */}
+        <div className="space-y-2.5 border-t border-outline-variant/20 pt-3 text-xs">
+          {PILLAR_LABELS.map((label, idx) => {
+            const val = pillars[idx] ?? null;
+            const pct = val !== null ? (val / 25) * 100 : null;
+            return (
+              <div key={label}>
+                <div className="flex justify-between text-on-surface-variant mb-1 font-sans items-center">
+                  <span>{label}</span>
+                  {editing === idx ? (
+                    <span className="flex items-center gap-1">
+                      <input
+                        type="number"
+                        min="0"
+                        max="25"
+                        step="0.1"
+                        value={draft}
+                        autoFocus
+                        onChange={(e) => setDraft(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") commitPillar(idx);
+                          if (e.key === "Escape") {
+                            skipBlur.current = true;
+                            setEditing(null);
+                          }
+                        }}
+                        onBlur={() => {
+                          if (skipBlur.current) {
+                            skipBlur.current = false;
+                            return;
+                          }
+                          commitPillar(idx);
+                        }}
+                        className="w-14 rounded-md border border-primary/60 bg-surface-container-low px-1.5 py-0.5 font-mono text-[11px] text-on-surface focus:outline-none focus:ring-1 focus:ring-primary"
+                      />
+                      <span className="font-mono text-[11px] text-outline">/25</span>
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      title="Clica para editar"
+                      onClick={() => startEdit(idx)}
+                      className="font-mono text-[11px] text-on-surface font-semibold hover:text-primary transition-colors cursor-text"
+                    >
+                      {val !== null ? (
+                        <>
+                          {val} <span className="text-outline">/25</span>
+                        </>
+                      ) : (
+                        <span className="text-outline/60 italic">— /25</span>
+                      )}
+                    </button>
+                  )}
+                </div>
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-container-highest">
+                  {pct !== null ? (
+                    <div
+                      className="h-full rounded-full transition-all duration-500"
+                      style={{ width: `${pct}%`, background: PILLAR_COLORS[idx] }}
+                    />
+                  ) : (
+                    <div className="h-full w-full rounded-full border border-dashed border-outline-variant/40" />
+                  )}
+                </div>
+              </div>
+            );
+          })}
+          {pillars.every((v) => v === null) && (
+            <p className="font-mono text-[10px] text-outline/70 pt-1">
+              Clica em cada valor para inserir os teus sub-scores do LinkedIn SSI.
+            </p>
+          )}
+        </div>
+      </div>
+
+      {/* Histórico */}
+      <div className="mt-3 border-t border-outline-variant/20 pt-3">
+        <input ref={fileInputRef} type="file" accept=".csv,text/csv" className="hidden" onChange={handleCsv} />
+
+        {sparkline ? (
+          <>
+            <div className="flex items-center justify-between mb-2">
+              <span className="font-mono text-[10px] uppercase tracking-wider text-outline">Histórico SSI</span>
+              <span className="font-mono text-[10px] text-outline">
+                {history[0]?.date} → {lastReading?.date}
+              </span>
+            </div>
+            <div className="relative h-16 w-full">
+              <svg className="h-full w-full overflow-visible" preserveAspectRatio="none" viewBox="0 0 300 64">
+                <defs>
+                  <linearGradient id="ssiGradient" x1="0" x2="0" y1="0" y2="1">
+                    <stop offset="0%" stopColor="var(--color-primary, #c97c5e)" stopOpacity="0.25" />
+                    <stop offset="100%" stopColor="var(--color-primary, #c97c5e)" stopOpacity="0" />
+                  </linearGradient>
+                </defs>
+                <path d={sparkline.area} fill="url(#ssiGradient)" />
+                <polyline
+                  points={sparkline.line}
+                  fill="none"
+                  stroke="var(--color-primary, #c97c5e)"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+                <circle cx={sparkline.lastX} cy={sparkline.lastY} r="3.5" fill="var(--color-primary, #c97c5e)" />
+              </svg>
+            </div>
+            <div className="mt-1 flex justify-between font-mono text-[10px] text-outline">
+              <span>{history[0]?.score}</span>
+              <span className="text-primary font-semibold">{lastReading?.score} atual</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-outline-variant/40 bg-surface-container-low px-3 py-1.5 font-sans text-xs text-outline hover:text-primary hover:border-primary transition-colors"
+            >
+              <UploadCloud className="h-3.5 w-3.5" />
+              <span>Atualizar CSV SSI</span>
+            </button>
+          </>
+        ) : (
+          <>
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="w-full flex items-center justify-center gap-2 rounded-xl border border-dashed border-outline-variant/60 bg-surface-container-low px-3 py-3 font-sans text-xs text-outline hover:border-primary hover:text-primary transition-colors"
+            >
+              <UploadCloud className="h-4 w-4" />
+              <span>Importar CSV do LinkedIn SSI</span>
+            </button>
+            <p className="mt-1.5 text-center font-mono text-[10px] text-outline/70">
+              LinkedIn Analytics › Social Selling Index › Exportar
+            </p>
+          </>
+        )}
+      </div>
+    </div>
   );
 }
+
+// ─── Página ───────────────────────────────────────────────────────────────────
 
 export default function AnalyticsPage() {
   const appState = useAppStore();
@@ -107,11 +476,8 @@ export default function AnalyticsPage() {
   }, [ws?.id, days]);
 
   /**
-   * Fase 0.5 (honestidade da copy): o botão "Exportar Relatório" anunciava um
-   * relatório executivo em PDF/JSON que nunca era produzido — só mostrava um
-   * toast. Exporta de facto o que existe: a agregação já calculada nesta página,
-   * em JSON, e diz explicitamente o que NÃO inclui. PDF não é gerado (não existe
-   * motor de exportação no repositório).
+   * Exporta a agregação já calculada nesta página, em JSON, e diz o que NÃO inclui.
+   * PDF não é gerado (não existe motor de exportação no repositório).
    */
   const handleExportJson = () => {
     if (!data) {
@@ -122,7 +488,6 @@ export default function AnalyticsPage() {
       exportedAt: new Date().toISOString(),
       workspaceId: ws?.id ?? null,
       periodDays: days,
-      // Proveniência: o consumidor do ficheiro tem de saber o que está a ler.
       dataSources: {
         aggregations: "calculadas localmente sobre o store da workspace (packages/analytics)",
         engagements: "registados manualmente pelo utilizador no Dashboard (post_engagements)",
@@ -149,7 +514,7 @@ export default function AnalyticsPage() {
     }
   };
 
-  // Mapa de engagements mais recentes por post
+  // Engagement mais recente por post
   const engagementsByPost = useMemo(() => {
     const map = new Map<string, PostEngagement>();
     for (const e of engagements) {
@@ -159,26 +524,83 @@ export default function AnalyticsPage() {
     return map;
   }, [engagements]);
 
-  // Melhor post em termos de engajamento
-  const topPost = useMemo(() => {
-    if (posts.length === 0) return null;
-    let bestPost: ContentItem | null = null;
-    let highestScore = -1;
+  // Tudo o que é derivado de posts + engagements, calculado num único sítio.
+  // DEVE ficar antes de qualquer early return (Rules of Hooks).
+  const analysis = useMemo(() => {
+    const since = Date.now() - days * 86400000;
+    const periodPosts = posts.filter(
+      (p) => p.status === "published" && p.publishedAt && new Date(p.publishedAt).getTime() >= since,
+    );
 
-    for (const p of posts) {
-      const eng = engagementsByPost.get(p.id);
-      const score = eng ? weightedScore(eng) : 0;
-      if (score > highestScore) {
-        highestScore = score;
-        bestPost = p;
+    const measured: { post: ContentItem; eng: PostEngagement; score: number }[] = [];
+    for (const post of periodPosts) {
+      const eng = engagementsByPost.get(post.id);
+      if (eng) measured.push({ post, eng, score: weightedScore(eng) });
+    }
+
+    let sumInter = 0, sumImpr = 0, sumInterOnImpr = 0, likes = 0, comments = 0, saves = 0;
+    for (const { eng } of measured) {
+      const inter = interactionsOf(eng);
+      sumInter += inter;
+      likes += eng.likes ?? 0;
+      comments += eng.comments ?? 0;
+      saves += eng.saves ?? 0;
+      const impr = eng.impressions ?? 0;
+      if (impr > 0) {
+        sumImpr += impr;
+        sumInterOnImpr += inter;
       }
     }
-    return bestPost || posts[0];
-  }, [posts, engagementsByPost]);
+    const n = measured.length;
+    const engagement = {
+      measured: n,
+      total: periodPosts.length,
+      avgInteractions: n ? sumInter / n : null,
+      rate: sumImpr > 0 ? (sumInterOnImpr / sumImpr) * 100 : null,
+      avgLikes: n ? likes / n : null,
+      avgComments: n ? comments / n : null,
+      avgSaves: n ? saves / n : null,
+    };
 
-  if (!ws) return <LoadingState message="Sem workspace ativa..." />;
+    const bestDay = bestGroup(
+      measured.map((r) => ({ key: WEEKDAYS[new Date(r.post.publishedAt ?? "").getDay()] ?? "", score: r.score })),
+    );
+    const bestTopic = bestGroup(
+      measured.filter((r) => r.post.topic).map((r) => ({ key: r.post.topic as string, score: r.score })),
+    );
+    const overallAvg = n ? measured.reduce((a, r) => a + r.score, 0) / n : null;
 
-  if (loading && !data) return <LoadingState message="A calcular métricas de reputação e SSI..." />;
+    const topPost = measured.reduce<(typeof measured)[number] | null>(
+      (best, r) => (!best || r.score > best.score ? r : best),
+      null,
+    );
+
+    const bars = [...measured]
+      .sort((a, b) => (a.post.publishedAt ?? "").localeCompare(b.post.publishedAt ?? ""))
+      .slice(-12)
+      .map((r) => ({ label: shortDate(r.post.publishedAt ?? ""), value: r.eng.impressions ?? 0 }));
+
+    const byStatus = { published: 0, scheduled: 0, approved: 0, draft: 0 };
+    for (const p of posts) {
+      if (p.status in byStatus) byStatus[p.status as keyof typeof byStatus] += 1;
+    }
+
+    return { periodPosts, engagement, bestDay, bestTopic, overallAvg, topPost, bars, byStatus };
+  }, [posts, engagementsByPost, days]);
+
+  // Alerta de cadência: dias desde o último post publicado
+  const cadenceAlert = useMemo(() => {
+    const published = posts
+      .filter((p) => p.status === "published" && p.publishedAt)
+      .sort((a, b) => (b.publishedAt ?? "").localeCompare(a.publishedAt ?? ""));
+    if (published.length === 0) return null;
+    const lastDate = new Date(published[0]?.publishedAt ?? "");
+    const daysSince = Math.floor((Date.now() - lastDate.getTime()) / 86400000);
+    return daysSince >= 7 ? { daysSince, lastDate } : null;
+  }, [posts]);
+
+  if (!ws) return <EmptyState message="Escolhe uma conta para veres as métricas." />;
+  if (loading && !data) return <LoadingState message="A calcular as tuas métricas..." />;
 
   if (error && !data) {
     return (
@@ -203,15 +625,51 @@ export default function AnalyticsPage() {
   if (!data) return null;
 
   const m = data.metrics;
-  const ssiScore = 82; // Score de autoridade estimado / autorreportado
+  const { engagement: eg, bestDay, bestTopic, overallAvg, topPost, bars, byStatus, periodPosts } = analysis;
+  const postsPerWeek = periodPosts.length / (days / 7);
+  const maxBar = Math.max(...bars.map((b) => b.value), 1);
+  const coverage = eg.total > 0 ? Math.round((eg.measured / eg.total) * 100) : null;
+
+  // Leituras derivadas dos dados reais. Amostras pequenas: o texto diz isso.
+  const readings: { dot: string; title: string; tag: string; text: string }[] = [];
+  if (bestDay && overallAvg !== null) {
+    readings.push({
+      dot: "bg-primary",
+      title: `${bestDay.key} é o teu dia com melhor score`,
+      tag: "Distribuição",
+      text: `Score ponderado médio de ${fmt(bestDay.avg)} em ${bestDay.n} ${bestDay.n === 1 ? "post" : "posts"}, contra ${fmt(overallAvg)} na média geral. Amostra pequena, confirma com mais registos.`,
+    });
+  }
+  if (bestTopic && overallAvg !== null) {
+    readings.push({
+      dot: "bg-tertiary",
+      title: `Tópico com melhor score: ${bestTopic.key}`,
+      tag: "Conteúdo",
+      text: `Score ponderado médio de ${fmt(bestTopic.avg)} em ${bestTopic.n} ${bestTopic.n === 1 ? "post" : "posts"}, contra ${fmt(overallAvg)} na média geral.`,
+    });
+  }
+  if (eg.total > eg.measured) {
+    readings.push({
+      dot: "bg-[#e8a55a]",
+      title: `${eg.total - eg.measured} ${eg.total - eg.measured === 1 ? "post publicado" : "posts publicados"} sem métricas`,
+      tag: "Dados",
+      text: "Regista os números no Dashboard para os cálculos desta página ficarem completos.",
+    });
+  }
+
+  const tabClass = (tab: typeof activeTab) =>
+    `flex items-center gap-2 pb-3 font-sans transition-colors ${activeTab === tab
+      ? "border-b-2 border-primary font-semibold text-primary"
+      : "text-on-surface-variant hover:text-on-surface"
+    }`;
 
   return (
     <div className="space-y-8 pb-16 antialiased">
-      {/* Top Header Section */}
+      {/* Cabeçalho */}
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-outline-variant/30 pb-6">
         <div>
           <div className="flex items-center gap-2 font-mono text-xs uppercase tracking-widest text-primary mb-1.5">
-            <span>GROWTH & REPUTATION ENGINE</span>
+            <span>Crescimento e reputação</span>
             <span className="text-outline">•</span>
             <span className="text-tertiary">EDITORIAL ANALYTICS</span>
           </div>
@@ -225,18 +683,16 @@ export default function AnalyticsPage() {
           </p>
         </div>
 
-        {/* Period Segmented Controls & Primary Actions */}
         <div className="flex flex-wrap items-center gap-3">
           <div className="flex items-center rounded-xl border border-outline-variant/40 bg-surface-container p-1">
             {PERIODS.map((p) => (
               <button
                 key={p.days}
                 onClick={() => setDays(p.days)}
-                className={`rounded-lg px-3 py-1 font-sans text-xs transition-colors ${
-                  days === p.days
+                className={`rounded-lg px-3 py-1 font-sans text-xs transition-colors ${days === p.days
                     ? "bg-primary-container font-semibold text-on-primary-container shadow-sm"
                     : "text-outline hover:text-on-surface"
-                }`}
+                  }`}
               >
                 {p.label}
               </button>
@@ -266,424 +722,219 @@ export default function AnalyticsPage() {
         </div>
       </div>
 
-      {/* View Selector Tabs */}
+      {/* Tabs */}
       <div className="flex items-center gap-6 border-b border-outline-variant/20 text-xs">
-        <button
-          onClick={() => setActiveTab("overview")}
-          className={`flex items-center gap-2 pb-3 font-sans transition-colors ${
-            activeTab === "overview"
-              ? "border-b-2 border-primary font-semibold text-primary"
-              : "text-on-surface-variant hover:text-on-surface"
-          }`}
-        >
+        <button onClick={() => setActiveTab("overview")} className={tabClass("overview")}>
           <BarChart3 className="h-4 w-4" />
           <span>Visão Geral & Gráficos</span>
         </button>
-
-        <button
-          onClick={() => setActiveTab("posts")}
-          className={`flex items-center gap-2 pb-3 font-sans transition-colors ${
-            activeTab === "posts"
-              ? "border-b-2 border-primary font-semibold text-primary"
-              : "text-on-surface-variant hover:text-on-surface"
-          }`}
-        >
+        <button onClick={() => setActiveTab("posts")} className={tabClass("posts")}>
           <FileText className="h-4 w-4" />
           <span>Tabela de Posts ({posts.length})</span>
         </button>
-
-        <button
-          onClick={() => setActiveTab("diagnostics")}
-          className={`flex items-center gap-2 pb-3 font-sans transition-colors ${
-            activeTab === "diagnostics"
-              ? "border-b-2 border-primary font-semibold text-primary"
-              : "text-on-surface-variant hover:text-on-surface"
-          }`}
-        >
+        <button onClick={() => setActiveTab("diagnostics")} className={tabClass("diagnostics")}>
           <Sparkles className="h-4 w-4" />
-          <span>Diagnósticos da IA</span>
-          <span className="rounded-full bg-tertiary-container/30 px-2 py-0.5 font-mono text-[10px] text-tertiary">
-            3 ativos
-          </span>
+          <span>Diagnósticos</span>
         </button>
       </div>
 
-      {/* ========================================================================= */}
-      {/* ABA 1: VISÃO GERAL & BENTO METRICS                                        */}
-      {/* ========================================================================= */}
+      {/* ABA 1: VISÃO GERAL */}
       {activeTab === "overview" && (
         <div className="space-y-6">
-          {/* Top Bento Row (3 Cards de Impacto) */}
+          {cadenceAlert && (
+            <div className="flex items-start gap-3 rounded-xl border border-warning/40 bg-warning/8 px-4 py-3">
+              <TrendingDown className="h-4 w-4 text-warning shrink-0 mt-0.5" />
+              <div className="flex-1 min-w-0">
+                <p className="font-sans text-xs font-semibold text-warning">Alerta de Cadência Editorial</p>
+                <p className="font-sans text-xs text-on-surface-variant mt-0.5">
+                  {cadenceAlert.daysSince} dias sem publicar. O teu último post foi em{" "}
+                  {cadenceAlert.lastDate.toLocaleDateString("pt-PT")}.
+                </p>
+              </div>
+              <button
+                onClick={() => appState.setPage("calendar")}
+                className="shrink-0 font-sans text-xs font-semibold text-warning hover:text-warning/80 underline transition-colors"
+              >
+                Ver Calendário
+              </button>
+            </div>
+          )}
+
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-            {/* Card 1: LinkedIn SSI */}
-            <div className="flex flex-col justify-between rounded-2xl border border-outline-variant/30 bg-surface-container p-6 shadow-sm">
-              <div>
-                <div className="flex items-start justify-between">
-                  <div>
-                    <span className="font-mono text-[10px] uppercase tracking-wider text-outline">
-                      LINKEDIN SOCIAL SELLING INDEX
-                    </span>
-                    <h3 className="font-serif text-lg font-bold text-on-surface mt-0.5">
-                      Social Selling Index (SSI)
-                    </h3>
-                  </div>
-                  <span className="rounded-full border border-outline-variant/40 bg-surface-container-high px-2 py-0.5 font-mono text-[11px] text-tertiary">
-                    Top 1% Indústria
+            {/* Card 1: SSI */}
+            <SsiCard workspaceId={ws.id} />
+
+            {/* Card 2: Engajamento médio por post */}
+            <div className="flex flex-col rounded-2xl border border-outline-variant/30 bg-surface-container p-6 shadow-sm">
+              <div className="flex items-start justify-between">
+                <div>
+                  <span className="font-mono text-[10px] uppercase tracking-wider text-outline">
+                    REGISTOS MANUAIS DO PERÍODO
                   </span>
+                  <h3 className="font-serif text-lg font-bold text-on-surface mt-0.5">
+                    Engajamento médio por post
+                  </h3>
                 </div>
-
-                {/* Radial Score Dial Gauge */}
-                <div className="my-4 flex items-center gap-5">
-                  <div className="relative flex h-24 w-24 shrink-0 items-center justify-center">
-                    <svg className="h-full w-full -rotate-90 transform" viewBox="0 0 36 36">
-                      <path
-                        className="text-surface-container-highest stroke-current"
-                        d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
-                        fill="none"
-                        strokeWidth="3"
-                      />
-                      <path
-                        className="text-primary stroke-current"
-                        d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
-                        fill="none"
-                        strokeDasharray={`${ssiScore}, 100`}
-                        strokeLinecap="round"
-                        strokeWidth="3"
-                      />
-                    </svg>
-                    <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-                      <span className="font-serif text-2xl font-bold text-on-surface leading-none">
-                        {ssiScore}
-                      </span>
-                      <span className="font-mono text-[10px] text-outline">/ 100</span>
-                    </div>
-                  </div>
-
-                  <div className="flex-1 space-y-1">
-                    <div className="flex items-center gap-1 font-sans text-xs font-semibold text-[#5db872]">
-                      <TrendingUp className="h-3.5 w-3.5" />
-                      <span>+6 pts este mês</span>
-                    </div>
-                    <p className="font-sans text-xs text-on-surface-variant leading-relaxed">
-                      Perfil com autoridade executiva superior no segmento de Tecnologia & VC.
-                    </p>
-                  </div>
-                </div>
-
-                {/* 4 Pillars Breakdown */}
-                <div className="space-y-2.5 border-t border-outline-variant/20 pt-3 text-xs">
-                  <div>
-                    <div className="flex justify-between text-on-surface-variant mb-1 font-sans">
-                      <span>1. Estabelecer Marca Pessoal</span>
-                      <span className="font-mono text-[11px] text-on-surface font-semibold">
-                        23.4 <span className="text-outline">/25</span>
-                      </span>
-                    </div>
-                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-container-highest">
-                      <div className="h-full rounded-full bg-primary" style={{ width: "93.6%" }} />
-                    </div>
-                  </div>
-
-                  <div>
-                    <div className="flex justify-between text-on-surface-variant mb-1 font-sans">
-                      <span>2. Localizar Pessoas Certas</span>
-                      <span className="font-mono text-[11px] text-on-surface font-semibold">
-                        18.8 <span className="text-outline">/25</span>
-                      </span>
-                    </div>
-                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-container-highest">
-                      <div className="h-full rounded-full bg-tertiary" style={{ width: "75.2%" }} />
-                    </div>
-                  </div>
-
-                  <div>
-                    <div className="flex justify-between text-on-surface-variant mb-1 font-sans">
-                      <span>3. Interagir com Insights</span>
-                      <span className="font-mono text-[11px] text-on-surface font-semibold">
-                        21.2 <span className="text-outline">/25</span>
-                      </span>
-                    </div>
-                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-container-highest">
-                      <div className="h-full rounded-full bg-primary-container" style={{ width: "84.8%" }} />
-                    </div>
-                  </div>
-
-                  <div>
-                    <div className="flex justify-between text-on-surface-variant mb-1 font-sans">
-                      <span>4. Construir Relações</span>
-                      <span className="font-mono text-[11px] text-on-surface font-semibold">
-                        18.6 <span className="text-outline">/25</span>
-                      </span>
-                    </div>
-                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-container-highest">
-                      <div className="h-full rounded-full bg-outline" style={{ width: "74.4%" }} />
-                    </div>
-                  </div>
+                <div className="rounded-lg border border-outline-variant/40 bg-surface-container-high p-1.5 text-[#e8a55a]">
+                  <Activity className="h-4 w-4" />
                 </div>
               </div>
-            </div>
 
-            {/* Card 2: Dwell Time Médio */}
-            <div className="flex flex-col justify-between rounded-2xl border border-outline-variant/30 bg-surface-container p-6 shadow-sm">
-              <div>
-                <div className="flex items-start justify-between">
-                  <div>
-                    <span className="font-mono text-[10px] uppercase tracking-wider text-outline">
-                      RETENÇÃO & LEITURA PROFUNDA
-                    </span>
-                    <h3 className="font-serif text-lg font-bold text-on-surface mt-0.5">
-                      Dwell Time Médio
-                    </h3>
-                  </div>
-                  <div className="rounded-lg border border-outline-variant/40 bg-surface-container-high p-1.5 text-[#e8a55a]">
-                    <Timer className="h-4 w-4" />
-                  </div>
-                </div>
-
-                <div className="mt-4 flex items-baseline gap-3">
-                  <span className="font-serif text-3xl font-bold text-on-surface">
-                    4.2 <span className="font-sans text-base font-normal text-outline">min</span>
+              <div className="mt-4 flex items-baseline gap-3">
+                <span className="font-serif text-3xl font-bold text-on-surface">
+                  {eg.avgInteractions === null ? (
+                    <span className="text-xl text-outline">indisponível</span>
+                  ) : (
+                    <>
+                      {fmt(eg.avgInteractions)}{" "}
+                      <span className="font-sans text-base font-normal text-outline">interações</span>
+                    </>
+                  )}
+                </span>
+                {eg.rate !== null && (
+                  <span className="rounded-full bg-surface-container-high px-2.5 py-0.5 font-mono text-xs font-semibold text-on-surface">
+                    {fmt(eg.rate)}% das impressões
                   </span>
-                  <span className="inline-flex items-center gap-0.5 rounded-full bg-[#5db872]/15 px-2.5 py-0.5 font-mono text-xs font-semibold text-[#5db872]">
-                    <TrendingUp className="h-3 w-3" /> +38% vs média B2B
-                  </span>
-                </div>
-                <p className="mt-1 font-sans text-xs text-on-surface-variant leading-relaxed">
-                  Reflete a densidade cognitiva dos ensaios e histórias executivas de formato longo.
-                </p>
+                )}
+              </div>
+              <p className="mt-1 font-sans text-xs text-on-surface-variant leading-relaxed">
+                {eg.measured > 0
+                  ? `Média de reações, comentários e saves em ${eg.measured} de ${eg.total} posts publicados no período com métricas registadas.`
+                  : eg.total > 0
+                    ? `${eg.total} ${eg.total === 1 ? "post publicado" : "posts publicados"} no período, nenhum com métricas registadas. Regista os números no Dashboard.`
+                    : "Sem posts publicados no período."}
+              </p>
 
-                {/* Sparkline Trajectory SVG */}
+              {bars.length > 0 && (
                 <div className="my-5">
-                  <div className="relative h-20 w-full">
-                    <svg className="h-full w-full overflow-visible" preserveAspectRatio="none" viewBox="0 0 280 80">
-                      <defs>
-                        <linearGradient id="amberGradient" x1="0" x2="0" y1="0" y2="1">
-                          <stop offset="0%" stopColor="#e8a55a" stopOpacity="0.25" />
-                          <stop offset="100%" stopColor="#e8a55a" stopOpacity="0.0" />
-                        </linearGradient>
-                      </defs>
-                      <path
-                        d="M 0,65 Q 40,60 70,48 T 140,42 T 210,25 T 280,10 L 280,80 L 0,80 Z"
-                        fill="url(#amberGradient)"
+                  <div className="flex h-20 items-end gap-1.5">
+                    {bars.map((b, i) => (
+                      <div
+                        key={`${b.label}-${i}`}
+                        className="flex-1 rounded-t bg-primary-container"
+                        style={{ height: `${Math.max((b.value / maxBar) * 100, 3)}%` }}
+                        title={`${b.label}: ${b.value.toLocaleString("pt-PT")} impressões`}
                       />
-                      <path
-                        d="M 0,65 Q 40,60 70,48 T 140,42 T 210,25 T 280,10"
-                        fill="none"
-                        stroke="#e8a55a"
-                        strokeLinecap="round"
-                        strokeWidth="2.5"
-                      />
-                      <circle cx="280" cy="10" fill="#e8a55a" r="4" stroke="#141311" strokeWidth="2" />
-                    </svg>
+                    ))}
                   </div>
                   <div className="mt-1 flex justify-between font-mono text-[10px] text-outline">
-                    <span>Dia 1 (2.4m)</span>
-                    <span>Dia 15 (3.6m)</span>
-                    <span className="text-primary font-semibold">Hoje (4.2m)</span>
+                    <span>{bars[0]?.label}</span>
+                    <span>impressões por post</span>
+                    <span>{bars[bars.length - 1]?.label}</span>
                   </div>
                 </div>
+              )}
 
-                {/* Micro Metrics Grid */}
-                <div className="grid grid-cols-2 gap-3 border-t border-outline-variant/20 pt-3">
-                  <div className="rounded-xl border border-outline-variant/20 bg-surface-container-low p-2.5">
-                    <span className="font-mono text-[10px] uppercase text-outline block">Scroll-depth médio</span>
-                    <span className="font-serif text-lg font-bold text-on-surface block mt-0.5">86%</span>
-                    <span className="font-mono text-[10px] text-[#5db872]">+12% com ganchos</span>
+              <div className="mt-auto grid grid-cols-3 gap-2 border-t border-outline-variant/20 pt-3">
+                {[
+                  { label: "Reações", v: eg.avgLikes },
+                  { label: "Comentários", v: eg.avgComments },
+                  { label: "Saves", v: eg.avgSaves },
+                ].map((s) => (
+                  <div key={s.label} className="rounded-xl border border-outline-variant/20 bg-surface-container-low p-2.5">
+                    <span className="font-mono text-[10px] uppercase text-outline block">{s.label}</span>
+                    <span className="font-serif text-lg font-bold text-on-surface block mt-0.5">
+                      {s.v === null ? "—" : fmt(s.v)}
+                    </span>
+                    <span className="font-mono text-[10px] text-outline">por post</span>
                   </div>
-                  <div className="rounded-xl border border-outline-variant/20 bg-surface-container-low p-2.5">
-                    <span className="font-mono text-[10px] uppercase text-outline block">Leitura (&gt;90s)</span>
-                    <span className="font-serif text-lg font-bold text-on-surface block mt-0.5">68%</span>
-                    <span className="font-mono text-[10px] text-outline">Meta: 60%</span>
-                  </div>
-                </div>
+                ))}
               </div>
             </div>
 
-            {/* Card 3: Alcance Orgânico Acumulado */}
-            <div className="flex flex-col justify-between rounded-2xl border border-outline-variant/30 bg-surface-container p-6 shadow-sm">
-              <div>
-                <div className="flex items-start justify-between">
+            {/* Card 3: Alcance */}
+            <div className="flex flex-col rounded-2xl border border-outline-variant/30 bg-surface-container p-6 shadow-sm">
+              <div className="flex items-start justify-between">
+                <div>
+                  <span className="font-mono text-[10px] uppercase tracking-wider text-outline">
+                    IMPRESSÕES REGISTADAS
+                  </span>
+                  <h3 className="font-serif text-lg font-bold text-on-surface mt-0.5">Alcance</h3>
+                </div>
+                <div className="rounded-lg border border-outline-variant/40 bg-surface-container-high p-1.5 text-tertiary">
+                  <Zap className="h-4 w-4" />
+                </div>
+              </div>
+
+              <div className="mt-4">
+                <span className="font-serif text-3xl font-bold text-on-surface">
+                  {metricOrUnavailable(m.totalImpressions)}
+                </span>
+              </div>
+              <p className="mt-1 font-sans text-xs text-on-surface-variant leading-relaxed">
+                Soma das impressões que registaste manualmente nos teus posts, no período selecionado.
+              </p>
+
+              <div className="mt-auto space-y-3 pt-5">
+                <div className="rounded-xl border border-outline-variant/20 bg-surface-container-low p-3">
+                  <span className="font-mono text-[10px] uppercase text-outline block">Impressões por post publicado</span>
+                  <span className="font-serif text-lg font-bold text-on-surface block mt-0.5">
+                    {typeof m.totalImpressions === "number" && m.publishedPosts > 0
+                      ? fmt(m.totalImpressions / m.publishedPosts, 0)
+                      : "indisponível"}
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-2.5 rounded-xl border border-outline-variant/20 bg-surface-container-low p-3">
+                  <Clock className="h-4 w-4 text-primary" />
                   <div>
-                    <span className="font-mono text-[10px] uppercase tracking-wider text-outline">
-                      IMPRESSÕES TOTAIS DA CONTA
+                    <span className="font-sans text-xs font-semibold text-on-surface block leading-tight">
+                      Cadência no período
                     </span>
-                    <h3 className="font-serif text-lg font-bold text-on-surface mt-0.5">
-                      Alcance Orgânico
-                    </h3>
+                    <span className="font-mono text-[10px] text-outline">
+                      {metricOrUnavailable(m.publishedPosts)} posts publicados · {fmt(postsPerWeek)} por semana
+                    </span>
                   </div>
-                  <div className="rounded-lg border border-outline-variant/40 bg-surface-container-high p-1.5 text-tertiary">
-                    <Zap className="h-4 w-4" />
-                  </div>
-                </div>
-
-                <div className="mt-4 flex items-baseline gap-3">
-                  <span className="font-serif text-3xl font-bold text-on-surface">
-                    {m.totalImpressions > 0 ? m.totalImpressions.toLocaleString() : "142.8k"}
-                  </span>
-                  <span className="inline-flex items-center gap-0.5 rounded-full bg-[#5db872]/15 px-2.5 py-0.5 font-mono text-xs font-semibold text-[#5db872]">
-                    <TrendingUp className="h-3 w-3" /> +24.6% vs mês anterior
-                  </span>
-                </div>
-                <p className="mt-1 font-sans text-xs text-on-surface-variant leading-relaxed">
-                  100% orgânico sem campanhas patrocinadas ou pods de engajamento artificial.
-                </p>
-
-                {/* Breakdown Distribution Bars */}
-                <div className="my-5 space-y-3 text-xs">
-                  <div>
-                    <div className="flex justify-between font-sans mb-1">
-                      <span className="text-on-surface">Orgânico Direto (1º Grau)</span>
-                      <span className="font-mono text-[11px] text-primary font-semibold">
-                        82.8%
-                      </span>
-                    </div>
-                    <div className="h-2 w-full overflow-hidden rounded-full bg-surface-container-highest">
-                      <div className="h-full rounded-full bg-primary-container" style={{ width: "82.8%" }} />
-                    </div>
-                  </div>
-
-                  <div>
-                    <div className="flex justify-between font-sans mb-1">
-                      <span className="text-on-surface">Partilhas & Efeito Rede (2º Grau)</span>
-                      <span className="font-mono text-[11px] text-tertiary font-semibold">
-                        17.2%
-                      </span>
-                    </div>
-                    <div className="h-2 w-full overflow-hidden rounded-full bg-surface-container-highest">
-                      <div className="h-full rounded-full bg-tertiary" style={{ width: "17.2%" }} />
-                    </div>
-                  </div>
-                </div>
-
-                {/* Cadência Footer */}
-                <div className="flex items-center justify-between rounded-xl border border-outline-variant/20 bg-surface-container-low p-3">
-                  <div className="flex items-center gap-2.5">
-                    <Clock className="h-4 w-4 text-primary" />
-                    <div>
-                      <span className="font-sans text-xs font-semibold text-on-surface block leading-tight">
-                        Cadência Ideal Atingida
-                      </span>
-                      <span className="font-mono text-[10px] text-outline">
-                        {m.publishedPosts} posts publicados no período
-                      </span>
-                    </div>
-                  </div>
-                  <span className="rounded bg-tertiary/15 border border-tertiary/30 px-2 py-0.5 font-mono text-[10px] font-semibold text-tertiary">
-                    Ótimo
-                  </span>
                 </div>
               </div>
             </div>
           </div>
 
-          {/* Main Interactive Temporal Line Chart */}
+          {/* Gráfico: impressões por post */}
           <section className="rounded-2xl border border-outline-variant/30 bg-surface-container p-6 shadow-sm">
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-outline-variant/20 pb-4">
-              <div>
-                <span className="font-mono text-[10px] uppercase tracking-widest text-primary">
-                  DINÂMICA DE ATRAÇÃO DE AUDIÊNCIA
-                </span>
-                <h2 className="font-serif text-xl font-bold text-on-surface mt-0.5">
-                  Desempenho Temporal: Impressões vs Visitas ao Perfil
-                </h2>
-              </div>
-
-              <div className="flex items-center gap-5 text-xs font-sans">
-                <div className="flex items-center gap-2">
-                  <span className="h-3 w-3 rounded bg-primary-container inline-block" />
-                  <span className="text-on-surface">Impressões de Posts</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="h-3 w-3 rounded bg-tertiary inline-block" />
-                  <span className="text-on-surface">Visitas ao Perfil Executivo</span>
-                </div>
-              </div>
+            <div className="border-b border-outline-variant/20 pb-4">
+              <span className="font-mono text-[10px] uppercase tracking-widest text-primary">
+                DESEMPENHO POR PUBLICAÇÃO
+              </span>
+              <h2 className="font-serif text-xl font-bold text-on-surface mt-0.5">
+                Impressões dos últimos posts publicados
+              </h2>
             </div>
 
-            {/* Rich SVG Line Chart with Warm Hairlines & Points */}
-            <div className="relative pt-6 pb-2">
-              <div className="relative h-72 w-full">
-                <svg className="h-full w-full" preserveAspectRatio="none" viewBox="0 0 1000 320">
-                  <defs>
-                    <linearGradient id="primaryAreaGrad" x1="0" x2="0" y1="0" y2="1">
-                      <stop offset="0%" stopColor="#cf7a5e" stopOpacity="0.22" />
-                      <stop offset="100%" stopColor="#cf7a5e" stopOpacity="0.0" />
-                    </linearGradient>
-                    <linearGradient id="tealAreaGrad" x1="0" x2="0" y1="0" y2="1">
-                      <stop offset="0%" stopColor="#77d7ca" stopOpacity="0.15" />
-                      <stop offset="100%" stopColor="#77d7ca" stopOpacity="0.0" />
-                    </linearGradient>
-                  </defs>
-
-                  {/* Gridlines */}
-                  <line stroke="#34322e" strokeDasharray="3 3" strokeWidth="1" x1="40" x2="980" y1="40" y2="40" />
-                  <line stroke="#34322e" strokeDasharray="3 3" strokeWidth="1" x1="40" x2="980" y1="110" y2="110" />
-                  <line stroke="#34322e" strokeDasharray="3 3" strokeWidth="1" x1="40" x2="980" y1="180" y2="180" />
-                  <line stroke="#34322e" strokeDasharray="3 3" strokeWidth="1" x1="40" x2="980" y1="250" y2="250" />
-                  <line stroke="#54433e" strokeWidth="1" x1="40" x2="980" y1="290" y2="290" />
-
-                  {/* Left Axis Labels */}
-                  <text fill="#a28c86" fontFamily="Space Mono" fontSize="10" textAnchor="end" x="30" y="44">16k</text>
-                  <text fill="#a28c86" fontFamily="Space Mono" fontSize="10" textAnchor="end" x="30" y="114">12k</text>
-                  <text fill="#a28c86" fontFamily="Space Mono" fontSize="10" textAnchor="end" x="30" y="184">8k</text>
-                  <text fill="#a28c86" fontFamily="Space Mono" fontSize="10" textAnchor="end" x="30" y="254">4k</text>
-                  <text fill="#a28c86" fontFamily="Space Mono" fontSize="10" textAnchor="end" x="30" y="294">0</text>
-
-                  {/* Series 1 Area: Impressões */}
-                  <path
-                    d="M 60,260 Q 110,240 160,230 T 260,200 T 360,180 T 460,75 T 560,150 T 660,120 T 760,160 T 860,60 T 960,90 L 960,290 L 60,290 Z"
-                    fill="url(#primaryAreaGrad)"
-                  />
-
-                  {/* Series 2 Area: Visitas ao Perfil */}
-                  <path
-                    d="M 60,280 Q 110,270 160,265 T 260,250 T 360,240 T 460,195 T 560,230 T 660,210 T 760,235 T 860,170 T 960,185 L 960,290 L 60,290 Z"
-                    fill="url(#tealAreaGrad)"
-                  />
-
-                  {/* Series 2 Line (Teal) */}
-                  <path
-                    d="M 60,280 Q 110,270 160,265 T 260,250 T 360,240 T 460,195 T 560,230 T 660,210 T 760,235 T 860,170 T 960,185"
-                    fill="none"
-                    stroke="#77d7ca"
-                    strokeLinecap="round"
-                    strokeWidth="2.5"
-                  />
-
-                  {/* Series 1 Line (Terracotta) */}
-                  <path
-                    d="M 60,260 Q 110,240 160,230 T 260,200 T 360,180 T 460,75 T 560,150 T 660,120 T 760,160 T 860,60 T 960,90"
-                    fill="none"
-                    stroke="#cf7a5e"
-                    strokeLinecap="round"
-                    strokeWidth="3"
-                  />
-
-                  {/* Highlights points */}
-                  <circle cx="460" cy="75" fill="#cf7a5e" r="5" stroke="#141311" strokeWidth="2" />
-                  <circle cx="860" cy="60" fill="#cf7a5e" r="5" stroke="#141311" strokeWidth="2" />
-                  <circle cx="860" cy="170" fill="#77d7ca" r="4" stroke="#141311" strokeWidth="2" />
-
-                  {/* X Axis Labels */}
-                  <text fill="#a28c86" fontFamily="Space Mono" fontSize="10" textAnchor="middle" x="60" y="310">Sem 1</text>
-                  <text fill="#a28c86" fontFamily="Space Mono" fontSize="10" textAnchor="middle" x="260" y="310">Sem 2</text>
-                  <text fill="#a28c86" fontFamily="Space Mono" fontSize="10" textAnchor="middle" x="510" y="310">Sem 3</text>
-                  <text fill="#a28c86" fontFamily="Space Mono" fontSize="10" textAnchor="middle" x="760" y="310">Sem 4</text>
-                  <text fill="#a28c86" fontFamily="Space Mono" fontSize="10" textAnchor="middle" x="960" y="310">Hoje</text>
-                </svg>
+            {bars.length === 0 ? (
+              <p className="py-10 text-center text-xs text-outline">
+                Ainda não há impressões registadas para posts deste período. Regista as métricas no Dashboard.
+              </p>
+            ) : (
+              <div className="pt-6 pb-2">
+                <div className="flex h-56 items-end gap-2">
+                  {bars.map((b, i) => (
+                    <div key={`${b.label}-${i}`} className="flex h-full flex-1 flex-col items-center justify-end gap-1">
+                      <span className="font-mono text-[10px] text-outline">{b.value.toLocaleString("pt-PT")}</span>
+                      <div
+                        className="w-full rounded-t bg-primary-container"
+                        style={{ height: `${Math.max((b.value / maxBar) * 100, 2)}%` }}
+                      />
+                      <span className="font-mono text-[10px] text-outline">{b.label}</span>
+                    </div>
+                  ))}
+                </div>
               </div>
-            </div>
+            )}
 
-            {/* Summary Stat Badges Below Chart */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 border-t border-outline-variant/20 pt-4 mt-2">
               <div className="flex items-center gap-3 rounded-xl border border-outline-variant/20 bg-surface-container-low p-3.5">
                 <div className="rounded-lg bg-primary/10 p-2 text-primary">
                   <Eye className="h-5 w-5" />
                 </div>
                 <div>
-                  <span className="font-mono text-[10px] uppercase text-outline block">Relação Impressão / Visita</span>
-                  <span className="font-serif text-lg font-bold text-on-surface">5.4%</span>
-                  <span className="font-mono text-[10px] text-tertiary block">+1.8% acima da média B2B</span>
+                  <span className="font-mono text-[10px] uppercase text-outline block">Posts com métricas</span>
+                  <span className="font-serif text-lg font-bold text-on-surface">
+                    {eg.measured} de {eg.total}
+                  </span>
+                  <span className="font-mono text-[10px] text-outline block">
+                    {coverage === null ? "sem posts no período" : `${coverage}% do período coberto`}
+                  </span>
                 </div>
               </div>
 
@@ -692,9 +943,13 @@ export default function AnalyticsPage() {
                   <Clock className="h-5 w-5" />
                 </div>
                 <div>
-                  <span className="font-mono text-[10px] uppercase text-outline block">Melhor Janela de Publicação</span>
-                  <span className="font-serif text-lg font-bold text-on-surface">Terça & Quinta</span>
-                  <span className="font-mono text-[10px] text-outline block">08:30 — 10:00 (GMT+1)</span>
+                  <span className="font-mono text-[10px] uppercase text-outline block">Melhor dia de publicação</span>
+                  <span className="font-serif text-lg font-bold text-on-surface">
+                    {bestDay ? bestDay.key : "indisponível"}
+                  </span>
+                  <span className="font-mono text-[10px] text-outline block">
+                    {bestDay ? `${bestDay.n} ${bestDay.n === 1 ? "post" : "posts"} nessa amostra` : "precisa de posts em 2 dias diferentes"}
+                  </span>
                 </div>
               </div>
 
@@ -703,99 +958,72 @@ export default function AnalyticsPage() {
                   <Target className="h-5 w-5" />
                 </div>
                 <div>
-                  <span className="font-mono text-[10px] uppercase text-outline block">Conversão em Leads C-Level</span>
-                  <span className="font-serif text-lg font-bold text-on-surface">{m.totalLeads} Leads</span>
-                  <span className="font-mono text-[10px] text-[#5db872] block">{m.conversionRate}% taxa de conversão</span>
+                  <span className="font-mono text-[10px] uppercase text-outline block">Leads</span>
+                  <span className="font-serif text-lg font-bold text-on-surface">
+                    {metricOrUnavailable(m.totalLeads)}
+                  </span>
+                  <span className="font-mono text-[10px] text-outline block">
+                    {typeof m.conversionRate === "number"
+                      ? `${m.conversionRate}% taxa de conversão`
+                      : "taxa de conversão indisponível"}
+                  </span>
                 </div>
               </div>
             </div>
           </section>
 
-          {/* Bottom Grid: Top Post Showcase vs AI Recommendations */}
+          {/* Post de topo + leituras */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            {/* Left: Top Performer Post */}
             <section className="flex flex-col justify-between rounded-2xl border border-outline-variant/30 bg-surface-container p-6 shadow-sm">
               <div>
                 <div className="flex items-center justify-between border-b border-outline-variant/20 pb-3">
                   <div className="flex items-center gap-2">
                     <Award className="h-5 w-5 text-primary" />
                     <h3 className="font-serif text-base font-bold text-on-surface">
-                      Publicação com Maior Efeito de Alavanca
+                      Post com melhor score no período
                     </h3>
                   </div>
-                  <span className="rounded-full border border-primary/30 bg-primary/10 px-2.5 py-0.5 font-mono text-[11px] text-primary">
-                    Top Performer
-                  </span>
                 </div>
 
                 {topPost ? (
                   <div className="mt-4 rounded-xl border border-outline-variant/30 bg-surface-container-low p-4 space-y-3">
                     <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <span className="font-mono text-xs text-primary font-semibold">
-                          {topPost.topic || "Estratégia & Liderança"}
-                        </span>
-                        <span className="font-mono text-[10px] text-outline">• LinkedIn Pulse</span>
-                      </div>
+                      <span className="font-mono text-xs text-primary font-semibold">
+                        {topPost.post.topic || "Sem tópico"}
+                      </span>
                       <span className="font-mono text-[10px] text-outline">
-                        {new Date(topPost.updatedAt).toLocaleDateString()}
+                        {new Date(topPost.post.publishedAt ?? topPost.post.updatedAt).toLocaleDateString("pt-PT")}
                       </span>
                     </div>
 
                     <h4 className="font-serif text-base font-bold text-on-surface leading-snug">
-                      "{topPost.body.slice(0, 85)}…"
+                      "{topPost.post.body.slice(0, 85)}…"
                     </h4>
 
-                    {/* Metric Badges — FIXTURE-01: sem registo manual do post,
-                        o número é DESCONHECIDO; mostra-se "indisponível", nunca
-                        um valor inventado (invariante PLR/PRD §dados). */}
                     <div className="grid grid-cols-4 gap-2 pt-2 border-t border-outline-variant/15 text-center">
-                      <div className="rounded-lg bg-surface-container p-2">
-                        <span className="font-serif text-base font-bold text-on-surface block">
-                          {metricOrUnavailable(engagementsByPost.get(topPost.id)?.impressions)}
-                        </span>
-                        <span className="font-mono text-[9px] uppercase text-outline">Impressões</span>
-                      </div>
-                      <div className="rounded-lg bg-surface-container p-2">
-                        <span className="font-serif text-base font-bold text-primary block">
-                          {metricOrUnavailable(engagementsByPost.get(topPost.id)?.likes)}
-                        </span>
-                        <span className="font-mono text-[9px] uppercase text-outline">Reações</span>
-                      </div>
-                      <div className="rounded-lg bg-surface-container p-2">
-                        <span className="font-serif text-base font-bold text-tertiary block">
-                          {metricOrUnavailable(engagementsByPost.get(topPost.id)?.comments)}
-                        </span>
-                        <span className="font-mono text-[9px] uppercase text-outline">Comentários</span>
-                      </div>
-                      <div className="rounded-lg bg-surface-container p-2">
-                        <span className="font-serif text-base font-bold text-accent block">
-                          {metricOrUnavailable(engagementsByPost.get(topPost.id)?.saves)}
-                        </span>
-                        <span className="font-mono text-[9px] uppercase text-outline">Saves</span>
-                      </div>
+                      {[
+                        { label: "Impressões", v: topPost.eng.impressions, cls: "text-on-surface" },
+                        { label: "Reações", v: topPost.eng.likes, cls: "text-primary" },
+                        { label: "Comentários", v: topPost.eng.comments, cls: "text-tertiary" },
+                        { label: "Saves", v: topPost.eng.saves, cls: "text-accent" },
+                      ].map((s) => (
+                        <div key={s.label} className="rounded-lg bg-surface-container p-2">
+                          <span className={`font-serif text-base font-bold block ${s.cls}`}>
+                            {metricOrUnavailable(s.v)}
+                          </span>
+                          <span className="font-mono text-[9px] uppercase text-outline">{s.label}</span>
+                        </div>
+                      ))}
                     </div>
                   </div>
                 ) : (
-                  <p className="mt-4 text-xs text-outline">Sem posts publicados no período.</p>
-                )}
-
-                {/* Claude AI Editorial Insight Callout */}
-                <div className="mt-4 rounded-xl border border-primary/30 bg-surface-container-high/60 p-4">
-                  <div className="flex items-center gap-2 mb-1 text-primary">
-                    <Sparkles className="h-4 w-4" />
-                    <span className="font-mono text-xs font-bold uppercase tracking-wider">
-                      Diagnóstico Claude 3.7 Editorial
-                    </span>
-                  </div>
-                  <p className="font-sans text-xs text-on-surface leading-relaxed">
-                    “O gancho quantitativo no primeiro ato aumentou o dwell time em <strong className="text-primary">3.2x</strong> e gerou conexões qualificadas com decisores de tecnologia.”
+                  <p className="mt-4 text-xs text-outline">
+                    Nenhum post publicado neste período tem métricas registadas.
                   </p>
-                </div>
+                )}
               </div>
 
-              <div className="mt-4 pt-3 flex items-center justify-between border-t border-outline-variant/15 text-xs">
-                <span className="font-mono text-[10px] text-outline">Auditado pelo Gate v0.3.0</span>
+              <div className="mt-4 pt-3 flex items-center justify-end border-t border-outline-variant/15 text-xs">
                 <button
                   type="button"
                   onClick={() => appState.setPage("architect")}
@@ -807,89 +1035,48 @@ export default function AnalyticsPage() {
               </div>
             </section>
 
-            {/* Right: AI Recommendation Engine */}
             <section className="flex flex-col justify-between rounded-2xl border border-outline-variant/30 bg-surface-container p-6 shadow-sm">
               <div>
-                <div className="flex items-center justify-between border-b border-outline-variant/20 pb-3">
-                  <div className="flex items-center gap-2">
-                    <Target className="h-5 w-5 text-tertiary" />
-                    <h3 className="font-serif text-base font-bold text-on-surface">
-                      Motor de Recomendações Editorial
-                    </h3>
-                  </div>
-                  <span className="font-mono text-[11px] uppercase text-outline">
-                    Próxima Semana
-                  </span>
+                <div className="flex items-center gap-2 border-b border-outline-variant/20 pb-3">
+                  <Target className="h-5 w-5 text-tertiary" />
+                  <h3 className="font-serif text-base font-bold text-on-surface">Leituras dos teus dados</h3>
                 </div>
                 <p className="mt-2 text-xs text-on-surface-variant font-sans">
-                  Ajustes acionáveis gerados com base na correlação entre retenção e geração de conversões reais de rede:
+                  Calculadas a partir dos posts e registos de engajamento deste período.
                 </p>
 
                 <div className="mt-4 space-y-3">
-                  {/* Rec 1 */}
-                  <div className="rounded-xl border border-outline-variant/30 bg-surface-container-low p-3.5 hover:border-primary/40 transition-colors">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <span className="h-2 w-2 rounded-full bg-primary" />
-                        <span className="font-sans text-xs font-semibold text-on-surface">
-                          Duplicar cadência no pilar Aprendizagem/Casos Reais
-                        </span>
-                      </div>
-                      <span className="rounded bg-primary/10 px-1.5 py-0.5 font-mono text-[9px] text-primary font-bold">
-                        Alta Prioridade
-                      </span>
-                    </div>
-                    <p className="mt-1.5 pl-4 font-sans text-xs text-outline leading-relaxed">
-                      Posts com números reais e viragens obtiveram <strong className="text-on-surface">2.4x mais guardados (saves)</strong> no LinkedIn, o maior preditor de alcance na rede executiva.
+                  {readings.length === 0 ? (
+                    <p className="rounded-xl border border-dashed border-outline-variant/40 p-4 text-xs text-outline">
+                      Ainda não há dados suficientes. Publica e regista métricas em pelo menos 2 posts, em dias ou
+                      tópicos diferentes, para aparecerem comparações aqui.
                     </p>
-                  </div>
-
-                  {/* Rec 2 */}
-                  <div className="rounded-xl border border-outline-variant/30 bg-surface-container-low p-3.5 hover:border-tertiary/40 transition-colors">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <span className="h-2 w-2 rounded-full bg-tertiary" />
-                        <span className="font-sans text-xs font-semibold text-on-surface">
-                          Otimizar o CTA para debate polarizado
-                        </span>
+                  ) : (
+                    readings.map((r) => (
+                      <div key={r.title} className="rounded-xl border border-outline-variant/30 bg-surface-container-low p-3.5">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <span className={`h-2 w-2 rounded-full ${r.dot}`} />
+                            <span className="font-sans text-xs font-semibold text-on-surface">{r.title}</span>
+                          </div>
+                          <span className="rounded bg-surface-container-high px-1.5 py-0.5 font-mono text-[9px] text-outline font-bold">
+                            {r.tag}
+                          </span>
+                        </div>
+                        <p className="mt-1.5 pl-4 font-sans text-xs text-outline leading-relaxed">{r.text}</p>
                       </div>
-                      <span className="rounded bg-tertiary/10 px-1.5 py-0.5 font-mono text-[9px] text-tertiary font-bold">
-                        Estratégia
-                      </span>
-                    </div>
-                    <p className="mt-1.5 pl-4 font-sans text-xs text-outline leading-relaxed">
-                      Perguntas abertas e provocativas aumentaram os comentários qualificados (&gt;15 palavras) em <strong className="text-on-surface">45% nas primeiras duas horas</strong>.
-                    </p>
-                  </div>
-
-                  {/* Rec 3 */}
-                  <div className="rounded-xl border border-outline-variant/30 bg-surface-container-low p-3.5 hover:border-[#e8a55a]/40 transition-colors">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <span className="h-2 w-2 rounded-full bg-[#e8a55a]" />
-                        <span className="font-sans text-xs font-semibold text-on-surface">
-                          Explorar horários matinais às terças e quintas
-                        </span>
-                      </div>
-                      <span className="rounded bg-[#e8a55a]/10 px-1.5 py-0.5 font-mono text-[9px] text-[#e8a55a] font-bold">
-                        Distribuição
-                      </span>
-                    </div>
-                    <p className="mt-1.5 pl-4 font-sans text-xs text-outline leading-relaxed">
-                      A janela das <strong className="text-on-surface">08:30 — 09:15</strong> concentra a maior taxa de leitura profunda por decisores C-level no nicho europeu.
-                    </p>
-                  </div>
+                    ))
+                  )}
                 </div>
               </div>
 
-              <div className="mt-4 pt-3 flex items-center justify-between border-t border-outline-variant/15 text-xs">
-                <span className="font-mono text-[10px] text-outline">Ciclo de Otimização: 48h</span>
+              <div className="mt-4 pt-3 flex items-center justify-end border-t border-outline-variant/15 text-xs">
                 <button
                   type="button"
                   onClick={() => appState.setPage("calendar")}
                   className="rounded-lg bg-surface-container-high px-3 py-1.5 font-sans text-xs font-semibold text-primary hover:bg-primary hover:text-on-primary border border-outline-variant/40 transition-all"
                 >
-                  Aplicar ao Calendário Editorial
+                  Abrir calendário editorial
                 </button>
               </div>
             </section>
@@ -897,15 +1084,11 @@ export default function AnalyticsPage() {
         </div>
       )}
 
-      {/* ========================================================================= */}
-      {/* ABA 2: TABELA DE POSTS E PERFORMANCE                                      */}
-      {/* ========================================================================= */}
+      {/* ABA 2: TABELA DE POSTS */}
       {activeTab === "posts" && (
         <div className="overflow-hidden rounded-2xl border border-outline-variant/30 bg-surface-container shadow-sm">
           {posts.length === 0 ? (
-            <div className="p-12 text-center text-xs text-outline">
-              Nenhum post encontrado neste workspace.
-            </div>
+            <div className="p-12 text-center text-xs text-outline">Nenhum post encontrado neste workspace.</div>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full min-w-[700px] text-left text-xs">
@@ -924,7 +1107,6 @@ export default function AnalyticsPage() {
                   {posts.map((p) => {
                     const eng = engagementsByPost.get(p.id);
                     const score = eng ? weightedScore(eng) : null;
-
                     return (
                       <tr key={p.id} className="hover:bg-surface-container-low/60 transition-colors">
                         <td className="py-3.5 px-5 max-w-sm">
@@ -936,7 +1118,7 @@ export default function AnalyticsPage() {
                         <td className="py-3.5 px-4">
                           <StatusBadge
                             status={p.status}
-                            label={p.status}
+                            label={rotuloEstadoPost(p.status)}
                             colorMap={{
                               published: "bg-tertiary/15 text-tertiary border border-tertiary/30",
                               approved: "bg-primary/15 text-primary border border-primary/30",
@@ -982,47 +1164,54 @@ export default function AnalyticsPage() {
         </div>
       )}
 
-      {/* ========================================================================= */}
-      {/* ABA 3: DIAGNÓSTICOS DA IA (Gate & Eficácia Editorial)                      */}
-      {/* ========================================================================= */}
+      {/* ABA 3: DIAGNÓSTICOS (valores calculados do store) */}
       {activeTab === "diagnostics" && (
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
           <div className="rounded-2xl border border-outline-variant/30 bg-surface-container p-5 space-y-3">
             <div className="flex items-center gap-2 text-primary font-mono text-xs font-bold">
               <Zap className="h-4 w-4" />
-              <span>Conformidade do Gate RF-03</span>
+              <span>Funil editorial</span>
             </div>
             <p className="font-sans text-xs text-on-surface-variant leading-relaxed">
-              100% dos rascunhos gerados passaram pelos 11 critérios de integridade sem buzzwords proibidos ou excesso de hashtags.
+              {posts.length === 0
+                ? "Ainda não tens posts neste workspace."
+                : `${byStatus.published} de ${posts.length} posts já foram publicados.`}
             </p>
-            <div className="pt-2 font-mono text-[11px] text-[#5db872]">
-              ✓ Zero infrações éticas detetadas
+            <div className="grid grid-cols-2 gap-2 pt-1 font-mono text-[11px] text-on-surface">
+              <span>Publicados: {byStatus.published}</span>
+              <span>Agendados: {byStatus.scheduled}</span>
+              <span>Aprovados: {byStatus.approved}</span>
+              <span>Rascunhos: {byStatus.draft}</span>
             </div>
           </div>
 
           <div className="rounded-2xl border border-outline-variant/30 bg-surface-container p-5 space-y-3">
             <div className="flex items-center gap-2 text-tertiary font-mono text-xs font-bold">
-              <Target className="h-4 w-4" />
-              <span>Eficiência de Keywords</span>
+              <Activity className="h-4 w-4" />
+              <span>Cobertura de métricas</span>
             </div>
             <p className="font-sans text-xs text-on-surface-variant leading-relaxed">
-              As palavras-chave prioritárias de liderança foram ancoradas com 94% de consistência sem canibalização de alcance orgânico.
+              {eg.total === 0
+                ? "Sem posts publicados no período selecionado."
+                : `${eg.measured} de ${eg.total} posts publicados no período têm engajamento registado.`}
             </p>
             <div className="pt-2 font-mono text-[11px] text-tertiary">
-              ✓ Densidade ideal: 1.8% por post
+              {coverage === null ? "—" : `${coverage}% coberto`}
             </div>
           </div>
 
           <div className="rounded-2xl border border-outline-variant/30 bg-surface-container p-5 space-y-3">
             <div className="flex items-center gap-2 text-[#e8a55a] font-mono text-xs font-bold">
-              <Sparkles className="h-4 w-4" />
-              <span>Potencial de Conversão</span>
+              <Target className="h-4 w-4" />
+              <span>Conversão em leads</span>
             </div>
             <p className="font-sans text-xs text-on-surface-variant leading-relaxed">
-              Os ganchos em formato de contradição geraram 2.1x mais comentários longos e 38% mais visitas qualificadas ao perfil.
+              {typeof m.totalLeads === "number"
+                ? `${m.totalLeads.toLocaleString("pt-PT")} ${m.totalLeads === 1 ? "lead" : "leads"} no período.`
+                : "Número de leads indisponível."}
             </p>
             <div className="pt-2 font-mono text-[11px] text-[#e8a55a]">
-              ✓ Recomendação ativa no The Architect
+              {typeof m.conversionRate === "number" ? `${m.conversionRate}% taxa de conversão` : "taxa indisponível"}
             </div>
           </div>
         </div>
