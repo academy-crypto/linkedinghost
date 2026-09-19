@@ -392,7 +392,8 @@ async function callProvider(
     "Content-Type": "application/json",
     Authorization: `Bearer ${apiKey}`,
   };
-  if (baseUrl.includes("openrouter.ai")) {
+  const isOpenRouter = baseUrl.includes("openrouter.ai");
+  if (isOpenRouter) {
     headers["HTTP-Referer"] = "https://ghostprofile.app";
     headers["X-Title"] = "Ghost Profile LinkedIn";
   }
@@ -405,7 +406,18 @@ async function callProvider(
         { role: "system", content: systemPrompt },
         { role: "user", content: userPrompt },
       ],
-      max_tokens: 1200,
+      // CORREÇÃO (raciocínio a vazar para o post): modelos de raciocínio na
+      // OpenRouter (ex.: nvidia/nemotron-3.5-lightning:free) podem devolver o
+      // "pensamento" dentro de `message.content` em vez de só a resposta
+      // final — foi o que aconteceu em produção (o rascunho mostrado ao
+      // utilizador era o raciocínio bruto do modelo, não o post).
+      // `reasoning.exclude` pede à OpenRouter para não incluir esse
+      // raciocínio na resposta. `max_tokens` sobe de 1200 para 2000 porque o
+      // raciocínio continua a consumir tokens de output mesmo quando
+      // excluído da resposta — com o limite antigo o modelo podia esgotar o
+      // orçamento a "pensar" e nunca chegar a escrever o post final.
+      max_tokens: 2000,
+      ...(isOpenRouter ? { reasoning: { exclude: true } } : {}),
     }),
   });
   if (!resp.ok) {
@@ -415,11 +427,30 @@ async function callProvider(
   }
   const data = await resp.json();
   const usage = data?.usage ?? {};
+  const rawText: string = data?.choices?.[0]?.message?.content ?? "";
   return {
-    text: data?.choices?.[0]?.message?.content ?? "",
+    // Rede de segurança: alguns modelos/provedores não respeitam
+    // `reasoning.exclude` de forma limpa e devolvem o raciocínio embrulhado
+    // em <think>...</think> (ou variantes) dentro do próprio `content`.
+    // `stripReasoning` garante que isso nunca chega ao cliente, mesmo que a
+    // OpenRouter mude de comportamento ou o modelo seja trocado.
+    text: stripReasoning(rawText),
     inputTokens: usage.prompt_tokens ?? 0,
     outputTokens: usage.completion_tokens ?? 0,
   };
+}
+
+/**
+ * Remove blocos de raciocínio (<think>...</think>, <thinking>...</thinking>)
+ * que alguns modelos/provedores devolvem dentro de `message.content` em vez
+ * de os separar no campo `message.reasoning`. Idempotente para texto sem
+ * esses blocos — não faz nada se não encontrar nenhum.
+ */
+function stripReasoning(text: string): string {
+  return text
+    .replace(/<think>[\s\S]*?<\/think>/gi, "")
+    .replace(/<thinking>[\s\S]*?<\/thinking>/gi, "")
+    .trim();
 }
 
 function json(payload: unknown, status: number, headers: Record<string, string>): Response {

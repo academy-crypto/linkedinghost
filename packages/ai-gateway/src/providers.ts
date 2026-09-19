@@ -62,6 +62,7 @@ export class OpenAICompatibleProvider implements AiProvider {
     outputTokens: number;
   }> {
     const url = `${this.baseUrl.replace(/\/+$/, "")}/chat/completions`;
+    const isOpenRouter = this.baseUrl.includes("openrouter.ai");
     const resp = await fetch(url, {
       method: "POST",
       headers: {
@@ -74,6 +75,16 @@ export class OpenAICompatibleProvider implements AiProvider {
           { role: "system", content: messages.system },
           { role: "user", content: messages.user },
         ],
+        // CORREÇÃO (raciocínio a vazar para o texto gerado): ver a nota
+        // equivalente em supabase/functions/ai-gateway/index.ts. Modelos de
+        // raciocínio na OpenRouter (ex.: nvidia/nemotron-3.5-lightning:free)
+        // podem devolver o "pensamento" dentro de `message.content` em vez
+        // da resposta final. `reasoning.exclude` pede para não incluir esse
+        // raciocínio na resposta; `max_tokens` sobe para dar espaço ao
+        // raciocínio (que consome tokens mesmo excluído da resposta) sem
+        // cortar o texto final a meio.
+        max_tokens: 2000,
+        ...(isOpenRouter ? { reasoning: { exclude: true } } : {}),
       }),
     });
     if (!resp.ok) {
@@ -83,12 +94,30 @@ export class OpenAICompatibleProvider implements AiProvider {
       choices?: { message?: { content?: string } }[];
       usage?: { prompt_tokens?: number; completion_tokens?: number };
     };
+    const rawText = data.choices?.[0]?.message?.content ?? "";
     return {
-      text: data.choices?.[0]?.message?.content ?? "",
+      // Rede de segurança: mesmo com `reasoning.exclude`, alguns
+      // modelos/provedores devolvem o raciocínio embrulhado em
+      // <think>...</think> dentro do próprio `content`. `stripReasoning`
+      // garante que nunca chega ao chamador.
+      text: stripReasoning(rawText),
       inputTokens: data.usage?.prompt_tokens ?? 0,
       outputTokens: data.usage?.completion_tokens ?? 0,
     };
   }
+}
+
+/**
+ * Remove blocos de raciocínio (<think>...</think>, <thinking>...</thinking>)
+ * que alguns modelos/provedores devolvem dentro de `message.content` em vez
+ * de os separar no campo `message.reasoning`. Idempotente para texto sem
+ * esses blocos — não faz nada se não encontrar nenhum.
+ */
+function stripReasoning(text: string): string {
+  return text
+    .replace(/<think>[\s\S]*?<\/think>/gi, "")
+    .replace(/<thinking>[\s\S]*?<\/thinking>/gi, "")
+    .trim();
 }
 
 export type ProviderFactory = (operation: AiOperation) => AiProvider;
