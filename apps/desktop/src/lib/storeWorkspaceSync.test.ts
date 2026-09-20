@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryStore } from "./store";
+import * as authService from "./authService";
 
 const OWNER = "11111111-1111-4111-8111-111111111111";
 
@@ -15,6 +16,10 @@ const OWNER = "11111111-1111-4111-8111-111111111111";
  * table "workspaces"`.
  */
 describe("outbox de workspace — owner_id no payload", () => {
+  beforeEach(() => {
+    vi.spyOn(authService, "getSupabaseClient").mockReturnValue(null);
+  });
+
   it("createWorkspace leva o ownerId recebido", async () => {
     const store = new MemoryStore();
     store.bindUser(OWNER);

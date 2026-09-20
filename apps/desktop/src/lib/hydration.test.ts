@@ -30,6 +30,8 @@ const h = vi.hoisted(() => {
     // Fase 2: banco de evidências citáveis.
     workspace_evidence: { data: [], error: null },
     profile_audits: { data: [], error: null },
+    // DATA-LOSS-01: Profile do domínio (headline/about/experiência/CSV).
+    profiles: { data: [], error: null },
   };
 
   const makeQuery = (table: string): FakeQuery => {
@@ -83,6 +85,7 @@ describe("hydrateFromCloud (Fase 3 — fechar o loop cloud→front)", () => {
     h.tableData.subscriptions = { data: [], error: null };
     h.tableData.audit_events = { data: [], error: null };
     h.tableData.profile_audits = { data: [], error: null };
+    h.tableData.profiles = { data: [], error: null };
   });
 
   it("hidrata com sucesso as entidades da cloud no MemoryStore", async () => {
@@ -606,5 +609,59 @@ describe("hydrateFromCloud (Fase 3 — fechar o loop cloud→front)", () => {
     expect(latest?.id).toBe("audit-cloud-1");
     expect(latest?.completenessScore).toBe(85);
     expect(latest?.strengths).toEqual(["headline", "summary"]);
+  });
+
+  // AUDITORIA 2026-09-20 — DATA-LOSS-01. Fecha o outro lado do teste que já
+  // existe em store.test.ts: aqui não é `hydrateProfiles` chamado à mão, é o
+  // caminho real — `hydrateFromCloud` a ler `profiles` da "cloud" (fake) e a
+  // converter snake_case → camelCase, tal como acontece no arranque da app.
+  it("hidrata profiles (DATA-LOSS-01) para o MemoryStore, incluindo a proveniência do import", async () => {
+    const store = new MemoryStore();
+    h.tableData.profiles = {
+      data: [
+        {
+          id: "prof-cloud-1",
+          workspace_id: h.WS_ID,
+          full_name: "Ana Silva",
+          headline: "Chief Technology Officer @ Nexus",
+          summary: "Líder tecnológica com 15 anos de experiência.",
+          industry: "Computer Software",
+          location: "Lisbon, Portugal",
+          experience: [],
+          skills: ["liderança", "cloud"],
+          languages: ["Português", "Inglês"],
+          photo_url: null,
+          profile_data_source: "csv_import",
+          profile_imported_at: "2026-09-19T10:00:00.000Z",
+          created_at: "2026-09-19T10:00:00.000Z",
+          updated_at: "2026-09-19T10:00:00.000Z",
+        },
+      ],
+      error: null,
+    };
+
+    const res = await hydrateFromCloud(h.WS_ID, store);
+    expect(res.success).toBe(true);
+    expect(res.counts.profiles).toBe(1);
+
+    // É exactamente isto que morria no F5 antes da correcção: o headline, o
+    // summary e a proveniência do import sobrevivem porque agora vêm da cloud,
+    // não de um Map que nasce vazio a cada arranque.
+    const profile = await store.getProfile(h.WS_ID);
+    expect(profile).not.toBeNull();
+    expect(profile?.headline).toBe("Chief Technology Officer @ Nexus");
+    expect(profile?.summary).toBe("Líder tecnológica com 15 anos de experiência.");
+    expect(profile?.profileDataSource).toBe("csv_import");
+    expect(profile?.profileImportedAt).toBe("2026-09-19T10:00:00.000Z");
+  });
+
+  it("workspace sem profile na cloud não inventa um perfil vazio — getProfile continua null", async () => {
+    const store = new MemoryStore();
+    // h.tableData.profiles fica no default do beforeEach: { data: [], error: null }.
+
+    const res = await hydrateFromCloud(h.WS_ID, store);
+    expect(res.success).toBe(true);
+    expect(res.counts.profiles).toBe(0);
+    expect(await store.getProfile(h.WS_ID)).toBeNull();
   });
 });

@@ -1,4 +1,5 @@
 import type { OutboxSource, PendingOperation } from "@ghost/sync";
+import { ENTITY_TABLES } from "@ghost/sync";
 import { LinkedInProfileSnapshotSchema } from "@ghost/domain";
 import type {
   BillingRequest,
@@ -34,6 +35,8 @@ import type {
   PostMedia,
   WorkspaceMember,
   WorkspaceRole,
+  InviteMemberResult,
+  WorkspaceInvitation,
   Subscription,
   AuditEvent,
   ProfileSnapshot,
@@ -191,7 +194,7 @@ export interface AppStore {
     notes?: string;
   }): Promise<Lead>;
   listLeads(workspaceId: string, status?: Lead["status"]): Promise<Lead[]>;
-  updateLead(id: string, patch: { status?: Lead["status"]; tier?: Lead["tier"]; notes?: string }): Promise<Lead | null>;
+  updateLead(id: string, patch: { status?: Lead["status"]; tier?: Lead["tier"]; notes?: string; lastContactAt?: string | null }): Promise<Lead | null>;
   removeLead(id: string): Promise<void>;
   leadStats(workspaceId: string): { total: number; byStatus: Record<Lead["status"], number>; conversionRate: number };
 
@@ -220,7 +223,14 @@ export interface AppStore {
 
   // Membros e RBAC de workspace (Painel Admin)
   listWorkspaceMembers(workspaceId: string): Promise<WorkspaceMember[]>;
-  inviteMember(input: { workspaceId: string; email: string; role?: WorkspaceRole }): Promise<WorkspaceMember>;
+  /**
+   * AUDITORIA 2026-09-20 — OUTBOX-02. Chama `invite_workspace_member` via RPC
+   * (resolve a identidade server-side); nunca enfileira no outbox genérico.
+   * Ver `packages/sync/src/map.ts` para a razão desta exclusão deliberada.
+   */
+  inviteMember(input: { workspaceId: string; email: string; role?: "admin" | "member" }): Promise<InviteMemberResult>;
+  /** Convites ainda por aceitar deste workspace — infraestrutura pronta; wiring na UI é passo seguinte. */
+  listPendingInvitations(workspaceId: string): Promise<WorkspaceInvitation[]>;
   removeMember(memberId: string): Promise<void>;
   updateWorkspaceMemberRole(
     workspaceId: string,
@@ -303,6 +313,11 @@ export interface AppStore {
   hydrateSubscriptions(items: Subscription[]): void;
   hydrateAuditEvents(items: AuditEvent[]): void;
   hydrateProfileAudits(items: ProfileAudit[]): void;
+  /**
+   * AUDITORIA 2026-09-20 — DATA-LOSS-01. Até aqui `profiles` nunca fazia parte
+   * do pull da cloud, porque nunca fazia parte do push (ver `saveProfile`).
+   */
+  hydrateProfiles(items: Profile[]): void;
 
   // Subscrições & Auditoria (WP-02 / Fase 4)
   getSubscription(workspaceId: string): Promise<Subscription | null>;
@@ -419,6 +434,62 @@ function loadOutboxJournalFor(owner: string | null): PendingOperation[] {
 }
 
 /**
+ * AUDITORIA 2026-09-20 — OUTBOX-02, o lado da reconciliação.
+ *
+ * Para `publish_attempts` (uma tabela Postgres) escrevemos uma função SQL de
+ * leitura primeiro, para revisão humana antes de qualquer escrita. Aqui o
+ * equivalente correcto NÃO é uma migração: o outbox nunca foi uma tabela, é
+ * `ghost.outbox.v1:<user-id>` no localStorage de cada browser. Não há nada em
+ * Postgres para eu consultar — `tableFor("workspace_member")` lançava antes
+ * de qualquer pedido de rede sair, portanto nada disto chegou alguma vez ao
+ * servidor. A fila presa, se existir, está no browser de quem já usou
+ * "Convidar" antes desta correcção.
+ *
+ * A boa notícia, confirmada ao ler `markFailed` (MEDIA-04): isto não ficava
+ * preso para sempre. Ao fim de `OUTBOX_MAX_ATTEMPTS` (8) tentativas falhadas,
+ * a entrada já saía sozinha da fila para `outboxDead` — só que `outboxDead`
+ * vive só em memória (nunca é escrito no journal), por isso qualquer entrada
+ * já ali parada desaparece sem deixar rasto no próximo F5. O que pode
+ * persistir entre sessões é uma entrada que AINDA não chegou às 8 tentativas.
+ *
+ * `listUnrecoverableOutboxEntries` é só leitura, e a classificação aqui é
+ * determinística, não uma inferência a partir de texto de erro como no caso
+ * do LinkedIn: uma entidade que não está em `ENTITY_TABLES` NUNCA pode
+ * sincronizar, por definição — não há incerteza para revisão humana decidir,
+ * mas mesmo assim a purga é uma função à parte, nunca automática, porque isto
+ * é a fila local do próprio utilizador, não um recurso do servidor.
+ */
+export function listUnrecoverableOutboxEntries(owner: string | null): PendingOperation[] {
+  return loadOutboxJournalFor(owner).filter((entry) => !(entry.entity in ENTITY_TABLES));
+}
+
+/**
+ * Remove do journal local apenas as entradas confirmadas irrecuperáveis
+ * (mesmo critério de `listUnrecoverableOutboxEntries`). Entradas válidas,
+ * mesmo que a falhar por outro motivo, nunca são tocadas por esta função.
+ *
+ * Não é chamada automaticamente em lado nenhum deste ficheiro — quem a
+ * invoca decide-se explicitamente a fazê-lo, tal como a reconciliação de
+ * `publish_attempts` exige `p_apply => true` explícito.
+ */
+export function purgeUnrecoverableOutboxEntries(owner: string | null): PendingOperation[] {
+  const all = loadOutboxJournalFor(owner);
+  const removed = all.filter((entry) => !(entry.entity in ENTITY_TABLES));
+  if (removed.length === 0) return [];
+
+  const kept = all.filter((entry) => entry.entity in ENTITY_TABLES);
+  const ls = journalStorage();
+  if (ls) {
+    try {
+      ls.setItem(journalKeyFor(owner), JSON.stringify(kept.slice(-OUTBOX_JOURNAL_CAP)));
+    } catch (e) {
+      console.warn("[outbox] falha ao gravar journal após purga:", e);
+    }
+  }
+  return removed;
+}
+
+/**
  * MemoryStore — implementação em memória usada pela UI desktop/web.
  * Reusa as regras puras do domínio e do content-engine (gate, auditoria,
  * geração). Por desenho de arquitetura cloud-first (ADR-001), o estado em memória
@@ -448,6 +519,8 @@ export class MemoryStore implements AppStore {
   private billingRequests = new Map<string, BillingRequest>();
   private creditTransactions: CreditTransaction[] = [];
   private members = new Map<string, WorkspaceMember>();
+  /** AUDITORIA 2026-09-20 — OUTBOX-02: convites ainda sem conta associada. */
+  private pendingInvitations = new Map<string, WorkspaceInvitation>();
   private mediaItems = new Map<string, MediaItem>();
   private postMedia = new Map<string, PostMedia>();
   private subscriptions = new Map<string, Subscription>();
@@ -527,6 +600,7 @@ export class MemoryStore implements AppStore {
     this.billingRequests.clear();
     this.creditTransactions = [];
     this.members.clear();
+    this.pendingInvitations.clear();
     this.mediaItems.clear();
     this.postMedia.clear();
     this.subscriptions.clear();
@@ -1019,10 +1093,48 @@ export class MemoryStore implements AppStore {
 
   async saveProfile(profile: Profile): Promise<void> {
     this.profiles.set(profile.workspaceId, profile);
+    // AUDITORIA 2026-09-20 — DATA-LOSS-01. Esta função só fazia o `.set()`
+    // acima. O perfil inteiro — Headline, About, e a proveniência do import
+    // do Profile.csv que a auditoria de 2026-09-19 acabou de proteger com
+    // redação de dados confidenciais — morria no primeiro F5, porque nunca
+    // havia sido enfileirado para a cloud. Não existia tabela `profiles`, não
+    // existia entrada em `ENTITY_TABLES`, e o `ArchitectPage` mostrava
+    // "Dados importados em [data]" a partir de um objeto que não sobrevivia a
+    // um reload.
+    //
+    // O payload é projetado nas colunas reais de `profiles`
+    // (20260920200000_profiles.sql). `SyncEngine` sabe que a entidade
+    // "profile" usa onConflict "workspace_id", não "id" — o `id` do domínio é
+    // regenerado a cada chamada (o onboarding cria um `crypto.randomUUID()`
+    // novo de cada vez), e um onConflict em "id" criaria uma linha nova por
+    // gravação em vez de actualizar a existente.
+    this.enqueue("upsert", "profile", profile.id, {
+      id: profile.id,
+      workspaceId: profile.workspaceId,
+      linkedinProfileUrl: profile.linkedinProfileUrl,
+      fullName: profile.fullName,
+      headline: profile.headline,
+      summary: profile.summary,
+      industry: profile.industry,
+      location: profile.location,
+      experience: profile.experience,
+      skills: profile.skills,
+      languages: profile.languages,
+      photoUrl: profile.photoUrl,
+      profileDataSource: profile.profileDataSource,
+      profileImportedAt: profile.profileImportedAt,
+      rawImportedAt: profile.rawImportedAt,
+      createdAt: profile.createdAt,
+      updatedAt: profile.updatedAt,
+    });
   }
 
   async getProfile(workspaceId: string): Promise<Profile | null> {
     return this.profiles.get(workspaceId) ?? null;
+  }
+
+  hydrateProfiles(items: Profile[]): void {
+    for (const item of items) this.profiles.set(item.workspaceId, item);
   }
 
   async auditProfile(profile: Profile): Promise<ProfileAudit> {
@@ -1264,15 +1376,27 @@ export class MemoryStore implements AppStore {
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
 
-  async updateLead(id: string, patch: { status?: Lead["status"]; tier?: Lead["tier"]; notes?: string }): Promise<Lead | null> {
+  async updateLead(id: string, patch: { status?: Lead["status"]; tier?: Lead["tier"]; notes?: string; lastContactAt?: string | null }): Promise<Lead | null> {
     const existing = this.leads.get(id);
     if (!existing) return null;
+    const now = new Date().toISOString();
+    // CRM-03: `lastContactAt` era um campo fantasma — lido no hydrate mas
+    // nunca escrito por nenhuma rota. Ao avançar para "contacted" sem um
+    // timestamp explícito, regista a abordagem agora ("Marcar Enviada" e
+    // qualquer avanço manual cobrem-se por aqui).
+    const lastContactAt =
+      patch.lastContactAt !== undefined
+        ? patch.lastContactAt
+        : patch.status === "contacted" && existing.status !== "contacted"
+          ? now
+          : existing.lastContactAt;
     const updated: Lead = {
       ...existing,
       status: patch.status ?? existing.status,
       tier: patch.tier ?? existing.tier,
       notes: patch.notes !== undefined ? patch.notes : existing.notes,
-      updatedAt: new Date().toISOString(),
+      lastContactAt,
+      updatedAt: now,
     };
     this.leads.set(id, updated);
     // SYNC-02: propaga alterações de estado/tier/notas do lead.
@@ -1577,64 +1701,123 @@ export class MemoryStore implements AppStore {
     return updated;
   }
 
-  async inviteMember(input: { workspaceId: string; email: string; role?: WorkspaceRole }): Promise<WorkspaceMember> {
-    // Check if member already exists
+  async inviteMember(input: { workspaceId: string; email: string; role?: "admin" | "member" }): Promise<InviteMemberResult> {
+    // Check if member already exists localmente (evita um round-trip óbvio;
+    // a verificação que importa de verdade é sempre a do lado do servidor).
+    const email = input.email.toLowerCase().trim();
     const existing = [...this.members.values()].find(
-      (m) => m.workspaceId === input.workspaceId && m.email === input.email
+      (m) => m.workspaceId === input.workspaceId && m.email === email
     );
     if (existing) {
       throw new Error("Este utilizador já é membro deste workspace.");
     }
 
     const now = new Date().toISOString();
-    const member: WorkspaceMember = {
+
+    // AUDITORIA 2026-09-20 — OUTBOX-02, fecho definitivo. Ver o comentário em
+    // packages/sync/src/map.ts para a razão estrutural: resolver "existe
+    // conta com este email, e qual é o seu user_id" nunca pode ser uma
+    // decisão do cliente. `invite_workspace_member` faz essa resolução
+    // server-side, sob privilégio elevado, e devolve o resultado já decidido
+    // — nunca um id inventado no seu lugar.
+    const c = getSupabaseClient();
+    if (c) {
+      const { data, error } = await c.rpc("invite_workspace_member", {
+        p_workspace_id: input.workspaceId,
+        p_email: email,
+        p_role: input.role ?? "member",
+      });
+      if (error) throw new Error(error.message);
+
+      const payload = data as { status: "added" | "pending"; member?: any; invitation?: any };
+      if (payload.status === "added") {
+        // `workspace_members` não tem coluna `id` própria (PK composta
+        // workspace_id+user_id) — mesmo padrão já usado em
+        // `listWorkspaceMembers` para o mesmo motivo. Este id é só a chave do
+        // Map local/React; nunca é reenviado ao servidor.
+        const member: WorkspaceMember = {
+          id: crypto.randomUUID(),
+          workspaceId: payload.member.workspace_id,
+          userId: payload.member.user_id,
+          role: payload.member.role,
+          createdAt: payload.member.created_at,
+          updatedAt: payload.member.created_at,
+        };
+        this.members.set(member.id, member);
+        return { status: "added", member };
+      }
+
+      const invitation: WorkspaceInvitation = {
+        id: payload.invitation.id,
+        workspaceId: payload.invitation.workspace_id,
+        email: payload.invitation.email,
+        role: payload.invitation.role,
+        status: payload.invitation.status,
+        invitedBy: payload.invitation.invited_by,
+        createdAt: payload.invitation.created_at,
+        updatedAt: payload.invitation.updated_at,
+      };
+      this.pendingInvitations.set(invitation.id, invitation);
+      return { status: "pending", invitation };
+    }
+
+    // Sem cliente (demo/offline): não há servidor para resolver a identidade
+    // contra `auth.users`, e não há rede para inventar. O convite fica
+    // exclusivamente local, marcado como tal — nunca chega a parecer um
+    // membro real com um id que não existe em lado nenhum.
+    const invitation: WorkspaceInvitation = {
       id: crypto.randomUUID(),
       workspaceId: input.workspaceId,
-      userId: crypto.randomUUID(), // Would be resolved from auth in real implementation
-      email: input.email.toLowerCase().trim(),
-      name: input.email.split("@")[0] || "Membro",
+      email,
       role: input.role ?? "member",
+      status: "pending",
+      invitedBy: getStoredSessionUser()?.id ?? "demo-owner",
       createdAt: now,
       updatedAt: now,
     };
+    this.pendingInvitations.set(invitation.id, invitation);
+    return { status: "pending", invitation };
+  }
 
-    this.members.set(member.id, member);
-    // AUDITORIA 2026-09-19 — OUTBOX-02. Aqui havia um `enqueue("upsert",
-    // "workspace_member", ...)` que NUNCA podia funcionar, e falhava de três
-    // maneiras ao mesmo tempo:
-    //
-    //   1. "workspace_member" não existe em `ENTITY_TABLES`, portanto
-    //      `tableFor()` lançava `sync: entidade desconhecida` antes sequer de
-    //      haver pedido de rede;
-    //   2. o payload trazia `id`, `email` e `name`, colunas que
-    //      `workspace_members` não tem (a chave primária é composta por
-    //      `workspace_id` + `user_id`);
-    //   3. `userId` era um `crypto.randomUUID()` inventado, que nunca
-    //      corresponderia a uma linha de `auth.users`.
-    //
-    // O efeito prático não era só "o convite não sincroniza". A entrada ficava
-    // no outbox a falhar para sempre, e como o `SyncEngine` percorre a fila
-    // inteira a cada ciclo, essa falha reaparecia na interface durante
-    // QUALQUER acção posterior sem relação nenhuma com convites — incluindo o
-    // upload de uma imagem no módulo de Media.
-    //
-    // O convite fica local até existir um fluxo server-side real (resolver o
-    // utilizador por email em `auth.users` e inserir em `workspace_members`
-    // sob a policy `owner_insert_member`). Enfileirar uma operação impossível
-    // não a aproxima de existir; só suja a fila.
-    return member;
+  /** Convites ainda por aceitar deste workspace (não inclui membros já activos). */
+  async listPendingInvitations(workspaceId: string): Promise<WorkspaceInvitation[]> {
+    return [...this.pendingInvitations.values()].filter(
+      (i) => i.workspaceId === workspaceId && i.status === "pending",
+    );
   }
 
   async removeMember(memberId: string): Promise<void> {
     const member = this.members.get(memberId);
-    if (!member) {
-      throw new Error("Membro não encontrado.");
+    if (member) {
+      // OUTBOX-02: a remoção de um membro REAL não tem o problema de
+      // identidade dos convites — é uma linha que já existe, e a policy
+      // `owner_or_self_delete_member` já decide correctamente quem pode
+      // apagá-la. Não precisa de RPC, só do delete directo sob RLS.
+      const c = getSupabaseClient();
+      if (c) {
+        const { error } = await c
+          .from("workspace_members")
+          .delete()
+          .eq("workspace_id", member.workspaceId)
+          .eq("user_id", member.userId);
+        if (error) throw new Error(error.message);
+      }
+      this.members.delete(memberId);
+      return;
     }
 
-    this.members.delete(memberId);
-    // OUTBOX-02: mesma razão do `inviteMember` — "workspace_member" não está
-    // mapeado para tabela nenhuma e o delete genérico é por `id`, coluna que
-    // `workspace_members` não tem. Remoção local até haver fluxo server-side.
+    const invitation = this.pendingInvitations.get(memberId);
+    if (invitation) {
+      const c = getSupabaseClient();
+      if (c) {
+        const { error } = await c.rpc("revoke_workspace_invitation", { p_invitation_id: memberId });
+        if (error) throw new Error(error.message);
+      }
+      this.pendingInvitations.delete(memberId);
+      return;
+    }
+
+    throw new Error("Membro não encontrado.");
   }
 
   // ── Media upload (avatar, imagens, comprovativos) ──────────────────────

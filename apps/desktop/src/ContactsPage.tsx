@@ -29,10 +29,12 @@ import {
 } from "./lib/networkingSuggestions";
 import {
   APPROACH_MIN_COMMENT_DAYS,
+  canRequestConnection,
   type Contact,
   type ContactPriority,
   type ContactTier,
   type ContactConnectionPhase,
+  type LeadTier,
 } from "@ghost/domain";
 
 /**
@@ -100,6 +102,20 @@ export const PRIORITY_CONFIG: Record<ContactPriority, { label: string; color: st
   high: { label: "Alta", color: "bg-[#3a2f0a] text-[#e4c56a]" },
   medium: { label: "Média", color: "bg-secondary/15 text-secondary" },
   low: { label: "Baixa", color: "bg-surface-container text-on-surface-variant" },
+};
+
+/**
+ * CONTACTS-01 — mapeamento EXPLÍCITO de tiers na ponte Contacto → Lead.
+ * As duas escalas são independentes (tier do contacto = profundidade da
+ * relação; tier do lead = potencial de conversão), por isso a cópia cega do
+ * valor era um defeito latente: só funcionava por coincidência de ambas
+ * usarem 1/2/3 na mesma ordem de valor estratégico (Elite → alto potencial,
+ * comunidade → a monitorizar). Mapear à mão documenta a intenção.
+ */
+const CONTACT_TO_LEAD_TIER: Record<ContactTier, LeadTier> = {
+  1: 1,
+  2: 2,
+  3: 3,
 };
 
 interface ContactsPageProps {
@@ -195,6 +211,31 @@ export default function ContactsPage({ onConvertToLead, onNavigateToLeads }: Con
       return;
     }
 
+    // CRM-06: RF-4.2 é uma restrição de sistema, não sugestão. A única write
+    // path de fase na UI é este modal — validar a transição para
+    // "connect_requested" com o guard. Só se aplica à TRANSIÇÃO: um contacto
+    // já em fase de convite (ou além) pode ser guardado sem revalidar.
+    const previousPhase = editingContact?.connectionPhase;
+    if (
+      formPhase === "connect_requested" &&
+      previousPhase &&
+      previousPhase !== "connect_requested" &&
+      previousPhase !== "connected" &&
+      previousPhase !== "relationship"
+    ) {
+      const decision = canRequestConnection({
+        contact: {
+          tier: formTier,
+          connectionPhase: previousPhase,
+          commentActivityStartedAt: editingContact?.commentActivityStartedAt ?? null,
+        },
+      });
+      if (!decision.allowed) {
+        toast.warning(`Não é possível pedir conexão ainda: ${decision.reason}.`);
+        return;
+      }
+    }
+
     try {
       const tags = formTags
         .split(",")
@@ -214,10 +255,17 @@ export default function ContactsPage({ onConvertToLead, onNavigateToLeads }: Con
         tier: formTier,
         connectionPhase: formPhase,
         notes: formNotes.trim() || undefined,
+        // CONTACTS-05: ao SAIR de "commenting" o relógio dos 14 dias perde
+        // sentido — limpar o timestamp para não contar dias de um ciclo que
+        // foi interrompido (antes a data antiga ficava retida).
         commentActivityStartedAt:
-          editingContact?.commentActivityStartedAt ??
-          (formPhase === "commenting" ? new Date().toISOString() : null),
-        lastInteractionAt: editingContact?.lastInteractionAt ?? new Date().toISOString(),
+          formPhase === "commenting"
+            ? (editingContact?.commentActivityStartedAt ?? new Date().toISOString())
+            : null,
+        // CRM-07: criar contacto NÃO conta como intereração — antes o
+        // alerta de 7 dias ficava a contar desde a criação de um contacto
+        // que nunca foi abordado ("0d sem interação").
+        lastInteractionAt: editingContact ? editingContact.lastInteractionAt : null,
       };
 
       const saved = await appState.store.upsertContact(contactData);
@@ -285,7 +333,7 @@ export default function ContactsPage({ onConvertToLead, onNavigateToLeads }: Con
   const handlePromoteToLead = async (contact: Contact) => {
     if (!ws) return;
     try {
-      const created = await appState.store.createLead({
+      await appState.store.createLead({
         workspaceId: ws.id,
         name: contact.name,
         company: contact.company,
@@ -293,7 +341,7 @@ export default function ContactsPage({ onConvertToLead, onNavigateToLeads }: Con
         linkedinUrl: contact.linkedinUrl,
         email: contact.email,
         source: "manual",
-        tier: contact.tier,
+        tier: CONTACT_TO_LEAD_TIER[contact.tier],
         notes: `Promovido de Contacto da Rede. ${contact.notes ? `Notas: ${contact.notes}` : ""}`,
       });
 
@@ -331,8 +379,11 @@ export default function ContactsPage({ onConvertToLead, onNavigateToLeads }: Con
       let daysSinceInteraction = 0;
       if (c.lastInteractionAt) {
         const lastMs = new Date(c.lastInteractionAt).getTime();
-        daysSinceInteraction = Math.floor((nowMs - lastMs) / (24 * 60 * 60 * 1000));
-        isInactive = daysSinceInteraction >= 7;
+        const elapsedMs = nowMs - lastMs;
+        // CONTACTS-04: o limiar é a constante sevenDaysMs (antes um magic
+        // number `>= 7` duplicava a constante morta acima).
+        isInactive = elapsedMs >= sevenDaysMs;
+        daysSinceInteraction = Math.floor(elapsedMs / (24 * 60 * 60 * 1000));
       } else {
         // Se nunca interagiu e não está em "observing", considera inativo
         isInactive = c.connectionPhase !== "observing";
@@ -657,6 +708,27 @@ export default function ContactsPage({ onConvertToLead, onNavigateToLeads }: Con
                       <span>Comentei hoje</span>
                     </button>
 
+                    {/* CRM-04: handleRecordInteraction aceitava dm/meeting mas só "comment" tinha botão — sem estes, lastDMAt também nunca era escrito. */}
+                    <button
+                      type="button"
+                      onClick={() => void handleRecordInteraction(c, "dm")}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-surface-container-high hover:bg-surface-container-highest text-on-surface border border-outline-variant/40 text-xs transition-colors"
+                      title="Registar DM enviada hoje"
+                    >
+                      <Send className="h-3 w-3 text-secondary" />
+                      <span>Enviei DM</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => void handleRecordInteraction(c, "meeting")}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-surface-container-high hover:bg-surface-container-highest text-on-surface border border-outline-variant/40 text-xs transition-colors"
+                      title="Registar reunião realizada"
+                    >
+                      <Calendar className="h-3 w-3 text-tertiary" />
+                      <span>Reunião</span>
+                    </button>
+
                     {/* Promover a Lead */}
                     <button
                       type="button"
@@ -751,6 +823,7 @@ export default function ContactsPage({ onConvertToLead, onNavigateToLeads }: Con
                 <div>
                   <label className="block text-on-surface-variant mb-1 font-medium">LinkedIn URL</label>
                   <input
+                    type="url"
                     value={formLinkedinUrl}
                     onChange={(e) => setFormLinkedinUrl(e.target.value)}
                     placeholder="https://linkedin.com/in/..."
@@ -760,6 +833,7 @@ export default function ContactsPage({ onConvertToLead, onNavigateToLeads }: Con
                 <div>
                   <label className="block text-on-surface-variant mb-1 font-medium">Email</label>
                   <input
+                    type="email"
                     value={formEmail}
                     onChange={(e) => setFormEmail(e.target.value)}
                     placeholder="contacto@empresa.com"
@@ -787,6 +861,7 @@ export default function ContactsPage({ onConvertToLead, onNavigateToLeads }: Con
                   <select
                     value={formPhase}
                     onChange={(e) => setFormPhase(e.target.value as ContactConnectionPhase)}
+                    data-testid="contact-phase"
                     className="w-full rounded-lg border border-outline-variant/50 bg-surface-container-high px-2.5 py-2 text-on-surface focus:outline-none"
                   >
                     <option value="observing">A Observar</option>

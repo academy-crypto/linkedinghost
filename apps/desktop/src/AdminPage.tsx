@@ -27,7 +27,7 @@ import {
 } from "lucide-react";
 import { useAppStore } from "./lib/appState";
 import { mensagemDeErro } from "./lib/copy";
-import { LoadingState } from "./components/ui";
+import { LoadingState, EmptyState } from "./components/ui";
 import Icon from "./components/Icon";
 import {
   formatKz,
@@ -46,17 +46,29 @@ import {
  * Funcionalidades:
  * - Top System Bar com Badges SOC2 & Supabase Vault.
  * - Bento Grid com Indicadores de Performance, Quotas e Segurança.
- * - Aba 1: Subscrições & Pagamentos em Kwanzas (RBAC: só owner/approver decide).
+ * - Aba 1: Subscrições & Pagamentos em Kwanzas (RBAC: só owner/admin decide).
  * - Aba 2: Membros da Organização & Gestão RBAC (com self-role lock anti-rebaixamento).
  * - Aba 3: Políticas de Segurança & Quotas Globais (Gate RF-03, NDA, Limites de Tokens).
  * - Aba 4: Terminal de Auditoria em Tempo Real (AUDIT_STREAM // REALTIME_SECURE).
  */
 
-const DECISION_ROLES = new Set(["owner", "approver"]);
+const DECISION_ROLES = new Set(["owner", "admin"]);
 
 export default function AdminPage() {
   const appState = useAppStore();
   const ws = appState.workspace;
+  const isPlatformAdmin = appState.isPlatformAdmin;
+
+  // Defesa em profundidade: mesmo que alguém navegue diretamente para esta rota,
+  // só o super-admin da plataforma (tabela platform_admins) vê o conteúdo.
+  // Ser "owner" de um workspace de cliente não é suficiente.
+  if (!isPlatformAdmin) {
+    return (
+      <div className="pt-8">
+        <EmptyState message="Acesso restrito à equipa de operações da plataforma Ghost Profile." />
+      </div>
+    );
+  }
 
   const [activeTab, setActiveTab] = useState<"billing" | "members" | "policies" | "audit">("billing");
   const [requests, setRequests] = useState<BillingRequest[]>([]);
@@ -254,7 +266,7 @@ export default function AdminPage() {
             <div className="flex items-center gap-2">
               <span className="font-serif font-semibold text-white text-base">{ws?.name ?? "Workspace Ativo"}</span>
               <span className="px-2 py-0.2 rounded text-[10px] font-mono bg-[#77d7ca]/15 text-[#77d7ca] border border-[#77d7ca]/30">
-                {userRole === "owner" ? "Owner" : userRole === "approver" ? "Approver" : "Member"}
+                {userRole === "owner" ? "Owner" : userRole === "admin" ? "Admin" : "Member"}
               </span>
             </div>
             <span className="font-mono text-xs text-[#8e897f]">
@@ -297,7 +309,7 @@ export default function AdminPage() {
             </span>
             <p className="font-mono text-[11px] text-[#8e897f]">
               {members.filter((m) => m.role === "owner").length} Owners ·{" "}
-              {members.filter((m) => m.role === "approver").length} Approvers ·{" "}
+              {members.filter((m) => m.role === "admin").length} Admins ·{" "}
               {members.filter((m) => m.role === "member").length} Members
             </p>
           </div>
@@ -615,12 +627,12 @@ export default function AdminPage() {
                 Owners
               </button>
               <button
-                onClick={() => setRoleFilter("approver")}
+                onClick={() => setRoleFilter("admin")}
                 className={`px-3 py-1.5 rounded-lg transition-colors ${
-                  roleFilter === "approver" ? "bg-[#cf7a5e] text-[#141311] font-semibold" : "text-[#8e897f] hover:text-white"
+                  roleFilter === "admin" ? "bg-[#cf7a5e] text-[#141311] font-semibold" : "text-[#8e897f] hover:text-white"
                 }`}
               >
-                Approvers
+                Admins
               </button>
               <button
                 onClick={() => setRoleFilter("member")}
@@ -687,7 +699,7 @@ export default function AdminPage() {
                               className="rounded-lg border border-[#2e2b27] bg-[#181715] px-3 py-1 text-xs font-mono text-white focus:outline-none focus:border-[#cf7a5e] disabled:opacity-50"
                             >
                               <option value="owner">Owner</option>
-                              <option value="approver">Approver</option>
+                              <option value="admin">Admin</option>
                               <option value="member">Member</option>
                             </select>
                           )}
@@ -897,8 +909,8 @@ export default function AdminPage() {
                   className="w-full px-3 py-2 text-xs font-mono rounded-xl bg-[#181715] border border-[#2e2b27] text-white focus:outline-none focus:border-[#cf7a5e]"
                 >
                   <option value="member">Member (Criação e agendamento)</option>
-                  <option value="approver">Approver (Moderação e aprovação)</option>
-                  <option value="owner">Owner (Controlo total e faturação)</option>
+                  <option value="admin">Admin (Moderação, aprovação e configuração partilhada)</option>
+                  <option value="owner">Owner (Controlo total, faturação e Administração)</option>
                 </select>
               </div>
 

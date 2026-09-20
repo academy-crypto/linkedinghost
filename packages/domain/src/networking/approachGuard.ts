@@ -54,6 +54,16 @@ export function canRequestConnection(input: ApproachGuardInput): ApproachDecisio
   const started = new Date(commentActivityStartedAt).getTime();
   const nowMs = new Date(now).getTime();
   const days = (nowMs - started) / (24 * 60 * 60 * 1000);
+  // DOMAIN-01: um timestamp corrompido (ou `now` inválido) produz NaN, e
+  // `NaN < 14` é false — sem este filtro o guard autorizaria silenciosamente o
+  // convite. Dado que o schema pode não ter sido parsed na write path, o
+  // próprio guard tem de ser defensivo.
+  if (!Number.isFinite(days)) {
+    return {
+      allowed: false,
+      reason: `atividade de comentário com timestamp inválido (mínimo ${APPROACH_MIN_COMMENT_DAYS} dias)`,
+    };
+  }
   if (days < APPROACH_MIN_COMMENT_DAYS) {
     return {
       allowed: false,

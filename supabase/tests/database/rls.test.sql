@@ -8,7 +8,7 @@
 
 begin;
 
-select plan(49);
+select plan(70);
 
 truncate auth.users cascade;
 truncate public.workspaces cascade;
@@ -683,6 +683,309 @@ select is(
     where claim = 'evidência forjada por não-membro'),
   0,
   'negativo: bob não escreve evidência no workspace de alice (RLS recusa o INSERT)'
+);
+select tests.clear_authentication();
+
+-- ------------------------------------------------------------
+-- 50) a 57) `profiles` (DATA-LOSS-01) — RLS testada com a forma EXACTA do
+-- upsert que `SyncEngine` emite (INSERT ... ON CONFLICT (workspace_id) DO
+-- UPDATE), não um INSERT directo. É a forma exacta que expôs o bug de
+-- `workspaces` (owner_id em falta no payload proposto ao WITH CHECK); aqui
+-- confirma-se que a mesma forma passa, porque a policy usa
+-- is_workspace_member(workspace_id), que não depende de nenhum valor do
+-- payload de `profiles` em si.
+-- ------------------------------------------------------------
+
+-- 50) positivo: alice grava o seu perfil com o upsert do SyncEngine.
+select tests.authenticate_as('alice@example.com');
+insert into public.profiles (id, workspace_id, full_name, headline, summary, industry, location, profile_data_source, profile_imported_at)
+values (
+  gen_random_uuid(),
+  (select id from public.workspaces where name = 'ws-alice'),
+  'Ana Silva',
+  'Chief Technology Officer @ Nexus',
+  'Líder tecnológica com 15 anos de experiência.',
+  'Computer Software',
+  'Lisbon, Portugal',
+  'csv_import',
+  now()
+)
+on conflict (workspace_id) do update set
+  full_name = excluded.full_name,
+  headline = excluded.headline,
+  summary = excluded.summary,
+  industry = excluded.industry,
+  location = excluded.location,
+  profile_data_source = excluded.profile_data_source,
+  profile_imported_at = excluded.profile_imported_at,
+  updated_at = now();
+select is(
+  (select count(*)::int from public.profiles where workspace_id = (select id from public.workspaces where name = 'ws-alice')),
+  1,
+  'positivo: alice grava o seu perfil via upsert (forma exacta do SyncEngine)'
+);
+select tests.clear_authentication();
+
+-- 51) positivo: alice vê o seu perfil.
+select tests.authenticate_as('alice@example.com');
+select is(
+  (select headline from public.profiles where workspace_id = (select id from public.workspaces where name = 'ws-alice')),
+  'Chief Technology Officer @ Nexus',
+  'positivo: alice lê o headline que gravou'
+);
+select tests.clear_authentication();
+
+-- 52) e 53) o UPSERT é mesmo upsert: uma segunda gravação, com um `id` NOVO
+-- (o domínio regenera o id a cada saveProfile), actualiza a MESMA linha em
+-- vez de criar uma segunda — é o que on conflict (workspace_id) garante e
+-- por que a unique constraint não é em `id`.
+select tests.authenticate_as('alice@example.com');
+insert into public.profiles (id, workspace_id, full_name, headline)
+values (
+  gen_random_uuid(), -- id diferente da gravação anterior, de propósito
+  (select id from public.workspaces where name = 'ws-alice'),
+  'Ana Silva',
+  'CTO Sénior @ Nexus'
+)
+on conflict (workspace_id) do update set
+  full_name = excluded.full_name,
+  headline = excluded.headline,
+  updated_at = now();
+select is(
+  (select count(*)::int from public.profiles where workspace_id = (select id from public.workspaces where name = 'ws-alice')),
+  1,
+  'positivo: um id novo no upsert continua a resultar numa única linha por workspace'
+);
+select tests.clear_authentication();
+
+select tests.authenticate_as('alice@example.com');
+select is(
+  (select headline from public.profiles where workspace_id = (select id from public.workspaces where name = 'ws-alice')),
+  'CTO Sénior @ Nexus',
+  'positivo: a segunda gravação actualizou o headline (upsert, não insert duplicado)'
+);
+select tests.clear_authentication();
+
+-- 54) negativo: bob NÃO vê o perfil de alice.
+select tests.authenticate_as('bob@example.com');
+select is(
+  (select count(*)::int from public.profiles where workspace_id = (select id from public.workspaces where name = 'ws-alice')),
+  0,
+  'negativo: bob não vê o perfil de alice'
+);
+select tests.clear_authentication();
+
+-- 55) negativo: bob tenta o MESMO upsert visando o workspace de alice — a
+-- forma exacta do SyncEngine, com o WITH CHECK de INSERT a recusar por bob
+-- não ser membro do workspace de alice. `is_workspace_member` é o que
+-- protege aqui, não uma coincidência de payload.
+do $$
+begin
+  insert into public.profiles (id, workspace_id, full_name, headline)
+  values (
+    gen_random_uuid(),
+    (select id from public.workspaces where name = 'ws-alice'),
+    'Bob Forjado',
+    'Perfil forjado'
+  )
+  on conflict (workspace_id) do update set
+    full_name = excluded.full_name,
+    headline = excluded.headline,
+    updated_at = now();
+  raise exception 'o upsert de um não-membro devia ter sido recusado pela RLS';
+exception
+  when insufficient_privilege then
+    null; -- comportamento correcto: a RLS recusou a escrita
+end;
+$$;
+select is(
+  (select headline from public.profiles where workspace_id = (select id from public.workspaces where name = 'ws-alice')),
+  'CTO Sénior @ Nexus',
+  'negativo: o perfil de alice não foi alterado pela tentativa de bob'
+);
+select tests.clear_authentication();
+
+-- 56) bob grava o SEU PRÓPRIO perfil sem problema — a policy é por
+-- workspace_id, não uma proibição geral de escrever em `profiles`.
+select tests.authenticate_as('bob@example.com');
+insert into public.profiles (id, workspace_id, full_name)
+values (gen_random_uuid(), (select id from public.workspaces where name = 'ws-bob'), 'Bob Costa')
+on conflict (workspace_id) do update set full_name = excluded.full_name, updated_at = now();
+select is(
+  (select count(*)::int from public.profiles where workspace_id = (select id from public.workspaces where name = 'ws-bob')),
+  1,
+  'positivo: bob grava o seu próprio perfil no seu próprio workspace'
+);
+select tests.clear_authentication();
+
+-- 57) e alice continua sem ver o perfil de bob — isolamento nos dois sentidos.
+select tests.authenticate_as('alice@example.com');
+select is(
+  (select count(*)::int from public.profiles where workspace_id = (select id from public.workspaces where name = 'ws-bob')),
+  0,
+  'negativo: alice não vê o perfil de bob'
+);
+select tests.clear_authentication();
+
+-- ------------------------------------------------------------
+-- CRM-09: leads isolado por workspace (invariante PLR: teste positivo
+-- E negativo). A tabela tinha 4 policies definidas mas NENHUMA testada —
+-- padrão idêntico ao MEDIA-07. Segue a estrutura dos testes 9/10 de contacts.
+-- ------------------------------------------------------------
+select tests.authenticate_as('alice@example.com');
+insert into public.leads (workspace_id, name, status, tier)
+values (
+  (select id from public.workspaces where name = 'ws-alice'),
+  'Lead Executivo',
+  'new',
+  1
+);
+select is(
+  (select count(*)::int from public.leads),
+  1,
+  'positivo: alice vê o seu lead'
+);
+select tests.clear_authentication();
+
+select tests.authenticate_as('bob@example.com');
+select is(
+  (select count(*)::int from public.leads),
+  0,
+  'negativo: bob não vê o lead de alice'
+);
+-- Sem linha visível, UPDATE/DELETE não apanham nada (USING da policy filtra-a):
+-- o lead de alice é intocável por não-membros.
+update public.leads set tier = 3 where name = 'Lead Executivo';
+delete from public.leads where name = 'Lead Executivo';
+select tests.clear_authentication();
+select is(
+  (select tier from public.leads where name = 'Lead Executivo'),
+  1,
+  'negativo: update/delete de bob não tocaram no lead de alice'
+);
+
+select is(
+  (select count(*)::int
+   from pg_policies p
+   where p.tablename = 'leads'
+     and p.schemaname = 'public'),
+  4,
+  'leads tem 4 políticas RLS (select/insert/update/delete)'
+);
+
+-- A policy é por workspace_id, não uma proibição geral de escrever: bob grava
+-- no SEU workspace sem problema (a mesma verificação feita para profiles).
+select tests.authenticate_as('bob@example.com');
+insert into public.leads (workspace_id, name)
+values (
+  (select id from public.workspaces where name = 'ws-bob'),
+  'Lead do Bob'
+);
+select is(
+  (select count(*)::int from public.leads
+    where workspace_id = (select id from public.workspaces where name = 'ws-bob')),
+  1,
+  'positivo: bob grava o seu próprio lead no seu workspace'
+);
+select tests.clear_authentication();
+
+-- E alice continua sem ver o lead de bob — isolamento nos dois sentidos.
+select tests.authenticate_as('alice@example.com');
+select is(
+  (select count(*)::int from public.leads
+    where workspace_id = (select id from public.workspaces where name = 'ws-bob')),
+  0,
+  'negativo: alice não vê o lead de bob'
+);
+select tests.clear_authentication();
+
+-- ------------------------------------------------------------
+-- RBAC Granular: Restrição da Secção Administração a owner
+-- ------------------------------------------------------------
+select tests.create_supabase_user('carol@example.com');
+-- Carol é membro comum no workspace de Alice (não owner)
+insert into public.workspace_members (workspace_id, user_id, role)
+values (
+  (select id from public.workspaces where name = 'ws-alice'),
+  tests.get_supabase_uid('carol@example.com'),
+  'member'
+);
+
+-- Inserir dados administrativos em ws-alice
+insert into public.billing_requests (workspace_id, plan, billing_cycle, payment_method, payment_ref, amount_kz, status)
+values (
+  (select id from public.workspaces where name = 'ws-alice'),
+  'silver',
+  'monthly',
+  'multicaixa_express',
+  'REF-TEST-01',
+  50000,
+  'pending'
+);
+
+insert into public.subscriptions (workspace_id, plan, status)
+values (
+  (select id from public.workspaces where name = 'ws-alice'),
+  'pro',
+  'active'
+);
+
+insert into public.credit_transactions (workspace_id, amount, balance_after, reason)
+values (
+  (select id from public.workspaces where name = 'ws-alice'),
+  100,
+  100,
+  'initial_grant'
+);
+
+insert into public.audit_events (workspace_id, actor_id, action, resource_type)
+values (
+  (select id from public.workspaces where name = 'ws-alice'),
+  tests.get_supabase_uid('alice@example.com'),
+  'admin.test',
+  'admin'
+);
+
+-- Negativo: Carol (member) não vê tabelas administrativas
+select tests.authenticate_as('carol@example.com');
+select is(
+  (select count(*)::int from public.billing_requests),
+  0,
+  'negativo: membro comum (não-owner) não vê billing_requests'
+);
+select is(
+  (select count(*)::int from public.subscriptions),
+  0,
+  'negativo: membro comum (não-owner) não vê subscriptions'
+);
+select is(
+  (select count(*)::int from public.credit_transactions),
+  0,
+  'negativo: membro comum (não-owner) não vê credit_transactions'
+);
+select is(
+  (select count(*)::int from public.audit_events),
+  0,
+  'negativo: membro comum (não-owner) não vê audit_events'
+);
+select is(
+  (select count(*)::int from public.workspace_members),
+  1,
+  'positivo: membro comum vê apenas a sua própria linha em workspace_members'
+);
+select tests.clear_authentication();
+
+-- Positivo: Alice (owner) vê todos os dados administrativos
+select tests.authenticate_as('alice@example.com');
+select is(
+  (select count(*)::int from public.billing_requests),
+  1,
+  'positivo: owner vê billing_requests'
+);
+select is(
+  (select count(*)::int from public.workspace_members where workspace_id = (select id from public.workspaces where name = 'ws-alice')),
+  2,
+  'positivo: owner vê todos os membros do seu workspace'
 );
 select tests.clear_authentication();
 

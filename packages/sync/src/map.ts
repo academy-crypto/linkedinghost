@@ -35,7 +35,37 @@ export const ENTITY_TABLES: Record<string, string> = {
   workspace_evidence: "workspace_evidence",
   // Auditorias do perfil (ProfileAudit): pontuação, forças, fraquezas e recomendações.
   profile_audit: "profile_audits",
+  // AUDITORIA 2026-09-20 — RLS-03/DATA-LOSS-01: o Profile do domínio (headline,
+  // about, experiência, proveniência do import) nunca teve tabela nem entrada
+  // aqui. `store.saveProfile` só escrevia num Map em memória — o perfil inteiro,
+  // CSV importado e redigido incluído, desaparecia no primeiro F5. Ver
+  // `20260920200000_profiles.sql` e `sync.ts` (onConflict por workspace_id, não
+  // por id: um perfil é 1:1 com o workspace, e o `id` do domínio é regenerado a
+  // cada `saveProfile`).
+  profile: "profiles",
 };
+
+/**
+ * AUDITORIA 2026-09-20 — OUTBOX-02, fecho definitivo.
+ *
+ * `workspace_member` / convites NÃO estão em `ENTITY_TABLES`, e não é
+ * omissão — é a mesma exclusão deliberada que `integration_connection` já
+ * tem (ver o comentário inline acima), pela mesma razão de fundo: o cliente
+ * não pode ser a fonte de verdade de uma identidade.
+ *
+ * A versão anterior desta função enfileirava `workspace_member` com um
+ * `userId: crypto.randomUUID()` inventado, porque o browser não tem, e nunca
+ * pode ter com segurança, forma de saber qual é o `user_id` de `auth.users`
+ * correspondente a um email. Mapear a entidade correctamente (tabela certa,
+ * colunas certas) teria resolvido dois dos três problemas dessa versão e
+ * deixado o terceiro — o mais grave — intacto: continuaria a inventar
+ * identidade no cliente.
+ *
+ * Convites passam agora por `invite_workspace_member` / `accept_workspace_invitation`
+ * / `revoke_workspace_invitation` (20260920300000_workspace_invitations.sql),
+ * funções `security definer` chamadas via `.rpc(...)`, nunca por upsert
+ * genérico. `store.inviteMember`/`removeMember` chamam-nas directamente.
+ */
 
 export function camelToSnake(key: string): string {
   if (key === "lastDMAt") return "last_dm_at";

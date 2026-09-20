@@ -66,12 +66,18 @@ export function suggestNextAction(
 
   if (contact.connectionPhase === "commenting" || contact.connectionPhase === "observing") {
     if (decision.allowed) {
+      // CRM-11: a frase "mínimo de 14 dias cumprido" é falsa para Tier 3,
+      // que o guard dispensa do ciclo de comentários por ser relação quente.
+      const action =
+        contact.tier === 3
+          ? "Relação quente (Tier 3) — podes pedir conexão agora, sem ciclo de comentários."
+          : "Pode enviar convite de conexão (mínimo de 14 dias de comentário cumprido).";
       return {
         contactId: contact.id,
         name: contact.name,
         phase: contact.connectionPhase,
         tier: contact.tier,
-        action: "Pode enviar convite de conexão (mínimo de 14 dias de comentário cumprido).",
+        action,
         source: "offline",
         allowed: true,
       };

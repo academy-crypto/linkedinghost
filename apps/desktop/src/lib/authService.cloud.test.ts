@@ -40,7 +40,11 @@ const h = vi.hoisted(() => {
   const client = {
     from: (table: string): FakeQ => {
       if (table === "workspace_members") {
-        return makeQuery({ data: [{ workspace_id: WS_ID }], error: null });
+        return makeQuery({ data: [{ workspace_id: WS_ID, role: "owner" }], error: null });
+      }
+      if (table === "platform_admins") {
+        // Utilizador de teste não é platform admin
+        return makeQuery({ data: [], error: null });
       }
       if (table === "workspaces") {
         return makeQuery(
@@ -93,10 +97,12 @@ describe("fetchWorkspaceFromCloud — quota real da cloud (DATA-02)", () => {
       ai_quota_monthly_tokens: 250000,
       ai_quota_used_tokens: 1234,
     };
-    const ws = await fetchWorkspaceFromCloud(user);
-    expect(ws).not.toBeNull();
-    expect(ws!.aiQuotaMonthlyTokens).toBe(250000);
-    expect(ws!.aiQuotaUsedTokens).toBe(1234);
+    const res = await fetchWorkspaceFromCloud(user);
+    expect(res).not.toBeNull();
+    expect(res!.workspace.aiQuotaMonthlyTokens).toBe(250000);
+    expect(res!.workspace.aiQuotaUsedTokens).toBe(1234);
+    expect(res!.role).toBe("owner");
+    expect(res!.isPlatformAdmin).toBe(false); // utilizador de teste não é platform admin
   });
 
   it("inclui as colunas de quota no select (senão a cloud não as devolve)", async () => {
@@ -122,8 +128,9 @@ describe("fetchWorkspaceFromCloud — quota real da cloud (DATA-02)", () => {
       created_at: "2026-01-01T00:00:00Z",
       updated_at: "2026-01-02T00:00:00Z",
     };
-    const ws = await fetchWorkspaceFromCloud(user);
-    expect(ws!.aiQuotaMonthlyTokens).toBe(100000); // DEFAULT_AI_QUOTA_MONTHLY_TOKENS
-    expect(ws!.aiQuotaUsedTokens).toBe(0);
+    const res = await fetchWorkspaceFromCloud(user);
+    expect(res!.workspace.aiQuotaMonthlyTokens).toBe(100000); // DEFAULT_AI_QUOTA_MONTHLY_TOKENS
+    expect(res!.workspace.aiQuotaUsedTokens).toBe(0);
+    expect(res!.role).toBe("owner");
   });
 });

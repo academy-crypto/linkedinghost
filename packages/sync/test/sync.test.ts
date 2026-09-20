@@ -79,11 +79,61 @@ describe("map (camelCase → snake_case)", () => {
     expect(tableFor("reference_document")).toBe("reference_documents");
     expect(tableFor("post_media")).toBe("post_media"); // MEDIA-01 galeria
     expect(tableFor("profile_audit")).toBe("profile_audits");
+    expect(tableFor("profile")).toBe("profiles");
     expect(() => tableFor("nao_existe")).toThrow(/desconhecida/);
   });
 });
 
 describe("SyncEngine", () => {
+  // AUDITORIA 2026-09-20 — DATA-LOSS-01. `profile` é 1:1 com o workspace, e o
+  // `id` do domínio muda a cada `saveProfile` (a UI gera um novo a cada
+  // onboarding/recalibração). Um onConflict em "id" teria criado uma linha
+  // nova por gravação em vez de actualizar a existente.
+  it("profile usa on_conflict em workspace_id, não em id (é 1:1 com o workspace)", async () => {
+    const outbox = new FakeOutbox();
+    outbox.entries = [
+      {
+        id: "o1",
+        operation: "upsert",
+        entity: "profile",
+        entityId: "profile-id-1",
+        payload: { id: "profile-id-1", workspaceId: WS, fullName: "Ana Silva", headline: "CTO" },
+      },
+    ];
+    const gateway = new FakeGateway();
+    const engine = new SyncEngine(outbox, gateway);
+    await engine.runOnce();
+
+    expect(gateway.upserts[0]?.table).toBe("profiles");
+    expect(gateway.upserts[0]?.onConflict).toBe("workspace_id");
+  });
+
+  it("duas gravações de profile do mesmo workspace, com ids diferentes, continuam a conflitar por workspace_id", async () => {
+    const outbox = new FakeOutbox();
+    outbox.entries = [
+      {
+        id: "o1",
+        operation: "upsert",
+        entity: "profile",
+        entityId: "profile-id-1",
+        payload: { id: "profile-id-1", workspaceId: WS, headline: "CTO" },
+      },
+      {
+        id: "o2",
+        operation: "upsert",
+        entity: "profile",
+        entityId: "profile-id-2",
+        payload: { id: "profile-id-2", workspaceId: WS, headline: "CTO Sénior" },
+      },
+    ];
+    const gateway = new FakeGateway();
+    const engine = new SyncEngine(outbox, gateway);
+    await engine.runOnce();
+
+    expect(gateway.upserts.every((u) => u.onConflict === "workspace_id")).toBe(true);
+    expect(gateway.upserts[1]?.row.headline).toBe("CTO Sénior");
+  });
+
   it("faz upsert por entidade com on_conflict no id (idempotente)", async () => {
     const outbox = new FakeOutbox();
     outbox.entries = [

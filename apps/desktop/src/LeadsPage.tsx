@@ -95,6 +95,20 @@ const NEXT_STATUS: Partial<Record<LeadStatus, LeadStatus>> = {
   qualified: "converted",
 };
 
+/**
+ * Mensagem de abordagem sugerida para um lead (heurística offline).
+ * LEADS-01: extraída para função porque os botões "Copiar Gancho" dos cards
+ * precisam da mensagem do SEU lead — antes partilhavam a do lead selecionado
+ * no drawer (e o stopPropagation impedia a seleção prévia), copiando assim a
+ * mensagem errada.
+ */
+function buildSuggestedMessage(lead: Lead): string {
+  const name = lead.name.split(" ")[0] ?? "Olá";
+  const company = lead.company ? ` na ${lead.company}` : "";
+  const role = lead.position ? ` como ${lead.position}` : "";
+  return `Olá ${name}, reparei no teu percurso${role}${company}. Tenho partilhado reflexões sobre autonomia e cultura assíncrona para equipas em escala. Gostarias de trocar 10 minutos de impressões sobre o vosso modelo atual na próxima semana?`;
+}
+
 export default function LeadsPage() {
   const appState = useAppStore();
   const ws = appState.workspace;
@@ -294,10 +308,7 @@ export default function LeadsPage() {
   // Mensagem sugerida dinâmica para o lead selecionado
   const suggestedMessage = useMemo(() => {
     if (!selectedLead) return "";
-    const name = selectedLead.name.split(" ")[0] ?? "Olá";
-    const company = selectedLead.company ? ` na ${selectedLead.company}` : "";
-    const role = selectedLead.position ? ` como ${selectedLead.position}` : "";
-    return `Olá ${name}, reparei no teu percurso${role}${company}. Tenho partilhado reflexões sobre autonomia e cultura assíncrona para equipas em escala. Gostarias de trocar 10 minutos de impressões sobre o vosso modelo atual na próxima semana?`;
+    return buildSuggestedMessage(selectedLead);
   }, [selectedLead]);
 
   return (
@@ -411,7 +422,7 @@ export default function LeadsPage() {
             </span>
           </div>
           <p className="mt-2 font-sans text-xs text-on-surface-variant leading-relaxed">
-            Executivos com interações recorrentes nos últimos 14 dias aptos para primeiro contacto.
+            Leads de maior potencial estratégico (Tier 1) — os teus alvos de conversão prioritários.
           </p>
         </div>
 
@@ -431,7 +442,7 @@ export default function LeadsPage() {
             </span>
           </div>
           <p className="mt-2 font-sans text-xs text-on-surface-variant leading-relaxed">
-            Benchmark nicho B2B: 18%. Ganho atribuído aos ganchos contextuais de abordagem The Architect.
+            Conversidos sobre o total de leads do teu funil — métrica real da tua workspace.
           </p>
         </div>
       </div>
@@ -569,7 +580,7 @@ export default function LeadsPage() {
                   isSelected={selectedLead?.id === lead.id}
                   onSelect={() => setSelectedLead(lead)}
                   onAdvance={() => handleAdvanceStage(lead)}
-                  onCopy={() => copyToClipboard(suggestedMessage, "Gancho de abordagem")}
+                  onCopy={() => copyToClipboard(buildSuggestedMessage(lead), "Gancho de abordagem")}
                 />
               ))}
 
@@ -602,7 +613,7 @@ export default function LeadsPage() {
                   isSelected={selectedLead?.id === lead.id}
                   onSelect={() => setSelectedLead(lead)}
                   onAdvance={() => handleAdvanceStage(lead)}
-                  onCopy={() => copyToClipboard(suggestedMessage, "Gancho de abordagem")}
+                  onCopy={() => copyToClipboard(buildSuggestedMessage(lead), "Gancho de abordagem")}
                 />
               ))}
 
@@ -634,7 +645,7 @@ export default function LeadsPage() {
                   isSelected={selectedLead?.id === lead.id}
                   onSelect={() => setSelectedLead(lead)}
                   onAdvance={() => handleAdvanceStage(lead)}
-                  onCopy={() => copyToClipboard(suggestedMessage, "Gancho de abordagem")}
+                  onCopy={() => copyToClipboard(buildSuggestedMessage(lead), "Gancho de abordagem")}
                 />
               ))}
 
@@ -666,7 +677,7 @@ export default function LeadsPage() {
                   isSelected={selectedLead?.id === lead.id}
                   onSelect={() => setSelectedLead(lead)}
                   onAdvance={() => handleAdvanceStage(lead)}
-                  onCopy={() => copyToClipboard(suggestedMessage, "Gancho de abordagem")}
+                  onCopy={() => copyToClipboard(buildSuggestedMessage(lead), "Gancho de abordagem")}
                 />
               ))}
 
@@ -723,7 +734,7 @@ export default function LeadsPage() {
                 <div className="flex items-center justify-between">
                   <div>
                     <span className="block font-mono text-[10px] uppercase tracking-wider text-outline">
-                      Índice de Afinidade
+                      Afinidade (heurística offline)
                     </span>
                     <div className="mt-0.5 flex items-baseline gap-2">
                       <span className="font-serif text-3xl font-bold text-tertiary">
@@ -803,19 +814,26 @@ export default function LeadsPage() {
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="font-sans text-xs font-semibold text-on-surface">
-                    Histórico & Dwell Time
+                    Histórico
                   </span>
-                  <span className="font-mono text-[10px] text-outline">Últimos 30 dias</span>
                 </div>
 
                 <div className="relative space-y-3 border-l border-outline-variant/30 pl-3.5 ml-1 pt-1 text-xs">
-                  <div className="relative">
-                    <span className="absolute -left-[19px] top-1 h-2 w-2 rounded-full border-2 border-surface bg-primary" />
-                    <span className="font-mono text-[10px] text-outline uppercase">Recente</span>
-                    <p className="mt-0.5 text-on-surface font-sans">
-                      Reagiu e visualizou publicação sobre autonomia de equipas.
-                    </p>
-                  </div>
+                  {/* CRM-08: o evento "Reagiu e visualizou publicação sobre
+                      autonomia de equipas" era hardcoded e idêntico para todos
+                      os leads — removido. Só se mostra o que existe: a última
+                      abordagem (CRM-03) e a criação. */}
+                  {selectedLead.lastContactAt && (
+                    <div className="relative">
+                      <span className="absolute -left-[19px] top-1 h-2 w-2 rounded-full border-2 border-surface bg-primary" />
+                      <span className="font-mono text-[10px] text-outline uppercase">
+                        Última abordagem
+                      </span>
+                      <p className="mt-0.5 text-on-surface font-sans">
+                        {new Date(selectedLead.lastContactAt).toLocaleDateString()} — lead marcado como abordado.
+                      </p>
+                    </div>
+                  )}
 
                   <div className="relative">
                     <span className="absolute -left-[19px] top-1 h-2 w-2 rounded-full border-2 border-surface bg-outline" />

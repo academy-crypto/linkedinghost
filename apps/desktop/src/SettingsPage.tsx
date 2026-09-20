@@ -295,21 +295,29 @@ export default function SettingsPage() {
     if (!ws || !newMemberEmail.trim()) return;
     setInviteError(null);
     try {
-      await appState.store.inviteMember({
+      // AUDITORIA 2026-09-20 — OUTBOX-02, fecho definitivo. Isto construía um
+      // membro FALSO localmente — `userId: crypto.randomUUID()` — em vez de
+      // usar o resultado real de `inviteMember`. Era a mesma doença do bug
+      // que motivou esta correcção, só que na UI em vez de no store: inventar
+      // uma identidade em vez de esperar pela que o servidor resolveu.
+      //
+      // Agora `inviteMember` devolve o que aconteceu de verdade: 'added' (a
+      // conta já existia, o user_id é real) ou 'pending' (ainda não há conta
+      // — não é um membro, e não deve aparecer na lista como se fosse).
+      const result = await appState.store.inviteMember({
         workspaceId: ws.id,
         email: newMemberEmail,
         role: "member",
       });
-      setMembers([...members, {
-        id: crypto.randomUUID(),
-        workspaceId: ws.id,
-        userId: crypto.randomUUID(),
-        email: newMemberEmail.toLowerCase().trim(),
-        name: newMemberEmail.split("@")[0] || "Membro",
-        role: "member",
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      }]);
+      if (result.status === "added") {
+        setMembers([...members, result.member]);
+        toast.success("Membro adicionado.");
+      } else {
+        // Convite pendente: não é membro, não entra em `members`. A UI de
+        // convites pendentes fica para uma passagem seguinte (ver relatório);
+        // por agora, ao menos deixa de mentir dizendo que já é membro.
+        toast.success(`Convite enviado para ${result.invitation.email}. Fica pendente até a pessoa criar conta.`);
+      }
       setNewMemberEmail("");
     } catch (e) {
       setInviteError((e as Error).message);

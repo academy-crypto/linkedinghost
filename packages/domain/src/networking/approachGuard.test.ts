@@ -61,4 +61,29 @@ describe("ApproachGuardService (RF-4.2)", () => {
     expect(r.allowed).toBe(false);
     expect(r.reason).toBe("já conectado");
   });
+
+  it("DOMAIN-01: timestamp corrompido (NaN) NÃO autoriza o convite", () => {
+    // Antes: `NaN < 14` é false → devolvia allowed: true silenciosamente.
+    const r = canRequestConnection(
+      input({
+        tier: 1,
+        connectionPhase: "commenting",
+        commentActivityStartedAt: "nao-e-uma-data",
+      }),
+    );
+    expect(r.allowed).toBe(false);
+    expect(r.reason).toBeDefined();
+  });
+
+  it("DOMAIN-01: `now` inválido (NaN) também não autoriza o convite", () => {
+    const r = canRequestConnection({
+      contact: {
+        tier: 1,
+        connectionPhase: "commenting",
+        commentActivityStartedAt: daysAgo(APPROACH_MIN_COMMENT_DAYS),
+      },
+      now: "tambem-nao-e-uma-data",
+    });
+    expect(r.allowed).toBe(false);
+  });
 });

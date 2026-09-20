@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { ContentGateResult, ContentItem, ProfileAudit, Workspace } from "@ghost/domain";
+import type { ContentGateResult, ContentItem, ProfileAudit, Workspace, WorkspaceRole } from "@ghost/domain";
 import { createAppStore, type AppStore } from "./store";
 import { getStoredWorkspace, saveStoredWorkspace } from "./workspaceStorage";
 
@@ -25,6 +25,14 @@ export interface SessionUser {
 export interface AppState {
   store: AppStore;
   workspace: Workspace | null;
+  currentUserRole: WorkspaceRole | null;
+  /**
+   * true apenas se o utilizador está na tabela `platform_admins`.
+   * Independente do papel no workspace: um cliente pode ser owner do seu
+   * workspace sem ter acesso à consola de Administração da plataforma.
+   * Só o Luciano (e futuros super-admins) têm isPlatformAdmin = true.
+   */
+  isPlatformAdmin: boolean;
   audit: ProfileAudit | null;
   draft: { item: ContentItem; gate: ContentGateResult } | null;
   page: Page;
@@ -33,6 +41,8 @@ export interface AppState {
   /** Estado do último sync outbox → cloud. */
   lastSync: { sent: number; failed: number; at: string; error?: string } | null;
   setWorkspace: (ws: Workspace | null) => void;
+  setCurrentUserRole: (role: WorkspaceRole | null) => void;
+  setIsPlatformAdmin: (v: boolean) => void;
   setAudit: (audit: ProfileAudit) => void;
   setDraft: (draft: { item: ContentItem; gate: ContentGateResult }) => void;
   setPage: (page: Page) => void;
@@ -42,6 +52,8 @@ export interface AppState {
 
 const SESSION_KEY = "ghost.session";
 const PAGE_KEY = "ghost.page";
+const ROLE_KEY = "ghost.role";
+const PLATFORM_ADMIN_KEY = "ghost.platformAdmin";
 
 /**
  * Lista exaustiva derivada do próprio tipo: adicionar um `Page` novo à
@@ -93,6 +105,23 @@ function loadSessionUser(): SessionUser | null {
   }
 }
 
+function loadStoredRole(): WorkspaceRole | null {
+  try {
+    const raw = localStorage.getItem(ROLE_KEY);
+    return raw === "owner" || raw === "admin" || raw === "member" ? (raw as WorkspaceRole) : null;
+  } catch {
+    return null;
+  }
+}
+
+function loadStoredPlatformAdmin(): boolean {
+  try {
+    return localStorage.getItem(PLATFORM_ADMIN_KEY) === "true";
+  } catch {
+    return false;
+  }
+}
+
 export const useAppStore = create<AppState>((set) => {
   const store = createAppStore();
   const workspace = getStoredWorkspace();
@@ -105,6 +134,8 @@ export const useAppStore = create<AppState>((set) => {
   return {
   store,
   workspace,
+  currentUserRole: loadStoredRole(),
+  isPlatformAdmin: loadStoredPlatformAdmin(),
   audit: null,
   draft: null,
   page: loadStoredPage(Boolean(workspace)),
@@ -116,6 +147,30 @@ export const useAppStore = create<AppState>((set) => {
       store.hydrateWorkspace(workspace);
     }
     set({ workspace });
+  },
+  setCurrentUserRole: (role) => {
+    try {
+      if (role) {
+        localStorage.setItem(ROLE_KEY, role);
+      } else {
+        localStorage.removeItem(ROLE_KEY);
+      }
+    } catch {
+      // ignore
+    }
+    set({ currentUserRole: role });
+  },
+  setIsPlatformAdmin: (v) => {
+    try {
+      if (v) {
+        localStorage.setItem(PLATFORM_ADMIN_KEY, "true");
+      } else {
+        localStorage.removeItem(PLATFORM_ADMIN_KEY);
+      }
+    } catch {
+      // ignore
+    }
+    set({ isPlatformAdmin: v });
   },
   setAudit: (audit) => set({ audit }),
   setDraft: (draft) => set({ draft }),
@@ -136,6 +191,9 @@ export const useAppStore = create<AppState>((set) => {
         localStorage.setItem(SESSION_KEY, JSON.stringify(identity));
       } else {
         localStorage.removeItem(SESSION_KEY);
+        localStorage.removeItem(ROLE_KEY);
+        localStorage.removeItem(PLATFORM_ADMIN_KEY);
+        set({ currentUserRole: null, isPlatformAdmin: false });
       }
     } catch {
       // ignore

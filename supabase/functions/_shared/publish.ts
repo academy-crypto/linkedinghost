@@ -382,7 +382,7 @@ export async function publishContentItem(
       console.error("publish: falha ao resolver o autor", e);
       const classified = classifyLinkedInError(e);
       if (classified) {
-        await finishAttempt({ status: "failed", error: classified.detail.slice(0, 1000) });
+        await finishAttempt({ status: "failed", error: (classified.detail ?? classified.error ?? "").slice(0, 1000) });
         return { status: "failed", ...classified };
       }
       // Sem resposta HTTP do LinkedIn: não chegámos a publicar nada, logo isto
@@ -437,7 +437,7 @@ export async function publishContentItem(
         // utilizador acreditar que estava tudo bem até ao próximo agendamento.
         await markConnectionExpired(ctx, input.workspaceId);
       }
-      await finishAttempt({ status: "failed", error: classified.detail.slice(0, 1000) });
+      await finishAttempt({ status: "failed", error: (classified.detail ?? classified.error ?? "").slice(0, 1000) });
       return { status: "failed", ...classified };
     }
 

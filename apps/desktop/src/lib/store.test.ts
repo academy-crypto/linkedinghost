@@ -999,6 +999,153 @@ describe("MemoryStore", () => {
     }
   });
 
+  // AUDITORIA 2026-09-20 — OUTBOX-02, fecho definitivo. `inviteMember` deixou
+  // de enfileirar no outbox genérico (a causa dos três problemas) e passou a
+  // chamar `invite_workspace_member` via RPC, que resolve a identidade
+  // server-side. Estes testes usam um cliente Supabase falso para confirmar
+  // que a chamada é feita correctamente e que o resultado (added vs pending)
+  // chega tal como o servidor decidiu — nunca um id inventado no cliente.
+  describe("OUTBOX-02: inviteMember/removeMember via RPC, não via outbox genérico", () => {
+    it("conta já existente ('added'): não enfileira nada no outbox, e o member tem o user_id real do servidor", async () => {
+      const rpc = vi.fn().mockResolvedValue({
+        data: {
+          status: "added",
+          member: {
+            workspace_id: "ws-1",
+            user_id: "real-user-id-from-server",
+            role: "member",
+            created_at: "2026-09-20T10:00:00.000Z",
+          },
+        },
+        error: null,
+      });
+      vi.spyOn(authService, "getSupabaseClient").mockReturnValue({ rpc } as any);
+
+      const store = new MemoryStore();
+      const result = await store.inviteMember({ workspaceId: "ws-1", email: "Ana@Exemplo.PT ", role: "member" });
+
+      expect(rpc).toHaveBeenCalledWith("invite_workspace_member", {
+        p_workspace_id: "ws-1",
+        p_email: "ana@exemplo.pt", // normalizado: minúsculas, sem espaços
+        p_role: "member",
+      });
+      expect(result.status).toBe("added");
+      if (result.status === "added") {
+        expect(result.member.userId).toBe("real-user-id-from-server"); // nunca um crypto.randomUUID() inventado
+      }
+
+      // O ponto central da correcção: nada disto passou pelo outbox genérico.
+      expect(store.pendingOutbox.some((o) => o.entity === "workspace_member")).toBe(false);
+      expect(store.pendingOutbox).toHaveLength(0);
+    });
+
+    it("sem conta ainda ('pending'): fica como convite, não como membro, e também não toca o outbox", async () => {
+      const rpc = vi.fn().mockResolvedValue({
+        data: {
+          status: "pending",
+          invitation: {
+            id: "inv-1",
+            workspace_id: "ws-1",
+            email: "novo@exemplo.pt",
+            role: "member",
+            status: "pending",
+            invited_by: "owner-id",
+            created_at: "2026-09-20T10:00:00.000Z",
+            updated_at: "2026-09-20T10:00:00.000Z",
+          },
+        },
+        error: null,
+      });
+      vi.spyOn(authService, "getSupabaseClient").mockReturnValue({ rpc } as any);
+
+      const store = new MemoryStore();
+      const result = await store.inviteMember({ workspaceId: "ws-1", email: "novo@exemplo.pt" });
+
+      expect(result.status).toBe("pending");
+      const pending = await store.listPendingInvitations("ws-1");
+      expect(pending).toHaveLength(1);
+      expect(pending[0]!.email).toBe("novo@exemplo.pt");
+      expect(store.pendingOutbox).toHaveLength(0);
+    });
+
+    it("erro do servidor (ex.: sem permissão) propaga como Error, não fica preso em silêncio", async () => {
+      const rpc = vi.fn().mockResolvedValue({
+        data: null,
+        error: { message: "sem permissão para convidar membros neste workspace" },
+      });
+      vi.spyOn(authService, "getSupabaseClient").mockReturnValue({ rpc } as any);
+
+      const store = new MemoryStore();
+      await expect(store.inviteMember({ workspaceId: "ws-1", email: "x@exemplo.pt" })).rejects.toThrow(/sem permissão/);
+    });
+
+    it("sem cliente Supabase (demo/offline): convite fica só local, marcado como pending — nunca finge ser membro", async () => {
+      vi.spyOn(authService, "getSupabaseClient").mockReturnValue(null);
+      const store = new MemoryStore();
+      const result = await store.inviteMember({ workspaceId: "ws-1", email: "demo@exemplo.pt" });
+      expect(result.status).toBe("pending");
+    });
+
+    it("removeMember de um membro real chama delete direto na tabela, por workspace_id+user_id (a PK composta real)", async () => {
+      const rpc = vi.fn().mockResolvedValue({
+        data: {
+          status: "added",
+          member: { workspace_id: "ws-1", user_id: "user-real", role: "member", created_at: "2026-09-20T10:00:00.000Z" },
+        },
+        error: null,
+      });
+      const eq2 = vi.fn().mockResolvedValue({ error: null });
+      const eq1 = vi.fn(() => ({ eq: eq2 }));
+      const del = vi.fn(() => ({ eq: eq1 }));
+      const from = vi.fn(() => ({ delete: del }));
+      vi.spyOn(authService, "getSupabaseClient").mockReturnValue({ rpc, from } as any);
+
+      const store = new MemoryStore();
+      const result = await store.inviteMember({ workspaceId: "ws-1", email: "user@exemplo.pt" });
+      if (result.status !== "added") throw new Error("esperava added");
+
+      await store.removeMember(result.member.id);
+
+      expect(from).toHaveBeenCalledWith("workspace_members");
+      expect(eq1).toHaveBeenCalledWith("workspace_id", "ws-1");
+      expect(eq2).toHaveBeenCalledWith("user_id", "user-real");
+    });
+
+    it("removeMember de um convite pendente chama revoke_workspace_invitation, não o delete de membros", async () => {
+      const rpc = vi.fn().mockImplementation((fn: string) => {
+        if (fn === "invite_workspace_member") {
+          return Promise.resolve({
+            data: {
+              status: "pending",
+              invitation: {
+                id: "inv-9",
+                workspace_id: "ws-1",
+                email: "pendente@exemplo.pt",
+                role: "member",
+                status: "pending",
+                invited_by: "owner-id",
+                created_at: "2026-09-20T10:00:00.000Z",
+                updated_at: "2026-09-20T10:00:00.000Z",
+              },
+            },
+            error: null,
+          });
+        }
+        return Promise.resolve({ data: null, error: null });
+      });
+      vi.spyOn(authService, "getSupabaseClient").mockReturnValue({ rpc } as any);
+
+      const store = new MemoryStore();
+      const result = await store.inviteMember({ workspaceId: "ws-1", email: "pendente@exemplo.pt" });
+      if (result.status !== "pending") throw new Error("esperava pending");
+
+      await store.removeMember(result.invitation.id);
+
+      expect(rpc).toHaveBeenCalledWith("revoke_workspace_invitation", { p_invitation_id: "inv-9" });
+      expect(await store.listPendingInvitations("ws-1")).toHaveLength(0);
+    });
+  });
+
   describe("WP-02: outbox enqueue para entidades conectadas", () => {
     it("createBillingRequest e updateBillingRequestStatus disparam enqueue no outbox", async () => {
       const store = new MemoryStore();
@@ -1320,6 +1467,117 @@ describe("MemoryStore", () => {
       store2.hydrateProfileAudits([audit]);
       const hydrated = await store2.getLatestAudit(ws.id);
       expect(hydrated?.id).toBe(audit.id);
+    });
+
+    // AUDITORIA 2026-09-20 — DATA-LOSS-01. `saveProfile` fazia só
+    // `this.profiles.set(...)` num Map em memória: sem tabela, sem entrada em
+    // `ENTITY_TABLES`, sem `enqueue`. O perfil inteiro — Headline, About, e a
+    // proveniência do import do Profile.csv que a auditoria de 2026-09-19
+    // protegeu com redação — desaparecia no primeiro F5. Estes testes cobrem
+    // o push (enqueue com as colunas certas) e o pull (hydrateProfiles a
+    // partir do formato snake_case que a tabela devolve).
+    it("saveProfile enfileira um upsert em 'profile' com os campos certos (DATA-LOSS-01)", async () => {
+      const store = new MemoryStore();
+      const ws = await store.createWorkspace({ name: "Conta Perfil", persona: "P2" });
+
+      const now = new Date().toISOString();
+      const profile: Profile = {
+        id: crypto.randomUUID(),
+        workspaceId: ws.id,
+        fullName: "Ana Silva",
+        headline: "Chief Technology Officer @ Nexus",
+        summary: "Líder tecnológica com 15 anos de experiência.",
+        industry: "Computer Software",
+        location: "Lisbon, Portugal",
+        profileDataSource: "csv_import",
+        profileImportedAt: now,
+        experience: [],
+        skills: [],
+        languages: [],
+        createdAt: now,
+        updatedAt: now,
+      };
+      await store.saveProfile(profile);
+
+      // getProfile continua a ler do Map em memória — comportamento inalterado.
+      expect((await store.getProfile(ws.id))?.headline).toBe(profile.headline);
+
+      // O QUE MUDOU: existe agora uma entrada no outbox, pronta para ir à cloud.
+      const entry = store.pendingOutbox.find((o) => o.entity === "profile" && o.entityId === profile.id);
+      expect(entry).toBeDefined();
+      expect(entry!.operation).toBe("upsert");
+      expect(entry!.payload.workspaceId).toBe(ws.id);
+      expect(entry!.payload.headline).toBe("Chief Technology Officer @ Nexus");
+      expect(entry!.payload.summary).toBe("Líder tecnológica com 15 anos de experiência.");
+      expect(entry!.payload.profileDataSource).toBe("csv_import");
+      expect(entry!.payload.profileImportedAt).toBe(now);
+    });
+
+    it("hydrateProfiles reconstrói o perfil a partir de linhas snake_case — sobrevive a um F5 simulado", async () => {
+      const store = new MemoryStore();
+      const ws = await store.createWorkspace({ name: "Conta Perfil", persona: "P2" });
+
+      const now = new Date().toISOString();
+      const profile: Profile = {
+        id: crypto.randomUUID(),
+        workspaceId: ws.id,
+        fullName: "Ana Silva",
+        headline: "Chief Technology Officer @ Nexus",
+        summary: "Líder tecnológica com 15 anos de experiência.",
+        profileDataSource: "csv_import",
+        profileImportedAt: now,
+        experience: [],
+        skills: [],
+        languages: [],
+        createdAt: now,
+        updatedAt: now,
+      };
+      await store.saveProfile(profile);
+      expect((await store.getProfile(ws.id))?.headline).toBe(profile.headline);
+
+      // Simula o F5: uma instância nova, sem nada em memória — é exactamente
+      // o estado em que o bug deixava o utilizador.
+      const reloaded = new MemoryStore();
+      expect(await reloaded.getProfile(ws.id)).toBeNull();
+
+      // hydrateProfiles recebe o formato que authService.ts monta a partir da
+      // leitura da tabela (chaves camelCase; a conversão snake→camel já
+      // aconteceu em authService, hydrateProfiles só arruma no Map).
+      reloaded.hydrateProfiles([
+        {
+          id: profile.id,
+          workspaceId: ws.id,
+          fullName: "Ana Silva",
+          headline: "Chief Technology Officer @ Nexus",
+          summary: "Líder tecnológica com 15 anos de experiência.",
+          profileDataSource: "csv_import",
+          profileImportedAt: now,
+          experience: [],
+          skills: [],
+          languages: [],
+          createdAt: now,
+          updatedAt: now,
+        },
+      ]);
+
+      const survived = await reloaded.getProfile(ws.id);
+      expect(survived?.headline).toBe("Chief Technology Officer @ Nexus");
+      expect(survived?.summary).toBe("Líder tecnológica com 15 anos de experiência.");
+      expect(survived?.profileDataSource).toBe("csv_import");
+      expect(survived?.profileImportedAt).toBe(now);
+    });
+
+    it("hydrateProfiles com zero linhas não inventa um perfil vazio (workspace novo, sem perfil ainda)", async () => {
+      const store = new MemoryStore();
+      const ws = await store.createWorkspace({ name: "Conta Nova", persona: "P1" });
+
+      // Nunca houve saveProfile — o estado correcto é null, não um objecto
+      // com campos vazios que a UI trataria como "perfil existe e está vazio".
+      expect(await store.getProfile(ws.id)).toBeNull();
+
+      store.hydrateProfiles([]);
+
+      expect(await store.getProfile(ws.id)).toBeNull();
     });
   });
 });

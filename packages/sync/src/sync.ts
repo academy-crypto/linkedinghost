@@ -77,7 +77,14 @@ export class SyncEngine {
     const onConflict =
       entry.entity === "credit_transaction" && row.client_operation_id
         ? "client_operation_id"
-        : "id";
+        : // AUDITORIA 2026-09-20: `profile` é 1:1 com o workspace, e o `id` do
+          // domínio muda a cada `saveProfile` (gerado de novo no onboarding e em
+          // cada recalibração). Um onConflict em "id" criaria uma linha nova por
+          // cada gravação em vez de actualizar a existente — o conflito certo é
+          // o que a tabela garante ser único de verdade: workspace_id.
+          entry.entity === "profile"
+          ? "workspace_id"
+          : "id";
     await this.gateway.upsert(table, row, onConflict);
   }
 }

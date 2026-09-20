@@ -170,11 +170,14 @@ export const DEFAULT_VOICE_CONFIG: VoiceConfig = {
 
 /**
  * Papéis de utilizadores dentro de um workspace (RBAC).
- * owner: controlo total, faturação e gestão de membros.
- * approver: autorização de pedidos de upgrade e moderação.
+ * owner: controlo total, faturação, gestão de membros e a secção
+ *   Administração.
+ * admin: aprova pedidos de upgrade/moderação e edita configuração
+ *   partilhada (regras de redação, keyword profiles, documentos de
+ *   referência) — NÃO tem acesso à secção Administração.
  * member: criação e agendamento de conteúdos.
  */
-export const WorkspaceRoleSchema = z.enum(["owner", "approver", "member"]);
+export const WorkspaceRoleSchema = z.enum(["owner", "admin", "member"]);
 export type WorkspaceRole = z.infer<typeof WorkspaceRoleSchema>;
 
 export const WorkspaceMemberSchema = z.object({
@@ -188,3 +191,30 @@ export const WorkspaceMemberSchema = z.object({
   updatedAt: z.string().datetime(),
 });
 export type WorkspaceMember = z.infer<typeof WorkspaceMemberSchema>;
+
+/**
+ * AUDITORIA 2026-09-20 — OUTBOX-02. Um convite pendente é uma entidade
+ * diferente de um membro: não tem `userId` (a conta pode nem existir ainda),
+ * porque essa é exactamente a informação que `invite_workspace_member`
+ * resolve server-side — nunca inventada no cliente. Ver
+ * 20260920300000_workspace_invitations.sql.
+ */
+export const WorkspaceInvitationStatusSchema = z.enum(["pending", "accepted", "revoked"]);
+export type WorkspaceInvitationStatus = z.infer<typeof WorkspaceInvitationStatusSchema>;
+
+export const WorkspaceInvitationSchema = z.object({
+  id: z.string().uuid(),
+  workspaceId: z.string().uuid(),
+  email: z.string().email(),
+  role: z.enum(["admin", "member"]),
+  status: WorkspaceInvitationStatusSchema,
+  invitedBy: z.string().uuid(),
+  createdAt: z.string().datetime(),
+  updatedAt: z.string().datetime(),
+});
+export type WorkspaceInvitation = z.infer<typeof WorkspaceInvitationSchema>;
+
+/** O que `inviteMember` devolve: ou entrou logo (conta já existia), ou ficou a aguardar. */
+export type InviteMemberResult =
+  | { status: "added"; member: WorkspaceMember }
+  | { status: "pending"; invitation: WorkspaceInvitation };

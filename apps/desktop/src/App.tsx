@@ -48,6 +48,10 @@ function AppShell() {
   const user = useAppStore((s) => s.user);
   const setUser = useAppStore((s) => s.setUser);
   const setWorkspace = useAppStore((s) => s.setWorkspace);
+  const currentUserRole = useAppStore((s) => s.currentUserRole);
+  const setCurrentUserRole = useAppStore((s) => s.setCurrentUserRole);
+  const isPlatformAdmin = useAppStore((s) => s.isPlatformAdmin);
+  const setIsPlatformAdmin = useAppStore((s) => s.setIsPlatformAdmin);
   const store = useAppStore((s) => s.store);
   const [userSsi, setUserSsi] = useState<number | null>(null);
   // Ecrã pré-login: a landing é a porta de entrada; só depois do CTA
@@ -79,6 +83,14 @@ function AppShell() {
     document.documentElement.classList.add("dark");
   }, []);
 
+  // Guarda de rota: utilizadores sem acesso à plataforma não podem aceder à consola admin.
+  // Não basta ser owner do workspace — é necessário ser platform admin.
+  useEffect(() => {
+    if (page === "admin" && currentUserRole !== null && !isPlatformAdmin) {
+      setPage("dashboard");
+    }
+  }, [page, isPlatformAdmin, currentUserRole, setPage]);
+
   // Restauro de sessão no arranque + reação a eventos de auth externos.
   useEffect(() => {
     let cancelled = false;
@@ -108,10 +120,12 @@ function AppShell() {
           // anterior) — ligá-lo ao dono antes de enfileirar/hidratar.
           store.bindUser(oauthUser.id);
           try {
-            const ws = await fetchWorkspaceFromCloud(oauthUser);
-            if (!cancelled && ws) {
-              await hydrateFromCloud(ws.id, store);
-              setWorkspace(ws);
+            const cloudData = await fetchWorkspaceFromCloud(oauthUser);
+            if (!cancelled && cloudData) {
+              await hydrateFromCloud(cloudData.workspace.id, store);
+              setWorkspace(cloudData.workspace);
+              setCurrentUserRole(cloudData.role);
+              setIsPlatformAdmin(cloudData.isPlatformAdmin);
               setPage("dashboard");
             }
             // Se não tem workspace na cloud, fica no onboarding (conta nova).
@@ -128,10 +142,12 @@ function AppShell() {
           setUser(restored);
           store.bindUser(restored.id); // LEAK-01 (mesma razão do caminho OAuth)
           try {
-            const ws = await fetchWorkspaceFromCloud(restored);
-            if (!cancelled && ws) {
-              await hydrateFromCloud(ws.id, store);
-              setWorkspace(ws);
+            const cloudData = await fetchWorkspaceFromCloud(restored);
+            if (!cancelled && cloudData) {
+              await hydrateFromCloud(cloudData.workspace.id, store);
+              setWorkspace(cloudData.workspace);
+              setCurrentUserRole(cloudData.role);
+              setIsPlatformAdmin(cloudData.isPlatformAdmin);
               if (useAppStore.getState().page === "onboarding" && !isRecalibrating) {
                 setPage("dashboard");
               }
@@ -169,14 +185,18 @@ function AppShell() {
         // hidratar, e setWorkspace(null) remove o workspace partilhado antigo.
         store.bindUser(u.id);
         setWorkspace(null);
+        setCurrentUserRole(null);
+        setIsPlatformAdmin(false);
         useOnboardingStore.getState().resetOnboarding();
         setUser(u);
         void (async () => {
           try {
-            const ws = await fetchWorkspaceFromCloud(u);
-            if (!cancelled && ws) {
-              await hydrateFromCloud(ws.id, store);
-              setWorkspace(ws);
+            const cloudData = await fetchWorkspaceFromCloud(u);
+            if (!cancelled && cloudData) {
+              await hydrateFromCloud(cloudData.workspace.id, store);
+              setWorkspace(cloudData.workspace);
+              setCurrentUserRole(cloudData.role);
+              setIsPlatformAdmin(cloudData.isPlatformAdmin);
               setPage("dashboard");
             }
             // Sem workspace na cloud: permanece onde está (onboarding).
@@ -191,6 +211,8 @@ function AppShell() {
         store.purgeOnLogout();
         useOnboardingStore.getState().resetOnboarding();
         setWorkspace(null);
+        setCurrentUserRole(null);
+        setIsPlatformAdmin(false);
         setPage("onboarding");
       }
     });
@@ -355,7 +377,7 @@ function AppShell() {
           {page === "analytics" && <AnalyticsPage />}
           {page === "architect" && <ArchitectPage />}
           {page === "billing" && <BillingPage />}
-          {page === "admin" && <AdminPage />}
+          {page === "admin" && currentUserRole === "owner" && <AdminPage />}
           {page === "media" && <MediaPage />}
           {page === "concierge" && <ConciergePage />}
           {page === "progress" && <ProgressPage />}

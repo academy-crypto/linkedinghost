@@ -21,6 +21,8 @@ import type {
   AuditEvent,
   WorkspaceEvidence,
   ProfileAudit,
+  Profile,
+  WorkspaceRole,
 } from "@ghost/domain";
 import {
   DEFAULT_AI_QUOTA_MONTHLY_TOKENS,
@@ -353,17 +355,20 @@ export function subscribeAuth(
  * Carrega o primeiro workspace do utilizador a partir da cloud.
  * Consulta `workspace_members` → `workspaces` e reconstrói um Workspace
  * completo com valores por omissão para voice e quotas.
+ * Verifica também `platform_admins` para saber se o utilizador é super-admin.
  *
  * Devolve null se o utilizador não tiver workspace na cloud.
  */
-export async function fetchWorkspaceFromCloud(user: SessionUser): Promise<Workspace | null> {
+export async function fetchWorkspaceFromCloud(
+  user: SessionUser,
+): Promise<{ workspace: Workspace; role: WorkspaceRole; isPlatformAdmin: boolean } | null> {
   const c = getClient();
   if (!c || user.demo) return null;
 
-  // 1. Encontrar workspace_ids do utilizador
+  // 1. Encontrar workspace_ids e role do utilizador
   const { data: members, error: mErr } = await c
     .from("workspace_members")
-    .select("workspace_id")
+    .select("workspace_id, role")
     .eq("user_id", user.id)
     .limit(1);
   if (mErr) {
@@ -375,6 +380,17 @@ export async function fetchWorkspaceFromCloud(user: SessionUser): Promise<Worksp
   }
   if (!members || members.length === 0) return null;
   const memberWsId = members[0]!.workspace_id as string;
+  const currentUserRole = (members[0]!.role ?? "member") as WorkspaceRole;
+
+  // 1b. Verificar se é platform admin (leitura da sua própria linha por RLS).
+  // A policy "platform_admins_select_self" limita o SELECT à linha do
+  // próprio utilizador, pelo que 1 resultado = é admin, 0 = não é.
+  const { data: padmins } = await c
+    .from("platform_admins")
+    .select("user_id")
+    .eq("user_id", user.id)
+    .limit(1);
+  const isPlatformAdmin = Boolean(padmins && padmins.length > 0);
 
   // 2. Carregar o workspace
   // FASE 2: `voice` e `profile` entram no select. Antes eram reconstruídos com
@@ -412,17 +428,21 @@ export async function fetchWorkspaceFromCloud(user: SessionUser): Promise<Worksp
     );
   }
   return {
-    id: row.id,
-    name: row.name,
-    persona: row.persona as Workspace["persona"],
-    voice: voice?.success ? voice.data : { ...DEFAULT_VOICE_CONFIG },
-    profile: profile?.success ? profile.data : { ...DEFAULT_PROFILE_SNAPSHOT },
-    // DATA-02: ler a quota real da cloud; fallback ao default/0 cobre linhas
-    // antigas criadas antes da migração 20260908000000_workspace_quota.
-    aiQuotaMonthlyTokens: Number(row.ai_quota_monthly_tokens ?? DEFAULT_AI_QUOTA_MONTHLY_TOKENS),
-    aiQuotaUsedTokens: Number(row.ai_quota_used_tokens ?? 0),
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
+    workspace: {
+      id: row.id,
+      name: row.name,
+      persona: row.persona as Workspace["persona"],
+      voice: voice?.success ? voice.data : { ...DEFAULT_VOICE_CONFIG },
+      profile: profile?.success ? profile.data : { ...DEFAULT_PROFILE_SNAPSHOT },
+      // DATA-02: ler a quota real da cloud; fallback ao default/0 cobre linhas
+      // antigas criadas antes da migração 20260908000000_workspace_quota.
+      aiQuotaMonthlyTokens: Number(row.ai_quota_monthly_tokens ?? DEFAULT_AI_QUOTA_MONTHLY_TOKENS),
+      aiQuotaUsedTokens: Number(row.ai_quota_used_tokens ?? 0),
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    },
+    role: currentUserRole,
+    isPlatformAdmin,
   };
 }
 
@@ -448,6 +468,8 @@ export interface HydrationResult {
     /** Fase 2: evidências citáveis (claim + número + fonte + data). */
     evidence: number;
     profileAudits: number;
+    /** DATA-LOSS-01: o Profile do domínio (headline/about/experiência/CSV). */
+    profiles: number;
   };
   errors: string[];
 }
@@ -502,6 +524,7 @@ export async function hydrateFromCloud(workspaceId: string, store: AppStore): Pr
       auditEvents: 0,
       evidence: 0,
       profileAudits: 0,
+      profiles: 0,
     },
     errors: [],
   };
@@ -527,6 +550,7 @@ export async function hydrateFromCloud(workspaceId: string, store: AppStore): Pr
     postMediaRes,
     evidenceRes,
     profileAuditsRes,
+    profilesRes,
   ] = await Promise.allSettled([
     c.from("story_bank_items").select("*").eq("workspace_id", workspaceId),
     c.from("content_items").select("*").eq("workspace_id", workspaceId),
@@ -549,6 +573,12 @@ export async function hydrateFromCloud(workspaceId: string, store: AppStore): Pr
     // qualquer número citado que não conste daqui.
     c.from("workspace_evidence").select("*").eq("workspace_id", workspaceId),
     c.from("profile_audits").select("*").eq("workspace_id", workspaceId),
+    // DATA-LOSS-01: o Profile do domínio nunca fazia parte deste pull, porque
+    // nunca fazia parte do push (ver saveProfile em store.ts). É 1:1 com o
+    // workspace, mas o select continua por workspace_id como as restantes
+    // entidades — a unicidade é garantida pela unique constraint da tabela,
+    // não por esta query assumir "no máximo uma linha".
+    c.from("profiles").select("*").eq("workspace_id", workspaceId),
   ]);
 
   // 1. Stories
@@ -956,6 +986,37 @@ export async function hydrateFromCloud(workspaceId: string, store: AppStore): Pr
     result.counts.profileAudits = items.length;
   } else if (profileAuditsRes.status === "fulfilled" && profileAuditsRes.value.error) {
     result.errors.push(`profile_audits: ${profileAuditsRes.value.error.message}`);
+  }
+
+  // 17. Profile (DATA-LOSS-01) — headline/about/experiência/proveniência do
+  // import. Uma linha no máximo, garantida pela unique constraint de
+  // `profiles.workspace_id`; a leitura devolve um array como as restantes por
+  // uniformidade, e só a primeira linha (se existir) é usada.
+  if (profilesRes.status === "fulfilled" && !profilesRes.value.error && profilesRes.value.data) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const items: Profile[] = profilesRes.value.data.map((row: any) => ({
+      id: row.id,
+      workspaceId: row.workspace_id,
+      linkedinProfileUrl: row.linkedin_profile_url ?? undefined,
+      fullName: row.full_name,
+      headline: row.headline ?? undefined,
+      summary: row.summary ?? undefined,
+      industry: row.industry ?? undefined,
+      location: row.location ?? undefined,
+      experience: Array.isArray(row.experience) ? row.experience : [],
+      skills: Array.isArray(row.skills) ? row.skills : [],
+      languages: Array.isArray(row.languages) ? row.languages : [],
+      photoUrl: row.photo_url ?? undefined,
+      profileDataSource: row.profile_data_source ?? undefined,
+      profileImportedAt: row.profile_imported_at ?? undefined,
+      rawImportedAt: row.raw_imported_at ?? undefined,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    }));
+    store.hydrateProfiles(items);
+    result.counts.profiles = items.length;
+  } else if (profilesRes.status === "fulfilled" && profilesRes.value.error) {
+    result.errors.push(`profiles: ${profilesRes.value.error.message}`);
   }
 
   if (result.errors.length > 0) {

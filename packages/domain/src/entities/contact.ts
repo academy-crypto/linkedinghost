@@ -9,7 +9,10 @@ export type ContactPriority = z.infer<typeof ContactPrioritySchema>;
 
 /**
  * Tier do contacto (RF-4.1) — nível de profundidade da relação.
- * 1 = novo/descoberto, 2 = ativo, 3 = prioridade máxima (relação forte).
+ * 1 = Elite (alvos estratégicos C-Level; exige 14 dias de comentário prévio),
+ * 2 = Nicho (pares/influenciadores; exige 14 dias),
+ * 3 = Suporte (comunidade que já amplifica o conteúdo; relação quente —
+ *     dispensa o ciclo de comentários, ver approachGuard).
  */
 export const ContactTierSchema = z.union([z.literal(1), z.literal(2), z.literal(3)]);
 export type ContactTier = z.infer<typeof ContactTierSchema>;

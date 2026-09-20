@@ -96,17 +96,22 @@ export default function LoginPage({ onBackToLanding }: { onBackToLanding?: () =>
    * Centraliza bindUser, purga de workspace e reset de onboarding antes de qualquer hidratação.
    */
   const afterAuth = async (user: SessionUser) => {
-    const { setUser, setWorkspace, setPage, store } = useAppStore.getState();
+    const { setUser, setWorkspace, setCurrentUserRole, setIsPlatformAdmin, setPage, store } = useAppStore.getState();
     store.bindUser(user.id);
     setWorkspace(null);
+    setCurrentUserRole(null);
+    setIsPlatformAdmin(false);
     useOnboardingStore.getState().resetOnboarding();
     setUser(user);
     if (!user.demo) {
       try {
-        const ws = await fetchWorkspaceFromCloud(user);
-        if (ws) {
+        const cloudData = await fetchWorkspaceFromCloud(user);
+        if (cloudData) {
+          const { workspace: ws, role, isPlatformAdmin } = cloudData;
           await hydrateFromCloud(ws.id, store);
           setWorkspace(ws);
+          setCurrentUserRole(role);
+          setIsPlatformAdmin(isPlatformAdmin);
           setPage("dashboard");
         }
       } catch {

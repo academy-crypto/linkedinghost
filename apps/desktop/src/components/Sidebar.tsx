@@ -20,6 +20,7 @@ import {
   Sparkles,
   TrendingUp,
   UserPlus,
+  Users,
   X,
 } from "lucide-react";
 import Icon from "./Icon";
@@ -73,6 +74,9 @@ export const NAV: NavCategory[] = [
     id: "network",
     title: "Rede & Growth",
     items: [
+      // CRM-02: sem esta entrada a ContactsPage ficava inacessível — a rota
+      // já existia no App.tsx mas nenhum elemento de UI a atribuía.
+      { key: "contacts", label: "Contactos & Rede", icon: Users, statusDot: "primary" },
       { key: "leads", label: "Leads & CRM Social", icon: UserPlus, statusDot: "success", pulse: true },
       { key: "analytics", label: "Analytics", icon: BarChart3 },
     ],
@@ -120,6 +124,8 @@ export default function Sidebar({
   onCloseMobile,
 }: SidebarProps) {
   const user = useAppStore((s) => s.user);
+  const currentUserRole = useAppStore((s) => s.currentUserRole);
+  const isPlatformAdmin = useAppStore((s) => s.isPlatformAdmin);
   const isConciergeConnected = isConciergeAiConnected(user);
 
   const [collapsed, setCollapsed] = useState(false);
@@ -381,7 +387,7 @@ export default function Sidebar({
               </div>
 
               {/* Itens de conta & governança */}
-              {PROFILE_MENU.map((menuItem) => (
+              {PROFILE_MENU.filter((m) => m.key !== "admin" || isPlatformAdmin).map((menuItem) => (
                 <button
                   key={menuItem.key}
                   type="button"

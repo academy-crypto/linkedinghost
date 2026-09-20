@@ -247,7 +247,10 @@ export default function ProgressPage() {
     if (!ctaHref) return;
     if (ctaHref.includes("concierge")) appState.setPage("concierge");
     else if (ctaHref.includes("architect")) appState.setPage("architect");
-    else if (ctaHref.includes("leads") || ctaHref.includes("contacts")) appState.setPage("leads");
+    // CRM-02: CTAs de contactos iam parar à página de leads; agora cada CTA
+    // leva à sua página (a rota "contacts" já existia no App.tsx).
+    else if (ctaHref.includes("contacts")) appState.setPage("contacts");
+    else if (ctaHref.includes("leads")) appState.setPage("leads");
     else if (ctaHref.includes("stories")) appState.setPage("stories");
     else if (ctaHref.includes("calendar")) appState.setPage("calendar");
     else if (ctaHref.includes("settings")) appState.setPage("settings");
