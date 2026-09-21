@@ -5,6 +5,7 @@ import { runSync } from "./lib/syncService";
 import { DraftEditor } from "./components/DraftEditor";
 import { MediaGalleryPicker } from "./components/MediaGalleryPicker";
 import { PublishDialog } from "./components/PublishDialog";
+import ProfileBusinessCard from "./components/ProfileBusinessCard";
 import {
   CheckCircle2,
   Circle,
@@ -19,8 +20,8 @@ import {
   TrendingUp,
   UnfoldVertical,
 } from "lucide-react";
-import type { ContentItem, ContentStatus, PersonaType, PostEngagement } from "@ghost/domain";
-import { PERSONA_PRESETS } from "@ghost/domain";
+import type { ContentItem, ContentStatus, PersonaType, PostEngagement, Profile } from "@ghost/domain";
+import { PERSONA_PRESETS, PLANS, type PlanTier } from "@ghost/domain";
 
 type PipelineFilter = "all" | "drafts" | "validated" | "scheduled";
 
@@ -34,6 +35,9 @@ export default function DashboardPage() {
   const [editingDraft, setEditingDraft] = useState(false);
   const [engagements, setEngagements] = useState<PostEngagement[]>([]);
   const [engagementInputs, setEngagementInputs] = useState<Record<string, { likes: string; comments: string }>>({});
+  const [profile, setProfile] = useState<Profile | null>(null);
+  const [creditBalance, setCreditBalance] = useState<number>(0);
+  const [activePlan, setActivePlan] = useState<PlanTier>("free");
 
   const workspace = appState.workspace;
   const user = appState.user;
@@ -58,6 +62,9 @@ export default function DashboardPage() {
   useEffect(() => {
     if (!workspace) return;
     appState.store.listEngagements(workspace.id).then(setEngagements);
+    appState.store.getCreditBalance(workspace.id).then(setCreditBalance);
+    appState.store.getActivePlan(workspace.id).then(setActivePlan);
+    appState.store.getProfile(workspace.id).then(setProfile);
   }, [workspace?.id]);
 
   const handleRecordEngagement = async (itemId: string) => {
@@ -114,11 +121,33 @@ export default function DashboardPage() {
   // Published count real
   const publishedCount = displayItems.filter((i) => i.status === "published").length;
 
-  // Tokens reais do workspace
-  const aiQuotaUsed = workspace?.aiQuotaUsedTokens ?? 0;
-  const aiQuotaTotal = workspace?.aiQuotaMonthlyTokens ?? 100000;
-  const aiPercentUsed = Math.min(100, Math.round((aiQuotaUsed / aiQuotaTotal) * 100));
-  const aiPercentAvailable = Math.max(0, 100 - aiPercentUsed);
+  // Credits instead of tokens
+  const planCreditsTotal = PLANS[activePlan].limits.aiCredits;
+  const creditsPercentAvailable = planCreditsTotal > 0
+    ? Math.max(0, Math.min(100, Math.round((creditBalance / planCreditsTotal) * 100)))
+    : 0;
+
+  // Weekly trend calculation
+  const lastWeekPublishedCount = useMemo(() => {
+    const now = new Date();
+    const dayOfWeek = (now.getDay() + 6) % 7; // 0 = Seg, 6 = Dom
+    const monday = new Date(now);
+    monday.setDate(now.getDate() - dayOfWeek);
+    monday.setHours(0, 0, 0, 0);
+    const startOfLastWeek = new Date(monday);
+    startOfLastWeek.setDate(startOfLastWeek.getDate() - 7);
+
+    return displayItems.filter((i) => {
+      if (i.status !== "published" || !i.publishedAt) return false;
+      const d = new Date(i.publishedAt);
+      return d >= startOfLastWeek && d < monday;
+    }).length;
+  }, [displayItems]);
+
+  const weekTrend = publishedCount - lastWeekPublishedCount;
+
+  // Weekly goal based on plan
+  const weeklyGoal = Math.max(1, Math.round(PLANS[activePlan].limits.maxPosts / 4));
 
   // Engajamento real dos últimos registos
   const totalInteractions = useMemo(
@@ -206,7 +235,7 @@ export default function DashboardPage() {
           >
             <FileText className="h-4 w-4 text-outline" />
             <span className="font-sans text-xs font-semibold text-on-surface">
-              {workspace?.name ? `Ghostwriter Pro • ${workspace.name}` : "Ghostwriter Pro • Edição 2025"}
+              {workspace?.name ? `${PLANS[activePlan].label} • ${workspace.name}` : `${PLANS[activePlan].label} • Novo Workspace`}
             </span>
             <UnfoldVertical className="h-3.5 w-3.5 text-outline" />
           </div>
@@ -231,12 +260,12 @@ export default function DashboardPage() {
               Publicados Esta Semana
             </span>
             <span className="flex items-center gap-1 rounded border border-success/30 bg-success/15 px-2 py-0.5 font-mono text-[10px] text-success">
-              <TrendingUp className="h-3 w-3" /> +2 vs anterior
+              <TrendingUp className="h-3 w-3" /> {weekTrend > 0 ? "+" : ""}{weekTrend} vs anterior
             </span>
           </div>
           <div className="my-4">
             <div className="font-serif text-5xl font-normal text-on-surface">{publishedCount}</div>
-            <p className="mt-1 font-sans text-xs text-outline">Meta semanal: 5 artigos executivos</p>
+            <p className="mt-1 font-sans text-xs text-outline">Meta semanal: {weeklyGoal} {weeklyGoal === 1 ? "artigo" : "artigos"}</p>
           </div>
           {/* 7-Segment Bar Breakdown Real */}
           <div className="grid grid-cols-7 gap-1.5 border-t border-outline-variant/20 pt-3">
@@ -256,33 +285,35 @@ export default function DashboardPage() {
           </div>
         </div>
 
-        {/* Metric Card 2: utilização mensal de IA */}
+        {/* Metric Card 2: Créditos Disponíveis */}
         <div className="relative flex flex-col justify-between overflow-hidden rounded-2xl border border-outline-variant/30 bg-surface-container-low p-6 transition-all hover:border-outline-variant/60">
           <div className="flex items-start justify-between">
             <span className="font-mono text-xs uppercase tracking-wider text-outline">
-              Utilização de IA este mês
+              Créditos Disponíveis
             </span>
             <span className="rounded border border-secondary/30 bg-secondary/10 px-2 py-0.5 font-mono text-[10px] text-secondary">
-              Plano mensal
+              {PLANS[activePlan].label}
             </span>
           </div>
           <div className="my-4">
             <div className="flex items-baseline gap-2">
               <span className="font-serif text-3xl text-on-surface md:text-4xl">
-                {aiQuotaUsed.toLocaleString("pt-PT")}
+                {creditBalance}
               </span>
-              <span className="font-mono text-xs text-outline">/ {aiQuotaTotal.toLocaleString("pt-PT")}</span>
+              <span className="font-mono text-xs text-outline">créditos de {PLANS[activePlan].label}</span>
             </div>
-            <p className="mt-1 font-sans text-xs text-outline">
-              {aiPercentAvailable}% de cota mensal disponível ({aiQuotaUsed === 0 ? "Sem consumo ainda" : "Ativo"})
-            </p>
-          </div>
-          {/* Progress Bar */}
-          <div className="h-2 w-full overflow-hidden rounded-full bg-surface-variant">
-            <div
-              className="h-full rounded-full bg-secondary transition-all duration-300"
-              style={{ width: `${Math.max(aiPercentUsed, 2)}%` }}
-            />
+            {creditBalance === 0 ? (
+              <button
+                onClick={() => appState.setPage("billing")}
+                className="mt-2 rounded-lg bg-secondary/10 px-2 py-1 font-mono text-xs text-secondary hover:bg-secondary/20"
+              >
+                Carregar créditos
+              </button>
+            ) : (
+              <p className="mt-1 font-sans text-xs text-outline">
+                {creditsPercentAvailable}% da quota mensal disponível
+              </p>
+            )}
           </div>
         </div>
 
@@ -353,26 +384,54 @@ export default function DashboardPage() {
               <span className="block font-mono text-xs uppercase tracking-widest text-primary">
                 Otimizações Críticas
               </span>
-              <ul className="space-y-2.5 font-sans text-xs text-outline">
-                <li className="flex items-center gap-2">
-                  <CheckCircle2 className="h-4 w-4 shrink-0 text-secondary" />
-                  <span>Headline focada em proposta de valor de 220 caracteres</span>
-                </li>
-                <li className="flex items-center gap-2">
-                  <CheckCircle2 className="h-4 w-4 shrink-0 text-secondary" />
-                  <span>Resumo executivo estruturado em First-Person</span>
-                </li>
-                <li className="flex items-center gap-2 text-on-surface">
-                  <Circle className="h-4 w-4 shrink-0 text-accent" />
-                  <span>
-                    {audit?.weaknesses?.[0] ?? "Experiência recente necessita de métricas de impacto (€/%)"}
-                  </span>
-                </li>
-                <li className="flex items-center gap-2">
-                  <CheckCircle2 className="h-4 w-4 shrink-0 text-secondary" />
-                  <span>Skills reordenadas para autoridade de nicho</span>
-                </li>
-              </ul>
+              {profile === null ? (
+                <div className="text-outline text-xs">
+                  <p>Preenche o teu perfil para veres a tua auditoria real.</p>
+                  <button
+                    onClick={() => appState.setPage("settings")}
+                    className="mt-2 rounded-lg bg-secondary/10 px-2 py-1 font-mono text-xs text-secondary hover:bg-secondary/20"
+                  >
+                    Preencher perfil
+                  </button>
+                </div>
+              ) : (
+                <ul className="space-y-2.5 font-sans text-xs text-outline">
+                  <li className="flex items-center gap-2">
+                    {profile?.headline && profile.headline.length > 20 ? (
+                      <CheckCircle2 className="h-4 w-4 shrink-0 text-secondary" />
+                    ) : (
+                      <Circle className="h-4 w-4 shrink-0 text-accent" />
+                    )}
+                    <span>Headline preenchida</span>
+                  </li>
+                  <li className="flex items-center gap-2">
+                    {profile?.summary && profile.summary.length > 100 ? (
+                      <CheckCircle2 className="h-4 w-4 shrink-0 text-secondary" />
+                    ) : (
+                      <Circle className="h-4 w-4 shrink-0 text-accent" />
+                    )}
+                    <span>Resumo preenchido</span>
+                  </li>
+                  <li className="flex items-center gap-2">
+                    {(profile?.skills?.length ?? 0) >= 3 ? (
+                      <CheckCircle2 className="h-4 w-4 shrink-0 text-secondary" />
+                    ) : (
+                      <Circle className="h-4 w-4 shrink-0 text-accent" />
+                    )}
+                    <span>Competências adicionadas</span>
+                  </li>
+                  <li className="flex items-center gap-2">
+                    {audit?.weaknesses?.[0] ? (
+                      <Circle className="h-4 w-4 shrink-0 text-accent" />
+                    ) : (
+                      <CheckCircle2 className="h-4 w-4 shrink-0 text-secondary" />
+                    )}
+                    <span>
+                      {audit?.weaknesses?.[0] ?? "Experiência com métricas de impacto"}
+                    </span>
+                  </li>
+                </ul>
+              )}
             </div>
           </div>
 
@@ -385,6 +444,11 @@ export default function DashboardPage() {
               <span>Re-analisar Perfil LinkedIn</span>
             </button>
           </div>
+        </div>
+
+        {/* Profile Business Card (col-span-4) */}
+        <div className="lg:col-span-4">
+          <ProfileBusinessCard />
         </div>
 
         {/* Quality Gate & Latest Draft Panel (col-span-8) */}

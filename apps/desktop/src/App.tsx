@@ -23,6 +23,8 @@ import ProgressPage from "./ProgressPage";
 
 import { useOnboardingStore } from "./stores/onboarding";
 import { ToastProvider } from "./components/ToastProvider";
+import WelcomeModal from "./components/WelcomeModal";
+import NotificationBell from "./components/NotificationBell";
 
 /**
  * Shell da aplicação (dark-only GHOST).
@@ -63,6 +65,8 @@ function AppShell() {
   // Sem ela, um F5 com sessão válida pintaria a landing antes do dashboard.
   const [sessaoVerificada, setSessaoVerificada] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const needsWelcome = useAppStore((s) => s.needsWelcome);
+  const setNeedsWelcome = useAppStore((s) => s.setNeedsWelcome);
 
   useEffect(() => {
     if (!workspace) {
@@ -126,6 +130,7 @@ function AppShell() {
               setWorkspace(cloudData.workspace);
               setCurrentUserRole(cloudData.role);
               setIsPlatformAdmin(cloudData.isPlatformAdmin);
+              setNeedsWelcome(cloudData.welcomedAt === null);
               setPage("dashboard");
             }
             // Se não tem workspace na cloud, fica no onboarding (conta nova).
@@ -148,6 +153,7 @@ function AppShell() {
               setWorkspace(cloudData.workspace);
               setCurrentUserRole(cloudData.role);
               setIsPlatformAdmin(cloudData.isPlatformAdmin);
+              setNeedsWelcome(cloudData.welcomedAt === null);
               if (useAppStore.getState().page === "onboarding" && !isRecalibrating) {
                 setPage("dashboard");
               }
@@ -197,6 +203,7 @@ function AppShell() {
               setWorkspace(cloudData.workspace);
               setCurrentUserRole(cloudData.role);
               setIsPlatformAdmin(cloudData.isPlatformAdmin);
+              setNeedsWelcome(cloudData.welcomedAt === null);
               setPage("dashboard");
             }
             // Sem workspace na cloud: permanece onde está (onboarding).
@@ -384,6 +391,7 @@ function AppShell() {
           {page === "settings" && <SettingsPage />}
         </div>
       </main>
+      {needsWelcome && workspace && <WelcomeModal workspaceId={workspace.id} onClose={() => setNeedsWelcome(false)} />}
     </div>
   );
 }

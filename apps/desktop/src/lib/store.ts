@@ -101,6 +101,9 @@ export interface AppStore {
   registerStoryUse(storyId: string): Promise<void>;
   suggestLeastUsedStory(workspaceId: string, idempotencyKey: string): Promise<StoryBankItem | null>;
 
+  // RPC calls to Supabase
+  rpc(name: string, args: Record<string, unknown>): Promise<{ data: unknown; error: unknown }>;
+
   // Redaction
   createRedactionRule(input: { workspaceId: string; forbiddenTerm: string; substituteTerm: string }): Promise<RedactionRule>;
   listRedactionRules(workspaceId: string): Promise<RedactionRule[]>;
@@ -220,6 +223,7 @@ export interface AppStore {
   deductCredits(workspaceId: string, amount: number, reason: string, userId?: string, clientOperationId?: string): Promise<CreditTransaction>;
   listCreditTransactions(workspaceId: string): Promise<CreditTransaction[]>;
   getCreditBalance(workspaceId: string): Promise<number>;
+  getActivePlan(workspaceId: string): Promise<PlanTier>;
 
   // Membros e RBAC de workspace (Painel Admin)
   listWorkspaceMembers(workspaceId: string): Promise<WorkspaceMember[]>;
@@ -574,6 +578,11 @@ export class MemoryStore implements AppStore {
     }
     this.journalOwner = null;
     this.clearMemory();
+  }
+
+  rpc(name: string, args: Record<string, unknown>): Promise<{ data: unknown; error: unknown }> {
+    // Stub implementation - actual RPC would go through Supabase client
+    return Promise.resolve({ data: null, error: { message: "RPC not implemented" } });
   }
 
   /** Devolve a instância a estado virgem (todas as coleções). */
@@ -1600,17 +1609,20 @@ export class MemoryStore implements AppStore {
       transactions = await this.listCreditTransactions(workspaceId);
     }
 
-    // Determina o plano ativo através do pedido de faturação aprovado mais recente
-    const approvedRequests = [...this.billingRequests.values()]
-      .filter((r) => r.workspaceId === workspaceId && r.status === "approved")
-      .sort((a, b) => (b.decidedAt ?? b.createdAt).localeCompare(a.decidedAt ?? a.createdAt));
-
-    const activePlan: PlanTier = approvedRequests.length > 0 ? approvedRequests[0]!.plan : "free";
+    // Use getActivePlan to determine active plan
+    const activePlan = await this.getActivePlan(workspaceId);
     const planCredits = PLANS[activePlan]?.limits.aiCredits ?? PLANS.free.limits.aiCredits;
 
     const totalTransactions = transactions.reduce((sum, t) => sum + t.amount, 0);
 
     return Math.max(0, planCredits + totalTransactions);
+  }
+
+  async getActivePlan(workspaceId: string): Promise<PlanTier> {
+    const approvedRequests = [...this.billingRequests.values()]
+      .filter((r) => r.workspaceId === workspaceId && r.status === "approved")
+      .sort((a, b) => (b.decidedAt ?? b.createdAt).localeCompare(a.decidedAt ?? a.createdAt));
+    return approvedRequests.length > 0 ? approvedRequests[0]!.plan : "free";
   }
 
   // ── Membros e RBAC de workspace (Painel Admin) ───────────────────────────

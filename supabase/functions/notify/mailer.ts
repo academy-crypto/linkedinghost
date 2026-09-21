@@ -2,7 +2,9 @@
 
 export type NotificationEvent =
   | { type: "publish_success"; entryId: string; topic: string; contentId: string }
-  | { type: "publish_failure"; entryId: string; topic: string; error: string };
+  | { type: "publish_failure"; entryId: string; topic: string; error: string }
+  | { type: "billing_request_submitted"; plan: string; amountKz: number; paymentRef: string }
+  | { type: "billing_request_decided"; plan: string; amountKz: number; approved: boolean };
 
 export interface EmailData {
   subject: string;
@@ -18,11 +20,38 @@ export function buildEmail(event: NotificationEvent): EmailData {
       html: `<p>O seu conteúdo <strong>"${escapeHtml(event.topic)}"</strong> foi publicado com sucesso no LinkedIn.</p><p>ID: <code>${escapeHtml(event.contentId)}</code></p>`,
     };
   }
-  return {
-    subject: `❌ Falha na publicação: ${event.topic}`,
-    text: `O conteúdo "${event.topic}" falhou ao publicar.\n\nErro: ${event.error}`,
-    html: `<p>O conteúdo <strong>"${escapeHtml(event.topic)}"</strong> falhou ao publicar.</p><p>Erro: <code>${escapeHtml(event.error)}</code></p>`,
-  };
+  if (event.type === "publish_failure") {
+    return {
+      subject: `❌ Falha na publicação: ${event.topic}`,
+      text: `O conteúdo "${event.topic}" falhou ao publicar.\n\nErro: ${event.error}`,
+      html: `<p>O conteúdo <strong>"${escapeHtml(event.topic)}"</strong> falhou ao publicar.</p><p>Erro: <code>${escapeHtml(event.error)}</code></p>`,
+    };
+  }
+  if (event.type === "billing_request_submitted") {
+    return {
+      subject: `Novo pedido de pagamento pendente`,
+      text: `Um pedido de pagamento foi submetido.\n\nPlano: ${event.plan}\nValor: ${event.amountKz} Kz\nReferência: ${event.paymentRef}`,
+      html: `<p>Um pedido de pagamento foi submetido.</p>
+             <ul>
+               <li>Plano: <strong>${escapeHtml(event.plan)}</strong></li>
+               <li>Valor: <strong>${event.amountKz} Kz</strong></li>
+               <li>Referência: <strong>${escapeHtml(event.paymentRef)}</strong></li>
+             </ul>`,
+    };
+  }
+  if (event.type === "billing_request_decided") {
+    const approved = event.approved;
+    return {
+      subject: `Pedido de pagamento ${approved ? "aprovado" : "rejeitado"}`,
+      text: `O teu pedido de pagamento foi ${approved ? "aprovado" : "rejeitado"}.\n\nPlano: ${event.plan}\nValor: ${event.amountKz} Kz`,
+      html: `<p>O teu pedido de pagamento foi <strong>${approved ? "aprovado" : "rejeitado"}</strong>.</p>
+             <ul>
+               <li>Plano: <strong>${escapeHtml(event.plan)}</strong></li>
+               <li>Valor: <strong>${event.amountKz} Kz</strong></li>
+             </ul>`,
+    };
+  }
+  throw new Error(`Unknown event type: ${(event as any).type}`);
 }
 
 function escapeHtml(str: string): string {

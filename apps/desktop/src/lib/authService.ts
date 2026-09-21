@@ -361,14 +361,14 @@ export function subscribeAuth(
  */
 export async function fetchWorkspaceFromCloud(
   user: SessionUser,
-): Promise<{ workspace: Workspace; role: WorkspaceRole; isPlatformAdmin: boolean } | null> {
+): Promise<{ workspace: Workspace; role: WorkspaceRole; isPlatformAdmin: boolean; welcomedAt: string | null } | null> {
   const c = getClient();
   if (!c || user.demo) return null;
 
   // 1. Encontrar workspace_ids e role do utilizador
   const { data: members, error: mErr } = await c
     .from("workspace_members")
-    .select("workspace_id, role")
+    .select("workspace_id, role, welcomed_at")
     .eq("user_id", user.id)
     .limit(1);
   if (mErr) {
@@ -381,6 +381,7 @@ export async function fetchWorkspaceFromCloud(
   if (!members || members.length === 0) return null;
   const memberWsId = members[0]!.workspace_id as string;
   const currentUserRole = (members[0]!.role ?? "member") as WorkspaceRole;
+  const welcomedAt = members[0]!.welcomed_at as string | null;
 
   // 1b. Verificar se é platform admin (leitura da sua própria linha por RLS).
   // A policy "platform_admins_select_self" limita o SELECT à linha do
@@ -443,6 +444,7 @@ export async function fetchWorkspaceFromCloud(
     },
     role: currentUserRole,
     isPlatformAdmin,
+    welcomedAt,
   };
 }
 

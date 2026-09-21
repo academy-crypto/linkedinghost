@@ -38,6 +38,8 @@ export interface AppState {
   page: Page;
   /** Sessão autenticada (RF-01: nada é mostrado sem autenticação). */
   user: SessionUser | null;
+  /** Modal de boas-vindas a mostrar (se não foi visto nesta workspace). */
+  needsWelcome: boolean;
   /** Estado do último sync outbox → cloud. */
   lastSync: { sent: number; failed: number; at: string; error?: string } | null;
   setWorkspace: (ws: Workspace | null) => void;
@@ -48,6 +50,7 @@ export interface AppState {
   setPage: (page: Page) => void;
   setUser: (user: SessionUser | null) => void;
   setLastSync: (result: { sent: number; failed: number; error?: string }) => void;
+  setNeedsWelcome: (v: boolean) => void;
 }
 
 const SESSION_KEY = "ghost.session";
@@ -140,6 +143,7 @@ export const useAppStore = create<AppState>((set) => {
   draft: null,
   page: loadStoredPage(Boolean(workspace)),
   user: loadSessionUser(),
+  needsWelcome: false,
   lastSync: null,
   setWorkspace: (workspace) => {
     saveStoredWorkspace(workspace);
@@ -202,5 +206,6 @@ export const useAppStore = create<AppState>((set) => {
   },
   setLastSync: ({ sent, failed, error }) =>
     set({ lastSync: { sent, failed, at: new Date().toISOString(), error } }),
+  setNeedsWelcome: (v) => set({ needsWelcome: v }),
   };
 });
