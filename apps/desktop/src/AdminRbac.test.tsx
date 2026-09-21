@@ -3,9 +3,11 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import { render, screen, act } from "@testing-library/react";
 import type { Workspace } from "@ghost/domain";
 import AdminPage from "./AdminPage";
+import App from "./App";
 import Sidebar from "./components/Sidebar";
 import { useAppStore } from "./lib/appState";
 import * as authService from "./lib/authService";
+import * as syncService from "./lib/syncService";
 
 const WS_ID = "11111111-1111-4111-8111-111111111111";
 const PLATFORM_ADMIN_ID = "aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa";
@@ -157,6 +159,52 @@ describe("RBAC Granular — Administração é exclusiva do Platform Admin", () 
       if (trigger) act(() => { trigger.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
 
       expect(screen.getByText("Administração")).not.toBeNull();
+    });
+  });
+
+  describe("App — Montagem da rota admin (regressão App.tsx:387)", () => {
+    // Antes da correção a MONTAGEM do AdminPage estava ancorada em
+    // `currentUserRole === "owner"` em vez de `isPlatformAdmin`. Um platform
+    // admin cujo papel no workspace corrente fosse member/admin passava a
+    // guarda de rota (:93), ao menu (Sidebar) e à guarda interna do AdminPage
+    // — mas a página ficava em BRANCO porque o componente nunca chegava a
+    // montar. Estes dois testes só passam com a âncora em isPlatformAdmin.
+    const renderAppIsolated = () => {
+      // Neutraliza os efeitos de montagem (sessão/OAuth/sync) para o teste
+      // depender só da store e do render.
+      vi.spyOn(authService, "handleOAuthCallback").mockResolvedValue(null);
+      vi.spyOn(authService, "restoreSession").mockResolvedValue(null);
+      vi.spyOn(authService, "fetchWorkspaceFromCloud").mockResolvedValue(null);
+      vi.spyOn(authService, "hydrateFromCloud").mockResolvedValue(undefined as never);
+      vi.spyOn(authService, "subscribeAuth").mockReturnValue(() => {});
+      vi.spyOn(syncService, "startAutoSync").mockReturnValue(() => {});
+      return render(<App />);
+    };
+
+    it("renderiza a Consola para platform admin cujo papel no workspace é member", async () => {
+      useAppStore.setState({
+        user: { id: PLATFORM_ADMIN_ID, email: "luciano@teste.com", demo: false },
+        currentUserRole: "member", // não é owner do workspace corrente
+        isPlatformAdmin: true, // mas É platform admin
+        page: "admin",
+      });
+
+      renderAppIsolated();
+      const title = await screen.findByText(/Consola de Administração/i);
+      expect(title).not.toBeNull();
+    });
+
+    it("renderiza a Consola para platform admin cujo papel no workspace é admin", async () => {
+      useAppStore.setState({
+        user: { id: PLATFORM_ADMIN_ID, email: "luciano@teste.com", demo: false },
+        currentUserRole: "admin",
+        isPlatformAdmin: true,
+        page: "admin",
+      });
+
+      renderAppIsolated();
+      const title = await screen.findByText(/Consola de Administração/i);
+      expect(title).not.toBeNull();
     });
   });
 });

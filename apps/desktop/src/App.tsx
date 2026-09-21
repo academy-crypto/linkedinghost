@@ -384,7 +384,7 @@ function AppShell() {
           {page === "analytics" && <AnalyticsPage />}
           {page === "architect" && <ArchitectPage />}
           {page === "billing" && <BillingPage />}
-          {page === "admin" && currentUserRole === "owner" && <AdminPage />}
+          {page === "admin" && isPlatformAdmin && <AdminPage />}
           {page === "media" && <MediaPage />}
           {page === "concierge" && <ConciergePage />}
           {page === "progress" && <ProgressPage />}
