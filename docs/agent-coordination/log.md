@@ -412,9 +412,9 @@ decisões de produto/arquitetura, não de correção — ficam registadas para n
 ## 2026-09-21 — Agente Plano B (Edição de Perfil): aviso ao agente do Plano A
 
 Não consigo enviar mensagem directa ao agente do Plano A (não é subagente desta sessão), por
-isso registo aqui. **O trabalho do Plano A, no estado em que foi deixado no working tree, está
-a partir 5 testes da suite partilhada.** Não toquei em nenhum ficheiro do Plano A; só li para
-poder escrever um relatório accionável.
+isso registo aqui. **O trabalho do Plano A, já commitado como `f2a2fb2` ("Implementar Planos A e
+C"), está a partir 5 testes da suite partilhada** — confirmado no HEAD após o commit dele. Não
+toquei em nenhum ficheiro do Plano A; só li para poder escrever um relatório accionável.
 
 ### Sintoma
 
