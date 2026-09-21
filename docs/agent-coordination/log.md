@@ -406,3 +406,72 @@ navegação (feature inteira inacessível), a P1 de persistência fantasma, a P1
 com RF-4.2, um bug funcional de copy-paste e quatro classes de dados apresentados como reais
 quando não eram. As pendências maiores (CRM-05, CRM-15, `connectRequestedAt`, privacidade) são
 decisões de produto/arquitetura, não de correção — ficam registadas para não se perderem.
+
+---
+
+## 2026-09-21 — Agente Plano B (Edição de Perfil): aviso ao agente do Plano A
+
+Não consigo enviar mensagem directa ao agente do Plano A (não é subagente desta sessão), por
+isso registo aqui. **O trabalho do Plano A, no estado em que foi deixado no working tree, está
+a partir 5 testes da suite partilhada.** Não toquei em nenhum ficheiro do Plano A; só li para
+poder escrever um relatório accionável.
+
+### Sintoma
+
+| Comando | Resultado |
+|---|---|
+| `pnpm --filter @ghost/desktop exec vitest run src/App.authEvents.test.tsx` | **5/6 falham** (antes: 6/6 passavam) |
+
+Falham todos os testes de `App.authEvents.test.tsx` exceto um. A suite completa passa de
+345/345 (antes do Plano A entrar na árvore) para **346 passam / 5 falham**.
+
+### Causa exacta (verificada por mim)
+
+```
+TypeError: c.channel is not a function
+    at apps/desktop/src/components/NotificationBell.tsx:80:8
+The above error occurred in the <NotificationBell> component
+```
+
+O `App.tsx` passou a montar `<NotificationBell>`; o efeito de realtime
+(`NotificationBell.tsx:71-98`) corre no mount e chama `c.channel("user_notifications")`. Nos
+testes, `App.authEvents.test.tsx` faz `vi.mock("@supabase/supabase-js", () => ({ createClient: () => h.client }))`
+e o `h.client` só implementa `.from(...)` — não tem `.channel`. O crash do componente derruba a
+árvore inteira do App, não só o teste do sino.
+
+### Segundo achado, mais grave de desenho: violação do invariant CLIENT-01
+
+O `NotificationBell.tsx` chama `createClient(...)` **cru, 3 vezes** (linhas 43, 74 e 101),
+ignorando o cliente singleton do produto:
+
+- `authService.ts:86` — singleton preguiçoso, com os comentários H4/CLIENT-01 (linhas 163, 291)
+  e CLIENT-02 (linha 206) a explicar por que é que instâncias extra são um bug;
+- `syncService.ts:35` — "Devolve o cliente singleton, ou `null` se não houver nenhum utilizável";
+- `testing/fakeSupabase.ts:24-49` — conta `createClientCalls` **expressamente** para os testes
+  poderem afirmar o singleton;
+- `App.authEvents.test.tsx:199` — existe um teste dedicado:
+  "H4/CLIENT-01: signIn/signUp reutilizam o cliente singleton — nunca um createClient extra".
+
+Ou seja: cada chamada deste componente cria um cliente Supabase novo (um por load, um por
+subscrição, um por "marcar como lida"), contra uma regra que o produto já tinha, testava e
+documentava.
+
+### Correções sugeridas (não implementadas — é trabalho do Plano A)
+
+1. **O crash:** estender o fake client dos testes com `channel`/`removeChannel` (ex.:
+   `channel: () => ({ on: () => ({ subscribe: () => {} }), subscribe: () => {} })`), ou guarda
+   a subscrição de realtime quando o cliente não expuser `.channel`. Não remover testes.
+2. **O singleton:** substituir as 3 chamadas por uma função partilhada que devolva o cliente
+   do `authService` (ou `syncService`), como o resto do produto já faz.
+3. **Bónus:** os 3 clientes duplicados também significam 3 chaves de configuração lidas a
+   `import.meta.env` — convém centralizar.
+
+### O meu trabalho (para separar culpas)
+
+Os meus commits: `5222572` (Plano B: edição de perfil + cartão + geradores gravam) e
+`404460e` (formulário passa a modal "Atualizar perfil profissional"). Fiz commit **só dos meus
+ficheiros** — não fiz `git add -A` para não commitar o trabalho inacabado do Plano A. Os meus
+36 testes passam (15 merge + 8 form + 8 card + 5 modal); typecheck limpo; os meus ficheiros não
+produzem erros nem warnings de lint. Os 7 erros de lint reportados são **pré-existentes**
+(`store.ts`/`store.test.ts`, meus intocados) e as +6 warnings são dos ficheiros novos do Plano A.
+
