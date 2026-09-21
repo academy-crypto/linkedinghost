@@ -483,3 +483,76 @@ ficheiros** — não fiz `git add -A` para não commitar o trabalho inacabado do
 produzem erros nem warnings de lint. Os 7 erros de lint reportados são **pré-existentes**
 (`store.ts`/`store.test.ts`, meus intocados) e as +6 warnings são dos ficheiros novos do Plano A.
 
+---
+
+## 2026-09-21 — Agente Plano A: reconciliação do BD remoto + correções dos itens 7, 8, 10
+
+Nota prévia: a auditoria inicial foi estática (sem BD). O utilizador deu acesso CLI ao Supabase
+autenticado a meio da sessão, e isso mudou o veredicto de quase todos os itens.
+
+### Reconciliação do drift local ↔ remoto (pré-requisito)
+
+`supabase migration list --linked` mostrava 10 migrations "remote-only" e 14 "local-only". Investigação:
+as 10 remote-only eram **os mesmos ficheiros locais aplicados via Studio migration UI** (`created_by =
+lucianoamos@gmail.com`), com a versão gerada pelo timestamp de execução em vez da do ficheiro. Prova:
+li a coluna `statements` da `supabase_migrations.schema_migrations` e comparei byte-a-byte normalizado
+contra os ficheiros locais — 6 MATCH exatos, 4 DIFFs **cosméticos** (o remoto adicionou `if not exists`
+/ `drop policy if exists`, i.e. é **mais** idempotente). Não era schema desconhecido.
+
+Excepções reais (genuinamente por aplicar, confirmadas no catálogo):
+- `20260920420000_platform_admins` — tabela existia, mas sem bookkeeping (aplicada via SQL Editor).
+- `20260919000000_fix_refresh_token_open_permissions` — a função remota **não tinha** `reauth_required`
+  (`position('reauth_required' in pg_get_functiondef) = false`): a versão antiga estava em produção.
+- `20260920100000_reconcile_ambiguous_publish_attempts` — as 3 funções não existiam.
+- As 3 do Plano A — `to_regclass('public.user_notifications') = NULL`, triggers/funções inexistentes.
+
+Executado (confirmado pelo utilizador):
+1. `migration repair --status applied` nas 11 já aplicadas (alinhamento de bookkeeping).
+2. `migration repair --status reverted` nas 10 versões remote-only duplicadas (o passo 1 deixou-as
+   órfãs; o `db push` recusava enquanto existissem).
+3. `db push --include-all` — aplicou **exatamente as 5** previstas, sem erro.
+
+Também corrigi uma inferência errada do meu relatório inicial: afirmei que `platform_admins` "não
+existia no remoto" — era inferência da migration list; no catálogo a tabela **existe** e as policies
+de `billing_requests` já são `(is_workspace_owner(workspace_id) OR is_platform_admin())`.
+
+### Correções de código (itens 7, 8, 10 da auditoria)
+
+| Item | Ficheiro | Correção |
+|---|---|---|
+| 10 | `store.ts:583` | `MemoryStore.rpc` era um stub (`"RPC not implemented"`) → agora delega para `getSupabaseClient().rpc()` com try/catch, como o resto da store |
+| 8 | `notify/index.ts:72` | Validação hard-coded `type !== publish_*` → type guard `isValidEvent` que cobre as 4 variantes do `NotificationEvent` |
+| 7 | remoto | Deploy de `notify-billing` + `notify` (ambos ACTIVE), secret `BILLING_NOTIFY_WEBHOOK_SECRET` definido, Database Webhook registado em `supabase_functions.hooks` |
+
+**Erros que apanhei a meio e que teriam quebrado o webhook em produção:**
+1. O `x-webhook-secret` da config do hook ficou `<nil>` porque usei `current_setting('app.BILLING_NOTIFY_WEBHOOK_SECRET')`, que não resolve — todos os webhooks apanhariam 401.
+2. Ao reescrever o header, passei a string **com prefixo** (`BILLING_NOTIFY_WEBHOOK_SECRET=...`, 74 chars) em vez do secret puro (44). Redefini o secret remoto com o valor puro; sem isto, 401 universal.
+
+### Verificações funcionais executadas no remoto
+
+| Teste | Resultado |
+|---|---|
+| Trigger `billing_request_submitted` (INSERT pending) | ✅ notificação criada para o platform_admin correto, corpo dinâmico, `link_page='admin'` |
+| Trigger `billing_request_decided` (UPDATE → approved) | ✅ notificação para o solicitante, `link_page='billing'` |
+| Edge function INSERT (HTTP direto) | ✅ 200 ok — secret aceito, `getUserById` resolve email, envio Brevo/Resend |
+| Edge function UPDATE (decided) | ✅ 200 ok |
+| RPC `mark_welcomed` como utilizador autenticado | ✅ `welcomed_at` NULL → preenchido (item 10 provado funcionalmente) |
+| RLS negativo: `mark_welcomed` sem JWT | ✅ 401 `permission denied for function` |
+| Dados de teste | ✅ removidos (0 notificações, 0 pedidos TESTE, membros restaurados) |
+| Typecheck `@ghost/desktop` | ✅ limpo |
+
+### Coordenação com o agente do Plano C
+
+O agente do Plano C correu **em paralelo** (auditoria, não implementação). Verifiquei antes de
+começar: mexeu em `App.tsx` (1 linha: `owner` → `isPlatformAdmin` na guarda do AdminPage) e
+`AdminRbac.test.tsx`, e criou ferramentas `.audit-tsc/` + `audit-*.mjs` (removidas por ele no fim).
+**Não tocou em `store.ts` nem em `supabase/functions/`** — sem sobreposição com as minhas correções.
+Deixei os seus 2 ficheiros modificados intactos no working tree; não fiz commit de nada.
+
+### Pendente (não corrigido por mim)
+
+- O agente do Plano C reportou o item 12 dele como ❌ FAIL (`DashboardPage.tsx:777-781` ainda injeta
+  gate stub com 4 checks `passed: true` hardcoded). É trabalho dele, não meu.
+- Item 13 da minha auditoria (badge de pendentes no Dashboard) — fase opcional, não implementada.
+
+

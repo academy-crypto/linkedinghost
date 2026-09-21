@@ -580,9 +580,18 @@ export class MemoryStore implements AppStore {
     this.clearMemory();
   }
 
-  rpc(name: string, args: Record<string, unknown>): Promise<{ data: unknown; error: unknown }> {
-    // Stub implementation - actual RPC would go through Supabase client
-    return Promise.resolve({ data: null, error: { message: "RPC not implemented" } });
+  async rpc(name: string, args: Record<string, unknown>): Promise<{ data: unknown; error: unknown }> {
+    // PLANO-A / item 10: antes era um stub ("RPC not implemented") e o
+    // mark_welcomed nunca gravava — o modal de boas-vindas reaparecia a cada
+    // login. Delega para o cliente singleton, como o resto da store.
+    const c = getSupabaseClient();
+    if (!c) return { data: null, error: { message: "cliente Supabase indisponível" } };
+
+    try {
+      return await c.rpc(name, args);
+    } catch (err) {
+      return { data: null, error: err };
+    }
   }
 
   /** Devolve a instância a estado virgem (todas as coleções). */

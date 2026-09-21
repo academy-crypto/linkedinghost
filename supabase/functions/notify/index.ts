@@ -69,7 +69,7 @@ Deno.serve(async (req: Request) => {
     return json({ error: "JSON inválido" }, 400, cors);
   }
   const event = body.event;
-  if (!event || (event.type !== "publish_success" && event.type !== "publish_failure") || !event.topic) {
+  if (!event || !isValidEvent(event)) {
     return json({ error: "evento inválido" }, 400, cors);
   }
 
@@ -110,4 +110,24 @@ function json(payload: unknown, status: number, headers: Record<string, string>)
     status,
     headers: { "Content-Type": "application/json", ...headers },
   });
+}
+
+// PLANO-A / item 8: alargar a billing_request_decided (antes só publish_*).
+// Validação por variante — rejeita qualquer evento que não case com um dos
+// formatos conhecidos do NotificationEvent, sem aceitar tipos a mais.
+function isValidEvent(event: unknown): event is NotificationEvent {
+  if (typeof event !== "object" || event === null) return false;
+  const e = event as Record<string, unknown>;
+  switch (e.type) {
+    case "publish_success":
+      return typeof e.topic === "string" && typeof e.entryId === "string" && typeof e.contentId === "string";
+    case "publish_failure":
+      return typeof e.topic === "string" && typeof e.entryId === "string" && typeof e.error === "string";
+    case "billing_request_submitted":
+      return typeof e.plan === "string" && typeof e.amountKz === "number" && typeof e.paymentRef === "string";
+    case "billing_request_decided":
+      return typeof e.plan === "string" && typeof e.amountKz === "number" && typeof e.approved === "boolean";
+    default:
+      return false;
+  }
 }
