@@ -74,6 +74,7 @@ export function fakeSupabaseModule(state: FakeSupabaseState) {
           const qb: Record<string, unknown> = {};
           qb.select = () => qb;
           qb.eq = () => qb;
+          qb.order = () => qb;
           qb.limit = resolve;
           qb.maybeSingle = () => Promise.resolve({ data: null, error: null });
           qb.insert = () => qb;
@@ -82,6 +83,14 @@ export function fakeSupabaseModule(state: FakeSupabaseState) {
           return qb;
         },
         rpc: async () => ({ data: null, error: null }),
+        channel: (name: string) => {
+          return {
+            on: (_event: string, _filter: Record<string, unknown>, _callback: () => void) => ({ subscribe: () => ({}) }),
+          };
+        },
+        removeChannel: (_channel: Record<string, unknown>) => {
+          // no-op in tests
+        },
       };
     },
   };

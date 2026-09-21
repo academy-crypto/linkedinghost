@@ -1,6 +1,6 @@
 import { useEffect, useState, useRef } from "react";
 import { Bell, BellOff } from "lucide-react";
-import { createClient } from "@supabase/supabase-js";
+import { getSupabaseClient } from "../lib/authService";
 import { useAppStore, type Page } from "../lib/appState";
 
 interface Notification {
@@ -40,10 +40,8 @@ export default function NotificationBell() {
   const loadNotifications = async () => {
     if (!user || !workspace) return;
 
-    const c = createClient(
-      import.meta.env.VITE_SUPABASE_URL || "",
-      import.meta.env.VITE_SUPABASE_ANON_KEY || ""
-    );
+    const c = getSupabaseClient();
+    if (!c) return;
 
     const { data, error } = await c
       .from("user_notifications")
@@ -71,10 +69,8 @@ export default function NotificationBell() {
   useEffect(() => {
     if (!user) return;
 
-    const c = createClient(
-      import.meta.env.VITE_SUPABASE_URL || "",
-      import.meta.env.VITE_SUPABASE_ANON_KEY || ""
-    );
+    const c = getSupabaseClient();
+    if (!c) return;
 
     const channel = c
       .channel("user_notifications")
@@ -98,10 +94,8 @@ export default function NotificationBell() {
   }, [user]);
 
   const markAsRead = async (notificationId: string) => {
-    const c = createClient(
-      import.meta.env.VITE_SUPABASE_URL || "",
-      import.meta.env.VITE_SUPABASE_ANON_KEY || ""
-    );
+    const c = getSupabaseClient();
+    if (!c) return;
 
     const { error } = await c
       .from("user_notifications")
