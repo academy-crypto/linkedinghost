@@ -34,7 +34,7 @@ export interface AppState {
    */
   isPlatformAdmin: boolean;
   audit: ProfileAudit | null;
-  draft: { item: ContentItem; gate: ContentGateResult } | null;
+  draft: { item: ContentItem; gate?: ContentGateResult } | null;
   page: Page;
   /** Sessão autenticada (RF-01: nada é mostrado sem autenticação). */
   user: SessionUser | null;
@@ -46,7 +46,7 @@ export interface AppState {
   setCurrentUserRole: (role: WorkspaceRole | null) => void;
   setIsPlatformAdmin: (v: boolean) => void;
   setAudit: (audit: ProfileAudit) => void;
-  setDraft: (draft: { item: ContentItem; gate: ContentGateResult }) => void;
+  setDraft: (draft: { item: ContentItem; gate?: ContentGateResult }) => void;
   setPage: (page: Page) => void;
   setUser: (user: SessionUser | null) => void;
   setLastSync: (result: { sent: number; failed: number; error?: string }) => void;

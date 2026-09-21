@@ -9,6 +9,7 @@ import ProfileBusinessCard from "./components/ProfileBusinessCard";
 import {
   CheckCircle2,
   Circle,
+  ClipboardList,
   Clock,
   FileText,
   History,
@@ -38,6 +39,7 @@ export default function DashboardPage() {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [creditBalance, setCreditBalance] = useState<number>(0);
   const [activePlan, setActivePlan] = useState<PlanTier>("free");
+  const [pendingRequests, setPendingRequests] = useState<number>(0);
 
   const workspace = appState.workspace;
   const user = appState.user;
@@ -66,6 +68,19 @@ export default function DashboardPage() {
     appState.store.getActivePlan(workspace.id).then(setActivePlan);
     appState.store.getProfile(workspace.id).then(setProfile);
   }, [workspace?.id]);
+
+  // Fase 5 (opcional): badge de pedidos de subscrição pendentes, visível só
+  // para platform admin (tabela platform_admins). Cliente comum não vê.
+  useEffect(() => {
+    if (!appState.isPlatformAdmin) {
+      setPendingRequests(0);
+      return;
+    }
+    appState.store
+      .listBillingRequests()
+      .then((reqs) => setPendingRequests(reqs.filter((r) => r.status === "pending").length))
+      .catch(() => setPendingRequests(0));
+  }, [appState.isPlatformAdmin, workspace?.id]);
 
   const handleRecordEngagement = async (itemId: string) => {
     if (!workspace) return;
@@ -227,6 +242,18 @@ export default function DashboardPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
+          {/* Platform Admin: badge de pedidos pendentes (Fase 5) */}
+          {appState.isPlatformAdmin && pendingRequests > 0 && (
+            <button
+              onClick={() => appState.setPage("admin")}
+              title={`${pendingRequests} pedido(s) de subscrição pendente(s) — gerir na Consola de Administração`}
+              className="flex items-center gap-1.5 rounded-xl border border-primary/40 bg-primary/10 px-3 py-2 font-mono text-xs font-semibold text-primary transition-colors hover:bg-primary/20"
+            >
+              <ClipboardList className="h-4 w-4" />
+              <span>{pendingRequests} pendente{pendingRequests === 1 ? "" : "s"}</span>
+            </button>
+          )}
+
           {/* Workspace Switcher Pill */}
           <div
             onClick={() => appState.setPage("settings")}
@@ -768,23 +795,11 @@ export default function DashboardPage() {
                   </button>
                   <button
                     onClick={() => {
-                      appState.setDraft({
-                        item,
-                        gate: {
-                          id: crypto.randomUUID(),
-                          contentItemId: item.id,
-                          status: "approved",
-                          checks: [
-                            { key: "hook_present", passed: true, message: "Gancho atrativo" },
-                            { key: "three_acts", passed: true, message: "Estrutura coerente" },
-                            { key: "cta_specific", passed: true, message: "CTA claro" },
-                            { key: "no_forbidden_cliches", passed: true, message: "Sem clichês" },
-                          ],
-                          failedReasons: [],
-                          gateVersion: "1.0.0",
-                          createdAt: new Date().toISOString(),
-                        },
-                      });
+                      // Gate honesto: o rascunho é aberto para edição SEM gate
+                      // avaliado — nenhum check ou aprovação é fabricado. O selo
+                      // "Gate editorial" e a matriz de checks só aparecem após uma
+                      // avaliação real (Architect/Stories/Concierge).
+                      appState.setDraft({ item });
                       setEditingDraft(true);
                     }}
                     className="rounded-lg border border-outline-variant/30 px-3 py-1.5 font-sans text-xs font-semibold text-on-surface transition-colors hover:bg-surface-container"
