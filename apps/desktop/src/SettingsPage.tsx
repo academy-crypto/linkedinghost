@@ -32,6 +32,8 @@ import { useToast } from "./components/ToastProvider";
 import { buildAuthorizeRedirect, linkedInConnectionState, persistOAuthStateBeforeRedirect } from "./lib/linkedinConnect";
 import { refreshWorkspaceQuota } from "./lib/authService";
 import ConfirmDialog from "./components/ConfirmDialog";
+import ProfileEditForm from "./components/ProfileEditForm";
+import ProfileCard from "./components/ProfileCard";
 import type { BillingRequest, IntegrationConnection, KeywordProfile, PersonaType, RedactionRule, ReferenceDocument, VoiceConfig, WorkspaceMember, WorkspaceRole } from "@ghost/domain";
 
 type ReferenceContentType = "branding" | "seo" | "industry" | "voice";
@@ -105,6 +107,9 @@ export default function SettingsPage() {
     description: string;
     onConfirm: () => void;
   } | null>(null);
+
+  // Pré-visualização do cartão de perfil (modal)
+  const [profileCardOpen, setProfileCardOpen] = useState(false);
 
   useEffect(() => {
     const searchParams = new URLSearchParams(window.location.search);
@@ -486,6 +491,35 @@ export default function SettingsPage() {
           <span>{oauthSuccessMsg}</span>
         </div>
       )}
+
+      {/* ================= SECTION 0: PERFIL PROFISSIONAL (LinkedIn) ================= */}
+      <section className="bg-surface-container rounded-2xl border border-outline-variant/60 p-6 flex flex-col gap-6 shadow-sm">
+        <div className="flex items-center justify-between flex-wrap gap-4">
+          <div className="flex items-center gap-3.5">
+            <div className="w-10 h-10 rounded-xl bg-surface-container-high border border-outline-variant flex items-center justify-center text-primary">
+              <FileText className="h-5 w-5" />
+            </div>
+            <div>
+              <h2 className="font-serif text-xl font-medium text-on-surface">Perfil Profissional</h2>
+              <p className="font-sans text-xs text-outline mt-0.5 leading-relaxed max-w-xl">
+                A tua headline, About, indústria, localização, experiência e competências — a base que a
+                auditoria e os geradores de IA usam. Preenche à mão ou importa o teu{" "}
+                <code className="font-mono text-[11px] bg-surface-container px-1 py-0.5 rounded">Profile.csv</code>.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setProfileCardOpen(true)}
+            className="flex items-center gap-2 rounded-xl border border-outline-variant/80 bg-surface-container-high px-4 py-2 font-sans text-xs font-semibold text-on-surface hover:border-primary/40 hover:text-primary transition-colors"
+          >
+            <Eye className="h-3.5 w-3.5" />
+            Pré-visualizar o meu perfil
+          </button>
+        </div>
+
+        <ProfileEditForm onSaved={() => setProfileCardOpen(false)} />
+      </section>
 
       {/* ================= SECTION 1: CONEXÃO LINKEDIN & IDENTIDADE EXECUTIVA ================= */}
       <section className="bg-surface-container rounded-2xl border border-outline-variant/60 p-6 flex flex-col gap-6 shadow-sm">
@@ -1448,6 +1482,15 @@ export default function SettingsPage() {
           setPendingDestruct(null);
         }}
         onCancel={() => setPendingDestruct(null)}
+      />
+
+      {/* Pré-visualização do cartão de perfil. O "Editar Perfil" só fecha o
+          cartão: o formulário está mesmo aqui na secção acima, não faz
+          sentido aninhar dois modais. */}
+      <ProfileCard
+        open={profileCardOpen}
+        onClose={() => setProfileCardOpen(false)}
+        onEditProfile={() => setProfileCardOpen(false)}
       />
     </div>
   );

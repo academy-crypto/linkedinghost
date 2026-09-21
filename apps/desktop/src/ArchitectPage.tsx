@@ -37,6 +37,9 @@ import {
 import type { ContentItem, PersonaType, Profile, StoryBankItem } from "@ghost/domain";
 import { PERSONA_PRESETS, runGate } from "@ghost/domain";
 import { computeScheduledSlot } from "./lib/dates";
+import { applyProfilePatch, emptyProfileFor } from "./lib/profileMerge";
+import type { ProfilePatch } from "./lib/profileMerge";
+import ProfileCard from "./components/ProfileCard";
 
 type ToneStyle = "thought_leader" | "contrarian" | "analytical" | "storyteller" | "tactical";
 
@@ -102,6 +105,40 @@ export default function ArchitectPage() {
       appState.store.getProfile(ws.id).then(setProfileData).catch(() => undefined);
     }
   }, [ws?.id]);
+
+  // Pré-visualização do cartão de perfil (badge clicável deste tab).
+  const [profileCardOpen, setProfileCardOpen] = useState(false);
+
+  /**
+   * Guarda um campo gerado pela IA no perfil do workspace.
+   *
+   * Antes destes botões, gerar uma headline excelente não servia para nada:
+   * o texto ficava só na área de transferência, e não havia "nalgum lado"
+   * dentro da app para colar. Agora persiste por merge (`applyProfilePatch`)
+   * — os outros campos do perfil e a proveniência de um import anterior não
+   * são levados por esta gravação.
+   */
+  const saveGeneratedToProfile = async (patch: ProfilePatch, okMessage: string) => {
+    if (!ws) return;
+    setError(null);
+    try {
+      const now = new Date().toISOString();
+      const current = await appState.store.getProfile(ws.id);
+      const base = emptyProfileFor(
+        ws,
+        { fullName: appState.user?.name, photoUrl: appState.user?.avatarUrl },
+        now,
+      );
+      const next = applyProfilePatch(current, base, patch, "manual", now);
+      await appState.store.saveProfile(next);
+      setProfileData(next);
+      toast.success(okMessage);
+    } catch (e) {
+      const msg = mensagemDeErro(e, "Não foi possível guardar no perfil. Tenta outra vez.");
+      setError(msg);
+      toast.error(msg);
+    }
+  };
 
   // Carregar histórias do workspace
   useEffect(() => {
@@ -1075,27 +1112,50 @@ export default function ArchitectPage() {
       {/* ─── TAB 2: OTIMIZAÇÃO DE PERFIL (Headlines, About & Hashtags) ─────── */}
       {activeTab === "profile" && (
         <div className="space-y-6">
-          {/* Badge de origem dos dados do perfil */}
-          {profileData?.profileDataSource && (
-            <div className="flex items-center gap-2 rounded-xl border border-outline-variant/40 bg-surface-container-low px-4 py-2.5">
-              {profileData.profileDataSource === "csv_import" ? (
-                <>
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-tertiary/30 bg-tertiary/10 px-2.5 py-0.5 font-mono text-[11px] text-tertiary">
-                    ✓ Importado do LinkedIn
-                  </span>
-                  {profileData.profileImportedAt && (
-                    <span className="font-sans text-[11px] text-on-surface-variant">
-                      em {new Date(profileData.profileImportedAt).toLocaleDateString("pt-PT", { day: "2-digit", month: "short", year: "numeric" })}
+          {/* Badge de origem dos dados do perfil — clica-se para ver o cartão
+              completo. Antes era só texto estático: o utilizador não tinha
+              nenhuma forma de ver a headline/About que importou ou gerou. */}
+          <div className="flex items-center justify-between gap-3">
+            {profileData?.profileDataSource ? (
+              <button
+                type="button"
+                onClick={() => setProfileCardOpen(true)}
+                title="Ver o meu perfil completo"
+                aria-label="Ver o meu perfil completo"
+                className="flex items-center gap-2 rounded-xl border border-outline-variant/40 bg-surface-container-low px-4 py-2.5 transition-colors hover:border-primary/40"
+              >
+                {profileData.profileDataSource === "csv_import" ? (
+                  <>
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-tertiary/30 bg-tertiary/10 px-2.5 py-0.5 font-mono text-[11px] text-tertiary">
+                      ✓ Importado do LinkedIn
                     </span>
-                  )}
-                </>
-              ) : (
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-outline-variant/60 bg-surface-container px-2.5 py-0.5 font-mono text-[11px] text-outline">
-                  Preenchido manualmente
-                </span>
-              )}
-            </div>
-          )}
+                    {profileData.profileImportedAt && (
+                      <span className="font-sans text-[11px] text-on-surface-variant">
+                        em{" "}
+                        {new Date(profileData.profileImportedAt).toLocaleDateString("pt-PT", {
+                          day: "2-digit",
+                          month: "short",
+                          year: "numeric",
+                        })}
+                      </span>
+                    )}
+                  </>
+                ) : (
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-outline-variant/60 bg-surface-container px-2.5 py-0.5 font-mono text-[11px] text-outline">
+                    Preenchido manualmente
+                  </span>
+                )}
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setProfileCardOpen(true)}
+                className="flex items-center gap-2 rounded-xl border border-dashed border-outline-variant/60 bg-surface-container-low px-4 py-2.5 font-sans text-[11px] text-on-surface-variant transition-colors hover:border-primary/40 hover:text-primary"
+              >
+                Ver o meu perfil
+              </button>
+            )}
+          </div>
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
           {/* Headline Generator */}
           <div className="flex flex-col justify-between rounded-2xl border border-outline-variant bg-surface-container-low p-6">
@@ -1140,10 +1200,24 @@ export default function ArchitectPage() {
                   {headlines.map((h, i) => (
                     <div
                       key={i}
-                      onClick={() => copyToClipboard(h)}
-                      className="cursor-pointer rounded-lg border border-outline-variant/40 bg-surface p-2.5 font-sans text-xs text-on-surface hover:border-primary"
+                      className="flex items-center gap-2 rounded-lg border border-outline-variant/40 bg-surface p-2.5 hover:border-primary"
                     >
-                      {h}
+                      <span
+                        onClick={() => copyToClipboard(h)}
+                        title="Clique para copiar"
+                        className="flex-1 cursor-pointer font-sans text-xs text-on-surface"
+                      >
+                        {h}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void saveGeneratedToProfile({ headline: h }, "Headline guardada no perfil.")
+                        }
+                        className="shrink-0 font-mono text-[10px] text-primary hover:underline"
+                      >
+                        Guardar no perfil
+                      </button>
                     </div>
                   ))}
                 </div>
@@ -1192,12 +1266,23 @@ export default function ArchitectPage() {
                 <div className="space-y-2 pt-2">
                   <div className="flex items-center justify-between">
                     <span className="font-mono text-[10px] uppercase text-outline">Texto Gerado</span>
-                    <button
-                      onClick={() => copyToClipboard(about)}
-                      className="font-mono text-[10px] text-primary hover:underline"
-                    >
-                      Copiar
-                    </button>
+                    <div className="flex items-center gap-3">
+                      <button
+                        onClick={() => copyToClipboard(about)}
+                        className="font-mono text-[10px] text-primary hover:underline"
+                      >
+                        Copiar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void saveGeneratedToProfile({ summary: about }, "Secção About guardada no perfil.")
+                        }
+                        className="font-mono text-[10px] text-primary hover:underline"
+                      >
+                        Guardar no perfil
+                      </button>
+                    </div>
                   </div>
                   <div className="max-h-48 overflow-y-auto rounded-lg border border-outline-variant/40 bg-surface p-2.5 font-sans text-xs leading-relaxed text-on-surface">
                     {about}
@@ -1264,6 +1349,17 @@ export default function ArchitectPage() {
           </div>
         </div>
       )}
+
+      {/* Pré-visualização do perfil — "Editar Perfil" vai para Definições,
+          onde o formulário de edição vive. */}
+      <ProfileCard
+        open={profileCardOpen}
+        onClose={() => setProfileCardOpen(false)}
+        onEditProfile={() => {
+          setProfileCardOpen(false);
+          useAppStore.getState().setPage("settings");
+        }}
+      />
     </div>
   );
 }

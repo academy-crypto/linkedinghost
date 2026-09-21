@@ -1,4 +1,4 @@
-import React, { useRef, useEffect, useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -16,7 +16,6 @@ import {
   Sparkles,
   Terminal,
   TrendingUp,
-  Upload,
   Users,
 } from "lucide-react";
 import { parseBannedFramings, useOnboardingStore } from "./stores/onboarding";
@@ -27,8 +26,11 @@ import { generateFirstDraft } from "@ghost/content-engine";
 import { GateResult } from "./components/GateResult";
 import { SourceBadge } from "./components/SourceBadge";
 import Icon from "./components/Icon";
-import type { ContentItem, ContentGateResult, PersonaType, Profile, StoryCategory } from "@ghost/domain";
+import ProfileCsvImport from "./components/ProfileCsvImport";
+import ProfileCard from "./components/ProfileCard";
+import type { ContentItem, ContentGateResult, PersonaType, Profile, RedactableProfileFields, StoryCategory } from "@ghost/domain";
 import { redactImportedProfile } from "@ghost/domain";
+import { applyProfilePatch, emptyProfileFor } from "./lib/profileMerge";
 
 // Tipos de arquétipos alinhados ao design system Warm Obsidian
 interface ArchetypeOption {
@@ -123,15 +125,10 @@ export default function OnboardingPage() {
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState<{ item: ContentItem; gate: ContentGateResult } | null>(null);
-  const [csvImporting, setCsvImporting] = useState(false);
   const [csvFeedback, setCsvFeedback] = useState<{ ok: boolean; message: string } | null>(null);
-  const [importedProfile, setImportedProfile] = useState<{
-    headline: string;
-    summary: string;
-    industry: string;
-    location: string;
-  } | null>(null);
-  const csvInputRef = useRef<HTMLInputElement>(null);
+  const [importedProfile, setImportedProfile] = useState<RedactableProfileFields | null>(null);
+  // Pré-visualização do cartão de perfil no fim do onboarding.
+  const [profileCardOpen, setProfileCardOpen] = useState(false);
 
   // Auto-preenche o nome caso o utilizador tenha entrado via LinkedIn
   useEffect(() => {
@@ -273,23 +270,24 @@ export default function OnboardingPage() {
           message: `Perfil importado. As tuas regras de confidencialidade foram aplicadas a: ${redactedFields.join(", ")}.`,
         });
       }
-      const stubProfile: Profile = {
-        id: crypto.randomUUID(),
-        workspaceId: ws.id,
-        fullName: appState.user?.name || ws.name,
-        photoUrl: appState.user?.avatarUrl,
-        headline: safeImported.headline || "",
-        summary: safeImported.summary || "",
-        industry: safeImported.industry || undefined,
-        location: safeImported.location || undefined,
-        profileDataSource: importedProfile ? "csv_import" : "manual",
-        profileImportedAt: importedProfile ? now : undefined,
-        experience: [],
-        skills: [],
-        languages: [],
-        createdAt: now,
-        updatedAt: now,
-      };
+      // O perfil base é montado pelo helper partilhado (`emptyProfileFor`) — o
+      // mesmo que Definições e os geradores do Architect usam — para os
+      // valores-base não divergirem entre os três sítios.
+      const stubProfile: Profile = applyProfilePatch(
+        null,
+        emptyProfileFor(ws, { fullName: appState.user?.name, photoUrl: appState.user?.avatarUrl }, now),
+        {
+          headline: safeImported.headline || "",
+          summary: safeImported.summary || "",
+          industry: safeImported.industry || undefined,
+          location: safeImported.location || undefined,
+        },
+        // `mergeProfileProvenance` decide o badge: se veio do CSV, fica
+        // "csv_import" com o timestamp do import; se foi tudo escrito à mão,
+        // "manual".
+        importedProfile ? "csv_import" : "manual",
+        now,
+      );
       await store.saveProfile(stubProfile);
       const audit = await store.auditProfile(stubProfile);
       appState.setAudit(audit);
@@ -372,6 +370,12 @@ export default function OnboardingPage() {
 
             <div className="flex flex-wrap justify-end gap-3 pt-4 border-t border-outline-variant/30">
               <button
+                onClick={() => setProfileCardOpen(true)}
+                className="inline-flex items-center gap-2 rounded-xl border border-outline-variant/50 px-5 py-3 font-sans text-sm font-medium text-on-surface-variant transition-colors hover:bg-surface-container hover:text-on-surface"
+              >
+                <span>Aqui está o meu perfil</span>
+              </button>
+              <button
                 onClick={() => useAppStore.getState().setPage("architect")}
                 className="inline-flex items-center gap-2 rounded-xl border border-outline-variant/50 px-5 py-3 font-sans text-sm font-medium text-on-surface-variant transition-colors hover:bg-surface-container hover:text-on-surface"
               >
@@ -387,6 +391,17 @@ export default function OnboardingPage() {
             </div>
           </div>
         </main>
+
+        {/* Fecha o ciclo: mostra o perfil como vai aparecer, com os dados que
+            o utilizador acabou de preencher ou importar. */}
+        <ProfileCard
+          open={profileCardOpen}
+          onClose={() => setProfileCardOpen(false)}
+          onEditProfile={() => {
+            setProfileCardOpen(false);
+            useAppStore.getState().setPage("settings");
+          }}
+        />
       </div>
     );
   }
@@ -728,7 +743,8 @@ export default function OnboardingPage() {
                   </a>
                 </div>
 
-                {/* Import CSV */}
+                {/* Import CSV — componente partilhado com as Definições, para o
+                    feedback e o fluxo de erro não divergirem entre os dois. */}
                 <div className="pt-1">
                   <p className="text-[11px] text-on-surface-variant mb-2">
                     Já tens o export de dados do LinkedIn?{" "}
@@ -743,61 +759,15 @@ export default function OnboardingPage() {
                     e importa o ficheiro{" "}
                     <code className="font-mono text-[11px] bg-surface-container px-1 rounded">Profile.csv</code>:
                   </p>
-                  <div className="flex items-center gap-3">
-                    <button
-                      type="button"
-                      onClick={() => csvInputRef.current?.click()}
-                      disabled={csvImporting}
-                      className="flex items-center gap-2 rounded-lg border border-primary/40 bg-primary/8 px-4 py-2 text-xs font-semibold text-primary hover:bg-primary/15 transition-colors disabled:opacity-50"
-                    >
-                      <Upload className="h-3.5 w-3.5" />
-                      {csvImporting ? "A importar..." : "Importar Profile.csv"}
-                    </button>
-                    <input
-                      ref={csvInputRef}
-                      type="file"
-                      accept=".csv"
-                      className="hidden"
-                      aria-label="Importar Profile.csv do LinkedIn"
-                      onChange={async (e) => {
-                        const file = e.target.files?.[0];
-                        if (!file) return;
-                        setCsvImporting(true);
-                        setCsvFeedback(null);
-                        try {
-                          const { parseLinkedInProfileCsv } = await import("./lib/linkedinCsvImport");
-                          const result = await parseLinkedInProfileCsv(file);
-                          if (!result.ok) {
-                            setCsvFeedback({ ok: false, message: result.error });
-                          } else {
-                            if (result.headline && !onboarding.name) {
-                              useOnboardingStore.setState({ name: result.headline });
-                            }
-                            // Guardar para uso no handleGenerate (stubProfile)
-                            setImportedProfile({
-                              headline: result.headline,
-                              summary: result.summary,
-                              industry: result.industry,
-                              location: result.location,
-                            });
-                            const discarded = result.discardedFields;
-                            const discardMsg = discarded.length > 0
-                              ? ` Campos descartados por privacidade: ${discarded.join(", ")}.`
-                              : "";
-                            setCsvFeedback({
-                              ok: true,
-                              message: `Perfil importado com sucesso: Headline, About, Industry e Localização preenchidos.${discardMsg}`,
-                            });
-                          }
-                        } catch {
-                          setCsvFeedback({ ok: false, message: "Erro inesperado ao processar o ficheiro." });
-                        } finally {
-                          setCsvImporting(false);
-                          if (csvInputRef.current) csvInputRef.current.value = "";
-                        }
-                      }}
-                    />
-                  </div>
+                  <ProfileCsvImport
+                    onImported={(fields) => {
+                      if (fields.headline && !onboarding.name) {
+                        useOnboardingStore.setState({ name: fields.headline });
+                      }
+                      // Guardar para uso no handleGenerate (stubProfile).
+                      setImportedProfile(fields);
+                    }}
+                  />
                   {csvFeedback && (
                     <div className={`mt-2 flex items-start gap-2 rounded-lg px-3 py-2 text-[11px] ${
                       csvFeedback.ok
