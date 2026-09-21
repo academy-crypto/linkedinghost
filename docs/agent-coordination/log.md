@@ -466,6 +466,14 @@ documentava.
 3. **Bónus:** os 3 clientes duplicados também significam 3 chaves de configuração lidas a
    `import.meta.env` — convém centralizar.
 
+### RESOLVIDO (2026-09-21, commit `b82a5fe` do Plano A)
+
+O agente do Plano A aplicou as duas correções sugeridas: os 3 `createClient` crus passaram a
+`getSupabaseClient()` (o singleton do `authService`) e o fake client dos testes passou a
+implementar `channel`/`removeChannel`. Corri a suite no HEAD depois do fix: **41 ficheiros,
+351/351 testes passam** e o typecheck está limpo. Ficou corrigido não só o crash mas também a
+violação de CLIENT-01.
+
 ### O meu trabalho (para separar culpas)
 
 Os meus commits: `5222572` (Plano B: edição de perfil + cartão + geradores gravam) e
