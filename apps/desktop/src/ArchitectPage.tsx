@@ -1350,16 +1350,9 @@ export default function ArchitectPage() {
         </div>
       )}
 
-      {/* Pré-visualização do perfil — "Editar Perfil" vai para Definições,
-          onde o formulário de edição vive. */}
-      <ProfileCard
-        open={profileCardOpen}
-        onClose={() => setProfileCardOpen(false)}
-        onEditProfile={() => {
-          setProfileCardOpen(false);
-          useAppStore.getState().setPage("settings");
-        }}
-      />
+      {/* Pré-visualização do perfil. "Editar Perfil" abre o modal de edição
+          por cima do cartão. */}
+      <ProfileCard open={profileCardOpen} onClose={() => setProfileCardOpen(false)} />
     </div>
   );
 }

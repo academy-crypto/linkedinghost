@@ -89,16 +89,15 @@ describe("ProfileCard", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("estado vazio: sem perfil, mostra um convite e não um cartão oco", async () => {
+  it("estado vazio: sem perfil, mostra um convite e abre a edição", async () => {
     await seedWorkspace();
-    const onEditProfile = vi.fn();
 
-    renderCard({ open: true, onClose: () => {}, onEditProfile });
+    renderCard({ open: true, onClose: () => {} });
 
     expect(await screen.findByText("Ainda não há perfil")).toBeTruthy();
     expect(screen.getByText(/Preenche a tua headline/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Preencher o meu perfil" }));
-    expect(onEditProfile).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText("Atualizar perfil profissional")).toBeTruthy();
   });
 
   it("mostra todos os campos do perfil: nome, headline, about, badges, experiência, skills e idiomas", async () => {
@@ -147,15 +146,28 @@ describe("ProfileCard", () => {
     });
   });
 
-  it("'Editar Perfil' chama a navegação para Definições", async () => {
+  it("'Editar Perfil' abre o modal 'Atualizar perfil profissional' por cima do cartão", async () => {
     const { store, ws } = await seedWorkspace();
     await seedProfile(store, ws.id);
-    const onEditProfile = vi.fn();
 
-    renderCard({ open: true, onClose: () => {}, onEditProfile });
+    renderCard({ open: true, onClose: () => {} });
 
     fireEvent.click(await screen.findByRole("button", { name: "Editar Perfil" }));
-    expect(onEditProfile).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText("Atualizar perfil profissional")).toBeTruthy();
+  });
+
+  it("com a edição aberta, o Escape NÃO fecha o cartão (quem manda é o modal de cima)", async () => {
+    const { store, ws } = await seedWorkspace();
+    await seedProfile(store, ws.id);
+    const onClose = vi.fn();
+
+    renderCard({ open: true, onClose });
+
+    fireEvent.click(await screen.findByRole("button", { name: "Editar Perfil" }));
+    await screen.findByText("Atualizar perfil profissional");
+    fireEvent.keyDown(document, { key: "Escape" });
+
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it("sem foto, mostra as iniciais do nome", async () => {

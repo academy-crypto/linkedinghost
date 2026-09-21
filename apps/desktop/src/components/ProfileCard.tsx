@@ -3,12 +3,11 @@ import { Briefcase, Edit3, MapPin, X } from "lucide-react";
 import type { Profile } from "@ghost/domain";
 import { useAppStore } from "../lib/appState";
 import ProfileSourceBadge from "./ProfileSourceBadge";
+import ProfileEditModal from "./ProfileEditModal";
 
 interface ProfileCardProps {
   open: boolean;
   onClose: () => void;
-  /** Chamado pelo botão "Editar Perfil" — o caller é quem sabe para onde ir. */
-  onEditProfile?: () => void;
 }
 
 const FOCUSABLE_SELECTOR =
@@ -39,12 +38,20 @@ function initialsOf(value: string): string {
  * auditoria anterior já apanhou a app sem atributos aria; este modal não
  * aumenta essa dívida.
  */
-export default function ProfileCard({ open, onClose, onEditProfile }: ProfileCardProps) {
+export default function ProfileCard({ open, onClose }: ProfileCardProps) {
   const appState = useAppStore();
   const ws = appState.workspace;
   const dialogRef = useRef<HTMLDivElement>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
+  // Lido pelo listener de teclado (ref, para o handler ver o valor actual sem
+  // reinscrever o efeito): com o modal de edição aberto por cima, o Escape e o
+  // Tab deste cartão ficam inertes — quem manda é o modal de cima.
+  const editOpenRef = useRef(false);
+  useEffect(() => {
+    editOpenRef.current = editOpen;
+  }, [editOpen]);
 
   // Carrega só enquanto aberto: não há razão para ler o perfil se ninguém
   // está a olhar para o cartão.
@@ -75,6 +82,8 @@ export default function ProfileCard({ open, onClose, onEditProfile }: ProfileCar
     (items[0] ?? dialog).focus();
 
     const onKeyDown = (e: KeyboardEvent) => {
+      // Com o modal de edição aberto por cima, o teclado é dele.
+      if (editOpenRef.current) return;
       if (e.key === "Escape") {
         e.stopPropagation();
         onClose();
@@ -180,20 +189,18 @@ export default function ProfileCard({ open, onClose, onEditProfile }: ProfileCar
             <div className="rounded-xl border border-dashed border-outline-variant/60 bg-surface-container p-6 text-center">
               <p className="font-serif text-base font-medium text-on-surface">Ainda não há perfil</p>
               <p className="mt-1.5 font-sans text-xs leading-relaxed text-on-surface-variant">
-                Preenche a tua headline, About, experiência e competências em Definições, ou importa o
-                teu <code className="font-mono">Profile.csv</code> do LinkedIn. É assim que vão aparecer
+                Preenche a tua headline, About, experiência e competências, ou importa o teu{" "}
+                <code className="font-mono">Profile.csv</code> do LinkedIn. É assim que vão aparecer
                 aqui.
               </p>
-              {onEditProfile && (
-                <button
-                  type="button"
-                  onClick={onEditProfile}
-                  className="mt-4 inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2 font-sans text-xs font-semibold text-[#581e08] hover:bg-[#cf7a5e] hover:text-white transition-colors"
-                >
-                  <Edit3 className="h-3.5 w-3.5" />
-                  Preencher o meu perfil
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={() => setEditOpen(true)}
+                className="mt-4 inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2 font-sans text-xs font-semibold text-[#581e08] hover:bg-[#cf7a5e] hover:text-white transition-colors"
+              >
+                <Edit3 className="h-3.5 w-3.5" />
+                Preencher o meu perfil
+              </button>
             </div>
           ) : (
             <>
@@ -332,18 +339,24 @@ export default function ProfileCard({ open, onClose, onEditProfile }: ProfileCar
           ) : (
             <span className="font-sans text-[11px] text-outline">Perfil não preenchido</span>
           )}
-          {onEditProfile && (
-            <button
-              type="button"
-              onClick={onEditProfile}
-              className="inline-flex items-center gap-2 rounded-xl border border-outline-variant/60 bg-surface-container px-4 py-2 font-sans text-xs font-semibold text-on-surface transition-colors hover:border-primary/40 hover:text-primary"
-            >
-              <Edit3 className="h-3.5 w-3.5" />
-              Editar Perfil
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => setEditOpen(true)}
+            className="inline-flex items-center gap-2 rounded-xl border border-outline-variant/60 bg-surface-container px-4 py-2 font-sans text-xs font-semibold text-on-surface transition-colors hover:border-primary/40 hover:text-primary"
+          >
+            <Edit3 className="h-3.5 w-3.5" />
+            Editar Perfil
+          </button>
         </div>
       </div>
+
+      {/* Modal de edição, por cima do cartão. `onSaved` refresca este cartão
+          para o utilizador ver a alteração logo que fecha a edição. */}
+      <ProfileEditModal
+        open={editOpen}
+        onClose={() => setEditOpen(false)}
+        onSaved={setProfile}
+      />
     </div>
   );
 }

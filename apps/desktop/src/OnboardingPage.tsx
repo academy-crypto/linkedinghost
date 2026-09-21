@@ -394,14 +394,7 @@ export default function OnboardingPage() {
 
         {/* Fecha o ciclo: mostra o perfil como vai aparecer, com os dados que
             o utilizador acabou de preencher ou importar. */}
-        <ProfileCard
-          open={profileCardOpen}
-          onClose={() => setProfileCardOpen(false)}
-          onEditProfile={() => {
-            setProfileCardOpen(false);
-            useAppStore.getState().setPage("settings");
-          }}
-        />
+        <ProfileCard open={profileCardOpen} onClose={() => setProfileCardOpen(false)} />
       </div>
     );
   }
