@@ -113,7 +113,10 @@ export default function AdminPage() {
   // platform admin cujo papel no seu próprio workspace fosse member/admin
   // veria a lista de clientes mas não poderia decidir nenhum pedido.
   const canDecide = isPlatformAdmin || (userRole !== null && DECISION_ROLES.has(userRole));
-  const isOwner = userRole === "owner";
+  // PLANO E (Fase 3): um platform admin pode editar membros de qualquer
+  // workspace. Para um owner comum, isOwner continua a ser restrito ao
+  // workspace pessoal.
+  const isOwner = isPlatformAdmin || userRole === "owner";
 
   const showToast = (message: string, ok: boolean) => {
     setToast({ message, ok });
@@ -711,6 +714,16 @@ export default function AdminPage() {
           <h2 className="font-serif text-lg font-semibold text-white">
             {workspaceNames[selectedWorkspaceId ?? ws?.id ?? ""] || "Workspace"} — {members.length} {members.length === 1 ? "utilizador" : "utilizadores"}
           </h2>
+
+          {/* PLANO E (Fase 3): Aviso quando a editar membros de workspace alheio */}
+          {isPlatformAdmin && selectedWorkspaceId && selectedWorkspaceId !== ws?.id && (
+            <div className="flex items-center gap-2 p-3 rounded-xl bg-[#e8a55a]/15 border border-[#e8a55a]/30">
+              <Icon icon={Info} size={14} className="text-[#e8a55a] shrink-0" />
+              <span className="font-mono text-xs text-[#e8a55a]">
+                A editar dados de outro workspace — alterações serão guardadas no workspace selecionado.
+              </span>
+            </div>
+          )}
 
           {/* Members Table */}
           <div className="bg-[#1c1b19] border border-[#2e2b27] rounded-2xl overflow-hidden shadow-lg">
