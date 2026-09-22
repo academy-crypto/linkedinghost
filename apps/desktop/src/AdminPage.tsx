@@ -37,6 +37,7 @@ import {
   type PaymentStatus,
   type WorkspaceMember,
   type WorkspaceRole,
+  type Workspace,
 } from "@ghost/domain";
 
 /**
@@ -76,6 +77,11 @@ export default function AdminPage() {
   // PLANO E (Fase 1): a lista de pedidos é cross-workspace, pelo que cada linha
   // precisa de mostrar a que workspace pertence. workspace_id → nome.
   const [workspaceNames, setWorkspaceNames] = useState<Record<string, string>>({});
+  const [allWorkspaces, setAllWorkspaces] = useState<Workspace[]>([]);
+  // PLANO E (Fase 2): workspace selector para platform admins — permite ver
+  // membros de outros workspaces. O selectedWorkspaceId é usado para carregar
+  // os membros; o ws.id continua a ser o workspace pessoal do admin.
+  const [selectedWorkspaceId, setSelectedWorkspaceId] = useState<string | null>(ws?.id ?? null);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<"all" | PaymentStatus>("all");
   const [deciding, setDeciding] = useState<Record<string, boolean>>({});
@@ -117,7 +123,7 @@ export default function AdminPage() {
   const loadData = async () => {
     setLoading(true);
     try {
-      const [reqs, mems, allWorkspaces] = await Promise.all([
+      const [reqs, workspaces] = await Promise.all([
         // PLANO E (Fase 1): um platform admin vê pedidos de TODOS os workspaces
         // (listAllBillingRequests, sem filtro por workspace — a RLS resolve o
         // acesso). Quem não é platform admin não chega a este ecrã, mas o ramo
@@ -127,12 +133,16 @@ export default function AdminPage() {
         isPlatformAdmin
           ? appState.store.listAllBillingRequests()
           : appState.store.listBillingRequests(),
-        ws ? appState.store.listWorkspaceMembers(ws.id) : Promise.resolve([]),
         isPlatformAdmin ? appState.store.listAllWorkspaces() : Promise.resolve([]),
       ]);
       setRequests(reqs);
+      setAllWorkspaces(workspaces);
+      setWorkspaceNames(Object.fromEntries(workspaces.map((w) => [w.id, w.name])));
+
+      // Carregar membros do workspace selecionado (ou do pessoal se nenhum selecionado).
+      const membersWsId = selectedWorkspaceId ?? ws?.id;
+      const mems = membersWsId ? await appState.store.listWorkspaceMembers(membersWsId) : [];
       setMembers(mems);
-      setWorkspaceNames(Object.fromEntries(allWorkspaces.map((w) => [w.id, w.name])));
     } catch {
       showToast("Erro ao carregar dados do painel administrativo.", false);
     } finally {
@@ -142,7 +152,7 @@ export default function AdminPage() {
 
   useEffect(() => {
     void loadData();
-  }, [ws?.id]);
+  }, [ws?.id, selectedWorkspaceId]);
 
   // Decidir pedido de upgrade
   const decide = async (id: string, status: PaymentStatus) => {
@@ -171,7 +181,9 @@ export default function AdminPage() {
 
   // Alterar papel de membro com bloqueio de auto-rebaixamento (self-role lock)
   const handleRoleChange = async (member: WorkspaceMember, newRole: WorkspaceRole) => {
-    if (!ws) return;
+    // PLANO E (Fase 2): o workspace efetivo é selectedWorkspaceId (se selecionado) ou ws.id
+    const effectiveWsId = selectedWorkspaceId ?? ws?.id;
+    if (!effectiveWsId) return;
     if (!isOwner) {
       showToast("Só o proprietário da conta pode alterar o papel dos membros.", false);
       return;
@@ -185,7 +197,7 @@ export default function AdminPage() {
 
     setUpdatingMember((prev) => ({ ...prev, [member.id]: true }));
     try {
-      const updated = await appState.store.updateWorkspaceMemberRole(ws.id, member.id, newRole, currentUserId);
+      const updated = await appState.store.updateWorkspaceMemberRole(effectiveWsId, member.id, newRole, currentUserId);
       setMembers((prev) => prev.map((m) => (m.id === member.id ? updated : m)));
       showToast(`Papel de ${member.name ?? member.email ?? "membro"} atualizado para ${newRole}.`, true);
     } catch (e) {
@@ -622,6 +634,27 @@ export default function AdminPage() {
       {/* ABA 2: MEMBROS DA ORGANIZAÇÃO & GESTÃO RBAC */}
       {activeTab === "members" && (
         <div className="space-y-6">
+          {/* PLANO E (Fase 2): Workspace selector para platform admins */}
+          {isPlatformAdmin && (
+            <div className="flex items-center gap-3 p-3 rounded-xl bg-[#1c1b19] border border-[#2e2b27]">
+              <Icon icon={Building} size={16} className="text-[#cf7a5e] shrink-0" />
+              <span className="font-mono text-xs text-[#8e897f]">Ver membros de:</span>
+              <select
+                value={selectedWorkspaceId ?? ws?.id ?? ""}
+                onChange={(e) => setSelectedWorkspaceId(e.target.value || null)}
+                className="px-3 py-1.5 text-xs rounded-lg bg-[#181715] border border-[#2e2b27] text-white font-mono focus:outline-none focus:border-[#cf7a5e]"
+              >
+                {allWorkspaces.map((w) => (
+                  <option key={w.id} value={w.id}>
+                    {w.name} ({w.id.slice(0, 8)})
+                  </option>
+                ))}
+              </select>
+              <span className="text-[10px] text-[#8e897f]">
+                {selectedWorkspaceId ? "workspace selecionado" : "workspace pessoal"}
+              </span>
+            </div>
+          )}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             {/* Search Member Input */}
             <div className="relative w-full sm:w-72">
@@ -674,6 +707,10 @@ export default function AdminPage() {
               </button>
             </div>
           </div>
+
+          <h2 className="font-serif text-lg font-semibold text-white">
+            {workspaceNames[selectedWorkspaceId ?? ws?.id ?? ""] || "Workspace"} — {members.length} {members.length === 1 ? "utilizador" : "utilizadores"}
+          </h2>
 
           {/* Members Table */}
           <div className="bg-[#1c1b19] border border-[#2e2b27] rounded-2xl overflow-hidden shadow-lg">

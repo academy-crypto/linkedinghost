@@ -20,6 +20,10 @@ import MediaPage from "./MediaPage";
 import ConciergePage from "./ConciergePage";
 import SettingsPage from "./SettingsPage";
 import ProgressPage from "./ProgressPage";
+import TermsPage from "./TermsPage";
+import PrivacyPage from "./PrivacyPage";
+import DataProcessingPage from "./DataProcessingPage";
+import SupportPage from "./SupportPage";
 
 import { useOnboardingStore } from "./stores/onboarding";
 import { ToastProvider } from "./components/ToastProvider";
@@ -308,6 +312,10 @@ function AppShell() {
     concierge: "Concierge",
     progress: "Progresso",
     settings: "Definições",
+    termos: "Termos de Uso",
+    privacidade: "Política de Privacidade",
+    tratamento: "Tratamento de Dados",
+    suporte: "Suporte",
   };
 
   return (
@@ -389,6 +397,10 @@ function AppShell() {
           {page === "concierge" && <ConciergePage />}
           {page === "progress" && <ProgressPage />}
           {page === "settings" && <SettingsPage />}
+          {page === "termos" && <TermsPage />}
+          {page === "privacidade" && <PrivacyPage />}
+          {page === "tratamento" && <DataProcessingPage />}
+          {page === "suporte" && <SupportPage />}
         </div>
       </main>
       {needsWelcome && workspace && <WelcomeModal workspaceId={workspace.id} onClose={() => setNeedsWelcome(false)} />}

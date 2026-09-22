@@ -539,6 +539,11 @@ export default function LandingPage({ onStart }: { onStart: () => void }) {
           </div>
           <div className="fim">
             <p>© 2026 Ghost Profile. Luanda, Angola.</p>
+            <p>
+              <a href="/termos">Termos</a> ·
+              <a href="/privacidade">Privacidade</a> ·
+              <a href="/tratamento">Tratamento de dados</a>
+            </p>
           </div>
         </div>
       </footer>
