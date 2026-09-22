@@ -383,7 +383,7 @@ export default function LandingPage({ onStart }: { onStart: () => void }) {
                 <p className="et reveal">06 · garantias</p>
                 <h2 className="reveal">O que nunca abrirás mão — e nós também não.</h2>
                 <p className="lede reveal">
-                  Nenhuma publicação surpresa. Nenhum dado teu partilhado. Nenhum texto que não soe a ti.
+                  Nenhuma publicação surpresa. Nenhum dado seu partilhado. Nenhum texto que não soe a si.
                   Estas não são promessas de marketing — são as regras que o sistema impõe a si próprio.
                 </p>
                 <div className="arte-wrap reveal">
@@ -525,7 +525,7 @@ export default function LandingPage({ onStart }: { onStart: () => void }) {
             <nav aria-label="Contacto">
               <h2>Contacto</h2>
               <ul>
-                <li><a href="mailto:comercial@ghostprofile.example">comercial@ghostprofile.example</a></li>
+                <li><a href="mailto:comercial@ghostprofile@gmail.com">comercial@ghostprofile@gmail.com</a></li>
                 <li><a href="#">Marcar demonstração</a></li>
                 <li><a href="#contacto">Planos para equipas</a></li>
                 <li><a href="#">Suporte</a></li>
@@ -757,7 +757,7 @@ const MODULOS: ReadonlyArray<{ titulo: string; texto: string; ico: ReactNode }> 
   },
   {
     titulo: "CRM de Relacionamento",
-    texto: "Acompanha a tua rede estratégica: podes registar que comentou em alguém, sabes quando conectar e recebes alertas de quem está a sete dias sem interação. Pipeline de autoridade, não agenda de cartões.",
+    texto: "Acompanha a sua rede estratégica: pode registar que comentou em alguém, sabe quando conectar e recebe alertas de quem está a sete dias sem interação. Pipeline de autoridade, não agenda de cartões.",
     ico: (
       <svg className="ico" viewBox="0 0 24 24" fill="none" aria-hidden="true">
         <circle cx="9" cy="8" r="3.2" />
@@ -768,7 +768,7 @@ const MODULOS: ReadonlyArray<{ titulo: string; texto: string; ico: ReactNode }> 
   },
   {
     titulo: "Painel de Progresso",
-    texto: "Acompanhas a tua evolução semana a semana: atividade, consistência e impacto estimado. Sabes sempre se estás a avançar ou a estagnar.",
+    texto: "Acompanha a sua evolução semana a semana: atividade, consistência e impacto estimado. Sabe sempre se está a avançar ou a estagnar.",
     ico: (
       <svg className="ico" viewBox="0 0 24 24" fill="none" aria-hidden="true">
         <path d="M3.5 18a8.5 8.5 0 1117 0" />
@@ -826,27 +826,27 @@ resultado: presença de autoridade sustentada`;
 
 const METRICAS = [
   { rotulo: "Minutos por semana a publicar", to: "38", suf: "" },
-  { rotulo: "Posts sem a tua aprovação", to: "0", suf: "" },
-  { rotulo: "Dados da tua voz aplicados", to: "100", suf: "%" },
+  { rotulo: "Posts sem a sua aprovação", to: "0", suf: "" },
+  { rotulo: "Dados da sua voz aplicados", to: "100", suf: "%" },
   { rotulo: "Publicação via API oficial", to: "1", suf: "/1" },
 ] as const;
 
 const ARQUITETURA = [
   {
-    titulo: "Os teus dados são teus",
-    texto: "O que escreves, as tuas histórias, a tua rede — ficam na tua conta, nunca partilhados. A conta do colega não vê o que é teu, nem por engano.",
+    titulo: "Os seus dados são seus",
+    texto: "O que escreves, os seus dados e a sua rede — ficam na sua conta, nunca partilhados. A conta do colega não vê o que é seu, nem por engano.",
   },
   {
     titulo: "Publicação via LinkedIn oficial",
-    texto: "A publicação usa a integração oficial do LinkedIn. Sem bots, sem ferramentas de terceiros, sem partilhar a tua password. A ligação expira aos 60 dias e podes revogar o acesso a qualquer momento.",
+    texto: "A publicação usa a integração oficial do LinkedIn. Sem bots, sem ferramentas de terceiros, sem partilhar a sua password. A ligação expira aos 60 dias e pode revogar o acesso a qualquer momento.",
   },
   {
-    titulo: "A voz é tua, não da IA",
-    texto: "O conteúdo parte das tuas histórias reais e do teu contexto. Nenhum número inventado, nenhum clichê de gerador. O resultado soa ao que dirias numa reunião.",
+    titulo: "A voz é sua, não da IA",
+    texto: "O conteúdo parte das suas histórias reais e do seu contexto. Nenhum número inventado, nenhum clichê de gerador. O resultado soa ao que diria numa reunião.",
   },
   {
-    titulo: "Tens sempre a palavra final",
-    texto: "Nenhum post sai sem a tua aprovação. Podes rever um a um ou aprovar a semana em bloco — o sistema aguarda, nunca publica por conta própria.",
+    titulo: "Tem sempre a palavra final",
+    texto: "Nenhum post sai sem a sua aprovação. Pode rever um a um ou aprovar a semana em bloco — o sistema aguarda, nunca publica por conta própria.",
   },
 ] as const;
 
@@ -861,7 +861,7 @@ const FAQ = [
   },
   {
     q: "Como protegem o meu empregador e os meus clientes?",
-    a: "No onboarding define as regras de redação do workspace: nomes, marcas, clientes, valores, locais, temas proibidos. Cada rascunho é verificado contra essas regras e o Gate sinaliza o que precisa de ser sanitizado. Os teus dados ficam isolados na tua conta e os segredos guardados encriptados.",
+    a: "No onboarding define as regras de redação do workspace: nomes, marcas, clientes, valores, locais, temas proibidos. Cada rascunho é verificado contra essas regras e o Gate sinaliza o que precisa de ser sanitizado. Os seus dados ficam isolados na sua conta e os segredos guardados encriptados.",
   },
   {
     q: "O texto vai parecer escrito por IA?",
