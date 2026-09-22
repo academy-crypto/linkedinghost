@@ -539,7 +539,6 @@ export default function LandingPage({ onStart }: { onStart: () => void }) {
           </div>
           <div className="fim">
             <p>© 2026 Ghost Profile. Luanda, Angola.</p>
-            <p><a href="#">Termos</a> · <a href="#">Privacidade</a> · <a href="#">Tratamento de dados</a></p>
           </div>
         </div>
       </footer>
@@ -758,7 +757,7 @@ const MODULOS: ReadonlyArray<{ titulo: string; texto: string; ico: ReactNode }> 
   },
   {
     titulo: "CRM de Relacionamento",
-    texto: "Acompanha a tua rede estratégica: quem comentou, quando conectar, quem está a sete dias sem interação. Pipeline de autoridade, não agenda de cartões.",
+    texto: "Acompanha a tua rede estratégica: podes registar que comentou em alguém, sabes quando conectar e recebes alertas de quem está a sete dias sem interação. Pipeline de autoridade, não agenda de cartões.",
     ico: (
       <svg className="ico" viewBox="0 0 24 24" fill="none" aria-hidden="true">
         <circle cx="9" cy="8" r="3.2" />
@@ -839,7 +838,7 @@ const ARQUITETURA = [
   },
   {
     titulo: "Publicação via LinkedIn oficial",
-    texto: "A publicação usa a integração oficial do LinkedIn. Sem bots, sem ferramentas de terceiros, sem partilhar a tua password. Podes revogar o acesso a qualquer momento.",
+    texto: "A publicação usa a integração oficial do LinkedIn. Sem bots, sem ferramentas de terceiros, sem partilhar a tua password. A ligação expira aos 60 dias e podes revogar o acesso a qualquer momento.",
   },
   {
     titulo: "A voz é tua, não da IA",
@@ -858,7 +857,7 @@ const FAQ = [
   },
   {
     q: "Quem publica de facto, eu ou o sistema?",
-    a: "O sistema publica, mas só depois da sua aprovação explícita para aquele post. Sem aprovação, o rascunho fica parado indefinidamente. A ligação usa a integração oficial do LinkedIn e pode ser revogada a qualquer momento.",
+    a: "O sistema publica, mas só depois da sua aprovação explícita para aquele post. Sem aprovação, o rascunho fica parado indefinidamente. A ligação usa a integração oficial do LinkedIn (expira aos 60 dias) e pode ser revogada a qualquer momento.",
   },
   {
     q: "Como protegem o meu empregador e os meus clientes?",
