@@ -3,7 +3,7 @@ import type { ContentGateResult, ContentItem, ProfileAudit, Workspace, Workspace
 import { createAppStore, type AppStore } from "./store";
 import { getStoredWorkspace, saveStoredWorkspace } from "./workspaceStorage";
 
-export type Page = "onboarding" | "dashboard" | "calendar" | "stories" | "contacts" | "leads" | "analytics" | "architect" | "billing" | "admin" | "concierge" | "media" | "settings" | "progress";
+export type Page = "onboarding" | "dashboard" | "calendar" | "stories" | "contacts" | "leads" | "analytics" | "architect" | "billing" | "admin" | "concierge" | "media" | "settings" | "progress" | "termos" | "privacidade" | "tratamento" | "suporte";
 
 export interface SessionUser {
   id: string;
@@ -67,7 +67,8 @@ const PAGE_KEYS: Record<Page, true> = {
   onboarding: true, dashboard: true, calendar: true, stories: true,
   contacts: true, leads: true, analytics: true, architect: true,
   billing: true, admin: true, concierge: true, media: true,
-  settings: true, progress: true,
+  settings: true, progress: true, termos: true, privacidade: true,
+  tratamento: true, suporte: true,
 };
 const ALL_PAGES = Object.keys(PAGE_KEYS) as Page[];
 

@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { supabase } from "./lib/supabaseClient";
+
 /**
  * Página de Suporte / Demonstração
  *
@@ -19,18 +21,57 @@ export default function SupportPage() {
     message: "",
   });
   const [submitted, setSubmitted] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    // TODO: implementar envio para API/Supabase
-    console.log("Pedido de formulário:", form);
-    setSubmitted(true);
+    setSubmitting(true);
+    setError(null);
+
+    try {
+      // 1. Obter token da sessão
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      if (!session) {
+        setError("Sessão não encontrada. Faça login novamente.");
+        return;
+      }
+
+      // 2. Submeter pedido à Edge Function
+      const response = await supabase.functions.invoke("submit-support", {
+        body: {
+          name: form.name,
+          type: form.type,
+          message: form.message,
+        },
+        headers: {
+          Authorization: `Bearer ${session.access_token}`,
+        },
+      });
+
+      if (response.error) {
+        throw new Error(response.error.message || "Erro ao submeter pedido");
+      }
+
+      // 3. Sucesso
+      setSubmitted(true);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Erro inesperado ao submeter pedido"
+      );
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   if (submitted) {
     return (
       <div className="max-w-2xl mx-auto">
-        <h1 className="text-2xl font-serif font-bold text-on-surface mb-4">Obrigado pelo seu contacto</h1>
+        <h1 className="text-2xl font-serif font-bold text-on-surface mb-4">
+          Obrigado pelo seu contacto
+        </h1>
         <p className="text-corpo">
           Recebemos o seu pedido. Entraremos em contacto em até 24 horas.
         </p>
@@ -52,9 +93,17 @@ export default function SupportPage() {
       <h1 className="text-2xl font-serif font-bold text-on-surface mb-6">
         {form.type === "demo" ? "Solicitar Demonstração" : "Suporte"}
       </h1>
+      {error && (
+        <div className="p-4 rounded-lg bg-red-500/10 text-red-500 mb-6">
+          {error}
+        </div>
+      )}
       <form onSubmit={handleSubmit} className="space-y-6">
         <div>
-          <label htmlFor="name" className="block text-sm font-medium text-on-surface mb-2">
+          <label
+            htmlFor="name"
+            className="block text-sm font-medium text-on-surface mb-2"
+          >
             Nome completo
           </label>
           <input
@@ -67,7 +116,10 @@ export default function SupportPage() {
           />
         </div>
         <div>
-          <label htmlFor="email" className="block text-sm font-medium text-on-surface mb-2">
+          <label
+            htmlFor="email"
+            className="block text-sm font-medium text-on-surface mb-2"
+          >
             Endereço de e-mail
           </label>
           <input
@@ -80,7 +132,10 @@ export default function SupportPage() {
           />
         </div>
         <div>
-          <label htmlFor="type" className="block text-sm font-medium text-on-surface mb-2">
+          <label
+            htmlFor="type"
+            className="block text-sm font-medium text-on-surface mb-2"
+          >
             Tipo de pedido
           </label>
           <select
@@ -99,7 +154,10 @@ export default function SupportPage() {
           </select>
         </div>
         <div>
-          <label htmlFor="message" className="block text-sm font-medium text-on-surface mb-2">
+          <label
+            htmlFor="message"
+            className="block text-sm font-medium text-on-surface mb-2"
+          >
             Mensagem
           </label>
           <textarea
@@ -111,8 +169,16 @@ export default function SupportPage() {
             onChange={(e) => setForm({ ...form, message: e.target.value })}
           />
         </div>
-        <button type="submit" className="btn">
-          {form.type === "demo" ? "Solicitar Demonstração" : "Enviar Pedido"}
+        <button
+          type="submit"
+          className="btn"
+          disabled={submitting}
+        >
+          {submitting
+            ? "A enviar..."
+            : form.type === "demo"
+              ? "Solicitar Demonstração"
+              : "Enviar Pedido"}
         </button>
       </form>
       <div className="mt-8 p-4 rounded-lg bg-surface-container">

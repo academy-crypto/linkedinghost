@@ -88,6 +88,10 @@ interface ProfileMenuItem {
 }
 
 const PROFILE_MENU: ProfileMenuItem[] = [
+  { key: "suporte", label: "Suporte", icon: HelpCircle },
+  { key: "termos", label: "Termos de Uso", icon: FileText },
+  { key: "privacidade", label: "Política de Privacidade", icon: Shield },
+  { key: "tratamento", label: "Tratamento de Dados", icon: Database },
   { key: "settings", label: "Definições de conta", icon: Settings },
   { key: "billing", label: "Planos & Upgrade", icon: CreditCard },
   { key: "admin", label: "Administração", icon: ShieldCheck },
