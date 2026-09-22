@@ -48,9 +48,41 @@ describe("LandingPage", () => {
     const reveals = container.querySelectorAll<HTMLElement>(".reveal.visivel");
     expect(reveals.length).toBeGreaterThan(10);
     expect(container.querySelector<HTMLElement>(".gate.visivel")).toBeTruthy();
-    expect(screen.getByText("38")).toBeTruthy();
-    expect(screen.getByText("0")).toBeTruthy();
-    expect(screen.getByText("100%")).toBeTruthy();
+    // Caminho sem animação (jsdom/reduced-motion): os `.conta` visíveis também
+    // ficam no valor final, além do `.sr-only` estático.
+    expect(Array.from(container.querySelectorAll<HTMLElement>(".conta")).map((el) => el.textContent)).toEqual([
+      "38",
+      "0",
+      "100%",
+      "1/1",
+    ]);
+  });
+
+  it("cada contador expõe o valor final acessível antes de qualquer animação", () => {
+    // O `.conta` animado é `aria-hidden`; o leitor de ecrã lê o `.sr-only`
+    // estático, que nasce já com o valor final — não depende do
+    // IntersectionObserver nem dos 900ms da animação (§2.2). Uma captura
+    // apanhava 34/89% a meio da contagem; um leitor de ecrã na mesma janela
+    // leria o mesmo valor errado.
+    const { container } = render(<LandingPage onStart={() => undefined} />);
+    const contas = container.querySelectorAll<HTMLElement>(".metricas .conta");
+    expect(contas.length).toBeGreaterThan(0);
+    contas.forEach((conta) => {
+      expect(conta.getAttribute("aria-hidden")).toBe("true");
+      const acessivel = conta.parentElement?.querySelector<HTMLElement>(".sr-only");
+      expect(acessivel).toBeTruthy();
+      expect(acessivel?.textContent).toBe(`${conta.dataset.to}${conta.dataset.suf}`);
+    });
+  });
+
+  it("\"Planos para equipas\" do rodapé aponta para #contacto como as outras ocorrências", () => {
+    // O rodapé tinha `href="#"` (morto); agora alinha com o CTA do hero e da
+    // secção de oferta, que já descem até à secção de contacto (§2.3).
+    render(<LandingPage onStart={() => undefined} />);
+    const planos = screen.getAllByRole("link", { name: "Planos para equipas" });
+    expect(planos).toHaveLength(2);
+    planos.forEach((a) => expect(a.getAttribute("href")).toBe("#contacto"));
+    expect(screen.getByRole("link", { name: "Falar com equipa comercial" }).getAttribute("href")).toBe("#contacto");
   });
 
   it("FAQ abre e fecha com aria-expanded correto", () => {

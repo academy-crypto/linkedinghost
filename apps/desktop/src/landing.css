@@ -209,7 +209,12 @@ html:has(.landing) { scroll-behavior: smooth; color-scheme: light; }
 
 /* --- pontos de rutura (Mobile-first: 640px, 768px, 1024px, 1280px) ---------- */
 @media (min-width: 640px) {
-  .landing .cards.tres, .landing .cards.dois-cards { grid-template-columns: repeat(2, 1fr); }
+  /* `.cards.tres` fica fora deste breakpoint de propósito: com 3 itens,
+     2 colunas deixam sempre o terceiro sozinho numa linha, com um vazio à
+     direita (confirmado em chrome-capture-2026-09-22.png, secção "Quatro
+     travões", 682px de largura). Só sobe a 3 colunas em 1024px, na regra
+     que já existe mais abaixo — sem passar pelo intermédio de 2. */
+  .landing .cards.dois-cards { grid-template-columns: repeat(2, 1fr); }
   .landing .metricas { grid-template-columns: repeat(2, 1fr); }
 }
 @media (min-width: 768px) {

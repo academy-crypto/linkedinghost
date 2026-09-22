@@ -422,7 +422,13 @@ export default function LandingPage({ onStart }: { onStart: () => void }) {
                 <div className="reveal" style={cssVars({ "--d": `${i * 0.06}s` })} key={m.rotulo}>
                   <dt>{m.rotulo}</dt>
                   <dd>
-                    <span className="conta" data-to={m.to} data-pre="" data-suf={m.suf}>0</span>
+                    {/* aria-hidden: o valor lido por leitores de ecrã vem do span
+                        estático ao lado, para nunca apanhar o "0" inicial nem um
+                        valor a meio da contagem (a captura de 22/09 apanhou 34/89%
+                        em vez de 38/100% — a mesma janela de tempo em que um leitor
+                        de ecrã ou um crawler de pré-visualização também apanhariam). */}
+                    <span className="conta" aria-hidden="true" data-to={m.to} data-pre="" data-suf={m.suf}>0</span>
+                    <span className="sr-only">{m.to}{m.suf}</span>
                   </dd>
                 </div>
               ))}
@@ -521,7 +527,7 @@ export default function LandingPage({ onStart }: { onStart: () => void }) {
               <ul>
                 <li><a href="mailto:comercial@ghostprofile.example">comercial@ghostprofile.example</a></li>
                 <li><a href="#">Marcar demonstração</a></li>
-                <li><a href="#">Planos para equipas</a></li>
+                <li><a href="#contacto">Planos para equipas</a></li>
                 <li><a href="#">Suporte</a></li>
               </ul>
             </nav>
