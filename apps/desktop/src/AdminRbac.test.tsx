@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { render, screen, act } from "@testing-library/react";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Workspace } from "@ghost/domain";
 import AdminPage from "./AdminPage";
 import App from "./App";
 import Sidebar from "./components/Sidebar";
 import { useAppStore } from "./lib/appState";
+import { MemoryStore } from "./lib/store";
 import * as authService from "./lib/authService";
 import * as syncService from "./lib/syncService";
 
@@ -205,6 +207,155 @@ describe("RBAC Granular — Administração é exclusiva do Platform Admin", () 
       renderAppIsolated();
       const title = await screen.findByText(/Consola de Administração/i);
       expect(title).not.toBeNull();
+    });
+  });
+
+  // ─────────────────────────────────────────────────────────────────────────
+  // PLANO E (Fase 1) — a lista de pedidos do Admin lia apenas a cache em
+  // memória, que só conhece o workspace corrente. Um platform admin via
+  // "0 de 0" mesmo com a RLS a devolver os pedidos dos seus clientes.
+  // ─────────────────────────────────────────────────────────────────────────
+  describe("AdminPage — Lista de billing cross-workspace (PLANO E)", () => {
+    const CLIENT_WS_ID = "dddddddd-4ddd-4ddd-8ddd-dddddddddddd";
+
+    /** Mock do cliente Supabase com as três tabelas que o AdminPage lê. */
+    const mockCloudTables = (tables: {
+      billingRequests?: Record<string, unknown>[];
+      workspaces?: Record<string, unknown>[];
+      members?: Record<string, unknown>[];
+    }) => {
+      const resolve = (rows: unknown[]) => ({ data: rows, error: null });
+      const from = vi.fn((table: string) => {
+        if (table === "billing_requests") {
+          return {
+            select: vi.fn(() => ({
+              order: vi.fn(() => Promise.resolve(resolve(tables.billingRequests ?? []))),
+            })),
+          };
+        }
+        if (table === "workspaces") {
+          return {
+            select: vi.fn(() => ({
+              order: vi.fn(() => Promise.resolve(resolve(tables.workspaces ?? []))),
+            })),
+          };
+        }
+        if (table === "workspace_members") {
+          return {
+            select: vi.fn(() => ({
+              eq: vi.fn(() => Promise.resolve(resolve(tables.members ?? []))),
+            })),
+          };
+        }
+        return { select: vi.fn(() => Promise.resolve(resolve([]))) };
+      });
+      vi.spyOn(authService, "getSupabaseClient").mockReturnValue({ from } as unknown as SupabaseClient);
+    };
+
+    it("lista pedidos de TODOS os workspaces e mostra o nome do workspace de cada linha", async () => {
+      // Store virgem: a cache em memória NÃO tem os pedidos do cliente. Se a
+      // UI os mostrar, é porque veio da cloud (listAllBillingRequests).
+      useAppStore.setState({
+        store: new MemoryStore(),
+        workspace: BASE_WORKSPACE,
+        user: { id: PLATFORM_ADMIN_ID, email: "luciano@teste.com", demo: false },
+        currentUserRole: "owner",
+        isPlatformAdmin: true,
+      });
+
+      mockCloudTables({
+        billingRequests: [
+          {
+            id: "req-vanda",
+            workspace_id: CLIENT_WS_ID,
+            plan: "silver",
+            billing_cycle: "monthly",
+            payment_method: "unitel_money",
+            payment_ref: "GP-VANDA-1",
+            amount_kz: 9900,
+            status: "pending",
+            decided_by: null,
+            decided_at: null,
+            created_at: "2026-09-10T10:00:00Z",
+            updated_at: "2026-09-10T10:00:00Z",
+          },
+          {
+            id: "req-proprio",
+            workspace_id: WS_ID,
+            plan: "bronze",
+            billing_cycle: "monthly",
+            payment_method: "transferencia",
+            payment_ref: "GP-PROP-1",
+            amount_kz: 25000,
+            status: "approved",
+            decided_by: PLATFORM_ADMIN_ID,
+            decided_at: "2026-09-11T10:00:00Z",
+            created_at: "2026-09-05T10:00:00Z",
+            updated_at: "2026-09-11T10:00:00Z",
+          },
+        ],
+        workspaces: [
+          { id: WS_ID, name: "Workspace Teste", persona: "P2", voice: null, profile: null, created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z" },
+          { id: CLIENT_WS_ID, name: "Vanda Dos Santos", persona: "P3", voice: null, profile: null, created_at: "2026-02-01T00:00:00Z", updated_at: "2026-02-01T00:00:00Z" },
+        ],
+        members: [
+          { workspace_id: WS_ID, user_id: PLATFORM_ADMIN_ID, role: "owner", created_at: "2026-01-01T00:00:00Z" },
+        ],
+      });
+
+      render(<AdminPage />);
+
+      // O pedido do workspace do cliente aparece (antes: "Nenhum pedido...").
+      expect(await screen.findByText("GP-VANDA-1")).not.toBeNull();
+      // Com o nome do workspace respetivo, não só o hash do id.
+      expect(screen.getByText("Vanda Dos Santos")).not.toBeNull();
+      // A contagem reflete os dois workspaces.
+      expect(screen.getByText(/A apresentar 2 de 2 pedidos/)).not.toBeNull();
+    });
+
+    it("platform admin pode decidir pedidos de outro workspace, mesmo sem ser approver lá", async () => {
+      useAppStore.setState({
+        store: new MemoryStore(),
+        workspace: BASE_WORKSPACE,
+        user: { id: PLATFORM_ADMIN_ID, email: "luciano@teste.com", demo: false },
+        currentUserRole: "owner",
+        isPlatformAdmin: true,
+      });
+
+      mockCloudTables({
+        billingRequests: [
+          {
+            id: "req-vanda",
+            workspace_id: CLIENT_WS_ID,
+            plan: "gold",
+            billing_cycle: "annual",
+            payment_method: "referencia",
+            payment_ref: "GP-VANDA-2",
+            amount_kz: 19900,
+            status: "pending",
+            decided_by: null,
+            decided_at: null,
+            created_at: "2026-09-12T10:00:00Z",
+            updated_at: "2026-09-12T10:00:00Z",
+          },
+        ],
+        workspaces: [
+          { id: WS_ID, name: "Workspace Teste", persona: "P2", voice: null, profile: null, created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z" },
+          { id: CLIENT_WS_ID, name: "Vanda Dos Santos", persona: "P3", voice: null, profile: null, created_at: "2026-02-01T00:00:00Z", updated_at: "2026-02-01T00:00:00Z" },
+        ],
+        // Membro do workspace do cliente — o platform admin não é approver lá.
+        members: [
+          { workspace_id: CLIENT_WS_ID, user_id: CLIENT_OWNER_ID, role: "owner", created_at: "2026-02-01T00:00:00Z" },
+        ],
+      });
+
+      render(<AdminPage />);
+
+      // Sem o canDecide do platform admin, os botões de decisão não
+      // apareceriam para um pedido fora de um workspace onde seja approver.
+      const approveBtn = await screen.findByRole("button", { name: /Aprovar pedido GP-VANDA-2/i });
+      expect(approveBtn).not.toBeNull();
+      expect(screen.getByRole("button", { name: /Rejeitar pedido GP-VANDA-2/i })).not.toBeNull();
     });
   });
 });

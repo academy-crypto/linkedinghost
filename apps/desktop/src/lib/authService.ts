@@ -352,6 +352,46 @@ export function subscribeAuth(
 }
 
 /**
+ * PLANO E — mapeia uma linha de `workspaces` (snake_case, JSONB de
+ * `voice`/`profile` possivelmente ausente ou corrompido) para o `Workspace`
+ * do domínio. Tolerante por razão: uma coluna JSONB inválida não pode impedir
+ * o utilizador de entrar — cai-se para o valor por omissão do domínio.
+ *
+ * Extraído de `fetchWorkspaceFromCloud` para ser reutilizado por
+ * `listAllWorkspaces` (visão cross-workspace do platform admin), mantendo uma
+ * só fonte de verdade para a tolerância de voz/profile.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function mapWorkspaceRowToDomain(row: any, context = "workspace"): Workspace {
+  const hasVoice = row.voice != null;
+  const hasProfile = row.profile != null;
+  const voice = hasVoice ? VoiceConfigSchema.safeParse(row.voice) : null;
+  const profile = hasProfile ? ProfileSnapshotSchema.safeParse(row.profile) : null;
+  if ((hasVoice && !voice?.success) || (hasProfile && !profile?.success)) {
+    console.warn(
+      `[auth] voice/profile malformados no ${context} ${row.id.slice(0, 8)}… — usados os valores por omissão`,
+      {
+        voiceIssues: voice && !voice.success ? voice.error.issues : undefined,
+        profileIssues: profile && !profile.success ? profile.error.issues : undefined,
+      },
+    );
+  }
+  return {
+    id: row.id,
+    name: row.name,
+    persona: row.persona as Workspace["persona"],
+    voice: voice?.success ? voice.data : { ...DEFAULT_VOICE_CONFIG },
+    profile: profile?.success ? profile.data : { ...DEFAULT_PROFILE_SNAPSHOT },
+    // DATA-02: ler a quota real da cloud; fallback ao default/0 cobre linhas
+    // antigas criadas antes da migração 20260908000000_workspace_quota.
+    aiQuotaMonthlyTokens: Number(row.ai_quota_monthly_tokens ?? DEFAULT_AI_QUOTA_MONTHLY_TOKENS),
+    aiQuotaUsedTokens: Number(row.ai_quota_used_tokens ?? 0),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+/**
  * Carrega o primeiro workspace do utilizador a partir da cloud.
  * Consulta `workspace_members` → `workspaces` e reconstrói um Workspace
  * completo com valores por omissão para voice e quotas.
@@ -412,36 +452,8 @@ export async function fetchWorkspaceFromCloud(
   if (!wsRows || wsRows.length === 0) return null;
 
   const row = wsRows[0]!;
-  // Tolerância deliberada: uma coluna JSONB corrompida não pode impedir o
-  // utilizador de entrar. Cai para o valor por omissão do domínio, que é
-  // exatamente o que uma conta criada antes desta migração tem.
-  const hasVoice = row.voice != null;
-  const hasProfile = row.profile != null;
-  const voice = hasVoice ? VoiceConfigSchema.safeParse(row.voice) : null;
-  const profile = hasProfile ? ProfileSnapshotSchema.safeParse(row.profile) : null;
-  if ((hasVoice && !voice?.success) || (hasProfile && !profile?.success)) {
-    console.warn(
-      `[auth] voice/profile malformados no workspace ${memberWsId.slice(0, 8)}… — usados os valores por omissão`,
-      {
-        voiceIssues: voice && !voice.success ? voice.error.issues : undefined,
-        profileIssues: profile && !profile.success ? profile.error.issues : undefined,
-      },
-    );
-  }
   return {
-    workspace: {
-      id: row.id,
-      name: row.name,
-      persona: row.persona as Workspace["persona"],
-      voice: voice?.success ? voice.data : { ...DEFAULT_VOICE_CONFIG },
-      profile: profile?.success ? profile.data : { ...DEFAULT_PROFILE_SNAPSHOT },
-      // DATA-02: ler a quota real da cloud; fallback ao default/0 cobre linhas
-      // antigas criadas antes da migração 20260908000000_workspace_quota.
-      aiQuotaMonthlyTokens: Number(row.ai_quota_monthly_tokens ?? DEFAULT_AI_QUOTA_MONTHLY_TOKENS),
-      aiQuotaUsedTokens: Number(row.ai_quota_used_tokens ?? 0),
-      createdAt: row.created_at,
-      updatedAt: row.updated_at,
-    },
+    workspace: mapWorkspaceRowToDomain(row),
     role: currentUserRole,
     isPlatformAdmin,
     welcomedAt,

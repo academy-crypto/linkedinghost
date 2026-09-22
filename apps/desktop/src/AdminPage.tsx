@@ -73,6 +73,9 @@ export default function AdminPage() {
   const [activeTab, setActiveTab] = useState<"billing" | "members" | "policies" | "audit">("billing");
   const [requests, setRequests] = useState<BillingRequest[]>([]);
   const [members, setMembers] = useState<WorkspaceMember[]>([]);
+  // PLANO E (Fase 1): a lista de pedidos é cross-workspace, pelo que cada linha
+  // precisa de mostrar a que workspace pertence. workspace_id → nome.
+  const [workspaceNames, setWorkspaceNames] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<"all" | PaymentStatus>("all");
   const [deciding, setDeciding] = useState<Record<string, boolean>>({});
@@ -98,7 +101,12 @@ export default function AdminPage() {
   const currentUserId = appState.user?.id ?? "user-owner-default";
   const userRole: WorkspaceRole | null =
     members.find((m) => m.userId === currentUserId)?.role ?? null;
-  const canDecide = userRole !== null && DECISION_ROLES.has(userRole);
+  // PLANO E: a consola já está atrás da guarda isPlatformAdmin. Quem chega até
+  // aqui pode decidir pedidos de qualquer workspace — a RLS de UPDATE
+  // (20260921010000) autoriza o super-admin expressamente. Sem isto, um
+  // platform admin cujo papel no seu próprio workspace fosse member/admin
+  // veria a lista de clientes mas não poderia decidir nenhum pedido.
+  const canDecide = isPlatformAdmin || (userRole !== null && DECISION_ROLES.has(userRole));
   const isOwner = userRole === "owner";
 
   const showToast = (message: string, ok: boolean) => {
@@ -109,12 +117,22 @@ export default function AdminPage() {
   const loadData = async () => {
     setLoading(true);
     try {
-      const [reqs, mems] = await Promise.all([
-        appState.store.listBillingRequests(),
+      const [reqs, mems, allWorkspaces] = await Promise.all([
+        // PLANO E (Fase 1): um platform admin vê pedidos de TODOS os workspaces
+        // (listAllBillingRequests, sem filtro por workspace — a RLS resolve o
+        // acesso). Quem não é platform admin não chega a este ecrã, mas o ramo
+        // mantém-se correto: listBillingRequests só devolve os do workspace
+        // corrente. Antes a lista vinha da cache em memória, que só alguma vez
+        // foi hidratada com o workspace do utilizador logado — daí "0 de 0".
+        isPlatformAdmin
+          ? appState.store.listAllBillingRequests()
+          : appState.store.listBillingRequests(),
         ws ? appState.store.listWorkspaceMembers(ws.id) : Promise.resolve([]),
+        isPlatformAdmin ? appState.store.listAllWorkspaces() : Promise.resolve([]),
       ]);
       setRequests(reqs);
       setMembers(mems);
+      setWorkspaceNames(Object.fromEntries(allWorkspaces.map((w) => [w.id, w.name])));
     } catch {
       showToast("Erro ao carregar dados do painel administrativo.", false);
     } finally {
@@ -473,10 +491,11 @@ export default function AdminPage() {
               </div>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[650px] text-left border-collapse text-xs">
+                <table className="w-full min-w-[760px] text-left border-collapse text-xs">
                   <thead>
                     <tr className="bg-[#181715] border-b border-[#2e2b27] font-mono text-[11px] text-[#8e897f] uppercase tracking-wider">
                       <th className="py-3.5 px-4 font-normal">DATA &amp; REF</th>
+                      <th className="py-3.5 px-4 font-normal">WORKSPACE</th>
                       <th className="py-3.5 px-4 font-normal">PLANO &amp; MÉTODO</th>
                       <th className="py-3.5 px-4 font-normal">VALOR</th>
                       <th className="py-3.5 px-4 font-normal">ESTADO</th>
@@ -493,6 +512,17 @@ export default function AdminPage() {
                           <span className="text-[10px] text-[#8e897f]">{r.paymentRef}</span>
                         </td>
                         <td className="py-3.5 px-4">
+                          <div className="flex items-center gap-1.5">
+                            <Icon icon={Building} size={13} className="text-[#8e897f] shrink-0" />
+                            <span className="text-white font-medium truncate max-w-[140px]">
+                              {workspaceNames[r.workspaceId] ?? "Workspace cliente"}
+                            </span>
+                          </div>
+                          <span className="text-[10px] text-[#706b62] font-mono">
+                            id {r.workspaceId.slice(0, 8)}
+                          </span>
+                        </td>
+                        <td className="py-3.5 px-4">
                           <span className="text-white font-medium block">
                             Plano {PLANS[r.plan]?.label ?? r.plan}
                             {r.billingCycle === "annual" && (
@@ -502,7 +532,7 @@ export default function AdminPage() {
                             )}
                           </span>
                           <span className="text-[11px] text-[#8e897f]">
-                            {PAYMENT_METHODS[r.paymentMethod]} · WS {r.workspaceId.slice(0, 8)}
+                            {PAYMENT_METHODS[r.paymentMethod]}
                           </span>
                           {r.notes && (
                             <div className="text-[11px] text-[#a09d96] italic mt-0.5">"{r.notes}"</div>

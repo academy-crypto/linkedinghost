@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { MemoryStore } from "./store";
 import type { AiRun, Profile, Workspace } from "@ghost/domain";
 import * as authService from "./authService";
@@ -1578,6 +1579,154 @@ describe("MemoryStore", () => {
       store.hydrateProfiles([]);
 
       expect(await store.getProfile(ws.id)).toBeNull();
+    });
+  });
+
+  // ────────────────────────────────────────────────────────────────────────
+  // PLANO E (Fase 1) — Visão cross-tenant do Platform Admin.
+  // O AdminPage lia a lista de pedidos da cache em memória, que só alguma vez
+  // foi hidratada com o workspace corrente do utilizador logado — por isso o
+  // platform admin via "0 de 0" mesmo com a RLS a permitir o acesso aos
+  // pedidos dos clientes. listAllBillingRequests vai à cloud sem filtro de
+  // workspace; listAllWorkspaces resolve workspace_id → nome para a nova
+  // coluna da lista.
+  // ────────────────────────────────────────────────────────────────────────
+  describe("Admin Console cross-workspace (PLANO E)", () => {
+    const mockFrom = (rows: unknown[] | null, error: unknown = null) => {
+      // Honora o contrato do `.order(col, { ascending })` para os testes
+      // poderem provar a ordenação real esperada pela UI (fila do admin).
+      const createdAt = (r: unknown) => String((r as Record<string, unknown>).created_at ?? "");
+      const order = vi.fn().mockImplementation((_col: string, opts?: { ascending?: boolean }) => {
+        const sorted = [...(rows ?? [])].sort((a, b) => createdAt(a).localeCompare(createdAt(b)));
+        if (opts?.ascending === false) sorted.reverse();
+        return Promise.resolve({ data: sorted, error });
+      });
+      const select = vi.fn().mockReturnValue({ order });
+      const from = vi.fn().mockReturnValue({ select });
+      vi.spyOn(authService, "getSupabaseClient").mockReturnValue({ from } as unknown as SupabaseClient);
+      return { from, order };
+    };
+
+    const billingRow = (overrides: Partial<Record<string, unknown>> = {}) => ({
+      id: "req-cloud-1",
+      workspace_id: "ws-cliente-a",
+      plan: "bronze",
+      billing_cycle: "monthly",
+      payment_method: "transferencia",
+      payment_ref: "GP-CLI-001",
+      amount_kz: 25000,
+      status: "pending",
+      decided_by: null,
+      decided_at: null,
+      created_at: "2026-09-01T10:00:00Z",
+      updated_at: "2026-09-01T10:00:00Z",
+      ...overrides,
+    });
+
+    it("listAllBillingRequests lê a cloud SEM filtro de workspace e cobre workspaces alheios", async () => {
+      const { from, order } = mockFrom([
+        billingRow({ id: "req-1", workspace_id: "ws-proprio", created_at: "2026-09-01T10:00:00Z" }),
+        billingRow({ id: "req-2", workspace_id: "ws-cliente-b", plan: "silver", created_at: "2026-09-02T10:00:00Z" }),
+      ]);
+
+      const store = new MemoryStore();
+      const reqs = await store.listAllBillingRequests();
+
+      expect(from).toHaveBeenCalledWith("billing_requests");
+      expect(reqs).toHaveLength(2);
+      // Descendente: a fila do admin começa no pedido mais recente.
+      expect(order).toHaveBeenCalledWith("created_at", { ascending: false });
+      expect(reqs.map((r) => r.id)).toEqual(["req-2", "req-1"]);
+      // Mapeamento snake→camel (mesmo formato que hydrateFromCloud).
+      expect(reqs[0]!.workspaceId).toBe("ws-cliente-b");
+      expect(reqs[0]!.plan).toBe("silver");
+      expect(reqs[0]!.billingCycle).toBe("monthly");
+    });
+
+    it("listAllBillingRequests hidrata a cache — decidir um pedido de OUTRO workspace chega ao outbox", async () => {
+      mockFrom([billingRow({ id: "req-outro-ws", workspace_id: "ws-cliente-a" })]);
+
+      const store = new MemoryStore();
+      const reqs = await store.listAllBillingRequests();
+      expect(reqs[0]!.workspaceId).toBe("ws-cliente-a");
+
+      // updateBillingRequestStatus procura o pedido no Map em memória. Sem a
+      // hidratação acima, a decisão da consola seria um no-op silencioso: a UI
+      // mostraria "Pedido aprovado com sucesso" e nada seria sincronizado.
+      const updated = await store.updateBillingRequestStatus("req-outro-ws", "approved", "platform-admin-id");
+      expect(updated?.status).toBe("approved");
+      expect(updated?.decidedBy).toBe("platform-admin-id");
+
+      const entry = store.pendingOutbox.find((o) => o.entity === "billing_request" && o.entityId === "req-outro-ws");
+      expect(entry).toBeDefined();
+      expect(entry!.payload.status).toBe("approved");
+    });
+
+    it("listAllBillingRequests sem cliente Supabase (demo/offline) cai na cache em memória e não inventa pedidos", async () => {
+      vi.spyOn(authService, "getSupabaseClient").mockReturnValue(null);
+      const store = new MemoryStore();
+      const ws = await store.createWorkspace({ name: "Conta Local", persona: "P1" });
+      const local = await store.createBillingRequest({
+        workspaceId: ws.id,
+        plan: "bronze",
+        paymentMethod: "transferencia",
+        paymentRef: "GP-LOCAL-001",
+        amountKz: 1000,
+      });
+
+      const reqs = await store.listAllBillingRequests();
+      expect(reqs.map((r) => r.id)).toEqual([local.id]);
+    });
+
+    it("listAllBillingRequests com erro da cloud cai na cache em memória em vez de rebentar", async () => {
+      mockFrom(null, { message: "permission denied" });
+      const store = new MemoryStore();
+      // Sem dados locais o fallback é [] — nunca uma exceção que deixasse a
+      // consola sem carregar de todo.
+      expect(await store.listAllBillingRequests()).toEqual([]);
+    });
+
+    it("listAllWorkspaces mapeia workspaces da cloud e tolera voice/profile em falta", async () => {
+      const { from } = mockFrom([
+        {
+          id: "ws-a",
+          name: "CCTA",
+          persona: "P3",
+          voice: null,
+          profile: null,
+          created_at: "2026-01-01T00:00:00Z",
+          updated_at: "2026-01-01T00:00:00Z",
+          ai_quota_monthly_tokens: 50000,
+          ai_quota_used_tokens: 1200,
+        },
+        {
+          id: "ws-b",
+          name: "Vanda Dos Santos",
+          persona: "P2",
+          voice: { tone: "próximo", audience: "coaching", language: "pt-PT", volume: "high", preferredHook: null, offLimitsTopics: [] },
+          profile: null,
+          created_at: "2026-02-01T00:00:00Z",
+          updated_at: "2026-02-01T00:00:00Z",
+        },
+      ]);
+
+      const store = new MemoryStore();
+      const wss = await store.listAllWorkspaces();
+
+      expect(from).toHaveBeenCalledWith("workspaces");
+      expect(wss.map((w) => w.name)).toEqual(["CCTA", "Vanda Dos Santos"]);
+      // voice em falta → default, nunca undefined (a UI lê ws.voice.tone).
+      expect(wss[0]!.voice.tone).toBe("neutro");
+      expect(wss[1]!.voice.tone).toBe("próximo");
+      // quota real da cloud (DATA-02).
+      expect(wss[0]!.aiQuotaMonthlyTokens).toBe(50000);
+      expect(wss[0]!.aiQuotaUsedTokens).toBe(1200);
+    });
+
+    it("listAllWorkspaces sem cliente Supabase devolve [] (demo/offline)", async () => {
+      vi.spyOn(authService, "getSupabaseClient").mockReturnValue(null);
+      const store = new MemoryStore();
+      expect(await store.listAllWorkspaces()).toEqual([]);
     });
   });
 });

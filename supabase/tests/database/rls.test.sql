@@ -989,5 +989,51 @@ select is(
 );
 select tests.clear_authentication();
 
+-- ------------------------------------------------------------
+-- PLANO E (Fase 1): platform admin decide pedidos de workspaces de clientes
+-- (billing_requests UPDATE). Sem a policy extra (20260921010000), o
+-- approve/reject da consola de Administração era silenciosamente recusado
+-- pela RLS — o admin via "Pedido aprovado com sucesso" e a decisão perdia-se.
+-- ------------------------------------------------------------
+select tests.create_supabase_user('plataforma@example.com');
+insert into public.platform_admins (user_id)
+values (tests.get_supabase_uid('plataforma@example.com'));
+
+-- Pedido pendente no workspace da Alice (cliente)
+insert into public.billing_requests (workspace_id, plan, billing_cycle, payment_method, payment_ref, amount_kz, status)
+values (
+  (select id from public.workspaces where name = 'ws-alice'),
+  'gold',
+  'annual',
+  'unitel_money',
+  'REF-TEST-PLANO-E',
+  19900,
+  'pending'
+);
+
+-- Negativo: Bob (owner de workspace alheio) NÃO decide o pedido da Alice
+select tests.authenticate_as('bob@example.com');
+update public.billing_requests
+  set status = 'rejected'
+  where payment_ref = 'REF-TEST-PLANO-E';
+select is(
+  (select count(*)::int from public.billing_requests where payment_ref = 'REF-TEST-PLANO-E' and status = 'pending'),
+  1,
+  'negativo: owner de workspace alheio não decide pedido (mantém-se pendente)'
+);
+select tests.clear_authentication();
+
+-- Positivo: platform admin aprova o pedido do workspace do cliente
+select tests.authenticate_as('plataforma@example.com');
+update public.billing_requests
+  set status = 'approved'
+  where payment_ref = 'REF-TEST-PLANO-E';
+select is(
+  (select count(*)::int from public.billing_requests where payment_ref = 'REF-TEST-PLANO-E' and status = 'approved'),
+  1,
+  'positivo: platform admin aprova pedido de workspace alheio (PLANO E)'
+);
+select tests.clear_authentication();
+
 select * from finish();
 rollback;

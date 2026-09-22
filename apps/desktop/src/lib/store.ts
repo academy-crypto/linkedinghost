@@ -45,7 +45,7 @@ import type {
 import { getPersonaPreset, computeMaturity, MATURITY_VERSION, DEFAULT_AI_QUOTA_MONTHLY_TOKENS, DEFAULT_VOICE_CONFIG, DEFAULT_PROFILE_SNAPSHOT, PLANS, ProfileSnapshotSchema, VoiceConfigSchema, type MaturityInput } from "@ghost/domain";
 import { auditProfile, type GeneratedDraft } from "@ghost/content-engine";
 import { computeWorkspaceAnalytics, type WorkspaceAnalytics } from "@ghost/analytics";
-import { getSupabaseClient } from "./authService";
+import { getSupabaseClient, mapWorkspaceRowToDomain } from "./authService";
 import { getStoredWorkspace, saveStoredWorkspace } from "./workspaceStorage";
 
 /**
@@ -72,6 +72,14 @@ export interface AppStore {
    * mas o appState restaura o workspace do localStorage para routing.
    */
   hydrateWorkspace(ws: Workspace): void;
+  /**
+   * PLANO E (Fase 1) — todos os workspaces da plataforma, para a consola de
+   * Administração. A RLS `workspaces_select_platform_admin`
+   * (20260920420000_platform_admins.sql) só devolve linhas ao super-admin; um
+   * cliente continua a receber só o seu próprio workspace. Serve para resolver
+   * `workspace_id → nome` na lista de pedidos de billing cross-workspace.
+   */
+  listAllWorkspaces(): Promise<Workspace[]>;
 
   // Banco de evidências (Fase 2)
   /**
@@ -217,6 +225,23 @@ export interface AppStore {
     notes?: string;
   }): Promise<BillingRequest>;
   listBillingRequests(workspaceId?: string, status?: PaymentStatus): Promise<BillingRequest[]>;
+  /**
+   * PLANO E (Fase 1) — todos os pedidos de billing da plataforma, de TODOS os
+   * workspaces, para a consola de Administração do platform admin.
+   *
+   * Diferença crucial face a `listBillingRequests`: NÃO filtra por
+   * `workspace_id`. A RLS de `billing_requests` já resolve quem vê o quê
+   * (is_platform_admin() devolve todas as linhas; um owner comum só recebe as
+   * do seu próprio workspace). Aqui é precisamente o sítio onde a cache em
+   * memória não serve: ela foi hidratada por `hydrateFromCloud` só com o
+   * workspace corrente do utilizador logado — por isso a lista do Admin
+   * aparecia vazia ("0 de 0") para pedidos de outros clientes mesmo com a RLS
+   * a permitir o acesso.
+   *
+   * O resultado é hidratado na cache para que `updateBillingRequestStatus`
+   * (aprovar/rejeitar na UI) encontre pedidos fora do workspace corrente.
+   */
+  listAllBillingRequests(): Promise<BillingRequest[]>;
   updateBillingRequestStatus(id: string, status: PaymentStatus, decidedBy: string | null): Promise<BillingRequest | null>;
 
   // Ledger de créditos (auditoria transacional de consumo)
@@ -801,6 +826,25 @@ export class MemoryStore implements AppStore {
       }
     }
     return ws ?? null;
+  }
+
+  async listAllWorkspaces(): Promise<Workspace[]> {
+    const c = getSupabaseClient();
+    if (!c) return [];
+    // RLS: workspaces_select_platform_admin (20260920420000_platform_admins.sql)
+    // — só um super-admin recebe linhas; um cliente continua a ver só o seu
+    // próprio workspace (pela policy owner). Não há cache local aqui: a cache
+    // só conhece o workspace corrente, e o ponto deste método é exatamente o
+    // contrário.
+    const { data, error } = await c
+      .from("workspaces")
+      .select(
+        "id, name, persona, voice, profile, created_at, updated_at, ai_quota_monthly_tokens, ai_quota_used_tokens",
+      )
+      .order("name");
+    if (error || !data) return [];
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    return data.map((row: any) => mapWorkspaceRowToDomain(row));
   }
 
     hydrateWorkspace(ws: Workspace): void {
@@ -1491,6 +1535,52 @@ export class MemoryStore implements AppStore {
     return [...this.billingRequests.values()]
       .filter((r) => (!workspaceId || r.workspaceId === workspaceId) && (!status || r.status === status))
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  }
+
+  async listAllBillingRequests(): Promise<BillingRequest[]> {
+    const c = getSupabaseClient();
+    // Offline/demo: a cache em memória só tem o workspace corrente, mas é o
+    // melhor que há — nunca se inventam pedidos.
+    const localFallback = (): BillingRequest[] =>
+      [...this.billingRequests.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    if (!c) return localFallback();
+
+    // Sem .eq("workspace_id", ...) de propósito — a RLS de billing_requests
+    // (20260920420000_platform_admins.sql) já resolve quem pode ver o quê:
+    // is_platform_admin() devolve todas as linhas; um owner comum só recebe as
+    // do seu próprio workspace.
+    const { data, error } = await c
+      .from("billing_requests")
+      .select("*")
+      .order("created_at", { ascending: false });
+    if (error || !data) return localFallback();
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const items: BillingRequest[] = data.map((row: any) => ({
+      id: row.id,
+      workspaceId: row.workspace_id,
+      plan: row.plan,
+      billingCycle: row.billing_cycle ?? "monthly",
+      paymentMethod: row.payment_method,
+      paymentRef: row.payment_ref,
+      amountKz: Number(row.amount_kz ?? 0),
+      status: row.status ?? "pending",
+      receiptUrl: row.receipt_url ?? undefined,
+      receiptStoragePath: row.receipt_storage_path ?? undefined,
+      notes: row.notes ?? undefined,
+      decidedBy: row.decided_by ?? null,
+      decidedAt: row.decided_at ?? null,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    }));
+
+    // Hidratar a cache é necessário, não cosmético: `updateBillingRequestStatus`
+    // procura o pedido no Map antes de enfileirar a decisão no outbox. Sem
+    // isto, aprovar um pedido de outro workspace na consola seria um no-op
+    // silencioso (a RLS de UPDATE já permite — ver
+    // 20260921010000_billing_requests_update_platform_admin.sql).
+    for (const item of items) this.billingRequests.set(item.id, item);
+    return items;
   }
 
   async updateBillingRequestStatus(id: string, status: PaymentStatus, decidedBy: string | null): Promise<BillingRequest | null> {
