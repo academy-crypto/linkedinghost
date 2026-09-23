@@ -1803,6 +1803,22 @@ export class MemoryStore implements AppStore {
       throw new Error("Não podes alterar ou rebaixar o teu próprio papel de owner (self-role lock).");
     }
 
+    // PLANO E (Fase 4 / 4.1): a mudança de papel tem de chegar à BD.
+    // Antes este método só escrevia em memória e a alteração perdia-se no
+    // primeiro F5 — nem sequer chamava a cloud, e não existia nenhuma
+    // policy `for update` em workspace_members. Agora escreve sob RLS
+    // (20260922010000: owner do workspace ou platform admin); sem cliente
+    // (offline/demo) mantém-se o fallback em memória, como removeMember.
+    const c = getSupabaseClient();
+    if (c) {
+      const { error } = await c
+        .from("workspace_members")
+        .update({ role })
+        .eq("workspace_id", member.workspaceId)
+        .eq("user_id", member.userId);
+      if (error) throw new Error(error.message);
+    }
+
     const updated: WorkspaceMember = {
       ...member,
       role,
