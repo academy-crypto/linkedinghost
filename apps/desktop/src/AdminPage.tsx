@@ -81,7 +81,7 @@ export default function AdminPage() {
   // PLANO E (Fase 2): workspace selector para platform admins — permite ver
   // membros de outros workspaces. O selectedWorkspaceId é usado para carregar
   // os membros; o ws.id continua a ser o workspace pessoal do admin.
-  const [selectedWorkspaceId, setSelectedWorkspaceId] = useState<string | null>(ws?.id ?? null);
+  const [selectedWorkspaceId, setSelectedWorkspaceId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<"all" | PaymentStatus>("all");
   const [deciding, setDeciding] = useState<Record<string, boolean>>({});
@@ -643,10 +643,14 @@ export default function AdminPage() {
               <Icon icon={Building} size={16} className="text-[#cf7a5e] shrink-0" />
               <span className="font-mono text-xs text-[#8e897f]">Ver membros de:</span>
               <select
-                value={selectedWorkspaceId ?? ws?.id ?? ""}
+                value={selectedWorkspaceId ?? ""}
                 onChange={(e) => setSelectedWorkspaceId(e.target.value || null)}
                 className="px-3 py-1.5 text-xs rounded-lg bg-[#181715] border border-[#2e2b27] text-white font-mono focus:outline-none focus:border-[#cf7a5e]"
               >
+                {/* Opção vazia: o workspace pessoal do admin. Sem ela, uma vez
+                    selecionado outro workspace, nunca se volta ao próprio — a
+                    label 'workspace pessoal' ficava morta. */}
+                <option value="">Workspace pessoal</option>
                 {allWorkspaces.map((w) => (
                   <option key={w.id} value={w.id}>
                     {w.name} ({w.id.slice(0, 8)})

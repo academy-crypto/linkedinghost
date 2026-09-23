@@ -503,5 +503,40 @@ describe("RBAC Granular — Administração é exclusiva do Platform Admin", () 
       // Sem aba de membros, sem dropdown de workspace, sem selects de papel.
       expect(screen.queryByRole("button", { name: /Membros do Workspace/i })).toBeNull();
     });
+
+    it("a opção 'Workspace pessoal' (vazia) volta a carregar os membros do próprio admin (4.4)", async () => {
+      const membersByWs: Record<string, Record<string, unknown>[]> = {
+        [WS_ID]: [{ workspace_id: WS_ID, user_id: PLATFORM_ADMIN_ID, role: "owner", created_at: "2026-01-01T00:00:00Z" }],
+        [CLIENT_WS_ID]: [
+          { workspace_id: CLIENT_WS_ID, user_id: CLIENT_OWNER_ID, role: "owner", created_at: "2026-02-01T00:00:00Z" },
+          { workspace_id: CLIENT_WS_ID, user_id: MEMBER_ID, role: "member", created_at: "2026-02-02T00:00:00Z" },
+        ],
+      };
+      const { eqSelect } = mockCloudWithMembers(membersByWs, workspaces());
+      useAppStore.setState({
+        store: new MemoryStore(),
+        workspace: BASE_WORKSPACE,
+        user: { id: PLATFORM_ADMIN_ID, email: "luciano@teste.com", demo: false },
+        currentUserRole: "owner",
+        isPlatformAdmin: true,
+      });
+
+      const { container } = render(<AdminPage />);
+      fireEvent.click(await screen.findByRole("button", { name: /Membros do Workspace/i }));
+      await screen.findByText(/Workspace Teste — 1 utilizador/);
+
+      const wsSelect = container.querySelector("select") as HTMLSelectElement;
+      // Para o cliente e volta ao workspace pessoal pela opção vazia.
+      fireEvent.change(wsSelect, { target: { value: CLIENT_WS_ID } });
+      await screen.findByText(/Vanda Dos Santos — 2 utilizadores/);
+      // Após o re-render (loading true→false), o select é desmontado e
+      // remontado: o nó `wsSelect` original fica detached e fireEvent nele não
+      // dispara o onChange do React. Re-obter o nó fresco.
+      const wsSelect2 = container.querySelector("select") as HTMLSelectElement;
+      fireEvent.change(wsSelect2, { target: { value: "" } });
+
+      expect(await screen.findByText(/Workspace Teste — 1 utilizador/)).not.toBeNull();
+      expect(eqSelect).toHaveBeenCalledWith("workspace_id", WS_ID);
+    });
   });
 });
