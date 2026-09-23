@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
+import { render, screen, act, fireEvent, waitFor } from "@testing-library/react";
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { render, screen, act } from "@testing-library/react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Workspace } from "@ghost/domain";
 import AdminPage from "./AdminPage";
@@ -356,6 +356,152 @@ describe("RBAC Granular — Administração é exclusiva do Platform Admin", () 
       const approveBtn = await screen.findByRole("button", { name: /Aprovar pedido GP-VANDA-2/i });
       expect(approveBtn).not.toBeNull();
       expect(screen.getByRole("button", { name: /Rejeitar pedido GP-VANDA-2/i })).not.toBeNull();
+    });
+  });
+
+  // ─────────────────────────────────────────────────────────────────────────
+  // PLANO E (Fases 2, 3 e 4.1) — o seletor de workspace e a edição de membros
+  // de outros workspaces não tinham NENHUM teste. Aqui cobrem-se os três
+  // comportamentos críticos: trocar de workspace carrega os membros certos;
+  // mudar o papel de um membro de outro workspace chega à cloud; um não
+  // platform admin nunca chega a ver a consola.
+  // ─────────────────────────────────────────────────────────────────────────
+  describe("AdminPage — Seletor de workspace e edição de membros (PLANO E, Fases 2 e 3)", () => {
+    const CLIENT_WS_ID = "eeeeeeee-4eee-4eee-8eee-eeeeeeeeeeee";
+    const CLIENT_OWNER_ID = "cccccccc-3333-4333-8333-cccccccccccc";
+
+    /** Mock da cloud com membros por workspace e rastreio de UPDATEs. */
+    const mockCloudWithMembers = (
+      membersByWs: Record<string, Record<string, unknown>[]>,
+      workspaces: Record<string, unknown>[],
+    ) => {
+      const eqSelect = vi.fn().mockImplementation((col: string, val: string) => {
+        const rows = col === "workspace_id" ? (membersByWs[val] ?? []) : [];
+        return Promise.resolve({ data: rows, error: null });
+      });
+      // Cada UPDATE regista o seu payload e os filtros .eq() aplicados.
+      const updateCalls: Array<{ payload: Record<string, unknown>; filters: string[] }> = [];
+      const update = vi.fn().mockImplementation((payload: Record<string, unknown>) => {
+        const entry = { payload, filters: [] as string[] };
+        updateCalls.push(entry);
+        const eq2 = vi.fn().mockImplementation((col: string, val: string) => {
+          entry.filters.push(`${col}=${val}`);
+          return Promise.resolve({ data: [], error: null });
+        });
+        const eq1 = vi.fn().mockImplementation((col: string, val: string) => {
+          entry.filters.push(`${col}=${val}`);
+          return { eq: eq2 };
+        });
+        return { eq: eq1 };
+      });
+      const from = vi.fn((table: string) => {
+        if (table === "workspaces") {
+          return { select: vi.fn(() => ({ order: vi.fn(() => Promise.resolve({ data: workspaces, error: null })) })) };
+        }
+        if (table === "workspace_members") {
+          return { select: vi.fn(() => ({ eq: eqSelect })), update };
+        }
+        if (table === "billing_requests") {
+          return { select: vi.fn(() => ({ order: vi.fn(() => Promise.resolve({ data: [], error: null })) })) };
+        }
+        return { select: vi.fn(() => Promise.resolve({ data: [], error: null })) };
+      });
+      vi.spyOn(authService, "getSupabaseClient").mockReturnValue({ from } as unknown as SupabaseClient);
+      return { eqSelect, updateCalls };
+    };
+
+    const workspaces = () => [
+      { id: WS_ID, name: "Workspace Teste", persona: "P2", voice: null, profile: null, created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z" },
+      { id: CLIENT_WS_ID, name: "Vanda Dos Santos", persona: "P3", voice: null, profile: null, created_at: "2026-02-01T00:00:00Z", updated_at: "2026-02-01T00:00:00Z" },
+    ];
+
+    it("trocar de workspace no dropdown carrega os membros do workspace selecionado e atualiza o título do painel", async () => {
+      const membersByWs: Record<string, Record<string, unknown>[]> = {
+        [WS_ID]: [{ workspace_id: WS_ID, user_id: PLATFORM_ADMIN_ID, role: "owner", created_at: "2026-01-01T00:00:00Z" }],
+        [CLIENT_WS_ID]: [
+          { workspace_id: CLIENT_WS_ID, user_id: CLIENT_OWNER_ID, role: "owner", created_at: "2026-02-01T00:00:00Z" },
+          { workspace_id: CLIENT_WS_ID, user_id: MEMBER_ID, role: "member", created_at: "2026-02-02T00:00:00Z" },
+        ],
+      };
+      const { eqSelect } = mockCloudWithMembers(membersByWs, workspaces());
+      useAppStore.setState({
+        store: new MemoryStore(),
+        workspace: BASE_WORKSPACE,
+        user: { id: PLATFORM_ADMIN_ID, email: "luciano@teste.com", demo: false },
+        currentUserRole: "owner",
+        isPlatformAdmin: true,
+      });
+
+      const { container } = render(<AdminPage />);
+
+      // A aba de membros tem de ser ativada antes de o seletor existir.
+      fireEvent.click(await screen.findByRole("button", { name: /Membros do Workspace/i }));
+      // Pré-selecionado: workspace pessoal (1 utilizador).
+      expect(await screen.findByText(/Workspace Teste — 1 utilizador/)).not.toBeNull();
+      expect(eqSelect).toHaveBeenCalledWith("workspace_id", WS_ID);
+
+      // Trocar para o workspace do cliente.
+      const wsSelect = container.querySelector("select") as HTMLSelectElement;
+      fireEvent.change(wsSelect, { target: { value: CLIENT_WS_ID } });
+
+      // A lista passa a ser a do cliente (2 utilizadores), nunca a do
+      // workspace pessoal do admin; o título mostra o workspace certo.
+      expect(await screen.findByText(/Vanda Dos Santos — 2 utilizadores/)).not.toBeNull();
+      expect(eqSelect).toHaveBeenCalledWith("workspace_id", CLIENT_WS_ID);
+    });
+
+    it("mudar o papel de um membro de OUTRO workspace chega à cloud (Fase 4.1: persiste, não fica só em memória)", async () => {
+      const membersByWs: Record<string, Record<string, unknown>[]> = {
+        [WS_ID]: [{ workspace_id: WS_ID, user_id: PLATFORM_ADMIN_ID, role: "owner", created_at: "2026-01-01T00:00:00Z" }],
+        [CLIENT_WS_ID]: [
+          { workspace_id: CLIENT_WS_ID, user_id: CLIENT_OWNER_ID, role: "owner", created_at: "2026-02-01T00:00:00Z" },
+          { workspace_id: CLIENT_WS_ID, user_id: MEMBER_ID, role: "member", created_at: "2026-02-02T00:00:00Z" },
+        ],
+      };
+      const { updateCalls } = mockCloudWithMembers(membersByWs, workspaces());
+      useAppStore.setState({
+        store: new MemoryStore(),
+        workspace: BASE_WORKSPACE,
+        user: { id: PLATFORM_ADMIN_ID, email: "luciano@teste.com", demo: false },
+        currentUserRole: "owner",
+        isPlatformAdmin: true,
+      });
+
+      const { container } = render(<AdminPage />);
+      fireEvent.click(await screen.findByRole("button", { name: /Membros do Workspace/i }));
+      const wsSelect = container.querySelector("select") as HTMLSelectElement;
+      fireEvent.change(wsSelect, { target: { value: CLIENT_WS_ID } });
+      await screen.findByText(/Vanda Dos Santos — 2 utilizadores/);
+
+      // Nenhum membro do cliente é o próprio admin → o select de papel está
+      // ativo (isOwner vale true por isPlatformAdmin).
+      const roleSelect = container.querySelector('select[id^="role-select-"]') as HTMLSelectElement;
+      expect(roleSelect).not.toBeNull();
+      expect(roleSelect.disabled).toBe(false);
+      fireEvent.change(roleSelect, { target: { value: "admin" } });
+
+      await waitFor(() => {
+        expect(updateCalls).toHaveLength(1);
+      });
+      expect(updateCalls[0]!.payload).toEqual({ role: "admin" });
+      expect(updateCalls[0]!.filters).toContain(`workspace_id=${CLIENT_WS_ID}`);
+    });
+
+    it("utilizador que NÃO é platform admin não vê a consola nem controlos de papel (isolamento mantido)", async () => {
+      useAppStore.setState({
+        store: new MemoryStore(),
+        workspace: BASE_WORKSPACE,
+        user: { id: CLIENT_OWNER_ID, email: "cliente@teste.com", demo: false },
+        currentUserRole: "owner", // owner do SEU workspace, mas não platform admin
+        isPlatformAdmin: false,
+      });
+
+      render(<AdminPage />);
+
+      expect(await screen.findByText("Acesso restrito à equipa de operações da plataforma Ghost Profile.")).not.toBeNull();
+      expect(screen.queryByText(/Consola de Administração/i)).toBeNull();
+      // Sem aba de membros, sem dropdown de workspace, sem selects de papel.
+      expect(screen.queryByRole("button", { name: /Membros do Workspace/i })).toBeNull();
     });
   });
 });

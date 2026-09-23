@@ -1728,5 +1728,63 @@ describe("MemoryStore", () => {
       const store = new MemoryStore();
       expect(await store.listAllWorkspaces()).toEqual([]);
     });
+
+    // ─────────────────────────────────────────────────────────────────────
+    // PLANO E (Fase 4.1) — updateWorkspaceMemberRole só escrevia em memória
+    // (this.members.set); a mudança de papel perdia-se no primeiro F5. Agora
+    // tem de chegar à cloud via workspace_members UPDATE.
+    // ─────────────────────────────────────────────────────────────────────
+    it("updateWorkspaceMemberRole persiste a mudança na cloud (workspace_members UPDATE)", async () => {
+      const WS = "11111111-1111-4111-8111-000000000001";
+      const MEMBER = "22222222-2222-4222-8222-000000000002";
+      const filters: string[] = [];
+      const eqUpdate2 = vi.fn().mockImplementation((col: string, val: string) => {
+        filters.push(`${col}=${val}`);
+        return Promise.resolve({ data: [{ workspace_id: WS, user_id: MEMBER, role: "admin" }], error: null });
+      });
+      const eqUpdate1 = vi.fn().mockImplementation((col: string, val: string) => {
+        filters.push(`${col}=${val}`);
+        return { eq: eqUpdate2 };
+      });
+      const update = vi.fn().mockImplementation((payload: Record<string, unknown>) => ({ eq: eqUpdate1 }));
+      const eqSelect = vi.fn().mockImplementation((col: string, _val: string) =>
+        Promise.resolve({
+          data: col === "workspace_id" ? [{ workspace_id: WS, user_id: MEMBER, role: "member", created_at: "2026-01-01T00:00:00Z" }] : [],
+          error: null,
+        }),
+      );
+      const from = vi.fn((table: string) => {
+        if (table === "workspace_members") return { select: vi.fn(() => ({ eq: eqSelect })), update };
+        return { select: vi.fn(() => Promise.resolve({ data: [], error: null })) };
+      });
+      vi.spyOn(authService, "getSupabaseClient").mockReturnValue({ from } as unknown as SupabaseClient);
+
+      const store = new MemoryStore();
+      const members = await store.listWorkspaceMembers(WS);
+      const member = members[0]!;
+      expect(member.userId).toBe(MEMBER);
+
+      const updated = await store.updateWorkspaceMemberRole(WS, member.id, "admin", "outra-pessoa");
+
+      // A escrita tem de chegar à BD, não ficar só em memória.
+      expect(update).toHaveBeenCalledWith({ role: "admin" });
+      expect(filters).toContain(`workspace_id=${WS}`);
+      expect(filters).toContain(`user_id=${MEMBER}`);
+      expect(updated.role).toBe("admin");
+    });
+
+    it("updateWorkspaceMemberRole sem cliente Supabase mantém o fallback em memória (demo/offline)", async () => {
+      vi.spyOn(authService, "getSupabaseClient").mockReturnValue(null);
+      const store = new MemoryStore();
+      const ws = await store.createWorkspace({ name: "Conta Local", persona: "P2" });
+      const members = await store.listWorkspaceMembers(ws.id);
+      const owner = members[0]!;
+
+      const updated = await store.updateWorkspaceMemberRole(ws.id, owner.id, "admin");
+
+      expect(updated.role).toBe("admin");
+      const again = await store.listWorkspaceMembers(ws.id);
+      expect(again.find((m) => m.id === owner.id)?.role).toBe("admin");
+    });
   });
 });
