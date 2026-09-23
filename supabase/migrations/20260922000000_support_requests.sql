@@ -18,7 +18,7 @@ CREATE INDEX IF NOT EXISTS support_requests_email_idx ON support_requests(email)
 CREATE INDEX IF NOT EXISTS support_requests_created_at_idx ON support_requests(created_at);
 
 -- Row Level Security
-ALTER TABLE support_requests ENABLE ROWS;
+ALTER TABLE support_requests ENABLE ROW LEVEL SECURITY;
 
 -- Utilizadores só podem ver os próprios pedidos
 CREATE POLICY "users_can_view_own_requests" ON support_requests
