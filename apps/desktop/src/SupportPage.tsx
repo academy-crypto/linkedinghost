@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { supabase } from "./lib/supabaseClient";
+import { getSupabaseClient } from "./lib/authService";
 
 /**
  * Página de Suporte / Demonstração
@@ -30,6 +30,12 @@ export default function SupportPage() {
     setError(null);
 
     try {
+      const supabase = getSupabaseClient();
+      if (!supabase) {
+        setError("Sem ligação à cloud. Tente novamente mais tarde.");
+        return;
+      }
+
       // 1. Obter token da sessão
       const {
         data: { session },
