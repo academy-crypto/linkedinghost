@@ -533,7 +533,15 @@ export default function AdminPage() {
                               {workspaceNames[r.workspaceId] ?? "Workspace cliente"}
                             </span>
                           </div>
-                          <span className="text-[10px] text-[#706b62] font-mono">
+                          {/* workspace_id não é campo novo: já existia em
+                              billing_requests e vem por select(*). O nome é
+                              resolvido no cliente a partir de
+                              listAllWorkspaces; o id é truncado a 8 chars na
+                              coluna, com o id completo no tooltip. */}
+                          <span
+                            className="text-[10px] text-[#706b62] font-mono"
+                            title={r.workspaceId}
+                          >
                             id {r.workspaceId.slice(0, 8)}
                           </span>
                         </td>
