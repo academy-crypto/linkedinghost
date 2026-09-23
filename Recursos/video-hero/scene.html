@@ -1,0 +1,179 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<title>Ghost — hero background</title>
+<style>
+  html, body { margin: 0; padding: 0; overflow: hidden; background: #181715; }
+  canvas { display: block; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+/*
+ * Cena determinística: rede de "contactos" (partículas + ligações),
+ * no estilo de um feed/grafo do LinkedIn, nas cores da marca Ghost:
+ * fundo #181715, acentos #cc785c / #a9583e, tinta clara #faf9f5.
+ *
+ * Determinismo: tudo deriva de um PRNG com semente fixa + tempo (t).
+ * window.__renderDone(t) permite ao renderizador saber quando um frame
+ * foi desenhado.
+ */
+const W = 1280, H = 720, DURATION = 12; // segundos
+const cv = document.getElementById('c');
+cv.width = W; cv.height = H;
+const ctx = cv.getContext('2d');
+
+// PRNG com semente (mulberry32)
+function rng(seed) {
+  let a = seed >>> 0;
+  return function () {
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+const rand = rng(1337);
+
+const N = 90;
+const nodes = [];
+for (let i = 0; i < N; i++) {
+  nodes.push({
+    x: rand() * W, y: rand() * H,
+    vx: (rand() - 0.5) * 14, vy: (rand() - 0.5) * 14, // px por segundo
+    r: 1.2 + rand() * 2.6,
+    accent: rand() < 0.22,
+    phase: rand() * Math.PI * 2,
+  });
+}
+
+// "posts" — cards fantasma flutuando suavemente (referência ao ghostwriting)
+const cards = [
+  { bx: 0.18, by: 0.30, w: 190, h: 58, phase: 0.7 },
+  { bx: 0.72, by: 0.22, w: 220, h: 66, phase: 2.1 },
+  { bx: 0.55, by: 0.68, w: 200, h: 60, phase: 4.0 },
+  { bx: 0.84, by: 0.58, w: 170, h: 52, phase: 5.5 },
+];
+
+const LINK = 150; // distância máxima de conexão
+
+function drawFrame(t) {
+  // fundo com leve vinheta
+  ctx.clearRect(0, 0, W, H);
+  const bg = ctx.createRadialGradient(W / 2, H * 0.42, 80, W / 2, H / 2, 900);
+  bg.addColorStop(0, '#221f1b');
+  bg.addColorStop(1, '#141311');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, W, H);
+
+  // movimento (wrap nas bordas)
+  for (const n of nodes) {
+    n.sx = ((n.x + n.vx * t) % W + W) % W;
+    n.sy = ((n.y + n.vy * t) % H + H) % H;
+    n.pulse = 0.6 + 0.4 * Math.sin(t * 1.3 + n.phase);
+  }
+
+  // ligações
+  ctx.lineWidth = 1;
+  for (let i = 0; i < N; i++) {
+    for (let j = i + 1; j < N; j++) {
+      const a = nodes[i], b = nodes[j];
+      const dx = Math.abs(a.sx - b.sx), dy = Math.abs(a.sy - b.sy);
+      if (dx > LINK || dy > LINK) continue;
+      const d = Math.hypot(dx, dy);
+      if (d > LINK) continue;
+      const alpha = (1 - d / LINK) * 0.22;
+      ctx.strokeStyle = (a.accent || b.accent)
+        ? `rgba(204,120,92,${alpha * 1.6})`
+        : `rgba(250,249,245,${alpha * 0.5})`;
+      ctx.beginPath();
+      ctx.moveTo(a.sx, a.sy);
+      ctx.lineTo(b.sx, b.sy);
+      ctx.stroke();
+    }
+  }
+
+  // "sinapses" — pulsos viajando por algumas ligações accent
+  for (let k = 0; k < 6; k++) {
+    const a = nodes[(k * 13 + 5) % N], b = nodes[(k * 29 + 11) % N];
+    const d = Math.hypot(a.sx - b.sx, a.sy - b.sy);
+    if (d > LINK * 1.4) continue;
+    const p = (t * 0.35 + k * 0.17) % 1;
+    const px = a.sx + (b.sx - a.sx) * p, py = a.sy + (b.sy - a.sy) * p;
+    const g = ctx.createRadialGradient(px, py, 0, px, py, 18);
+    g.addColorStop(0, 'rgba(204,120,92,0.55)');
+    g.addColorStop(1, 'rgba(204,120,92,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(px, py, 18, 0, Math.PI * 2); ctx.fill();
+  }
+
+  // nós
+  for (const n of nodes) {
+    if (n.accent) {
+      const g = ctx.createRadialGradient(n.sx, n.sy, 0, n.sx, n.sy, n.r * 6);
+      g.addColorStop(0, `rgba(204,120,92,${0.5 * n.pulse})`);
+      g.addColorStop(1, 'rgba(204,120,92,0)');
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(n.sx, n.sy, n.r * 6, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = `rgba(224,161,132,${0.85 * n.pulse})`;
+    } else {
+      ctx.fillStyle = `rgba(160,157,150,${0.35 + 0.3 * n.pulse})`;
+    }
+    ctx.beginPath(); ctx.arc(n.sx, n.sy, n.r, 0, Math.PI * 2); ctx.fill();
+  }
+
+  // cards fantasma (esqueletos de post — linhas shimmering)
+  for (const c of cards) {
+    const bob = Math.sin(t * 0.6 + c.phase) * 8;
+    const x = c.bx * W, y = c.by * H + bob;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(Math.sin(t * 0.25 + c.phase) * 0.03);
+    ctx.fillStyle = 'rgba(37,35,32,0.72)';
+    ctx.strokeStyle = 'rgba(204,120,92,0.30)';
+    ctx.lineWidth = 1.5;
+    roundRect(ctx, -c.w / 2, -c.h / 2, c.w, c.h, 10);
+    ctx.fill(); ctx.stroke();
+    // avatar
+    ctx.fillStyle = 'rgba(204,120,92,0.85)';
+    ctx.beginPath(); ctx.arc(-c.w / 2 + 18, -c.h / 2 + 16, 8, 0, Math.PI * 2); ctx.fill();
+    // linhas de texto com "typing" animado
+    const lineW = [0.62, 0.8, 0.45];
+    for (let li = 0; li < 3; li++) {
+      const prog = Math.max(0, Math.min(1, (t * 0.22 + c.phase * 0.3 + li * 0.25) % 1.6));
+      const ease = prog < 1 ? prog : 2 - prog; // vai e volta (digapagar)
+      const wpx = (c.w - 46) * lineW[li] * ease;
+      ctx.fillStyle = `rgba(214,210,202,${0.28 + 0.12 * ease})`;
+      roundRect(ctx, -c.w / 2 + 34, -c.h / 2 + 10 + li * 13, Math.max(2, wpx), 5, 2.5);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+}
+
+function roundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+// modo interativo (preview no navegador) + modo determinístico (render)
+let t0 = performance.now();
+function loop() {
+  const t = ((performance.now() - t0) / 1000) % DURATION;
+  drawFrame(t);
+  requestAnimationFrame(loop);
+}
+loop();
+
+window.__renderFrame = (t) => { drawFrame(t); };
+window.__scene = { W, H, DURATION, FPS: 30 };
+</script>
+</body>
+</html>
