@@ -289,12 +289,17 @@ export default function SettingsPage() {
       setDocs((prev) => prev.filter((d) => d.id !== id));
     });
 
-  const handleRecalibrateOnboarding = () => {
+  const handleRecalibrateOnboarding = async () => {
     if (!ws) return;
     const firstRule = rules[0];
+    // A headline vive no `Profile`, não no `Workspace`: sem a ir buscar, o
+    // wizard abria com o campo vazio e a pessoa escrevia por cima do que já
+    // tinha — ou, pior, a gravação seguinte apagava-o.
+    const perfil = await appState.store.getProfile(ws.id).catch(() => null);
     useOnboardingStore.getState().preloadFromWorkspace(ws, {
       redactionForbidden: firstRule?.forbiddenTerm,
       redactionSubstitute: firstRule?.substituteTerm,
+      headline: perfil?.headline ?? "",
     });
     appState.setPage("onboarding");
   };

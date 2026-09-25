@@ -213,6 +213,132 @@ Executa na **consola do browser** (F12), com a sessão ativa:
 
 ---
 
+## 🆕 Cenário O — Onboarding: um clique por escolha, preenchimento assistido, linguagem
+
+**Objetivo:** provar as correções de 2026-09-24 ao Passo 1
+(`docs/ghost-profile-linkedin-plano-onboarding-preenchimento-2026-09-24.md`):
+escolher um perfil **é uma decisão**, não um campo em branco; a partir dela dois
+campos deixam de exigir escrita; e os rótulos se leem em português corrente.
+
+> **Este cenário é o critério de aceitação que nenhum teste automatizado fecha.**
+> A Fase B pedia explicitamente «alguém fora da equipa técnica — idealmente o
+> perfil-alvo real, um executivo ocupado — a preencher o onboarding sem ajuda».
+> Executa-o assim: entrega o browser a essa pessoa, não digas nada, e limita-te a
+> apontar onde ela hesita. A lista abaixo é o que observar, não uma pista a ler
+> em voz alta.
+
+### Passos
+
+1. Sai da sessão e limpa o `localStorage` (chave `ghost.onboarding.v1:<uid>`), ou
+   usa uma conta sem workspace. Entra com o **perfil completo à vista**.
+2. Preenche só o **Nome da conta**. Não toques em mais nada.
+
+### O que observar
+
+**Linguagem (Fase B)** — enquanto preenche, regista qualquer campo em que a pessoa
+**parou de ler ou pediu explicação**:
+
+- [ ] A pergunta sobre os cartões lê-se **«Como preferes ser visto no LinkedIn?»** —
+  ninguém deve ter de adivinhar o que é uma «lente editorial».
+- [ ] Nenhum rótulo contém: *Topic DNA*, *calor literário*, *Objetivos Editoriais*,
+  *Blindagem*, *Enquadramentos banidos*, *Facto ou Ponto de Viragem*.
+- [ ] O SSI aparece como **«SSI do LinkedIn — Social Selling Index»**; se a pessoa
+  perguntar o que é o SSI *antes* de chegar ao parágrafo pequeno, o rótulo ainda
+  não chegou lá — anota.
+- [ ] «Área em que és referência» e «Público Prioritário» têm etiqueta **Opcional**:
+  a pessoa não deve perder tempo neles à primeira passagem.
+
+**Headline editável no Passo 1 (correção de 2026-09-25)**
+
+- [ ] Existe um campo **«Headline do LinkedIn»** no Passo 1, e escreves nele.
+- [ ] **Não** há nenhum botão/link chamado «Editar Perfil LinkedIn». O que existe
+  chama-se «Abrir o perfil no LinkedIn» e diz explicitamente que a headline se
+  edita aqui. (Antes: o cartão chamava-se "Editar" e levava-te para fora da app.)
+- [ ] O contador por baixo diz `x/300` — é o limite real do perfil, não um número
+  decorativo.
+- [ ] Importas o `Profile.csv` → a **headline** vai para o campo da headline. O
+  campo «Nome da Conta / Marca Pessoal» **não** se enche com a frase do LinkedIn
+  (antes enchia, se o nome estivesse vazio).
+- [ ] Escreves um termo confidencial na headline (ex. o nome da tua empresa) e
+  completas o wizard → a headline **guardada** é a censurada. Verifica em
+  Definições → Editar perfil.
+- [ ] **Recalibração não destrói:** entra no wizard por Definições → «Recalibrar»,
+  não mudes nada, gera. Depois abre o perfil: a tua headline, o About, as
+  competências e o selo «Importado do LinkedIn» têm de continuar lá. (Isto era
+  um defeito de perda de dados: cada passagem pelo wizard reescrevia o perfil a
+  partir do zero.)
+- [ ] Apagas a headline que veio do import e gera: a faixa de proteção **não**
+  pode dizer que protegeu o «título do perfil» — esse campo não chegou ao perfil.
+
+**Escolha do perfil (achado 3.1)**
+
+- [ ] Antes de clicar, **nenhum** cartão está aceso (e a linha à direita diz
+  «Nenhum perfil escolhido»). Na versão anterior, dois cartões acendiam-se sozinhos.
+- [ ] Clica **Tech Founder / C-Level**. Só esse cartão fica com a moldura e o visto.
+- [ ] O cartão mesmo ao lado — **Venture Capital & Investor** — tem de continuar
+  **desligado**. Os dois são o mesmo nível de carreira, e era isso que os acendia
+  em pares. *(Se isto falhar, é o defeito original; reporta.)*
+- [ ] A linha à direita passa a dizer «Perfil: Tech Founder / C-Level» — nunca um
+  código tipo «P4».
+- [ ] Clica agora **Venture Capital & Investor**: a seleção move-se, continua a ser
+  **um** cartão.
+
+**Preenchimento assistido (Fase A)**
+
+- [ ] Logo depois de escolher, **«Para quem escreves?»** já tem texto
+  («investidores, parceiros e liderança de mercado») e o botão
+  **«Continuar para Proteção (Passo 2)» fica ativo** — sem a pessoa ter escrito
+  uma palavra no campo obrigatório.
+- [ ] A linha de tom mostra o texto sugerido e o campo por baixo tem uma nota
+  **«Público sugerido pelo perfil que escolheste»**. Esta nota tem de existir: sem
+  ela não se distingue sugestão de texto próprio.
+- [ ] **Troca de perfil → a sugestão acompanha.** Vai a *Operator & Culture
+  Builder*; o público passa a «gestores e líderes de equipa em empresas em
+  crescimento». Se ficou o texto de P4, a Fase A está partida.
+- [ ] **O que a pessoa escreve manda.** Apaga o público e escreve uma frase tua;
+  depois troca três ou quatro vezes de perfil. O teu texto **não pode** ser
+  substituído, e a nota «sugerido» desaparece.
+- [ ] **Afinares o tom é possível:** o campo de texto aceita escrita livre e o que
+  escrever também não é substituído por trocas de perfil. Os quatro botões ficam
+  desligados quando o tom é uma sugestão do perfil — é esperado, e é por isso que
+  existe o campo.
+- [ ] **F5 a meio do Passo 1:** o cartão escolhido, o nome e o texto ficam; o
+  cartão continua o único aceso.
+
+**SSI no próprio campo (achado 5.1)**
+
+- [ ] Escreve **62,5** / **150** no SSI: o erro aparece **debaixo do campo, no
+  Passo 1**, com a razão, e o «Continuar» desativa com a nota «Corrige o SSI para
+  poderes continuar». Nada disto devia ter de esperar até ao Passo 3.
+- [ ] Deixa o SSI **vazio**: não é erro, o botão continua ativo (é opcional).
+- [ ] Escreve **82**: o aviso desaparece.
+- [ ] **Os saltos de navegação no topo** («2. Proteção & Redação»,
+  «3. História & Rascunho») também têm de recusar o salto com um SSI inválido.
+  Corrigir só o botão grande deixa a mesma porta aberta pelo lado — foi um dos
+  defeitos apanhado durante esta correção.
+
+**Proteção de dados confirmada (achado 3.2)**
+
+- [ ] Completa o Passo 2 (termo proibido, ex. `Nome Da Tua Empresa`) e o Passo 3
+  com uma história **que mencione esse termo**, e gera.
+- [ ] No ecrã do rascunho tem de aparecer uma faixa **«Proteção verificada»** que
+  cite o termo e diga o que aconteceu — inclusive **sem** ter importado o CSV.
+  (Antes, a mensagem só existia no caminho do import, e mesmo assim nunca era
+  visível: renderizava-se no Passo 1, já desmontado.)
+- [ ] Confirma que o corpo do post **não** contém o termo proibido. Se contiver,
+  a faixa tem de dizer «ainda aparece no rascunho» — e **não** «proteção
+  verificada». Uma confirmação automática seria pior do que não ter nada.
+- [ ] Repete com o campo «Substituto» vazio: a mensagem continua verdadeira (não
+  promete substituição que não existe).
+
+### Critério de passagem deste cenário
+
+Zero hesitações de linguagem **e** zero cartões acesos em par. As hesitações não
+resolvem-se aqui: são matéria para a próxima revisão de copy (a Fase B tinha esta
+lista como única forma de ser validada).
+
+---
+
 ## 🧱 Cenário 1 — Onboarding e Auditoria de Perfil (regressão)
 
 **Objetivo:** a auditoria é calculada com fórmula real de completude (0–100), persiste
@@ -436,6 +562,13 @@ idempotentes.
 | **Billing** [NOVO] | Pedido → notificações | Admin é notificado na submissão; solicitante na decisão | [ ] |
 | **Emails** [NOVO] | Brevo → Resend | Chegam ao destinatário certo, com dados reais | [ ] |
 | **Segurança** [NOVO] | RLS negativo | Inserts/reads de outros recusados | [ ] |
+| **Onboarding** [NOVO] | Escolher perfil | **Um** cartão aceso, nunca o par da mesma persona | [ ] |
+| **Onboarding** [NOVO] | Fecho de confiança | **Alguém fora da equipa técnica** preenche sem ajuda e não hesita nos rótulos (Cenário O) | [ ] |
+| **Onboarding** [NOVO] | Preenchimento assistido | Perfil escolhido preenche Tom e Público; texto próprio nunca é substituído; troca de perfil atualiza a sugestão | [ ] |
+| **Onboarding** [NOVO] | SSI inválido | Erro no próprio campo, no Passo 1; o salto pela navegação também bloqueia | [ ] |
+| **Onboarding** [NOVO] | Headline | Edita-se **aqui**, não no LinkedIn; o import preenche a headline, não o nome | [ ] |
+| **Onboarding** [NOVO] | Recalibrar | Não apaga headline, About, competências nem proveniência do import | [ ] |
+| **Onboarding** [NOVO] | Proteção de dados | Faixa «Proteção verificada» no ecrã do rascunho, mesmo sem CSV; se o termo sobreviver, di-lo; não nomeia campos apagados | [ ] |
 | **Profile Audit** | Onboarding & score | Score real persiste na cloud, resiste a F5 | [ ] |
 | **Architect** | Gauge radial dinâmico | Proporcional ao score; "—" quando nulo | [ ] |
 | **Concierge** | Batch (3 posts) | 3 posts distintos com validação prévia de créditos | [ ] |

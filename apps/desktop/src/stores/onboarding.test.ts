@@ -1,10 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+  DEFAULT_TONE,
   formatBannedFramings,
   parseBannedFramings,
   setOnboardingStorageAdapter,
   useOnboardingStore,
 } from "./onboarding";
+import { parseSsi } from "../lib/ssi";
+import { archetypeById, archetypeVoiceSuggestion } from "../lib/archetypes";
 import type { Workspace } from "@ghost/domain";
 
 function createMockStorage(): Storage {
@@ -37,8 +40,14 @@ describe("onboarding store", () => {
       step: "conta",
       name: "",
       persona: "P2",
+      archetypeId: null,
       goals: "",
+      goalsSource: "default",
       tone: "prático e direto",
+      toneSource: "default",
+      niche: "",
+      audiencePriority: "",
+      bannedFramings: "",
       ssi: "",
       redactionForbidden: "",
       redactionSubstitute: "",
@@ -48,6 +57,7 @@ describe("onboarding store", () => {
       storyNumber: "",
       storyCategory: "learning",
       canGenerate: false,
+      isRecalibrating: false,
     });
   });
 
@@ -210,5 +220,202 @@ describe("onboarding store", () => {
     const s = useOnboardingStore.getState();
     expect(s.persona).toBe("P5");
     expect(s.niche).toBe("porta-voz de saúde pública");
+  });
+
+  // ---- Auditoria 2026-09-24: identidade do arquétipo e Fase A ----
+
+  it("achado 3.1: a escolha é identificada pelo cartão, não pela persona", () => {
+    const store = useOnboardingStore.getState();
+    const founder = archetypeById("tech_founder")!;
+    const investor = archetypeById("vc_investor")!;
+
+    // Os dois cartões partilham a persona P4 — antes, escolher um acendia o outro.
+    expect(founder.persona).toBe(investor.persona);
+
+    store.selectArchetype(founder.id, founder.persona, "tom P4", "público P4");
+    expect(useOnboardingStore.getState().archetypeId).toBe("tech_founder");
+
+    useOnboardingStore.getState().selectArchetype(investor.id, investor.persona, "tom P4", "público P4");
+    const s = useOnboardingStore.getState();
+    expect(s.archetypeId).toBe("vc_investor");
+    // A persona que o motor consome continua a ser P4 nos dois casos: a
+    // correção não mexeu no que é persistido, só na identidade da escolha.
+    expect(s.persona).toBe("P4");
+  });
+
+  it("Fase A: escolher um arquétipo sugere tom e público a partir do preset do domínio", () => {
+    const arch = archetypeById("tech_founder")!;
+    const sugestao = archetypeVoiceSuggestion(arch);
+
+    useOnboardingStore.getState().selectArchetype(arch.id, arch.persona, sugestao.tone, sugestao.goals);
+    const s = useOnboardingStore.getState();
+    expect(s.tone).toBe("visão, concisão e liderança");
+    expect(s.goals).toBe("investidores, parceiros e liderança de mercado");
+    expect(s.toneSource).toBe("suggested");
+    expect(s.goalsSource).toBe("suggested");
+  });
+
+  it("Fase A: o tom de fábrica é substituído (se não, a Fase A nunca teria efeito)", () => {
+    // O store arranca com tone = DEFAULT_TONE. Foi precisamente tratar esse
+    // valor como autoria do utilizador que fez a sugestão não chegar ao campo
+    // — este teste é a regressão desse erro.
+    expect(useOnboardingStore.getState().tone).toBe(DEFAULT_TONE);
+    expect(useOnboardingStore.getState().toneSource).toBe("default");
+
+    const arch = archetypeById("tech_founder")!;
+    const sugestao = archetypeVoiceSuggestion(arch);
+    useOnboardingStore.getState().selectArchetype(arch.id, arch.persona, sugestao.tone, sugestao.goals);
+
+    expect(useOnboardingStore.getState().tone).toBe("visão, concisão e liderança");
+    expect(useOnboardingStore.getState().tone).not.toBe(DEFAULT_TONE);
+  });
+
+  it("Fase A: trocar de arquétipo atualiza a sugestão anterior", () => {
+    const p4 = archetypeById("tech_founder")!;
+    const p2 = archetypeById("culture_builder")!;
+    const s4 = archetypeVoiceSuggestion(p4);
+    const s2 = archetypeVoiceSuggestion(p2);
+
+    useOnboardingStore.getState().selectArchetype(p4.id, p4.persona, s4.tone, s4.goals);
+    expect(useOnboardingStore.getState().goals).toBe("investidores, parceiros e liderança de mercado");
+
+    useOnboardingStore.getState().selectArchetype(p2.id, p2.persona, s2.tone, s2.goals);
+    const s = useOnboardingStore.getState();
+    expect(s.persona).toBe("P2");
+    expect(s.goals).toBe("gestores e líderes de equipa em empresas em crescimento");
+    expect(s.goals).not.toBe("investidores, parceiros e liderança de mercado");
+  });
+
+  it("Fase A: nunca passa por cima de texto escrito pela pessoa (critério de aceitação do plano)", () => {
+    // 1. A pessoa escreve o próprio público e escolhe o próprio tom.
+    useOnboardingStore.getState().setGoals("falo para CTOs de retalho");
+    useOnboardingStore.getState().setTone("neutro e ponderado");
+    expect(useOnboardingStore.getState().goalsSource).toBe("authored");
+    expect(useOnboardingStore.getState().toneSource).toBe("authored");
+
+    // 2. Escolhe, e troca, vários arquétipos.
+    for (const id of ["tech_founder", "culture_builder", "vc_investor"]) {
+      const arch = archetypeById(id)!;
+      const sugestao = archetypeVoiceSuggestion(arch);
+      useOnboardingStore.getState().selectArchetype(arch.id, arch.persona, sugestao.tone, sugestao.goals);
+    }
+
+    // 3. O texto que ela escreveu continua exatamente igual.
+    expect(useOnboardingStore.getState().goals).toBe("falo para CTOs de retalho");
+    expect(useOnboardingStore.getState().tone).toBe("neutro e ponderado");
+  });
+
+  it("Fase A: editar a sugestão recebida passa o campo a authored", () => {
+    const p4 = archetypeById("tech_founder")!;
+    const s4 = archetypeVoiceSuggestion(p4);
+    useOnboardingStore.getState().selectArchetype(p4.id, p4.persona, s4.tone, s4.goals);
+    expect(useOnboardingStore.getState().goalsSource).toBe("suggested");
+
+    // A pessoa ajusta a sugestão que recebeu.
+    useOnboardingStore.getState().setGoals("investidores seed em fintech");
+    expect(useOnboardingStore.getState().goalsSource).toBe("authored");
+
+    // Trocar de arquétipo já não a substitui.
+    const p2 = archetypeById("culture_builder")!;
+    const s2 = archetypeVoiceSuggestion(p2);
+    useOnboardingStore.getState().selectArchetype(p2.id, p2.persona, s2.tone, s2.goals);
+    expect(useOnboardingStore.getState().goals).toBe("investidores seed em fintech");
+  });
+
+  it("Fase A: escolher um arquétipo com público vazio preenche o campo obrigatório do Passo 1", () => {
+    // O `goals` é exigido por `canGenerate` e pelo botão de continuar; antes da
+    // Fase A, chegar ao Passo 2 exigia escrevê-lo à mão.
+    useOnboardingStore.setState({ name: "Marca", goals: "", goalsSource: "default" });
+    expect(useOnboardingStore.getState().goals.trim()).toBe("");
+
+    const arch = archetypeById("domain_expert")!;
+    const sugestao = archetypeVoiceSuggestion(arch);
+    useOnboardingStore.getState().selectArchetype(arch.id, arch.persona, sugestao.tone, sugestao.goals);
+
+    expect(useOnboardingStore.getState().goals.trim()).not.toBe("");
+  });
+
+  it("achado 5.1: o SSI é validável no próprio campo, não só no fim", () => {
+    // A mesma função pura que o Passo 1 passou a usar para mostrar o erro.
+    expect(parseSsi("62.5").ok).toBe(false);
+    expect(parseSsi("101").ok).toBe(false);
+    expect(parseSsi("62")).toEqual({ ok: true, value: 62 });
+    // Vazio não deve contar como erro no formulário: o campo é opcional.
+    useOnboardingStore.setState({ ssi: "" });
+    expect(useOnboardingStore.getState().ssi.trim()).toBe("");
+  });
+
+  it("recalibração: a persona vem da conta e o texto da conta é authored", () => {
+    const ws = {
+      id: "33333333-3333-4333-8333-333333333333",
+      name: "Conta Recalibrada",
+      persona: "P4",
+      voice: {
+        tone: "voz da conta",
+        audience: "público da conta",
+        language: "pt-PT",
+        volume: "medium",
+        preferredHook: null,
+        offLimitsTopics: [],
+      },
+      aiQuotaMonthlyTokens: 100_000,
+      aiQuotaUsedTokens: 0,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    } as Workspace;
+
+    useOnboardingStore.getState().preloadFromWorkspace(ws);
+    const s = useOnboardingStore.getState();
+    // Mostra-se o cartão representante de P4, mas o texto é o da conta...
+    expect(s.archetypeId).toBe("tech_founder");
+    expect(s.goals).toBe("público da conta");
+    expect(s.tone).toBe("voz da conta");
+    // ...e é autoria da pessoa: trocar de arquétipo não lhe pode passar por cima.
+    expect(s.goalsSource).toBe("authored");
+    expect(s.toneSource).toBe("authored");
+
+    const p2 = archetypeById("culture_builder")!;
+    const s2 = archetypeVoiceSuggestion(p2);
+    useOnboardingStore.getState().selectArchetype(p2.id, p2.persona, s2.tone, s2.goals);
+    expect(useOnboardingStore.getState().goals).toBe("público da conta");
+  });
+
+  it("recalibração de P5 (sem cartão na grelha): nenhum arquétipo aparece aceso", () => {
+    const ws = {
+      id: "44444444-4444-4444-8444-444444444444",
+      name: "Conta Porta-voz",
+      persona: "P5",
+      voice: {
+        tone: "institucional",
+        audience: "imprensa",
+        language: "pt-PT",
+        volume: "low",
+        preferredHook: null,
+        offLimitsTopics: [],
+      },
+      aiQuotaMonthlyTokens: 100_000,
+      aiQuotaUsedTokens: 0,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    } as Workspace;
+
+    useOnboardingStore.getState().preloadFromWorkspace(ws);
+    expect(useOnboardingStore.getState().persona).toBe("P5");
+    expect(useOnboardingStore.getState().archetypeId).toBeNull();
+  });
+
+  it("resetOnboarding limpa a escolha do arquétipo e volta aos defaults", () => {
+    const arch = archetypeById("contrarian")!;
+    const sugestao = archetypeVoiceSuggestion(arch);
+    useOnboardingStore.getState().selectArchetype(arch.id, arch.persona, sugestao.tone, sugestao.goals);
+    expect(useOnboardingStore.getState().archetypeId).toBe("contrarian");
+
+    useOnboardingStore.getState().resetOnboarding();
+    const s = useOnboardingStore.getState();
+    expect(s.archetypeId).toBeNull();
+    expect(s.goals).toBe("");
+    expect(s.goalsSource).toBe("default");
+    expect(s.tone).toBe(DEFAULT_TONE);
+    expect(s.toneSource).toBe("default");
   });
 });

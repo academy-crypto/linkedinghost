@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { persist, createJSONStorage, type StateStorage } from "zustand/middleware";
 import type { PersonaType, StoryCategory, Workspace } from "@ghost/domain";
+import { applySuggestion, archetypeIdForPersona, type FieldSource } from "../lib/archetypes";
 
 let customStorage: Storage | null = null;
 
@@ -85,8 +86,36 @@ export interface OnboardingState {
   step: "conta" | "redacao" | "historia" | "done";
   name: string;
   persona: PersonaType;
+  /**
+   * Cartão de arquétipo escolhido (`lib/archetypes.ts`). Distinto da persona:
+   * a grelha mostra 6 cartões sobre apenas 3 personas (P2, P3, P4 — cada uma
+   * partilhada por dois cartões), portanto a persona sozinha não identifica a
+   * escolha e acendia dois cartões ao mesmo tempo (achado 3.1). `null` = ainda
+   * não escolheu nesta sessão (o valor de omissão nunca conta como escolha).
+   */
+  archetypeId: string | null;
   goals: string;
+  /**
+   * De onde veio `goals`: por preencher/default, sugerido pelo arquétipo, ou
+   * escrito pela pessoa. Decide se uma sugestão nova pode substituir o valor
+   * (Fase A) — ver `lib/archetypes.ts`.
+   */
+  goalsSource: FieldSource;
   tone: string;
+  /** Simétrico de `goalsSource`, para o tom de voz. */
+  toneSource: FieldSource;
+  /**
+   * Headline profissional, editável já no Passo 1. Vive no `Profile` da conta
+   * (não no snapshot editorial), mas é capturada aqui porque é no onboarding
+   * que a pessoa está a descrever-se.
+   *
+   * Pedido do dono (2026-09-25): «o utilizador precisa de editar a sua headline
+   * logo no onboarding e não consegue — apenas o leva para o LinkedIn». O
+   * Passo 1 tinha um cartão «Editar Perfil LinkedIn» que abria linkedin.com.
+   */
+  headline: string;
+  /** Proveniência de `headline`. Ver `lib/archetypes.ts` (`FieldSource`). */
+  headlineSource: FieldSource;
   /** Nicho / Topic DNA — campo livre do utilizador (Fase 2). */
   niche: string;
   /** Público alvo prioritário: a quem se fala primeiro (Fase 2). */
@@ -109,8 +138,25 @@ export interface OnboardingState {
   setAccount: (name: string, persona: PersonaType, goals: string, tone: string) => void;
   setRedaction: (forbidden: string, substitute: string) => void;
   setStory: (partial: Partial<Pick<OnboardingState, "storyTitle" | "storyContext" | "storyFact" | "storyNumber" | "storyCategory">>) => void;
+  /**
+   * Escolhe um arquétipo: grava a identidade do cartão, a persona que o motor
+   * consome, e **sugere** tom e público-alvo a partir do preset da persona —
+   * sem tocar em campos que a pessoa já tomou para si (Fase A).
+   */
+  selectArchetype: (archetypeId: string, persona: PersonaType, tone: string, goals: string) => void;
+  /** Escrever no público-alvo marca o campo como autoria da pessoa. */
+  setGoals: (value: string) => void;
+  /** Escolher ou escrever um tom marca o campo como autoria da pessoa. */
+  setTone: (value: string) => void;
+  /** Escrever a headline marca-a como autoria da pessoa. */
+  setHeadline: (value: string) => void;
+  /** O import do `Profile.csv` sugere a headline — nunca substitui texto da pessoa. */
+  importHeadline: (value: string) => void;
   markDone: () => void;
-  preloadFromWorkspace: (ws: Workspace, extra?: { redactionForbidden?: string; redactionSubstitute?: string }) => void;
+  preloadFromWorkspace: (
+    ws: Workspace,
+    extra?: { redactionForbidden?: string; redactionSubstitute?: string; headline?: string },
+  ) => void;
   resetOnboarding: () => void;
 }
 
@@ -133,6 +179,13 @@ export function formatBannedFramings(values: readonly string[] | undefined): str
   return (values ?? []).join("\n");
 }
 
+/**
+ * Tom de voz de fábrica — o valor que o formulário mostra quando ninguém disse
+ * nada. É `default`, não `authored`: não sendo escolha de ninguém, não pode
+ * bloquear a sugestão do arquétipo (Fase A).
+ */
+export const DEFAULT_TONE = "prático e direto";
+
 const computeCanGenerate = (s: {
   goals: string;
   redactionForbidden: string;
@@ -154,8 +207,13 @@ export const useOnboardingStore = create<OnboardingState>()(
       step: "conta",
       name: "",
       persona: "P2",
+      archetypeId: null,
       goals: "",
-      tone: "prático e direto",
+      goalsSource: "default",
+      tone: DEFAULT_TONE,
+      toneSource: "default",
+      headline: "",
+      headlineSource: "default",
       niche: "",
       audiencePriority: "",
       bannedFramings: "",
@@ -207,7 +265,43 @@ export const useOnboardingStore = create<OnboardingState>()(
         canGenerate: computeCanGenerate(next),
       };
     }),
-      markDone: () => {
+  selectArchetype: (archetypeId, persona, tone, goals) =>
+    set((s) => {
+      // A regra de merge vive em `lib/archetypes.ts` (pura e testada à parte).
+      // O tom nasce com um default de fábrica, que NÃO conta como autoria: se
+      // contasse, a sugestão do arquétipo nunca chegava ao campo e a Fase A
+      // não teria efeito nenhum.
+      const nextTone = applySuggestion({ value: s.tone, source: s.toneSource }, tone);
+      const nextGoals = applySuggestion({ value: s.goals, source: s.goalsSource }, goals);
+      const next = {
+        ...s,
+        archetypeId,
+        persona,
+        tone: nextTone.value,
+        toneSource: nextTone.source,
+        goals: nextGoals.value,
+        goalsSource: nextGoals.source,
+      };
+      return { ...next, canGenerate: computeCanGenerate(next) };
+    }),
+  setGoals: (value) =>
+    set((s) => {
+      // Escrever à mão marca o campo como autoria da pessoa: a partir daqui
+      // nenhuma sugestão de arquétipo lhe toca.
+      const next = { ...s, goals: value, goalsSource: "authored" as const };
+      return { ...next, canGenerate: computeCanGenerate(next) };
+    }),
+  setTone: (value) => set((s) => ({ ...s, tone: value, toneSource: "authored" as const })),
+  setHeadline: (value) =>
+    set((s) => ({ ...s, headline: value, headlineSource: "authored" as const })),
+  importHeadline: (value) =>
+    set((s) => {
+      // Mesma regra do tom e do público: um valor que a pessoa ainda não tomou
+      // para si pode ser preenchido pelo import; um valor seu nunca é substituído.
+      const next = applySuggestion({ value: s.headline, source: s.headlineSource }, value);
+      return { ...s, headline: next.value, headlineSource: next.source };
+    }),
+  markDone: () => {
         set({ step: "done", isRecalibrating: false });
         try {
           const uid = getSessionUserId();
@@ -221,7 +315,7 @@ export const useOnboardingStore = create<OnboardingState>()(
         // genérica da voz — é o campo que a fase acrescentou e o que o
         // utilizador escolheu deliberadamente como "a quem falo primeiro".
         const goals = ws.profile?.audiencePriority || ws.voice?.audience || "";
-        const tone = ws.voice?.tone || "prático e direto";
+        const tone = ws.voice?.tone || DEFAULT_TONE;
         const redactionForbidden = extra?.redactionForbidden || "";
         const redactionSubstitute = extra?.redactionSubstitute || "";
         set((s) => ({
@@ -230,8 +324,22 @@ export const useOnboardingStore = create<OnboardingState>()(
           isRecalibrating: true,
           name: ws.name,
           persona: ws.persona,
+          // A persona vem da conta, não de um clique desta sessão: mostra-se o
+          // cartão que lhe corresponde (se existir — P1 e P5 não têm cartão na
+          // grelha) só para o ecrã não negar uma escolha já feita. E o
+          // tom/público são texto da conta, portanto `authored`: nenhuma
+          // sugestão de arquétipo lhes pode passar por cima.
+          archetypeId: archetypeIdForPersona(ws.persona),
           goals,
+          goalsSource: "authored",
           tone,
+          toneSource: "authored",
+          // A headline vem do `Profile` gravado (quem chama é o `SettingsPage`,
+          // que a vai buscar). `suggested` e não `authored`: não foi escrita
+          // nesta sessão, por isso um import pode propor outra — mas é texto da
+          // conta e tem de sobreviver à gravação seguinte.
+          headline: extra?.headline ?? "",
+          headlineSource: "suggested",
           niche: ws.profile?.niche || "",
           audiencePriority: ws.profile?.audiencePriority || "",
           bannedFramings: formatBannedFramings(ws.profile?.bannedFramings),
@@ -258,8 +366,13 @@ export const useOnboardingStore = create<OnboardingState>()(
           isRecalibrating: false,
           name: "",
           persona: "P2",
+          archetypeId: null,
           goals: "",
-          tone: "prático e direto",
+          goalsSource: "default",
+          tone: DEFAULT_TONE,
+          toneSource: "default",
+          headline: "",
+          headlineSource: "default",
           niche: "",
           audiencePriority: "",
           bannedFramings: "",

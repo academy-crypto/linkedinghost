@@ -46,40 +46,68 @@
 
 Acesso: primeiro login ou botão "Onboarding" no header.
 
-### 3.1. Passo 1 — Conta
+### 3.1. Passo 1 — Conta e perfil
 
-**O que vê:** formulário "Define a tua conta" com campos:
-
-| Campo | Input | Valor de teste | Obrigatório |
-|---|---|---|---|
-| Nome da conta | `<input>` | `Marca de Teste` | ✅ |
-| Persona | `<select>` | `P2 — Gestor de nível médio` | ✅ (default P2) |
-| Objetivos (público-alvo) | `<textarea>` | `Gestores de equipa em scale-ups em Angola` | ✅ |
-| SSI autorreportado | `<input type="number" min=0 max=100>` | `45` | ❌ (opcional, 0-100) |
-| Tom de voz | `<input>` | `prático e direto` | ✅ (default preenchido) |
-
-**Ações:**
-- ✅ Preencher nome e objetivos → botão "Continuar" ativo
-- ❌ Nome vazio → botão desativado, hint "Preenche o nome da conta e os objetivos"
-- ✅ Clicar "Continuar" → avança para passo 2 (Redação)
-
-### 3.2. Passo 2 — Redação
-
-**O que vê:** formulário "Regra de redação (dados sensíveis)".
+**O que vê:** formulário "Define a tua Voz Executiva" com:
 
 | Campo | Input | Valor de teste | Obrigatório |
 |---|---|---|---|
-| Termo proibido | `<input>` | `Cliente X` | ✅ |
-| Substituto | `<input>` | `um cliente do setor hoteleiro` | ❌ (mas recomendado) |
+| Nome da conta / marca | `<input>` | `Marca de Teste` | ✅ |
+| **Headline do LinkedIn** | `<input maxlength=300>` | `Diretora de Engenharia · a escalar equipas de plataforma` | ❌ (opcional, mas é ela que a IA usa) |
+| Perfis editoriais | **6 botões** (grelha), não um `<select>` | clicar em `Tech Founder / C-Level` | ❌ |
+| SSI do LinkedIn | `<input type="number" min=0 max=100>` | `82` | ❌ (opcional, 0–100) |
+| Tom de voz | 4 atalhos + `<input>` de texto livre | sugestão do perfil, ou `neutro e ponderado` | ❌ (default preenchido) |
+| Para quem escreves | `<textarea>` | `Gestores de equipa em scale-ups` | ✅ |
+| Área em que és referência | `<input>` | `segurança corporativa` | ❌ (etiqueta "Opcional") |
+| Público prioritário | `<input>` | `CISOs de empresas cotadas` | ❌ (etiqueta "Opcional") |
+
+> **Este Passo 1 foi corrigido a 2026-09-24** (plano
+> `ghost-profile-linkedin-plano-onboarding-preenchimento-2026-09-24.md`) **e a
+> 2026-09-25** (headline editável no próprio ecrã). A versão anterior deste guia
+> descrevia um `<select>` de persona — já não existe. Há agora um cenário próprio
+> para a validação humana em `docs/roteiro-testes-manuais-usuario.md` → **Cenário O**.
+
+**Ações (regra atual):**
+- ✅ Escrever a headline no próprio ecrã → fica no `Profile` da conta ao gerar,
+  censurada pelo termo proibido tal como o texto importado
+- ✅ O import do `Profile.csv` preenche a **headline** (e não o nome da conta,
+  como fazia antes)
+- ✅ Preencher o nome → o botão continua desativado enquanto o público estiver vazio
+- ✅ Clicar num perfil → **Tom** e **Para quem escreves** são preenchidos com o
+  preset da persona (P4 → "visão, concisão e liderança" / "investidores, parceiros
+  e liderança de mercado") → botão "Continuar para Proteção" fica ativo
+- ❌ Um SSI inválido (`62,5`, `150`) → erro **debaixo do campo**, e o botão de
+  continuar desativado. Os saltos de navegação no topo bloqueiam da mesma forma
+- ✅ SSI vazio → não é erro (é opcional)
+- ✅ F5 a meio do Passo 1 → nome, headline, perfil escolhido e sugestões voltam
+  intactos
+
+**O que conta como falha:**
+- ❌ Dois cartões acesos ao mesmo tempo. Os 6 cartões cobrem só 3 níveis de
+  carreira, por isso a seleção é feita pelo **cartão**, não pela persona — era a
+  causa do achado 3.1.
+- ❌ Texto escrito pela pessoa substituído por uma sugestão ao trocar de perfil.
+- ❌ Um código interno ("P2", "P4") visível no ecrã.
+- ❌ Alguém a ter de sair da app para corrigir a headline.
+
+### 3.2. Passo 2 — Proteção & Redação
+
+**O que vê:** formulário "Regras de Proteção & Anonimização".
+
+| Campo | Input | Valor de teste | Obrigatório |
+|---|---|---|---|
+| Termo proibido / confidencial | `<input>` | `Cliente X` | ✅ |
+| Termo substituto | `<input>` | `um cliente do setor hoteleiro` | ❌ (mas recomendado) |
+| Frases e ideias que não queres usar | `<textarea>` (uma por linha) | `guru` | ❌ |
 
 **Ações:**
-- ✅ Preencher termo proibido → botão "Continuar" ativo
+- ✅ Preencher termo proibido → botão "Continuar para História" ativo
 - ❌ Termo proibido vazio → botão desativado
 - ✅ Clicar "Continuar" → avança para passo 3 (História)
 
 ### 3.3. Passo 3 — História
 
-**O que vê:** formulário "Conta uma história" com campos:
+**O que vê:** formulário "Conta uma História de Impacto" com campos:
 
 | Campo | Input | Valor de teste | Obrigatório |
 |---|---|---|---|
@@ -97,11 +125,17 @@ Acesso: primeiro login ou botão "Onboarding" no header.
 ### 3.4. Resultado do rascunho
 
 **O que vê:**
-- ✅ "Primeiro rascunho gerado ✓"
+- ✅ "Primeiro Rascunho Editorial Gerado"
+- ✅ Faixa **«Proteção verificada»** (achado 3.2): diz o que a regra de
+  confidencialidade fez, citando o termo e o substituto. Aparece **também** quando
+  não foi importado nenhum `Profile.csv`. Se o termo proibido sobreviver ao texto
+  gerado, a mesma faixa tem de dizer «ainda aparece no rascunho» — uma confirmação
+  automática seria pior do que não ter nada.
 - ✅ Badge de origem (`SourceBadge`): "✨ Gerado por IA" ou "✍️ Escrito à mão"
 - ✅ Corpo do post com hook + desenvolvimento + conclusão + CTA
-- ✅ Resultado do gate (GATE_STATUS: APPROVED / FAILED)
-- ✅ Botão "Ir para o dashboard"
+- ✅ Resultado do gate em palavras ("Aprovado" / "Por rever"), não o enum `APPROVED`
+- ✅ Botões "Aqui está o meu perfil" / "Auditar o meu perfil agora" / "Aceder ao
+  Dashboard Editorial"
 
 **Validação do gate:** verificar que o texto gerado:
 - ✅ Tem hook nas primeiras 2 linhas (contradiction, number_result, story_open, question_challenge, polarizing_statement)

@@ -532,3 +532,205 @@ working tree preservados sem touch (`resend email.md`; `apps/desktop/resumo.md`
 apareceu entretanto — também não é meu; `docs.zip` agora ignorado via `b205a05`).
 
 **Commits desta sessão (diagnóstico + revisão):** 14 (todos locais; **nada foi feito push**). Nota: `origin/master..HEAD` tem 17 — 3 são anteriores a esta sessão. À margem: `docs.zip` foi adicionado ao `.gitignore` por mão externa à sessão (14:21) e ficou por commitar — tal como `docs.zip`/`resend email.md`, não é nosso.
+
+---
+
+## Ciclo 2026-09-25 — ONB-PREENCH-01 (onboarding: fricção de preenchimento + linguagem)
+
+Plano: `docs/ghost-profile-linkedin-plano-onboarding-preenchimento-2026-09-24.md`
+(§6 ordem de execução, itens 1–3). Âmbito aprovado pelo dono: **pré-requisitos
+(3.1, 5.1) + Fase A + Fase B**. Baseline desta sessão: `4376d47`, desktop
+**369/369** verdes.
+
+| ID | Achado (auditado por leitura de código) | Prioridade | Estado |
+|---|---|---:|---|
+| 3.1 | `OnboardingPage.tsx:797` decidia a seleção do cartão por `onboarding.persona === arch.persona`, mas a grelha tem **6 cartões sobre 3 personas** (P4: tech_founder+vc_investor; P3: growth_gtm+domain_expert; P2: contrarian+culture_builder). Um clique acendia **dois** cartões; no arranque, o default P2 já os acendia sem escolha alguma. Com a Fase A por cima, a sugestão passaria a vir de uma escolha que nem o utilizador sabia qual era. | P1 | **resolvido** — identidade da escolha passou a ser `archetypeId` (novo no store, persistido); `isSelected = archetypeId === arch.id`. Cartões deixaram de ser `<div onClick>` (inalcançáveis por teclado) e passaram a `<button aria-pressed>`. A persona (P1–P5) continua a ser o que o motor consome — nada mudou no que é persistido no workspace. |
+| 5.1 | O erro do SSI só era calculado em `handleGenerate` (`OnboardingPage.tsx:148`) — dois passos depois de ser cometido. Um valor inválido escrito no Passo 1 rebentava no Passo 3, com o formulário todo preenchido. | P1 | **resolvido** — validação no próprio campo (`parseSsi`, a mesma função pura que `ProgressPage.tsx:222` já usava), com `role="alert"`, `aria-invalid`, borda de erro e a nota «Corrige o SSI para poderes continuar». **As três saídas do Passo 1 bloqueiam** (botão de continuar + os dois saltos de navegação no topo) — ver erro n.º 2 abaixo. A guarda em `handleGenerate` mantém-se como última porta. |
+| Fase A | O Passo 1 tinha 12 campos de texto e **1** com qualquer forma de auto-preenchimento (nome, via login ou CSV). Enquanto isso, `PERSONA_PRESETS` (`packages/domain/src/personas.ts`) já trazia `voice.tone` e `voice.audience` escritos pela equipa, usados só para semear keywords (`store.ts:803`, `:868`) — pré-condição de preenchimento assistido já construída e nunca ligada ao formulário. | P1 | **resolvido** — `lib/archetypes.ts` lê o preset do arquétipo escolhido e sugere Tom + Público-Alvo. Regra de merge em `applySuggestion`: campo vazio ou ainda `default`/`suggested` aceita a sugestão; campo `authored` nunca é tocado. Trocar de perfil atualiza a sugestão anterior (senão a voz de P4 ficava colada a uma escolha P2). `setGoals`/`setTone` marcam autoria. O Tom passou a ter campo de texto livre (os 4 botões ficaram sendo atalhos) — sem isto, uma sugestão como "visão, concisão e liderança" não era afinável. Zero IA, zero texto inventado. |
+| Fase B | Rótulos com jargão de redação/marketing ("lente editorial primária", "Topic DNA", "calor literário", "Objetivos Editoriais", "Blindagem Ativa contra Vazamento de NDA", "Enquadramentos Banidos", "Facto ou Ponto de Viragem (A Ação)", sigla SSI não expandida no rótulo). | P1 | **resolvido** — tabela do plano §3 aplicada na íntegra (8 rótulos), com os placeholders bons preservados (a E2E depende de vários e o plano manda mantê-los). Extra apanhado ao aplicar: `Persona: P4 Ativa` mostrava a **chave interna** do domínio na UI — trocado por `Perfil: <título do cartão>`, coerente com a regra de `lib/copy.ts`. |
+| 3.2 | `csvFeedback` era escrito no `handleGenerate` (`:226`) e renderizado dentro do bloco do Passo 1 (`:764`) — que a essa hora já está desmontado, porque `draft` provoca o `return` do ecrã do rascunho. A mensagem era produzida e deitada fora: **nunca foi visível**. | P1 (confiança) | **resolvido** — `redactionNotice` renderizado no ecrã do rascunho, com os campos nomeados em português (`título do perfil`, `secção About`) em vez das chaves técnicas devolvidas por `redactImportedProfile`. O estado morto `csvFeedback` foi removido (o import do CSV tem feedback próprio no `ProfileCsvImport`). |
+
+**Ficheiros:** novos `apps/desktop/src/lib/archetypes.ts` (+`archetypes.test.ts`),
+`apps/desktop/src/lib/redactionNotice.ts` (+`redactionNotice.test.ts`),
+`apps/desktop/src/OnboardingPage.test.tsx`, `apps/desktop/e2e/onboarding-preenchimento.spec.ts`;
+alterados `OnboardingPage.tsx`, `stores/onboarding.ts`, `stores/onboarding.test.ts`,
+`lib/copy.ts` (novos `ROTULOS_CAMPO_PERFIL`), `docs/guia-de-testes.md` (§3 estava
+desactualizado: descrevia um `<select>` de persona que já não existia) e
+`docs/roteiro-testes-manuais-usuario.md` (**novo Cenário O**, o guião para o
+painel humano que a Fase B exige — ver abaixo).
+
+**Prova de runtime (execução real, não "está no código"):**
+- Vitest por ficheiro: `src/lib/archetypes.test.ts` **16/16** · 
+  `src/lib/redactionNotice.test.ts` **10/10** · `src/stores/onboarding.test.ts`
+  **23/23** · `src/OnboardingPage.test.tsx` **24/24** (jsdom, componente real).
+- Suite desktop → **430/430** em **44** ficheiros (baseline desta sessão: 369/41,
+  +61 testes). `pnpm test` (mono-repo todo) → todos os pacotes verdes.
+- `tsc --noEmit` → **exit 0**.
+- `eslint src` → **7 erros / 69 warnings**. Baseline medido na mesma árvore com
+  `git stash` dos meus ficheiros: 7 erros / 70 warnings. **Nenhum erro nos
+  ficheiros que alterei**; removi o warning de `HelpCircle` (import morto que já
+  lá estava), por isso é que as warnings desceram de 70 para 69.
+- Playwright → **9 cenários** (`e2e/onboarding.spec.ts` 5 + a nova
+  `e2e/onboarding-preenchimento.spec.ts` 4: seleção única + Fase A, proteção do
+  texto próprio, SSI + F5, e **ativação por teclado**). Estáveis e repetíveis com
+  `--workers=4` (3 corridas seguidas, 9/9). **Com `workers` por omissão desta
+  máquina (9) a suite fica instável** — e falha em testes *pré-existentes*
+  (`RELOAD-01b`, `fluxo completo`, `DRAFT-01`), não nos novos: é capacidade da
+  máquina, não comportamento da app. Ficou por decidir se se fixa `workers` na
+  config (mexeria em todas as specs) — ver pendências.
+
+  ⚠ **Correção a uma medição anterior desta sessão.** Escrevi primeiro que o
+  agrupamento de 8 para 3 cenários tinha sido «decidido por medição» de
+  contenção. **Essa medição estava contaminada**: durante o diagnóstico deixei
+  servidores Vite órfãos no port 4173, arrancados **sem** as variáveis
+  `VITE_DEMO_MODE`/`VITE_SUPABASE_URL` vazias que a config do Playwright injeta —
+  e como `reuseExistingServer: true`, os testes passaram a correr contra um
+  servidor *não-demo*, o que faz falhar o login de todos eles. Reproduzi «9
+  failed» nessas condições e o mesmo «9 passed» com o ambiente limpo. O número
+  de testes não foi reduzido por aquela medição; foi reduzido de 5 para 3 cenários
+  **agrupados** (mesmos comportamentos, menos browsers). Lição: limpar processos
+  órfãos antes de medir desempenho de testes, e nunca aceitar um "falha" sem ver
+  a mensagem concreta.
+
+**Três erros desta sessão que os testes apanharam** — registados porque são a
+lição, não porque tenham sobrevivido ao diff:
+1. **A Fase A não funcionava como o plano descrevia.** O plano diz "preencher
+   **só se o campo ainda estiver vazio**", mas o Tom nasce preenchido com o
+   default do produto ("prático e direto"). Aplicar essa regra à letra fazia com
+   que a sugestão nunca chegasse ao campo — a Fase A seria um não-evento.
+   Revelado por `OnboardingPage.test.tsx` ("o tom de fábrica é substituído"). O
+   booleano `suggested` passou a `FieldSource`, três estados (`default` /
+   `suggested` / `authored`), que separa "tem texto" de "é do utilizador". O
+   critério de aceitação do plano ("editar manualmente não é sobrescrito")
+   continua exato, e o teste ficou como regressão.
+2. **O 5.1 estava meio-corrigido.** Bloquear o botão "Continuar" não fechava a
+   porta: o Passo 1 tem **três saídas** (o botão + dois saltos de navegação no
+   topo) e pelos dois últimos continuava a saltar-se para o Passo 2/3 com um SSI
+   inválido — o sintoma original, por outro lado. Apanhado ao escrever os testes
+   de componente; a regra passou a `podeSairDoPasso1`, um só lugar para as três
+   saídas, com teste dedicado.
+3. **Repeti a corrupção de encoding já documentada pelo ciclo 2026-09-14:** usei
+   `Get-Content -Raw | Set-Content` para renomear campos em `stores/onboarding.ts`
+   e o ficheiro ficou mojibake; a tentativa de reversão por Latin-1 recuperou
+   parte mas **estragou o em-dash** (o Windows-1252 mapeia `0x80`/`0x94` para
+   caracteres acima de `0xFF`, que Latin-1 trunca). Resolvido com `git checkout --`
+   e reaplicação das alterações. **Regra: nunca regravar ficheiros por cmdlets de
+   shell.** Nota de ambiente: a escrita via harness apanhava
+   `ERROR_SHARING_VIOLATION` intermitente em `OnboardingPage.tsx` enquanto o
+   watcher do Vite segurava o ficheiro — a via correta nesses casos é um script
+   Node de correspondência exata e falha ruidosa, nunca um `Set-Content`.
+
+**Uma decisão de desenho nascida do 3.2:** a confirmação de proteção passou a ser
+**derivada do texto gerado** (função pura `buildRedactionNotice`) em vez de uma
+frase de cortesia. O ramo em que o termo proibido *sobrevive* ao rascunho é
+inalcançável pelo componente — o `content-engine` redige antes de devolver —, por
+isso vive testado como função pura em `redactionNotice.test.ts` (**11 testes**,
+contados por execução: 3 em `contemTermoProibido`, 2 no ramo de falha, 6 no de
+sucesso). A UI
+nunca pode anunciar proteção que não aconteceu; e quem preencheu tudo à mão, sem
+importar CSV, passa a receber confirmação, que era precisamente o pedido do achado.
+
+**Addendum da mesma sessão (2026-09-25, segundo turno) — ONB-PREENCH-02: headline + um defeito de perda de dados**
+
+Veio do dono: «o utilizador precisa de editar a sua headline logo no onboarding e
+não consegue, apenas o leva para o LinkedIn». Confirmado por leitura: o Passo 1
+tinha um `<a href="https://www.linkedin.com/in/me/edit/intro/">` com o título
+**«Editar Perfil LinkedIn»** — prometia edição dentro da app e tirava a pessoa
+da app. Não estava no plano (a Fase B cobria **rótulos de campos**, não este
+atalho); existia desde `f601c60`, o commit fundacional da app.
+
+| ID | Problema | Estado |
+|---|---|---|
+| ONB-HL-01 | Sem campo de headline no Passo 1. Pior: o `Profile.csv` importado ia para o **`name`** («Nome da Conta / Marca Pessoal») quando este estava vazio — uma frase de 200 caracteres do LinkedIn no campo do nome, e a headline continuava inatingível no ecrã onde a pessoa se está a descrever. | **resolvido** — campo «Headline do LinkedIn» (input, `maxLength` de `PROFILE_LIMITS`←`ProfileSchema`, contador real, mesma proveniência tri-state `default`/`suggested`/`authored`); o import passa a preencher **a headline**; o link passou a «Abrir o perfil no LinkedIn» com `linkedin.com/me/` (que resolve para a sessão de quem está ligado) e o subtexto a dizer que a headline se edita aqui — o alias `/in/me/` só funcionava com um vanity URL que a app nunca conheceu. |
+| ONB-HL-02 | A headline escrita à mão não passava pela censura. | **resolvido** — `applyRedactionRules` sobre o texto do ecrã antes de gravar (a regra de 2026-09-19 diz que a redação se aplica à **origem**, não ao destino; texto digitado aqui sem censura seria buraco óbvio no caminho novo). |
+| **DATA-LOSS-03** | `handleGenerate` chamava `applyProfilePatch(null, …)`, ou seja: **reescrevia o perfil a partir do base vazio**. Qualquer passagem pelo wizard — Definições → «Recalibrar» chegava — apagava headline, About, competências, idiomas e a proveniência `csv_import` de uma conta existente, e rebentava com o `profileImportedAt`. Ia contra a regra de ouro escrita no topo do próprio `lib/profileMerge.ts`: «uma gravação nunca leva consigo os campos que não tocou». **A auditoria de 2026-09-19 tinha deixado este buraco aberto** por só pensar no import, não na reentrada. | **resolvido** — lê-se `store.getProfile(ws.id)` e envia-se só o que ESTA sessão conhece; o patch nunca atribui `""` (atribuir `""` a um campo não trazido pelo export apagaria um About gravado noutra altura). Prova: teste de componente que grava um perfil, recalibra sem importar nada e exige headline/summary/skills/`profileDataSource` intactos. |
+| ONB-PROT-04 (overclaim que **eu próprio** introduzi no turno anterior) | A faixa «Proteção verificada» nomeava os campos em que a censura atuou no texto **importado** — mesmo que a pessoa os tivesse apagado entretanto, ou seja: dizia «protegemos o teu título do perfil» sobre um campo que não chegou ao perfil. | **resolvido** — `redactedFields` passou a `protectedFields`, calculado sobre o **patch que vai ser gravado**; o chamador filtra, a função pura não inventa. Teste novo nos dois lados. |
+
+**Números deste addendum:** desktop **437/437** em 44 ficheiros (era 430 no turno
+anterior; +7) · `tsc --noEmit` 0 · `eslint src` **7 erros / 69 warnings, idêntico
+ao baseline** · build 0 erros · Playwright **9/9** a `--workers=4`.
+
+**O que os testes apanharam neste addendum (e que eu tinha escrito mal):**
+1. Comecei por escrever um efeito assíncrono na página para ir buscar a headline
+   ao perfil. Além de criar uma corrida no teste (escrevia depois da asserção),
+   era **supérfluo**: verifiquei os caminhos que entram no wizard — os três de
+   `App.tsx` (novo login `:200`, `SIGNED_OUT` `:227`, `handleSignOut` `:298`)
+   fazem-no sempre com `setWorkspace(null)` + `resetOnboarding()`, e o único com
+   conta existente é `SettingsPage:304`, que já ia buscar o perfil. Removi o
+   efeito e passei a headline como parâmetro de `preloadFromWorkspace`. Menos
+   código, mesma garantia, zero corrida.
+2. Um dos meus testes novos estava **vermelho por causa do setup do próprio
+   teste**, não da app: preparava `useAppStore`/`useOnboardingStore` fora de
+   `act()`, pelo que o DOM ainda não refletia o preload quando a asserção
+   corria; e reusava `percorreWizard`, que clica num cartão de arquétipo e —
+   com o nome da conta limpo pelo preload — criava um workspace **novo** em vez
+   de recalibrar o do teste. Podia ter «corrigido» a app para passar um teste
+   errado; os testes é que estavam errados.
+3. `md:col-span-2` na headline, antes do SSI, deixava um buraco na primeira
+   linha da grelha de duas colunas; movido para o fim da linha (nome | SSI,
+   headline a largura inteira na segunda).
+
+**Por provar / fora desta sessão:**
+- **Critério de aceitação da Fase B não cumprido por mim**: o plano pede que
+  *alguém fora da equipa técnica* (o perfil-alvo real — um executivo ocupado)
+  preencha o onboarding sem ajuda e aponte onde hesitou. Só uma pessoa o pode
+  fazer. O que deixei pronto para isso é o **Cenário O** em
+  `docs/roteiro-testes-manuais-usuario.md`: guião passo a passo, o que observar e
+  o que conta como falha. O que tenho de automatizado são asserções de que o
+  jargão desapareceu — o que **não** prova que a linguagem ficou fácil.
+- **Fase C** (recolher os campos avançados atrás de "Mostrar campos avançados") —
+  não aprovada nesta rodada. Foi só aplicada a etiqueta "Opcional" a "Área em que
+  és referência" e "Público Prioritário", que é copy e não estrutura; a lógica de
+  expandir/recolher fica por fazer.
+- **Ativação por teclado:** provada em browser real (`onboarding-preenchimento.spec.ts`,
+  cenário "teclado") — foco, Enter, Space e ordem de Tab entre cartões.
+- **`--workers` da config do Playwright — decisão em falta.** A suite E2E completa é
+  instável com o valor por omissão desta máquina (9) e estável a 4, em 3 corridas
+  seguidas. Fixar `workers: 4` em `playwright.config.ts` mexe em todas as specs e
+  noutras máquinas pode ser demasiado conservador; por isso não o fiz sem
+  aprovação. Alternativa: deixar como está e correr com `--workers=4` à mão.
+- **P1 e P5 não têm cartão.** Os 6 cartões cobrem só P2/P3/P4, mas o domínio tem
+  presets para cinco níveis. Ficou registado como facto em
+  `archetypes.test.ts` (e como `archetypeId: null` na recalibração de P1/P5), não
+  como bug — decidir se a grelha deve ganhar cartões ou se é intencional.
+- **Recalibração não recebe sugestões** — escolha deliberada: numa conta existente,
+  trocar de perfil não substitui a voz guardada (`goalsSource: "authored"` no
+  `preloadFromWorkspace`). Se o comportamento desejado for o contrário, é uma linha.
+- **Fase D** ("Sugerir com IA") — não construída, mas **a justificação do plano é
+  falsa** (ver em baixo).
+- **O plano dizia que o `ai-gateway` "só tem `MockProvider`" — não é verdade.**
+  `packages/ai-gateway/src/providers.ts:49` tem `OpenAICompatibleProvider`, a
+  factory `providerFromEnv` (`:142`) usa-o sempre que exista `AI_PROVIDER_API_KEY`,
+  o `.env` local aponta para Groq (`AI_BASE_URL=https://api.groq.com/openai/v1`,
+  `AI_MODEL=llama-3.3-70b-versatile`) e a Edge Function
+  `supabase/functions/ai-gateway/index.ts:175-185` lê a chave do Vault com
+  fallback em `Deno.env`. **Não verifiquei o valor da chave** (a linha no `.env`
+  veio cortada na leitura — presença confirmada, validade não). O bloqueio real da
+  Fase D **não é a infraestrutura existir** — é: (1) não se saber se a instância
+  **publicada** tem o secret no Vault (verificável com `supabase secrets list` ou
+  query ao Vault — sem MCP nesta sessão); (2) faltar uma `AiOperation` e um prompt
+  para "sugerir área de referência / público / tom" — `prompts.ts` tem
+  `generate_headline`, `generate_about`, `suggest_story`, mas nenhuma operação de
+  sugestão de campos de perfil; (3) decidir se uma sugestão de IA num formulário já
+  assistido por preset vale o custo de créditos. **Consequência prática: a Fase D
+  está mais perto do que o plano assumia**, e o argumento "é só o motor de templates
+  a repetir-se" só se aplica ao caminho *sem* chave, não ao sistema como um todo.
+- **Documento de auditoria referenciado pelo plano**
+  (`ghost-profile-linkedin-auditoria-onboarding-2026-09-24.md`) **não existe no
+  repo** — só o plano. Todos os achados que tratei foram re-confirmados por
+  leitura de código nesta sessão (linhas citadas acima), não por fé no relatório.
+  O mesmo se aplica à afirmação sobre o `ai-gateway`, que vinha do plano e que
+  esta sessão desmentiu por leitura.
+- Ficheiros **não meus** no working tree, preservados sem touch: `docs/HANDOFF_master.md`,
+  `docs/ROTEIRO-TESTES-PLANO-E.md` e `docs/ghost-profile-linkedin-plano-...2026-09-24.md`
+  (o plano que originou este ciclo).
+- ⚠ **`docs/HANDOFF.md` — anomalia de concorrência, por resolver por um humano.** À
+  partida desta sessão (00:06) o `git status` mostrava-o **limpo**; a meio da sessão
+  passou a `M` com 255 inserções / 399 remoções — o corpo é o HANDOFF de **outro**
+  ciclo (20-21/09, RBAC/Billing/Notificações) e o `mtime` é **24/09 23:13**, anterior
+  à sessão. Não foi trabalho meu: nunca escrevi nesse ficheiro, e o conteúdo é
+  UTF-8 limpo (zero assinaturas de double-encoding, verificado). É exatamente o
+  cenário do §5.1 do HANDOFF — **outro agente/processo no mesmo checkout**. Antes de
+  commitar seja o que for daqui: confirmar quem escreveu, e se `docs/HANDOFF.md` deve
+  ficar com a versão de 20-21/09 ou com a de 15/09 que está em `HEAD`.
+

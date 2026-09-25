@@ -99,3 +99,20 @@ export const ROTULOS_ESTADO_POST: Record<string, string> = {
 export function rotuloEstadoPost(status: string): string {
   return ROTULOS_ESTADO_POST[status] ?? status;
 }
+
+/**
+ * Nomes amigáveis dos campos de perfil sujeitos a redação.
+ *
+ * `redactImportedProfile` (domínio) devolve as **chaves técnicas** dos campos
+ * que alterou — `headline`, `summary`, `industry`, `location` — porque é assim
+ * que a entidade está modelada. Isso não pode ir para o ecrã: é a mesma classe
+ * de fuga que este ficheiro existe para evitar (`three_acts` no Gate). O onboarding
+ * usa isto para dizer «protegi o teu título do perfil e a tua secção About»;
+ * qualquer outro sítio que mostre campos redigidos tem de usar esta tradução.
+ */
+export const ROTULOS_CAMPO_PERFIL: Record<string, string> = {
+  headline: "título do perfil",
+  summary: "secção About",
+  industry: "setor",
+  location: "localização",
+};

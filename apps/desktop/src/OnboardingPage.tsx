@@ -3,105 +3,33 @@ import {
   AlertTriangle,
   ArrowLeft,
   ArrowRight,
-  Award,
-  Brain,
   Check,
   CheckCircle2,
   ExternalLink,
   FileText,
-  HelpCircle,
   Loader2,
-  PieChart,
   ShieldCheck,
   Sparkles,
-  Terminal,
-  TrendingUp,
-  Users,
 } from "lucide-react";
 import { parseBannedFramings, useOnboardingStore } from "./stores/onboarding";
 import { useAppStore } from "./lib/appState";
 import { estadoGate } from "./lib/copy";
 import { parseSsi } from "./lib/ssi";
+import { ARCHETYPES, archetypeById, archetypeVoiceSuggestion } from "./lib/archetypes";
 import { generateFirstDraft } from "@ghost/content-engine";
 import { GateResult } from "./components/GateResult";
 import { SourceBadge } from "./components/SourceBadge";
 import Icon from "./components/Icon";
 import ProfileCsvImport from "./components/ProfileCsvImport";
 import ProfileCard from "./components/ProfileCard";
-import type { ContentItem, ContentGateResult, PersonaType, Profile, RedactableProfileFields, StoryCategory } from "@ghost/domain";
-import { redactImportedProfile } from "@ghost/domain";
-import { applyProfilePatch, emptyProfileFor } from "./lib/profileMerge";
+import type { ContentItem, ContentGateResult, Profile, RedactableProfileFields, StoryCategory } from "@ghost/domain";
+import { redactImportedProfile, applyRedactionRules } from "@ghost/domain";
+import { applyProfilePatch, emptyProfileFor, PROFILE_LIMITS, type ProfilePatch } from "./lib/profileMerge";
+import { buildRedactionNotice } from "./lib/redactionNotice";
 
-// Tipos de arquétipos alinhados ao design system Warm Obsidian
-interface ArchetypeOption {
-  id: string;
-  persona: PersonaType;
-  categoryTag: string;
-  title: string;
-  description: string;
-  cadence: string;
-  icon: React.ComponentType<{ className?: string }>;
-  isRecommended?: boolean;
-}
-
-const ARCHETYPES: ArchetypeOption[] = [
-  {
-    id: "tech_founder",
-    persona: "P4",
-    categoryTag: "Visionário & Operacional",
-    title: "Tech Founder / C-Level",
-    description: "Foco em lições de escala, cultura de produto, engenharia e decisões executivas de alto risco.",
-    cadence: "3 posts/sem",
-    icon: Terminal,
-    isRecommended: true,
-  },
-  {
-    id: "growth_gtm",
-    persona: "P3",
-    categoryTag: "Estratégico",
-    title: "Growth & Go-To-Market",
-    description: "Narrativas sobre aquisição, métricas de retenção, playbooks de receita e tração B2B escalável.",
-    cadence: "Playbooks & Dados",
-    icon: TrendingUp,
-  },
-  {
-    id: "vc_investor",
-    persona: "P4",
-    categoryTag: "Mercado & Tese",
-    title: "Venture Capital & Investor",
-    description: "Análises macroeconómicas, teses de investimento, memos de due diligence e tendências de ecossistema.",
-    cadence: "Teses Long-form",
-    icon: PieChart,
-  },
-  {
-    id: "domain_expert",
-    persona: "P3",
-    categoryTag: "Autoridade Técnica",
-    title: "Domain Expert & Specialist",
-    description: "Desmistificação de problemas complexos, artigos aprofundados e takeaways táticos sem buzzwords.",
-    cadence: "Tutoriais & Análise",
-    icon: Award,
-  },
-  {
-    id: "contrarian",
-    persona: "P2",
-    categoryTag: "Desafio ao Status Quo",
-    title: "Contrarian Thinker",
-    description: "Provocação intelectual, desmontagem de dogmas corporativos e debates polarizadores de alto dwell time.",
-    cadence: "Opinião & Debate",
-    icon: Brain,
-  },
-  {
-    id: "culture_builder",
-    persona: "P2",
-    categoryTag: "Pessoas & Execução",
-    title: "Operator & Culture Builder",
-    description: "Liderança empática, hiring, frameworks de autonomia de equipas e gestão sem microgestão.",
-    cadence: "Frameworks de Gestão",
-    icon: Users,
-  },
-];
-
+// Atalhos de tom de voz. O valor final é sempre texto livre (input no Passo 1):
+// os presets do domínio que a Fase A sugere — P4 → "visão, concisão e liderança"
+// — não são nenhum destes quatro.
 const TONE_PRESETS = [
   { label: "Neutro & Equilibrado", value: "neutro e ponderado" },
   { label: "Afirmativo & Confiante", value: "afirmativo e confiante" },
@@ -125,10 +53,60 @@ export default function OnboardingPage() {
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState<{ item: ContentItem; gate: ContentGateResult } | null>(null);
-  const [csvFeedback, setCsvFeedback] = useState<{ ok: boolean; message: string } | null>(null);
+  /**
+   * Achado 3.2: confirmação — verificada, não prometida — de que a regra de
+   * confidencialidade da pessoa segurou no texto gerado. Vive em estado próprio
+   * porque o sítio onde acontece (a geração, no Passo 3) e o sítio onde tem de
+   * ser lida (o ecrã do rascunho, já depois de gerar) são diferentes.
+   *
+   * Substitui um estado anterior (`csvFeedback`) que era escrito no
+   * `handleGenerate` e renderizado dentro do bloco do Passo 1 — que a essa hora
+   * já estava desmontado. O texto era produzido e deitado fora: ninguém o via.
+   * O import do CSV tem feedback próprio no `ProfileCsvImport`.
+   */
+  const [redactionNotice, setRedactionNotice] = useState<
+    { ok: boolean; message: string } | null
+  >(null);
   const [importedProfile, setImportedProfile] = useState<RedactableProfileFields | null>(null);
   // Pré-visualização do cartão de perfil no fim do onboarding.
   const [profileCardOpen, setProfileCardOpen] = useState(false);
+
+  /**
+   * AUDITORIA 2026-09-24, achado 5.1 — o erro do SSI deixou de aparecer só no
+   * fim. Antes, um valor inválido escrito no Passo 1 só rebentava no
+   * `handleGenerate`, dois passos depois, com o formulário todo preenchido: a
+   * pessoa não tinha como saber que o problema estava no primeiro campo que
+   * escreveu. A validação é a mesma função pura (`parseSsi`), só passou a ser
+   * mostrada junto do campo.
+   */
+  const ssiRaw = onboarding.ssi.trim();
+  const ssiParse = parseSsi(ssiRaw);
+  const ssiError = ssiRaw !== "" && !ssiParse.ok ? ssiParse.error : null;
+
+  /**
+   * O que é preciso para deixar o Passo 1. Uma só definição porque há **três**
+   * saídas — o botão de continuar e os dois saltos de navegação no topo — e a
+   * regra tem de ser a mesma nas três: corrigir só o botão deixava a navegação
+   * a permitir o salto com um SSI inválido, que é o sintoma original do 5.1.
+   */
+  const podeSairDoPasso1 =
+    onboarding.name.trim() !== "" && onboarding.goals.trim() !== "" && ssiError === null;
+
+  /**
+   * Fase A — escolher um arquétipo sugere Tom de voz e Público-Alvo a partir do
+   * `PERSONA_PRESETS` do domínio. Nunca passa por cima de texto já escrito: a
+   * regra de merge (vazio → preenche; sugestão anterior → atualiza; texto
+   * próprio → intocado) vive em `lib/archetypes.ts` e é testada lá.
+   */
+  const handleSelectArchetype = (arch: (typeof ARCHETYPES)[number]) => {
+    const suggestion = archetypeVoiceSuggestion(arch);
+    onboarding.selectArchetype(arch.id, arch.persona, suggestion.tone, suggestion.goals);
+  };
+
+  // O arquétipo escolhido, para o cabeçalho da grelha. `null` é um estado
+  // legítimo: no arranque (persona P2 por omissão) e em personas sem cartão
+  // próprio (P1/P5, vindas de recalibração) não há escolha para anunciar.
+  const archetypeSelecionado = archetypeById(onboarding.archetypeId);
 
   // Auto-preenche o nome caso o utilizador tenha entrado via LinkedIn
   useEffect(() => {
@@ -141,11 +119,13 @@ export default function OnboardingPage() {
     setGenerating(true);
     setError(null);
     try {
-      // Validar SSI se preenchido (inteiro 0-100; rejeita decimais — SSI-01).
-      const ssiRaw = onboarding.ssi.trim();
+      // O SSI já é validado no próprio campo (Passo 1, achado 5.1). Esta guarda
+      // mantém-se porque `handleGenerate` continua a ser a última porta antes
+      // de gravar: nenhum caminho alternativo pode meter aqui um valor inválido.
+      const ssiRawValue = onboarding.ssi.trim();
       let ssiValue: number | null = null;
-      if (ssiRaw !== "") {
-        const parsed = parseSsi(ssiRaw);
+      if (ssiRawValue !== "") {
+        const parsed = parseSsi(ssiRawValue);
         if (!parsed.ok) throw new Error(parsed.error);
         ssiValue = parsed.value;
       }
@@ -264,32 +244,85 @@ export default function OnboardingPage() {
         },
         [rule],
       );
-      if (redactedFields.length > 0) {
-        setCsvFeedback({
-          ok: true,
-          message: `Perfil importado. As tuas regras de confidencialidade foram aplicadas a: ${redactedFields.join(", ")}.`,
-        });
+      // AUDITORIA 2026-09-24, achado 3.2 — o feedback de proteção de dados
+      // existia mas nunca chegava a ninguém: era escrito aqui (Passo 3) e
+      // renderizado dentro do bloco do Passo 1, que a essa hora já está
+      // desmontado. Passa a ser mostrado no ecrã do rascunho, onde a pessoa
+      // efetivamente está.
+      //
+      // E deixa de depender do import: a afirmação é verificada contra o texto
+      // que o motor devolveu (função pura em `lib/redactionNotice.ts`), em vez
+      // de ser uma frase de cortesia. Assim, quem escreveu a história à mão — o
+      // caminho normal, sem CSV — também recebe confirmação, que era o que o
+      // achado pedia; e se a proteção NÃO segurou, diz que não segurou.
+      //
+      // A headline passa a ser escrita à mão neste ecrã, por isso tem de passar
+      // pela MESMA censura que se aplica ao texto importado (regra de
+      // 2026-09-19: a redação aplica-se à origem do texto, não ao seu destino).
+      // Guarda-se o resultado censurado, não o original: é esse que fica no
+      // perfil e alimenta a auditoria.
+      const headlineOriginal = onboarding.headline.trim();
+      const headlineCensurada = applyRedactionRules(headlineOriginal, [rule]);
+
+      // AUDITORIA 2026-09-25 — apagamento do perfil na recalibração.
+      //
+      // O `applyProfilePatch` seguinte recebia `current = null`, que é a ordem
+      // para montar o perfil a partir do base vazio. Num workspace que já tinha
+      // perfil gravado, isto **substituí-o** por vazios: headline, About,
+      // competências e a proveniência do import desapareciam só por a pessoa
+      // ter passado pelo wizard outra vez (Definições → "Recalibrar"). Ia
+      // diretamente contra a regra de ouro do próprio `lib/profileMerge.ts` —
+      // «uma gravação nunca leva consigo os campos que não tocou».
+      //
+      // Passa a ler-se o perfil existente e a enviar apenas o que ESTA sessão
+      // conhece: a headline (deste ecrã) e, se houve import, os campos que ele
+      // traz. O resto fica onde estava.
+      const perfilExistente = await store.getProfile(ws.id);
+      const patch: ProfilePatch = {};
+      if (headlineCensurada !== "") patch.headline = headlineCensurada;
+      if (importedProfile) {
+        // Só o que o export trouxe. Atribuir `""` aqui apagaria um About
+        // gravado noutra altura — que é exatamente o defeito que esta secção
+        // veio corrigir.
+        if (safeImported.summary) patch.summary = safeImported.summary;
+        if (safeImported.industry) patch.industry = safeImported.industry;
+        if (safeImported.location) patch.location = safeImported.location;
       }
+
+      // O que a faixa pode afirmar, sem exagerar: campos em que a censura
+      // atuou **e** que esta gravação escreveu. `redactedFields` vinha do texto
+      // importado; se a pessoa apagou esse campo depois, ele não chega ao
+      // perfil, e nomeá-lo seria dizer «protegemos» algo que no fim nem existe.
+      const camposProtegidos: string[] = [];
+      if ("headline" in patch && headlineCensurada !== headlineOriginal) {
+        camposProtegidos.push("headline");
+      }
+      for (const campo of ["summary", "industry", "location"] as const) {
+        if (campo in patch && redactedFields.includes(campo)) camposProtegidos.push(campo);
+      }
+      setRedactionNotice(
+        buildRedactionNotice({
+          forbiddenTerm: rule.forbiddenTerm,
+          substituteTerm: onboarding.redactionSubstitute,
+          protectedFields: camposProtegidos,
+          generatedText: [saved.item.body, saved.item.cta ?? ""].join("\n"),
+        }),
+      );
+
       // O perfil base é montado pelo helper partilhado (`emptyProfileFor`) — o
       // mesmo que Definições e os geradores do Architect usam — para os
       // valores-base não divergirem entre os três sítios.
-      const stubProfile: Profile = applyProfilePatch(
-        null,
+      const perfilFinal: Profile = applyProfilePatch(
+        perfilExistente,
         emptyProfileFor(ws, { fullName: appState.user?.name, photoUrl: appState.user?.avatarUrl }, now),
-        {
-          headline: safeImported.headline || "",
-          summary: safeImported.summary || "",
-          industry: safeImported.industry || undefined,
-          location: safeImported.location || undefined,
-        },
-        // `mergeProfileProvenance` decide o badge: se veio do CSV, fica
-        // "csv_import" com o timestamp do import; se foi tudo escrito à mão,
-        // "manual".
+        patch,
+        // `mergeProfileProvenance` decide o badge: um import repinta a
+        // proveniência; sem import, a anterior (p.ex. csv_import) sobrevive.
         importedProfile ? "csv_import" : "manual",
         now,
       );
-      await store.saveProfile(stubProfile);
-      const audit = await store.auditProfile(stubProfile);
+      await store.saveProfile(perfilFinal);
+      const audit = await store.auditProfile(perfilFinal);
       appState.setAudit(audit);
 
       onboarding.markDone();
@@ -350,6 +383,31 @@ export default function OnboardingPage() {
               </div>
               <SourceBadge source={draft.item.source} />
             </div>
+
+            { /* Achado 3.2 — confirmação de proteção de dados no ecrã onde a pessoa
+                 efetivamente está. Antes, esta mensagem era escrita durante a
+                 geração e renderizada dentro do Passo 1, já desmontado: ninguém
+                 a viu nunca. `aria-label` porque este ecrã já tem outras
+                 regiões `status` (o badge do gate, o feedback do import) e a
+                 notificação tem de se distinguir delas. */}
+            {redactionNotice && (
+              <div
+                role="status"
+                aria-label="Proteção de dados"
+                className={`mb-6 flex items-start gap-2.5 rounded-xl border p-4 text-xs ${
+                  redactionNotice.ok
+                    ? "border-tertiary/30 bg-tertiary/10 text-tertiary"
+                    : "border-error/30 bg-error/10 text-error"
+                }`}
+              >
+                {redactionNotice.ok ? (
+                  <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0" />
+                ) : (
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                )}
+                <span className="leading-relaxed">{redactionNotice.message}</span>
+              </div>
+            )}
 
             {/* Visualizador Editorial do Post */}
             <div className="mb-6 rounded-xl border border-outline-variant/40 bg-surface-container p-6 shadow-inner">
@@ -445,7 +503,7 @@ export default function OnboardingPage() {
 
             <button
               onClick={() => {
-                if (onboarding.name.trim() && onboarding.goals.trim()) {
+                if (podeSairDoPasso1) {
                   useOnboardingStore.setState({ step: "redacao" });
                 }
               }}
@@ -469,7 +527,7 @@ export default function OnboardingPage() {
 
             <button
               onClick={() => {
-                if (onboarding.name.trim() && onboarding.goals.trim() && onboarding.redactionForbidden.trim()) {
+                if (podeSairDoPasso1 && onboarding.redactionForbidden.trim()) {
                   useOnboardingStore.setState({ step: "historia" });
                 }
               }}
@@ -667,9 +725,10 @@ export default function OnboardingPage() {
                   />
                 </div>
 
+
                 <div>
                   <label className="mb-2 block font-mono text-xs uppercase tracking-widest text-on-surface-variant">
-                    SSI do LinkedIn (0–100, Opcional)
+                    SSI do LinkedIn — Social Selling Index (0–100, opcional)
                   </label>
                   <input
                     type="number"
@@ -679,8 +738,25 @@ export default function OnboardingPage() {
                     onChange={(e) => useOnboardingStore.setState({ ssi: e.target.value })}
                     placeholder="Ex: 82 — deixa vazio se não tiveres acesso"
                     aria-label="SSI do LinkedIn (0 a 100)"
-                    className="w-full rounded-xl border border-outline-variant/50 bg-surface-container px-4 py-2.5 text-sm text-on-surface placeholder:text-on-surface-variant/40 focus:border-primary focus:outline-none"
+                    aria-invalid={ssiError !== null}
+                    aria-describedby={ssiError ? "onboarding-ssi-error" : undefined}
+                    className={`w-full rounded-xl border bg-surface-container px-4 py-2.5 text-sm text-on-surface placeholder:text-on-surface-variant/40 focus:outline-none ${
+                      ssiError
+                        ? "border-error/60 focus:border-error"
+                        : "border-outline-variant/50 focus:border-primary"
+                    }`}
                   />
+                  {/* Achado 5.1: o erro aparece onde foi cometido, não no fim. */}
+                  {ssiError && (
+                    <p
+                      id="onboarding-ssi-error"
+                      role="alert"
+                      className="mt-1.5 flex items-start gap-1.5 text-[11px] text-error"
+                    >
+                      <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                      <span>{ssiError}</span>
+                    </p>
+                  )}
                   <p className="mt-1.5 text-[11px] text-on-surface-variant/60 leading-relaxed">
                     ℹ️ A página{" "}
                     <span className="font-mono">linkedin.com/sales/ssi</span>{" "}
@@ -689,6 +765,37 @@ export default function OnboardingPage() {
                     não, deixa vazio — o Ghost Profile acompanha o teu progresso pela tua
                     atividade registada, que é uma métrica própria e não o SSI do LinkedIn.
                   </p>
+                </div>
+
+                {/* Headline: editável AQUI. O utilizador que chega ao Passo 1
+                    está precisamente a descrever-se — e era neste momento que
+                    não podia corrigir a frase que define o seu perfil. O limite
+                    (300) vem do `ProfileSchema` através de `PROFILE_LIMITS`,
+                    para não haver dois números escritos à mão a divergir. */}
+                <div className="md:col-span-2">
+                  <label className="mb-2 block font-mono text-xs uppercase tracking-widest text-on-surface-variant">
+                    Headline do LinkedIn
+                  </label>
+                  <input
+                    type="text"
+                    value={onboarding.headline}
+                    onChange={(e) => onboarding.setHeadline(e.target.value)}
+                    maxLength={PROFILE_LIMITS.headline}
+                    aria-label="Headline"
+                    placeholder="Ex: Diretora de Engenharia · a escalar equipas de plataforma"
+                    className="w-full rounded-xl border border-outline-variant/50 bg-surface-container px-4 py-2.5 text-sm text-on-surface placeholder:text-on-surface-variant/40 focus:border-primary focus:outline-none"
+                  />
+                  <div className="mt-1.5 flex items-start justify-between gap-3">
+                    <p className="text-[11px] text-on-surface-variant/60 leading-relaxed">
+                      {onboarding.headline.trim() !== "" &&
+                      onboarding.headlineSource === "suggested"
+                        ? "Já estava no teu perfil — é tua, corrige à vontade."
+                        : "É esta frase que o motor usa para saber quem és profissionalmente."}
+                    </p>
+                    <span className="font-mono text-[10px] text-outline shrink-0">
+                      {onboarding.headline.length}/{PROFILE_LIMITS.headline}
+                    </span>
+                  </div>
                 </div>
               </div>
 
@@ -708,17 +815,24 @@ export default function OnboardingPage() {
 
                 {/* Atalhos */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {/* Antes disto havia um cartão "Editar Perfil LinkedIn" que
+                      abria linkedin.com. Prometia edição dentro da app e fazia
+                      o utilizador sair dela para editar um campo que a app já
+                      guarda; e o endereço (/in/me/edit/intro/) só funciona com
+                      um vanity URL que a app nunca conhece. A headline passou a
+                      editar-se no Passo 1, acima; este link é agora apenas o
+                      que sempre foi: abrir o perfil da sessão no LinkedIn. */}
                   <a
-                    href="https://www.linkedin.com/in/me/edit/intro/"
+                    href="https://www.linkedin.com/me/"
                     target="_blank"
                     rel="noopener noreferrer"
                     className="flex items-center gap-2.5 rounded-lg border border-outline-variant/40 bg-surface-container px-3.5 py-2.5 text-xs text-on-surface hover:border-primary/40 hover:bg-surface-container-high transition-colors"
                   >
                     <ExternalLink className="h-3.5 w-3.5 text-primary shrink-0" />
                     <div>
-                      <span className="font-semibold block">Editar Perfil LinkedIn</span>
+                      <span className="font-semibold block">Abrir o perfil no LinkedIn</span>
                       <span className="text-on-surface-variant">
-                        Copia: <strong>Headline</strong> e <strong>About</strong>
+                        Para comparares — a <strong>Headline</strong> editas aqui
                       </span>
                     </div>
                   </a>
@@ -754,25 +868,19 @@ export default function OnboardingPage() {
                   </p>
                   <ProfileCsvImport
                     onImported={(fields) => {
-                      if (fields.headline && !onboarding.name) {
-                        useOnboardingStore.setState({ name: fields.headline });
-                      }
-                      // Guardar para uso no handleGenerate (stubProfile).
+                      // O `Headline` do export É a headline — não o nome da
+                      // conta/marca. Antes ia parar a `name` quando este estava
+                      // vazio, o que enchia o campo do nome com uma frase de
+                      // duas dezenas de palavras.
+                      if (fields.headline) onboarding.importHeadline(fields.headline);
+                      // Guardado para o `handleGenerate` (About, indústria e
+                      // localização só existem no perfil gravado, não no wizard).
                       setImportedProfile(fields);
                     }}
                   />
-                  {csvFeedback && (
-                    <div className={`mt-2 flex items-start gap-2 rounded-lg px-3 py-2 text-[11px] ${
-                      csvFeedback.ok
-                        ? "bg-tertiary/10 border border-tertiary/30 text-tertiary"
-                        : "bg-error/10 border border-error/30 text-error"
-                    }`}>
-                      {csvFeedback.ok
-                        ? <CheckCircle2 className="h-3.5 w-3.5 shrink-0 mt-0.5" />
-                        : <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />}
-                      <span>{csvFeedback.message}</span>
-                    </div>
-                  )}
+                  {/* A confirmação de redação do perfil importado não aparece
+                      aqui de propósito (achado 3.2): este bloco desmonta quando
+                      o Passo 1 fecha. Lê-se no ecrã do rascunho. */}
                 </div>
               </div>
 
@@ -784,31 +892,49 @@ export default function OnboardingPage() {
                       Arquétipo Central
                     </span>
                     <h2 className="font-serif text-lg font-semibold text-on-surface">
-                      Qual é a tua lente editorial primária?
+                      Como preferes ser visto no LinkedIn?
                     </h2>
+                    <p className="mt-1 text-xs text-on-surface-variant">
+                      Escolhe um perfil. Preenchemos o tom e o público por ti — podes mudar tudo depois.
+                    </p>
                   </div>
                   <span className="hidden font-mono text-[11px] text-primary sm:block">
-                    Persona: {onboarding.persona} Ativa
+                    {archetypeSelecionado
+                      ? `Perfil: ${archetypeSelecionado.title}`
+                      : "Nenhum perfil escolhido"}
                   </span>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {/* `role="group"` com nome: é o que permite isolar a grelha dos
+                    restantes botões da página — para um teste e para um leitor
+                    de ecrã que quer saber quantos perfis há e qual está ativo. */}
+                <div
+                  role="group"
+                  aria-label="Perfis editoriais"
+                  className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"
+                >
                   {ARCHETYPES.map((arch) => {
-                    const isSelected = onboarding.persona === arch.persona;
+                    // Achado 3.1: a seleção é por ID de cartão, não por persona.
+                    // Com `persona === arch.persona`, escolher "Tech Founder"
+                    // acendia também "Venture Capital & Investor" (ambos P4) e o
+                    // utilizador não sabia o que tinha escolhido.
+                    const isSelected = onboarding.archetypeId === arch.id;
                     const ArchIcon = arch.icon;
                     return (
-                      <div
+                      <button
                         key={arch.id}
-                        onClick={() => useOnboardingStore.setState({ persona: arch.persona })}
-                        className={`group relative flex cursor-pointer flex-col justify-between rounded-xl p-5 transition-all duration-200 ${
+                        type="button"
+                        onClick={() => handleSelectArchetype(arch)}
+                        aria-pressed={isSelected}
+                        className={`group relative flex cursor-pointer flex-col justify-between rounded-xl p-5 text-left transition-all duration-200 ${
                           isSelected
                             ? "border-2 border-primary bg-surface-container shadow-[0_0_20px_rgba(204,120,92,0.18)]"
                             : "border border-outline-variant/40 bg-surface-container hover:border-primary/40 hover:bg-surface-container-high"
                         }`}
                       >
-                        <div>
-                          <div className="mb-3 flex items-start justify-between">
-                            <div
+                        <span className="block">
+                          <span className="mb-3 flex items-start justify-between">
+                            <span
                               className={`flex h-10 w-10 items-center justify-center rounded-lg border ${
                                 isSelected
                                   ? "border-primary/30 bg-primary/10 text-primary"
@@ -816,17 +942,17 @@ export default function OnboardingPage() {
                               }`}
                             >
                               <ArchIcon className="h-5 w-5" />
-                            </div>
+                            </span>
                             {isSelected ? (
-                              <div className="flex h-5 w-5 items-center justify-center rounded-full bg-primary text-on-primary shadow-sm">
+                              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-primary text-on-primary shadow-sm">
                                 <Check className="h-3 w-3 font-bold" />
-                              </div>
+                              </span>
                             ) : (
-                              <div className="h-5 w-5 rounded-full border border-outline-variant/60" />
+                              <span className="h-5 w-5 rounded-full border border-outline-variant/60" />
                             )}
-                          </div>
+                          </span>
 
-                          <div className="mb-1">
+                          <span className="mb-1 block">
                             <span
                               className={`font-mono text-[10px] uppercase tracking-wider ${
                                 isSelected ? "text-primary" : "text-outline"
@@ -834,37 +960,39 @@ export default function OnboardingPage() {
                             >
                               {arch.categoryTag}
                             </span>
-                            <h3 className="mt-0.5 font-sans text-sm font-semibold text-on-surface">
+                            <span className="mt-0.5 block font-sans text-sm font-semibold text-on-surface">
                               {arch.title}
-                            </h3>
-                          </div>
+                            </span>
+                          </span>
 
-                          <p className="font-sans text-xs leading-relaxed text-on-surface-variant">
+                          <span className="block font-sans text-xs leading-relaxed text-on-surface-variant">
                             {arch.description}
-                          </p>
-                        </div>
+                          </span>
+                        </span>
 
-                        <div className="mt-4 flex items-center justify-between border-t border-outline-variant/30 pt-3">
+                        <span className="mt-4 flex items-center justify-between border-t border-outline-variant/30 pt-3">
                           <span className="font-mono text-[10px] text-outline">{arch.cadence}</span>
                           {arch.isRecommended && (
                             <span className="font-mono text-[10px] text-primary">Recomendado</span>
                           )}
-                        </div>
-                      </div>
+                        </span>
+                      </button>
                     );
                   })}
                 </div>
               </div>
 
-              {/* Intensidade & Presets de Tom de Voz */}
+              {/* Como queres soar — Fase B: o rótulo deixou de ser "Intensidade &
+                  Frequência do Tom" / "modular a assertividade e o calor
+                  literário", que é vocabulário de crítica literária. */}
               <div className="border-t border-outline-variant/30 pt-6">
                 <div className="mb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-1">
                   <div>
                     <span className="font-mono text-[11px] uppercase tracking-wider text-outline">
-                      Intensidade & Frequência do Tom
+                      Tom de Voz
                     </span>
                     <p className="text-xs text-on-surface-variant">
-                      Como a IA deve modular a assertividade e o calor literário dos teus rascunhos?
+                      Como queres soar nos teus posts? Escolhe uma opção ou escreve a tua.
                     </p>
                   </div>
                   <span className="font-mono text-[11px] text-primary">
@@ -879,7 +1007,8 @@ export default function OnboardingPage() {
                       <button
                         key={t.value}
                         type="button"
-                        onClick={() => useOnboardingStore.setState({ tone: t.value })}
+                        onClick={() => onboarding.setTone(t.value)}
+                        aria-pressed={isSelected}
                         className={`flex items-center gap-2 rounded-xl px-4 py-2 font-sans text-xs font-medium transition-all ${
                           isSelected
                             ? "border border-primary bg-primary/15 text-primary shadow-[0_0_12px_rgba(207,122,94,0.15)]"
@@ -896,31 +1025,60 @@ export default function OnboardingPage() {
                     );
                   })}
                 </div>
+
+                {/* Campo livre: sem ele, um tom sugerido que a pessoa queira
+                    afinar obrigava a escolher um dos quatro atalhos, perdendo o
+                    que o arquétipo tinha proposto. */}
+                <input
+                  type="text"
+                  value={onboarding.tone}
+                  onChange={(e) => onboarding.setTone(e.target.value)}
+                  aria-label="Tom de voz"
+                  placeholder="Descreve como queres soar — ou escolhe uma opção acima"
+                  className="mt-3 w-full rounded-xl border border-outline-variant/50 bg-surface-container px-4 py-2.5 text-sm text-on-surface placeholder:text-on-surface-variant/40 focus:border-primary focus:outline-none"
+                />
+                {onboarding.toneSource === "suggested" && (
+                  <p className="mt-1.5 text-[11px] text-on-surface-variant/60">
+                    Tom sugerido pelo perfil que escolheste — afina-o aqui, ou
+                    escolhe uma das opções acima.
+                  </p>
+                )}
               </div>
 
-              {/* Objetivos & Público-Alvo */}
+              {/* Para quem escreves — Fase B: "Público-Alvo & Objetivos
+                  Editoriais" era redundante e técnico. */}
               <div className="border-t border-outline-variant/30 pt-6">
                 <label className="mb-2 block font-mono text-xs uppercase tracking-widest text-on-surface-variant">
-                  Público-Alvo & Objetivos Editoriais
+                  Para quem escreves?
                 </label>
                 <textarea
                   rows={2}
                   value={onboarding.goals}
-                  onChange={(e) => useOnboardingStore.setState({ goals: e.target.value })}
+                  onChange={(e) => onboarding.setGoals(e.target.value)}
                   placeholder="Ex: Gestores de equipa técnica, Founders de startups B2B e Investidores seed..."
                   className="w-full rounded-xl border border-outline-variant/50 bg-surface-container px-4 py-2.5 text-sm text-on-surface placeholder:text-on-surface-variant/40 focus:border-primary focus:outline-none"
                 />
+                <p className="mt-1.5 text-[11px] text-on-surface-variant/60">
+                  {onboarding.goalsSource === "suggested"
+                    ? "Público sugerido pelo perfil que escolheste. Especifica-o ou muda-o — assim que editares, deixamos de lhe tocar."
+                    : "Quem queres que leia o que escreves. É este campo que decide para quem o motor escreve."}
+                </p>
               </div>
 
-              {/* Fase 2 — camada de dados do motor: nicho (Topic DNA) e o
-                  público que fala PRIMEIRO. Cruzados com o nível de carreira
-                  (a persona P1–P5 escolhida acima), são isto que faz o mesmo
-                  motor escrever de forma diferente para perfis diferentes. */}
+              {/* Fase 2 — camada de dados do motor: a área em que a pessoa é
+                  referência (nicho) e o público que fala PRIMEIRO. Cruzados com
+                  o nível de carreira (a persona P1–P5 escolhida acima), são
+                  isto que faz o mesmo motor escrever de forma diferente para
+                  perfis diferentes. Nenhum dos dois bloqueia a geração — os
+                  rótulos dizem-no, para ninguém pensar que está obrigado. */}
               <div className="grid gap-6 border-t border-outline-variant/30 pt-6 sm:grid-cols-2">
                 <div>
-                  <label className="mb-2 block font-mono text-xs uppercase tracking-widest text-on-surface-variant">
-                    Nicho / Topic DNA
-                  </label>
+                  <div className="mb-2 flex items-center justify-between">
+                    <label className="font-mono text-xs uppercase tracking-widest text-on-surface-variant">
+                      Área em que és referência
+                    </label>
+                    <span className="font-mono text-[10px] text-outline">Opcional</span>
+                  </div>
                   <input
                     type="text"
                     value={onboarding.niche}
@@ -933,9 +1091,12 @@ export default function OnboardingPage() {
                   </p>
                 </div>
                 <div>
-                  <label className="mb-2 block font-mono text-xs uppercase tracking-widest text-on-surface-variant">
-                    Público Prioritário
-                  </label>
+                  <div className="mb-2 flex items-center justify-between">
+                    <label className="font-mono text-xs uppercase tracking-widest text-on-surface-variant">
+                      Público Prioritário
+                    </label>
+                    <span className="font-mono text-[10px] text-outline">Opcional</span>
+                  </div>
                   <input
                     type="text"
                     value={onboarding.audiencePriority}
@@ -957,10 +1118,19 @@ export default function OnboardingPage() {
                   Podes recalibrar a tua persona e tom de voz a qualquer momento nas definições do workspace.
                 </p>
 
+                { /* Achado 5.1: com o erro a aparecer no próprio campo, avançar fica
+                     bloqueado enquanto o valor for inválido — a razão está
+                     imediatamente acima do botão, não dois passos à frente. */}
+                {ssiError && (
+                  <p className="font-mono text-[11px] text-error text-center sm:text-left">
+                    Corrige o SSI para poderes continuar.
+                  </p>
+                )}
+
                 <button
                   type="button"
                   onClick={() => {
-                    if (onboarding.name.trim() && onboarding.goals.trim()) {
+                    if (podeSairDoPasso1) {
                       onboarding.setAccount(
                         onboarding.name,
                         onboarding.persona,
@@ -969,7 +1139,7 @@ export default function OnboardingPage() {
                       );
                     }
                   }}
-                  disabled={!onboarding.name.trim() || !onboarding.goals.trim()}
+                  disabled={!podeSairDoPasso1}
                   className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl bg-primary-container px-6 py-3 font-sans text-sm font-semibold text-on-primary-container shadow-lg transition-all duration-150 hover:bg-primary/90 active:scale-[0.98] disabled:opacity-50"
                 >
                   <span>Continuar para Proteção (Passo 2)</span>
@@ -1000,7 +1170,7 @@ export default function OnboardingPage() {
                 </div>
                 <div className="text-left">
                   <span className="font-sans text-sm font-semibold text-on-surface">
-                    Blindagem Ativa contra Vazamento de NDA
+                    Proteção contra vazamento de informação confidencial
                   </span>
                   <p className="mt-1 font-sans text-xs leading-relaxed text-on-surface-variant">
                     O Ghost Profile aplica filtragem determinística de termos sensíveis localmente no seu computador. Os termos proibidos são higienizados antes do processamento pela IA.
@@ -1049,14 +1219,15 @@ export default function OnboardingPage() {
                 </div>
               </div>
 
-              {/* Fase 2 — frases e enquadramentos banidos. Distinto do termo
+              {/* Fase 2 — frases e ideias que a pessoa recusa. Distinto do termo
                   confidencial acima: aquele é sobre segredos (o que não pode
                   sair), este é sobre ângulos que o utilizador recusa (como não
-                  quer ser lido). */}
+                  quer ser lido). Fase B: "Frases e Enquadramentos Banidos" era
+                  vocabulário de storytelling. */}
               <div className="border-t border-outline-variant/30 pt-6">
                 <div className="mb-2 flex items-center justify-between">
                   <label className="font-mono text-xs uppercase tracking-widest text-on-surface-variant">
-                    Frases e Enquadramentos Banidos
+                    Frases e ideias que não queres usar
                   </label>
                   <span className="font-mono text-[10px] text-outline">Opcional · um por linha</span>
                 </div>
@@ -1169,7 +1340,7 @@ export default function OnboardingPage() {
 
                   <div>
                     <label className="mb-2 block font-mono text-xs uppercase tracking-widest text-on-surface-variant">
-                      Facto ou Ponto de Viragem (A Ação)
+                      O que mudou (a decisão ou o resultado)
                     </label>
                     <textarea
                       rows={3}
