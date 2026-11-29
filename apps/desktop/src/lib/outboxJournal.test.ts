@@ -1,28 +1,26 @@
 /**
- * OUTBOX-01 (diagnosing-bugs Fase 5) — o outbox do MemoryStore tem de sobreviver
- * a um F5 e tem de encolher quando as operações são sincronizadas.
- *
- * Causa raiz provada (Fase 0/H3): o outbox era um array Volátil em memória
- * (store.ts:308) — mutações feitas <2s antes de um refresh (debounce do
- * auto-sync) ou durante queda de rede perdiam-se SEM volta, porque a cloud
- * nunca as viu. Além disso `markSent` não removia entradas do array, e
- * `pending()` só lia as primeiras 100 → starvation para além disso.
- *
- * Seam: MemoryStore público (enqueue via mutações de domínio + asOutboxSource),
- * com um shim de localStorage a simular o mesmo browser entre "boot"s.
- * Sem rede, sem Supabase, sem produção.
+ * OUTBOX-01 + LEAK-01 — o outbox do MemoryStore sobrevive a F5 em `sessionStorage`
+ * com TTL de 30 minutos, encolhe ao sincronizar e NUNCA grava payloads de
+ * conteúdo/histórias em `localStorage`. Chaves legadas `ghost.outbox.v1:<uid>`
+ * em `localStorage` são limpas proativamente na leitura e no logout.
  */
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { MemoryStore } from "./store";
+import {
+  LEGACY_OUTBOX_LOCAL_PREFIX,
+  OUTBOX_JOURNAL_TTL_MS,
+  OUTBOX_SESSION_PREFIX,
+  type OutboxJournalEnvelope,
+} from "./secureOutboxStorage";
 
-/** Shim mínimo de localStorage (o node environment do vitest não tem). */
-function installLocalStorage(seed: Record<string, string> = {}) {
+function createStorageShim(seed: Record<string, string> = {}) {
   const map = new Map<string, string>(Object.entries(seed));
-  const shim = {
+  const setItemSpy = vi.fn((k: string, v: string) => {
+    map.set(k, v);
+  });
+  const shim: Storage & { setItemSpy: typeof setItemSpy } = {
     getItem: (k: string) => map.get(k) ?? null,
-    setItem: (k: string, v: string) => {
-      map.set(k, v);
-    },
+    setItem: setItemSpy,
     removeItem: (k: string) => {
       map.delete(k);
     },
@@ -31,9 +29,20 @@ function installLocalStorage(seed: Record<string, string> = {}) {
     get length() {
       return map.size;
     },
+    setItemSpy,
   };
-  vi.stubGlobal("localStorage", shim);
   return shim;
+}
+
+function installBrowserStorages(opts?: {
+  localSeed?: Record<string, string>;
+  sessionSeed?: Record<string, string>;
+}) {
+  const ls = createStorageShim(opts?.localSeed);
+  const ss = createStorageShim(opts?.sessionSeed);
+  vi.stubGlobal("localStorage", ls);
+  vi.stubGlobal("sessionStorage", ss);
+  return { ls, ss };
 }
 
 const USER_A = "user-aaaaaaaa-0000-0000-0000-00000000000a";
@@ -45,41 +54,109 @@ function sessionOf(id: string): string {
 
 const wsInput = { name: "WS Journal", persona: "P2" as const, ownerId: USER_A };
 
-describe("OUTBOX-01: journal de outbox sobrevive a F5 e não ressente entradas", () => {
+describe("OUTBOX-01 / LEAK-01: journal de outbox em sessionStorage com TTL e zero escrita em localStorage", () => {
   beforeEach(() => {
     vi.unstubAllGlobals();
+    vi.useRealTimers();
   });
 
-  it("operações pendentes são recuperadas por um MemoryStore novo (mesmo utilizador)", async () => {
-    installLocalStorage({ "ghost.session": sessionOf(USER_A) });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("operações pendentes sobrevivem a F5 via sessionStorage e nunca gravam em localStorage", async () => {
+    const { ls, ss } = installBrowserStorages({
+      localSeed: { "ghost.session": sessionOf(USER_A) },
+    });
 
     const store1 = new MemoryStore();
     const ws = await store1.createWorkspace(wsInput);
     const story = await store1.createStory({
       workspaceId: ws.id,
-      title: "t",
-      context: "c",
-      fact: "f",
+      title: "História confidencial",
+      context: "Contexto",
+      fact: "Facto real",
       categories: ["learning"],
     });
     const pendingBefore = store1.pendingOutbox.map((o) => o.id);
     expect(store1.outboxCount).toBeGreaterThan(0);
 
-    // F5: tudo o que vive em memória morre; o novo boot reconstrói a partir
-    // do journal no localStorage.
+    // Zero escritas em localStorage para payloads de outbox
+    expect(ls.setItemSpy).not.toHaveBeenCalled();
+    expect(ls.getItem(LEGACY_OUTBOX_LOCAL_PREFIX + USER_A)).toBeNull();
+    expect(ls.getItem(OUTBOX_SESSION_PREFIX + USER_A)).toBeNull();
+
+    // Journal existe em sessionStorage com envelope e expiresAt
+    const rawSession = ss.getItem(OUTBOX_SESSION_PREFIX + USER_A);
+    expect(rawSession).toBeTruthy();
+    const envelope = JSON.parse(rawSession!) as OutboxJournalEnvelope;
+    expect(typeof envelope.expiresAt).toBe("number");
+    expect(envelope.entries.length).toBe(store1.outboxCount);
+
+    // F5 na mesma aba: novo MemoryStore recupera a fila a partir do sessionStorage
     const store2 = new MemoryStore();
     const restoredIds = store2.pendingOutbox.map((o) => o.id);
     for (const id of pendingBefore) {
       expect(restoredIds).toContain(id);
     }
     expect(store2.outboxCount).toBe(store1.outboxCount);
-    // as operações restauradas mantêm payload utilizável para o SyncEngine
-    const storyOp = store2.pendingOutbox.find((o) => o.entity === "story_bank_item" && o.entityId === story.id);
-    expect(storyOp?.payload).toMatchObject({ title: "t" });
+    const storyOp = store2.pendingOutbox.find(
+      (o) => o.entity === "story_bank_item" && o.entityId === story.id,
+    );
+    expect(storyOp?.payload).toMatchObject({ title: "História confidencial" });
   });
 
-  it("entrada marcada como enviada sai do array E do journal (sem reenvio, sem starvation)", async () => {
-    installLocalStorage({ "ghost.session": sessionOf(USER_A) });
+  it("expira após TTL de 30 minutos e limpa o registo em sessionStorage", async () => {
+    vi.useFakeTimers();
+    const baseTime = new Date("2026-09-25T10:00:00.000Z");
+    vi.setSystemTime(baseTime);
+
+    const { ss } = installBrowserStorages({
+      localSeed: { "ghost.session": sessionOf(USER_A) },
+    });
+
+    const store1 = new MemoryStore();
+    await store1.createWorkspace(wsInput);
+    expect(store1.outboxCount).toBeGreaterThan(0);
+    expect(ss.getItem(OUTBOX_SESSION_PREFIX + USER_A)).toBeTruthy();
+
+    // Avança 29m59s: ainda válido
+    vi.setSystemTime(new Date(baseTime.getTime() + OUTBOX_JOURNAL_TTL_MS - 1_000));
+    const storeStillValid = new MemoryStore();
+    expect(storeStillValid.outboxCount).toBe(store1.outboxCount);
+
+    // Avança além de 30m: expirado -> devolve vazio e remove chave de sessionStorage
+    vi.setSystemTime(new Date(baseTime.getTime() + OUTBOX_JOURNAL_TTL_MS + 1));
+    const storeExpired = new MemoryStore();
+    expect(storeExpired.outboxCount).toBe(0);
+    expect(storeExpired.pendingOutbox).toHaveLength(0);
+    expect(ss.getItem(OUTBOX_SESSION_PREFIX + USER_A)).toBeNull();
+  });
+
+  it("remove proativamente chave legada ghost.outbox.v1:<uid> em localStorage na leitura e no purge", async () => {
+    const legacyPayload = JSON.stringify([{ id: "legacy-op", entity: "story_bank_item", entityId: "s-1", operation: "upsert", payload: { title: "Segredo antigo" } }]);
+    const { ls } = installBrowserStorages({
+      localSeed: {
+        "ghost.session": sessionOf(USER_A),
+        [LEGACY_OUTBOX_LOCAL_PREFIX + USER_A]: legacyPayload,
+      },
+    });
+
+    // Leitura no arranque remove proativamente a chave legada em localStorage
+    const store = new MemoryStore();
+    expect(ls.getItem(LEGACY_OUTBOX_LOCAL_PREFIX + USER_A)).toBeNull();
+    expect(store.outboxCount).toBe(0);
+
+    // Se por algum motivo reaparecer uma chave legada antes do logout, purgeOnLogout limpa-a também
+    ls.setItem(LEGACY_OUTBOX_LOCAL_PREFIX + USER_A, legacyPayload);
+    ls.setItemSpy.mockClear();
+    store.purgeOnLogout();
+    expect(ls.getItem(LEGACY_OUTBOX_LOCAL_PREFIX + USER_A)).toBeNull();
+    expect(ls.setItemSpy).not.toHaveBeenCalled();
+  });
+
+  it("entrada marcada como enviada sai do array E do sessionStorage (sem reenvio, sem starvation)", async () => {
+    installBrowserStorages({ localSeed: { "ghost.session": sessionOf(USER_A) } });
     const store = new MemoryStore();
     const ws = await store.createWorkspace(wsInput);
 
@@ -88,11 +165,9 @@ describe("OUTBOX-01: journal de outbox sobrevive a F5 e não ressente entradas",
     const op = store.pendingOutbox[0]!;
     await store.asOutboxSource().markSent(op.id);
 
-    // sai do array (fix starvation: pending() deixa de re-ler entradas enviadas)
     expect(store.pendingOutbox.find((o) => o.id === op.id)).toBeUndefined();
     expect(store.outboxCount).toBe(before - 1);
 
-    // e sai do journal — um boot novo não a re-envia
     const store2 = new MemoryStore();
     expect(store2.pendingOutbox.find((o) => o.id === op.id)).toBeUndefined();
     expect(store2.outboxCount).toBe(store.outboxCount);
@@ -100,7 +175,7 @@ describe("OUTBOX-01: journal de outbox sobrevive a F5 e não ressente entradas",
   });
 
   it("falhas de rede mantêm as entradas no journal para retry pós-F5", async () => {
-    installLocalStorage({ "ghost.session": sessionOf(USER_A) });
+    installBrowserStorages({ localSeed: { "ghost.session": sessionOf(USER_A) } });
     const store = new MemoryStore();
     await store.createWorkspace(wsInput);
     const op = store.pendingOutbox[0]!;
@@ -111,24 +186,26 @@ describe("OUTBOX-01: journal de outbox sobrevive a F5 e não ressente entradas",
   });
 
   it("isolamento: o journal não vaza entre contas no mesmo browser (USER_A → USER_B)", async () => {
-    const ls = installLocalStorage({ "ghost.session": sessionOf(USER_A) });
+    const { ls, ss } = installBrowserStorages({
+      localSeed: { "ghost.session": sessionOf(USER_A) },
+    });
     const storeA = new MemoryStore();
     await storeA.createWorkspace(wsInput);
     expect(storeA.outboxCount).toBeGreaterThan(0);
 
-    // logout + login com outro utilizador NO MESMO browser:
+    // logout + login com outro utilizador na mesma aba:
     ls.setItem("ghost.session", sessionOf(USER_B));
     const storeB = new MemoryStore();
     expect(storeB.outboxCount).toBe(0);
     expect(storeB.pendingOutbox.length).toBe(0);
 
-    // e o que o B escrever não contamina o journal do A
     await storeB.createWorkspace({ ...wsInput, ownerId: USER_B });
-    expect(ls.getItem("ghost.outbox.v1:" + USER_A)).not.toContain(USER_B);
+    expect(ss.getItem(OUTBOX_SESSION_PREFIX + USER_A)).not.toContain(USER_B);
+    expect(ls.getItem(LEGACY_OUTBOX_LOCAL_PREFIX + USER_A)).toBeNull();
+    expect(ls.getItem(LEGACY_OUTBOX_LOCAL_PREFIX + USER_B)).toBeNull();
   });
 
-  it("sem localStorage (SSR/node tests) a store continua funcional e silenciosa", async () => {
-    // vi.stubGlobal("localStorage", undefined) — o ambiente node já não o tem
+  it("sem sessionStorage/localStorage (SSR/node tests) a store continua funcional e silenciosa", async () => {
     const store = new MemoryStore();
     const ws = await store.createWorkspace(wsInput);
     expect(store.outboxCount).toBeGreaterThan(0);
@@ -136,80 +213,78 @@ describe("OUTBOX-01: journal de outbox sobrevive a F5 e não ressente entradas",
   });
 });
 
-/**
- * LEAK-01 (code-review 2026-09-14, eixo Spec) — o journal resolvia a chave
- * pela sessão ATUAL DA ESCrita, mas a app usa um MemoryStore singleton que
- * sobrevive à troca de conta na mesma janela (logout sem reload + login B).
- * Resultado: a fila de A (com payloads de dados pessoais) era escrita na
- * chave `ghost.outbox.v1:B` — fuga entre contas exatamente no mecanismo que
- * o comentário prometia impedir. O store também nunca era limpo: B via a
- * memória de A.
- */
 describe("LEAK-01: o journal pertence ao dono da fila, não à sessão do momento", () => {
   beforeEach(() => {
     vi.unstubAllGlobals();
   });
 
   it("store viva ligada a A NÃO escreve a fila de A na chave de B quando a sessão muda", async () => {
-    const ls = installLocalStorage({ "ghost.session": sessionOf(USER_A) });
+    const { ls, ss } = installBrowserStorages({
+      localSeed: { "ghost.session": sessionOf(USER_A) },
+    });
     const store = new MemoryStore();
-    await store.createWorkspace(wsInput); // dono do store: A
+    await store.createWorkspace(wsInput);
     const opA = store.pendingOutbox[0]!.id;
 
-    // troca de conta SEM reload (App liga bindUser no login de B):
     ls.setItem("ghost.session", sessionOf(USER_B));
     store.bindUser(USER_B);
 
-    // a fila de A desaparece da memória (B não vê dados de A)...
     expect(store.outboxCount).toBe(0);
     expect(store.pendingOutbox.find((o) => o.id === opA)).toBeUndefined();
-    // ...mas continua no journal de A, à espera do próximo login de A...
-    const journalA = JSON.parse(ls.getItem("ghost.outbox.v1:" + USER_A) ?? "[]") as Array<{ id: string }>;
-    expect(journalA.map((o) => o.id)).toContain(opA);
 
-    // e o que B escrever vai só para a chave de B — nunca a de A, nunca com
-    // as entradas de A pelo meio.
+    const envA = JSON.parse(ss.getItem(OUTBOX_SESSION_PREFIX + USER_A) ?? "{}") as OutboxJournalEnvelope;
+    expect(envA.entries.map((o) => o.id)).toContain(opA);
+
     await store.createWorkspace({ ...wsInput, ownerId: USER_B, name: "WS B" });
-    const journalB = JSON.parse(ls.getItem("ghost.outbox.v1:" + USER_B) ?? "[]") as Array<{ id: string }>;
-    expect(journalB.map((o) => o.id)).not.toContain(opA);
-    const journalA2 = JSON.parse(ls.getItem("ghost.outbox.v1:" + USER_A) ?? "[]") as Array<{ id: string }>;
-    expect(journalA2.map((o) => o.id)).toEqual(journalA.map((o) => o.id));
+    const envB = JSON.parse(ss.getItem(OUTBOX_SESSION_PREFIX + USER_B) ?? "{}") as OutboxJournalEnvelope;
+    expect(envB.entries.map((o) => o.id)).not.toContain(opA);
+    const envA2 = JSON.parse(ss.getItem(OUTBOX_SESSION_PREFIX + USER_A) ?? "{}") as OutboxJournalEnvelope;
+    expect(envA2.entries.map((o) => o.id)).toEqual(envA.entries.map((o) => o.id));
   });
 
   it("bindUser(utid) reentra: voltar a ligar ao mesmo dono não duplica nem perde entradas", async () => {
-    const ls = installLocalStorage({ "ghost.session": sessionOf(USER_A) });
+    const { ss } = installBrowserStorages({
+      localSeed: { "ghost.session": sessionOf(USER_A) },
+    });
     const store = new MemoryStore();
     await store.createWorkspace(wsInput);
     const idsBefore = store.pendingOutbox.map((o) => o.id);
-    store.bindUser(USER_A); // no-op esperado (mesmo dono)
+    store.bindUser(USER_A);
     expect(store.pendingOutbox.map((o) => o.id)).toEqual(idsBefore);
     store.bindUser(USER_A);
     expect(store.pendingOutbox.map((o) => o.id)).toEqual(idsBefore);
-    expect(ls.getItem("ghost.outbox.v1:" + USER_A)).toBeTruthy();
+    expect(ss.getItem(OUTBOX_SESSION_PREFIX + USER_A)).toBeTruthy();
   });
 
-  it("troca de dono via bindUser(NOUTRO) preserva o journal do dono anterior no sítio dele", async () => {
-    const ls = installLocalStorage({ "ghost.session": sessionOf(USER_A) });
+  it("troca de dono via bindUser(NOUTRO) preserva o journal do dono anterior em sessionStorage", async () => {
+    const { ss } = installBrowserStorages({
+      localSeed: { "ghost.session": sessionOf(USER_A) },
+    });
     const s1 = new MemoryStore();
     await s1.createWorkspace(wsInput);
     const opId = s1.pendingOutbox[0]!.id;
     const countA = s1.outboxCount;
 
-    s1.bindUser(USER_B); // login de B na mesma janela (sem logout purge)
-    // o journal de A fica intacto na chave de A — se A voltar, a fila dele está lá
-    const journalA = JSON.parse(ls.getItem("ghost.outbox.v1:" + USER_A) ?? "[]") as Array<{ id: string }>;
-    expect(journalA.map((o) => o.id)).toContain(opId);
-    expect(journalA.length).toBe(countA);
+    s1.bindUser(USER_B);
+    const envA = JSON.parse(ss.getItem(OUTBOX_SESSION_PREFIX + USER_A) ?? "{}") as OutboxJournalEnvelope;
+    expect(envA.entries.map((o) => o.id)).toContain(opId);
+    expect(envA.entries.length).toBe(countA);
   });
 
-  it("logout purga o journal do browser (dados pessoais não ficam em repouso)", async () => {
-    const ls = installLocalStorage({ "ghost.session": sessionOf(USER_A) });
+  it("logout purga o journal do sessionStorage e remove vestígios legados do localStorage", async () => {
+    const { ls, ss } = installBrowserStorages({
+      localSeed: {
+        "ghost.session": sessionOf(USER_A),
+        [LEGACY_OUTBOX_LOCAL_PREFIX + USER_A]: "[]",
+      },
+    });
     const store = new MemoryStore();
     await store.createWorkspace(wsInput);
-    expect(ls.getItem("ghost.outbox.v1:" + USER_A)).toBeTruthy();
+    expect(ss.getItem(OUTBOX_SESSION_PREFIX + USER_A)).toBeTruthy();
 
     store.purgeOnLogout();
-    expect(ls.getItem("ghost.outbox.v1:" + USER_A)).toBeNull();
+    expect(ss.getItem(OUTBOX_SESSION_PREFIX + USER_A)).toBeNull();
+    expect(ls.getItem(LEGACY_OUTBOX_LOCAL_PREFIX + USER_A)).toBeNull();
     expect(store.outboxCount).toBe(0);
   });
 });

@@ -27,6 +27,7 @@
     "@ghost/content-engine": "workspace:*",
     "@ghost/domain": "workspace:*",
     "@ghost/linkedin": "workspace:*",
+    "@ghost/publishers": "workspace:*",
     "@ghost/sync": "workspace:*",
     "@supabase/supabase-js": "^2.47.0",
     "@tanstack/react-query": "^5.62.0",

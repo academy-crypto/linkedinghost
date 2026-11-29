@@ -35,6 +35,8 @@ import { refreshWorkspaceQuota } from "./lib/authService";
 import ConfirmDialog from "./components/ConfirmDialog";
 import ProfileCard from "./components/ProfileCard";
 import ProfileEditModal from "./components/ProfileEditModal";
+import MultiChannelConnectionsPanel from "./components/settings/MultiChannelConnectionsPanel";
+import WorkspaceApiKeysPanel from "./components/settings/WorkspaceApiKeysPanel";
 import type { BillingRequest, IntegrationConnection, KeywordProfile, PersonaType, RedactionRule, ReferenceDocument, VoiceConfig, WorkspaceMember, WorkspaceRole } from "@ghost/domain";
 
 type ReferenceContentType = "branding" | "seo" | "industry" | "voice";
@@ -528,7 +530,7 @@ export default function SettingsPage() {
             <button
               type="button"
               onClick={() => setProfileEditOpen(true)}
-              className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2 font-sans text-xs font-semibold text-[#581e08] hover:bg-[#cf7a5e] hover:text-white transition-colors"
+              className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2 font-sans text-xs font-semibold text-primary-foreground hover:bg-primary-active transition-colors"
             >
               <Edit3 className="h-3.5 w-3.5" />
               Editar perfil
@@ -802,6 +804,15 @@ export default function SettingsPage() {
           </div>
         </div>
       </section>
+
+      {/* ================= SECTION 1B: LIGAÇÕES MULTI-CANAL & CHAVES API / MCP ================= */}
+      <MultiChannelConnectionsPanel workspaceId={ws.id} />
+
+      <WorkspaceApiKeysPanel
+        workspaceId={ws.id}
+        userId={user?.id ?? ""}
+        currentUserRole={appState.currentUserRole}
+      />
 
       {/* ================= SECTION 2: REGRAS DE PROTEÇÃO DE DADOS & NDA ================= */}
       <section className="bg-surface-container rounded-2xl border border-outline-variant/60 p-6 flex flex-col gap-6 shadow-sm">

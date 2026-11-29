@@ -8,6 +8,8 @@ import LandingPage from "./LandingPage";
 import LoginPage from "./LoginPage";
 import OnboardingPage from "./OnboardingPage";
 import DashboardPage from "./DashboardPage";
+import ComposerPage from "./ComposerPage";
+import QueuePage from "./QueuePage";
 import CalendarPage from "./CalendarPage";
 import StoriesPage from "./StoriesPage";
 import ContactsPage from "./ContactsPage";
@@ -28,7 +30,6 @@ import SupportPage from "./SupportPage";
 import { useOnboardingStore } from "./stores/onboarding";
 import { ToastProvider } from "./components/ToastProvider";
 import WelcomeModal from "./components/WelcomeModal";
-import NotificationBell from "./components/NotificationBell";
 
 /**
  * Shell da aplicação (dark-only GHOST).
@@ -85,11 +86,6 @@ function AppShell() {
       active = false;
     };
   }, [workspace, store]);
-
-  // Dark-only: garante que o documento HTML tem sempre a classe `dark`.
-  useEffect(() => {
-    document.documentElement.classList.add("dark");
-  }, []);
 
   // Guarda de rota: utilizadores sem acesso à plataforma não podem aceder à consola admin.
   // Não basta ser owner do workspace — é necessário ser platform admin.
@@ -300,6 +296,8 @@ function AppShell() {
 
   const PAGE_TITLES: Record<string, string> = {
     dashboard: "Dashboard Editorial",
+    composer: "Compositor Multi-Canal",
+    queue: "Fila & Entregas",
     calendar: "Calendário Editorial",
     stories: "Banco de Histórias",
     contacts: "Contactos",
@@ -380,6 +378,8 @@ function AppShell() {
       <main className="flex-1 overflow-y-auto w-full min-w-0">
         <div className="px-3 py-4 sm:px-6 sm:py-6 max-w-7xl mx-auto w-full">
           {page === "dashboard" && <DashboardPage />}
+          {page === "composer" && <ComposerPage />}
+          {page === "queue" && <QueuePage />}
           {page === "calendar" && <CalendarPage />}
           {page === "stories" && <StoriesPage />}
           {page === "contacts" && (

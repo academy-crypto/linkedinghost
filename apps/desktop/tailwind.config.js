@@ -5,48 +5,48 @@ export default {
   theme: {
     extend: {
       colors: {
-        // ─── Base Obsidian Quente (Claude / Anthropic Design System) ───────
-        surface: "#181715",
-        "surface-container": "#1f1e1b",
-        "surface-container-low": "#1a1917",
-        "surface-container-lowest": "#141311",
-        "surface-container-high": "#252320",
-        "surface-container-highest": "#2d2a26",
-        "surface-bright": "#36332e",
-        "surface-variant": "#252320",
-        outline: "#6c6a64",
-        "outline-variant": "#34322e",
-        "on-surface": "#faf9f5",
-        "on-surface-variant": "#a09d96",
+        // ─── Editorial Instrument Surface & Ink Tokens ────────────────────
+        surface: "rgb(var(--surface) / <alpha-value>)",
+        "surface-container": "rgb(var(--surface-container) / <alpha-value>)",
+        "surface-container-low": "rgb(var(--surface-container-low) / <alpha-value>)",
+        "surface-container-lowest": "rgb(var(--surface-container-lowest) / <alpha-value>)",
+        "surface-container-high": "rgb(var(--surface-container-high) / <alpha-value>)",
+        "surface-container-highest": "rgb(var(--surface-container-highest) / <alpha-value>)",
+        "surface-bright": "rgb(var(--surface-bright) / <alpha-value>)",
+        "surface-variant": "rgb(var(--surface-container-high) / <alpha-value>)",
+        outline: "rgb(var(--outline) / <alpha-value>)",
+        "outline-variant": "rgb(var(--outline-variant) / <alpha-value>)",
+        "on-surface": "rgb(var(--on-surface) / <alpha-value>)",
+        "on-surface-variant": "rgb(var(--on-surface-variant) / <alpha-value>)",
 
         // ─── Neutros semânticos (shadcn-like) ─────────────────────────────
-        background: "#181715", // = surface dark
-        foreground: "#faf9f5", // = on-surface
-        muted: "#1f1e1b", // = surface-container
-        "muted-foreground": "#a09d96", // = on-surface-variant
-        border: "#34322e", // = outline-variant
+        background: "rgb(var(--surface) / <alpha-value>)",
+        foreground: "rgb(var(--on-surface) / <alpha-value>)",
+        muted: "rgb(var(--surface-container) / <alpha-value>)",
+        "muted-foreground": "rgb(var(--on-surface-variant) / <alpha-value>)",
+        border: "rgb(var(--outline-variant) / <alpha-value>)",
 
-        // ─── Acentos Claude (Anthropic Terracotta / Coral) ────────────────
-        primary: "#cc785c", // Claude Signature Warm Terracotta/Coral
-        "primary-active": "#a9583e",
-        "primary-foreground": "#ffffff",
-        secondary: "#5db8a6", // Claude accent teal
-        "secondary-foreground": "#141413",
-        accent: "#e8a55a", // Claude accent amber
+        // ─── Acentos Editorial Instrument ─────────────────────────────────
+        primary: "rgb(var(--primary) / <alpha-value>)",
+        "primary-active": "rgb(var(--primary-active) / <alpha-value>)",
+        "primary-foreground": "rgb(var(--primary-foreground) / <alpha-value>)",
+        secondary: "rgb(var(--secondary) / <alpha-value>)",
+        "secondary-foreground": "rgb(var(--secondary-foreground) / <alpha-value>)",
+        accent: "rgb(var(--accent) / <alpha-value>)",
 
         // ─── Estados Semânticos ───────────────────────────────────────────
-        success: "#5db872",
-        warning: "#d4a017",
-        error: "#c64545",
+        success: "rgb(var(--success) / <alpha-value>)",
+        warning: "rgb(var(--warning) / <alpha-value>)",
+        error: "rgb(var(--error) / <alpha-value>)",
 
         // ─── Compatibilidade e Aliases ────────────────────────────────────
-        brand: "#cc785c",
-        "brand-accent": "#5db8a6",
+        brand: "rgb(var(--primary) / <alpha-value>)",
+        "brand-accent": "rgb(var(--secondary) / <alpha-value>)",
       },
       fontFamily: {
-        sans: ["Hanken Grotesk", "Inter", "system-ui", "sans-serif"],
-        serif: ["Libre Caslon Text", "Copernicus", "serif"],
-        mono: ["JetBrains Mono", "monospace"],
+        sans: ["Hanken Grotesk", "system-ui", "sans-serif"],
+        serif: ["Source Serif 4", "Libre Caslon Text", "serif"],
+        mono: ["JetBrains Mono", "ui-monospace", "monospace"],
       },
       borderRadius: {
         DEFAULT: "8px",
@@ -62,12 +62,11 @@ export default {
         full: "9999px",
       },
       boxShadow: {
-        DEFAULT: "0 1px 3px 0 rgba(0, 0, 0, 0.3), 0 1px 2px -1px rgba(0, 0, 0, 0.3)",
-        sm: "0 1px 2px 0 rgba(0, 0, 0, 0.25)",
-        md: "0 4px 6px -1px rgba(0, 0, 0, 0.35), 0 2px 4px -2px rgba(0, 0, 0, 0.35)",
-        lg: "0 10px 15px -3px rgba(0, 0, 0, 0.4), 0 4px 6px -4px rgba(0, 0, 0, 0.4)",
-        xl: "0 20px 25px -5px rgba(0, 0, 0, 0.5), 0 8px 10px -6px rgba(0, 0, 0, 0.5)",
-        glow: "0 0 20px -2px rgba(204, 120, 92, 0.35)",
+        DEFAULT: "0 1px 3px 0 rgba(20, 20, 19, 0.08), 0 1px 2px -1px rgba(20, 20, 19, 0.06)",
+        sm: "0 1px 2px 0 rgba(20, 20, 19, 0.06)",
+        md: "0 4px 6px -1px rgba(20, 20, 19, 0.08), 0 2px 4px -2px rgba(20, 20, 19, 0.06)",
+        lg: "0 10px 15px -3px rgba(20, 20, 19, 0.1), 0 4px 6px -4px rgba(20, 20, 19, 0.06)",
+        xl: "0 20px 25px -5px rgba(20, 20, 19, 0.12), 0 8px 10px -6px rgba(20, 20, 19, 0.06)",
       },
       maxWidth: {
         page: "72rem", // 1152px

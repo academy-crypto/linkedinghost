@@ -1,0 +1,45 @@
+{
+  "name": "ghost-delivery-worker",
+  "compatibility_date": "2026-08-17",
+  "main": "src/index.ts",
+  "workers_dev": true,
+  "preview_urls": false,
+  // Cron por minuto para reclamar e processar publish_targets vencidos.
+  "triggers": {
+    "crons": ["* * * * *"]
+  },
+  // `redact_query_string` impede que assinaturas ?exp=...&sig=... de /media/public/*
+  // sejam gravadas nos logs de invocação do Cloudflare Workers.
+  "observability": {
+    "enabled": true,
+    "redact_query_string": true
+  },
+  "r2_buckets": [
+    {
+      "binding": "MEDIA",
+      "bucket_name": "ghost-media"
+    }
+  ],
+  // Opcional (Fase 3): descomentar para despachar cada publish_target via Cloudflare Queues
+  // em vez de publicação inline no tick. Com `max_batch_size: 1`, cada mensagem dispõe
+  // do orçamento completo de subrequests da invocação.
+  // "queues": {
+  //   "producers": [
+  //     {
+  //       "binding": "PUBLISH_QUEUE",
+  //       "queue": "ghost-publish-queue"
+  //     }
+  //   ],
+  //   "consumers": [
+  //     {
+  //       "queue": "ghost-publish-queue",
+  //       "max_batch_size": 1,
+  //       "max_retries": 3
+  //     }
+  //   ]
+  // },
+  // Segredos sensíveis (SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, INTERNAL_TICK_SECRET,
+  // MEDIA_SIGNING_SECRET, API_KEY_HMAC_SECRET, CREDENTIALS_ENCRYPTION_KEY) devem ser
+  // configurados via `wrangler secret put` e nunca commitados aqui.
+  "vars": {}
+}

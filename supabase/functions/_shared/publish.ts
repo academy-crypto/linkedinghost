@@ -50,6 +50,8 @@ export interface PublishContentInput {
   actorUserId?: string | null;
   /** Texto já validado e lido da BD por quem chama. */
   text: string;
+  /** Media opcional (imagens) a anexar ao post LinkedIn. */
+  media?: Array<{ bytes: Uint8Array; mime: string; altText?: string }>;
   /**
    * `expires_at` da ligação LinkedIn.
    *
@@ -409,7 +411,12 @@ export async function publishContentItem(
   try {
     const post = await createPost(
       { accessToken },
-      { text: input.text, authorUrn: normalizeAuthorUrn(authorUrn), confirmed: true },
+      {
+        text: input.text,
+        authorUrn: normalizeAuthorUrn(authorUrn),
+        ...(input.media?.length ? { images: input.media } : {}),
+        confirmed: true,
+      },
     );
     await finishAttempt({ status: "succeeded", restli_id: post.id });
     return { status: "succeeded", restliId: post.id };

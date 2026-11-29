@@ -219,13 +219,13 @@ export default function DashboardPage() {
                   ? `A última sincronização não terminou (${appState.lastSync.failed} por enviar). Clica para tentar de novo.`
                   : "Clica para sincronizar agora"
               }
-              className={`flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[11px] transition-all ${
+              className={`flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-xs transition-all ${
                 appState.lastSync && appState.lastSync.failed > 0
                   ? "border-error/40 bg-error/10 text-error hover:bg-error/20"
                   : "border-secondary/30 bg-secondary/10 text-secondary hover:bg-secondary/20"
               }`}
             >
-              <span className={`h-1.5 w-1.5 rounded-full ${syncing ? "animate-spin" : "animate-pulse"} ${
+              <span className={`h-1.5 w-1.5 rounded-full ${syncing ? "animate-spin" : ""} ${
                 appState.lastSync && appState.lastSync.failed > 0 ? "bg-error" : "bg-secondary"
               }`} />
               {syncing
@@ -270,7 +270,7 @@ export default function DashboardPage() {
           {/* Primary CTA Button */}
           <button
             onClick={() => appState.setPage("architect")}
-            className="warm-glow flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 font-sans text-sm font-semibold text-[#581e08] transition-all duration-150 hover:bg-[#cf7a5e] hover:text-white"
+            className="flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 font-sans text-sm font-semibold text-primary-foreground transition-colors duration-150 hover:bg-primary-active"
           >
             <Plus className="h-4 w-4" />
             <span>Novo Rascunho</span>
@@ -283,16 +283,16 @@ export default function DashboardPage() {
         {/* Metric Card 1: Publicados Esta Semana */}
         <div className="relative flex flex-col justify-between overflow-hidden rounded-2xl border border-outline-variant/30 bg-surface-container-low p-6 transition-all hover:border-outline-variant/60">
           <div className="flex items-start justify-between">
-            <span className="font-mono text-xs uppercase tracking-wider text-outline">
+            <span className="font-mono text-xs uppercase tracking-wider text-on-surface-variant">
               Publicados Esta Semana
             </span>
-            <span className="flex items-center gap-1 rounded border border-success/30 bg-success/15 px-2 py-0.5 font-mono text-[10px] text-success">
+            <span className="flex items-center gap-1 rounded border border-success/30 bg-success/10 px-2 py-0.5 font-mono text-xs text-success">
               <TrendingUp className="h-3 w-3" /> {weekTrend > 0 ? "+" : ""}{weekTrend} vs anterior
             </span>
           </div>
           <div className="my-4">
             <div className="font-serif text-5xl font-normal text-on-surface">{publishedCount}</div>
-            <p className="mt-1 font-sans text-xs text-outline">Meta semanal: {weeklyGoal} {weeklyGoal === 1 ? "artigo" : "artigos"}</p>
+            <p className="mt-1 font-sans text-xs text-on-surface-variant">Meta semanal: {weeklyGoal} {weeklyGoal === 1 ? "artigo" : "artigos"}</p>
           </div>
           {/* 7-Segment Bar Breakdown Real */}
           <div className="grid grid-cols-7 gap-1.5 border-t border-outline-variant/20 pt-3">
@@ -315,10 +315,10 @@ export default function DashboardPage() {
         {/* Metric Card 2: Créditos Disponíveis */}
         <div className="relative flex flex-col justify-between overflow-hidden rounded-2xl border border-outline-variant/30 bg-surface-container-low p-6 transition-all hover:border-outline-variant/60">
           <div className="flex items-start justify-between">
-            <span className="font-mono text-xs uppercase tracking-wider text-outline">
+            <span className="font-mono text-xs uppercase tracking-wider text-on-surface-variant">
               Créditos Disponíveis
             </span>
-            <span className="rounded border border-secondary/30 bg-secondary/10 px-2 py-0.5 font-mono text-[10px] text-secondary">
+            <span className="rounded border border-secondary/30 bg-secondary/10 px-2 py-0.5 font-mono text-xs text-secondary">
               {PLANS[activePlan].label}
             </span>
           </div>
@@ -327,7 +327,7 @@ export default function DashboardPage() {
               <span className="font-serif text-3xl text-on-surface md:text-4xl">
                 {creditBalance}
               </span>
-              <span className="font-mono text-xs text-outline">créditos de {PLANS[activePlan].label}</span>
+              <span className="font-mono text-xs text-on-surface-variant">créditos de {PLANS[activePlan].label}</span>
             </div>
             {creditBalance === 0 ? (
               <button
@@ -337,7 +337,7 @@ export default function DashboardPage() {
                 Carregar créditos
               </button>
             ) : (
-              <p className="mt-1 font-sans text-xs text-outline">
+              <p className="mt-1 font-sans text-xs text-on-surface-variant">
                 {creditsPercentAvailable}% da quota mensal disponível
               </p>
             )}
@@ -347,10 +347,10 @@ export default function DashboardPage() {
         {/* Metric Card 3: Taxa Média de Engajamento */}
         <div className="relative flex flex-col justify-between overflow-hidden rounded-2xl border border-outline-variant/30 bg-surface-container-low p-6 transition-all hover:border-outline-variant/60">
           <div className="flex items-start justify-between">
-            <span className="font-mono text-xs uppercase tracking-wider text-outline">
+            <span className="font-mono text-xs uppercase tracking-wider text-on-surface-variant">
               Taxa Média de Engajamento
             </span>
-            <span className="rounded border border-accent/30 bg-accent/15 px-2 py-0.5 font-mono text-[10px] text-accent">
+            <span className="rounded border border-accent/30 bg-accent/10 px-2 py-0.5 font-mono text-xs text-accent">
               {engagements.length > 0 ? `${totalInteractions} interações` : "Registo Manual (0)"}
             </span>
           </div>
@@ -359,7 +359,7 @@ export default function DashboardPage() {
               <div className="font-serif text-5xl font-normal text-on-surface">
                 {avgEngagementRate ? `${avgEngagementRate}%` : "0.0%"}
               </div>
-              <p className="mt-1 font-sans text-xs text-outline">
+              <p className="mt-1 font-sans text-xs text-on-surface-variant">
                 {engagements.length > 0
                   ? `${totalInteractions} interações em ${engagements.length} publicação(ões)`
                   : "Sem métricas registadas ainda"}
@@ -377,14 +377,14 @@ export default function DashboardPage() {
                 </svg>
               </div>
             ) : (
-              <div className="flex h-12 w-24 items-center justify-center rounded-lg border border-dashed border-outline-variant/40 font-mono text-[10px] text-outline">
+              <div className="flex h-12 w-24 items-center justify-center rounded-lg border border-dashed border-outline-variant/40 font-mono text-xs text-on-surface-variant">
                 Sem histórico
               </div>
             )}
           </div>
-          <div className="flex items-center justify-between border-t border-outline-variant/20 pt-2 text-outline">
-            <span className="font-mono text-[10px]">Período: Últimos 30 dias</span>
-            <span className="font-mono text-[10px] text-primary">Nicho {workspace?.persona ?? "Líder"}</span>
+          <div className="flex items-center justify-between border-t border-outline-variant/20 pt-2 text-on-surface-variant">
+            <span className="font-mono text-xs">Período: Últimos 30 dias</span>
+            <span className="font-mono text-xs text-primary">Nicho {workspace?.persona ?? "Líder"}</span>
           </div>
         </div>
       </section>
@@ -404,7 +404,7 @@ export default function DashboardPage() {
               <span className="font-serif text-5xl font-semibold text-primary">
                 {completenessScore !== null ? completenessScore : "—"}
               </span>
-              <span className="font-mono text-sm text-outline">/ 100</span>
+              <span className="font-mono text-sm text-on-surface-variant">/ 100</span>
             </div>
 
             <div className="space-y-3">
@@ -412,7 +412,7 @@ export default function DashboardPage() {
                 Otimizações Críticas
               </span>
               {profile === null ? (
-                <div className="text-outline text-xs">
+                <div className="text-on-surface-variant text-xs">
                   <p>Preenche o teu perfil para veres a tua auditoria real.</p>
                   <button
                     onClick={() => appState.setPage("settings")}
@@ -422,7 +422,7 @@ export default function DashboardPage() {
                   </button>
                 </div>
               ) : (
-                <ul className="space-y-2.5 font-sans text-xs text-outline">
+                <ul className="space-y-2.5 font-sans text-xs text-on-surface-variant">
                   <li className="flex items-center gap-2">
                     {profile?.headline && profile.headline.length > 20 ? (
                       <CheckCircle2 className="h-4 w-4 shrink-0 text-secondary" />
@@ -486,13 +486,13 @@ export default function DashboardPage() {
                 <FileText className="h-6 w-6 text-primary/70" />
               </div>
               <h3 className="font-serif text-lg font-medium text-on-surface">Nenhum rascunho em validação</h3>
-              <p className="font-sans text-xs text-outline mt-1 max-w-md">
+              <p className="font-sans text-xs text-on-surface-variant mt-1 max-w-md">
                 Ainda não tens rascunhos criados. Cria uma publicação no Arquiteto ou regista tópicos no Banco de Histórias para começar.
               </p>
               <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
                 <button
                   onClick={() => appState.setPage("architect")}
-                  className="flex items-center gap-1.5 rounded-lg bg-primary-container px-4 py-2 font-sans text-xs font-semibold text-on-primary-container transition-colors hover:bg-primary/90"
+                  className="flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 font-sans text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary-active"
                 >
                   <Sparkles className="h-3.5 w-3.5" />
                   Criar com Arquiteto
@@ -515,12 +515,12 @@ export default function DashboardPage() {
                     <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
                         <h2 className="font-serif text-xl font-medium text-on-surface">Último rascunho aprovado</h2>
-                        <span className="flex items-center gap-1 rounded border border-outline-variant/40 bg-surface-container px-2 py-0.5 font-mono text-[10px] text-outline">
+                        <span className="flex items-center gap-1 rounded border border-outline-variant/40 bg-surface-container px-2 py-0.5 font-mono text-xs text-on-surface-variant">
                           <Sparkles className="h-3 w-3" /> {activeItem?.source === "ai_generated" ? "Gerado por IA" : "Gerado offline"}
                         </span>
                       </div>
                       {activeGate && (
-                        <span className="rounded border border-secondary/30 bg-secondary/10 px-2 py-0.5 font-mono text-[10px] font-bold text-secondary">
+                        <span className="rounded border border-secondary/30 bg-secondary/10 px-2 py-0.5 font-mono text-xs font-bold text-secondary">
                           Gate editorial: {estadoGate(activeGate.status)}
                         </span>
                       )}
@@ -575,9 +575,9 @@ export default function DashboardPage() {
 
                     {/* Gate Check Matrix (apenas se houver gate real avaliado) */}
                     {activeGate && activeGate.checks.length > 0 && (
-                      <div className="grid grid-cols-1 gap-2 font-sans text-xs text-outline md:grid-cols-2">
+                      <div className="grid grid-cols-1 gap-2 font-sans text-xs text-on-surface-variant md:grid-cols-2">
                         {activeGate.checks.map((chk) => (
-                          <div key={chk.key} className="flex items-center gap-2 rounded-lg border border-outline-variant/20 bg-surface-dim/60 p-2">
+                          <div key={chk.key} className="flex items-center gap-2 rounded-lg border border-outline-variant/20 bg-surface-container p-2">
                             <CheckCircle2 className={`h-4 w-4 shrink-0 ${chk.passed ? "text-secondary" : "text-outline"}`} />
                             <span>
                               <strong className="text-on-surface">{rotuloGate(chk.key)}:</strong> {chk.message}
@@ -591,7 +591,7 @@ export default function DashboardPage() {
                   <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-outline-variant/20 pt-5">
                     <div className="flex items-center gap-2">
                       <span className="h-2 w-2 rounded-full bg-success" />
-                      <span className="font-mono text-[11px] text-outline">
+                      <span className="font-mono text-xs text-on-surface-variant">
                         Pronto para publicação
                       </span>
                     </div>
@@ -607,7 +607,7 @@ export default function DashboardPage() {
                       {activeItem && (
                         <button
                           onClick={() => setPublishingItem(activeItem)}
-                          className="flex items-center gap-1.5 rounded-lg bg-secondary px-4 py-1.5 font-sans text-xs font-semibold text-[#141413] transition-colors hover:bg-[#489f8f]"
+                          className="flex items-center gap-1.5 rounded-lg bg-primary px-4 py-1.5 font-sans text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary-active"
                         >
                           <Send className="h-3.5 w-3.5" />
                           Publicar
@@ -629,7 +629,7 @@ export default function DashboardPage() {
             <h2 className="font-serif text-2xl font-normal text-on-surface">
               Pipeline Ativo de Publicações
             </h2>
-            <span className="rounded-full bg-surface-container px-2 py-0.5 font-mono text-xs text-outline">
+            <span className="rounded-full bg-surface-container px-2 py-0.5 font-mono text-xs text-on-surface-variant">
               {displayItems.length} {displayItems.length === 1 ? "item" : "itens"}
             </span>
           </div>
@@ -641,7 +641,7 @@ export default function DashboardPage() {
               className={`rounded-lg px-3 py-1 font-sans text-xs font-semibold transition-colors ${
                 activeFilter === "all"
                   ? "border border-outline-variant/40 bg-surface-container text-primary"
-                  : "text-outline hover:text-on-surface"
+                  : "text-on-surface-variant hover:text-on-surface"
               }`}
             >
               Todos ({displayItems.length})
@@ -651,7 +651,7 @@ export default function DashboardPage() {
               className={`rounded-lg px-3 py-1 font-sans text-xs font-semibold transition-colors ${
                 activeFilter === "drafts"
                   ? "border border-outline-variant/40 bg-surface-container text-primary"
-                  : "text-outline hover:text-on-surface"
+                  : "text-on-surface-variant hover:text-on-surface"
               }`}
             >
               Rascunhos ({displayItems.filter((i) => i.status === "draft").length})
@@ -661,7 +661,7 @@ export default function DashboardPage() {
               className={`rounded-lg px-3 py-1 font-sans text-xs font-semibold transition-colors ${
                 activeFilter === "validated"
                   ? "border border-outline-variant/40 bg-surface-container text-primary"
-                  : "text-outline hover:text-on-surface"
+                  : "text-on-surface-variant hover:text-on-surface"
               }`}
             >
               Em Validação ({displayItems.filter((i) => i.status === "ready").length})
@@ -671,7 +671,7 @@ export default function DashboardPage() {
               className={`rounded-lg px-3 py-1 font-sans text-xs font-semibold transition-colors ${
                 activeFilter === "scheduled"
                   ? "border border-outline-variant/40 bg-surface-container text-primary"
-                  : "text-outline hover:text-on-surface"
+                  : "text-on-surface-variant hover:text-on-surface"
               }`}
             >
               Agendados ({displayItems.filter((i) => i.status === "scheduled").length})
@@ -686,12 +686,12 @@ export default function DashboardPage() {
               <Clock className="h-6 w-6 text-outline" />
             </div>
             <h3 className="font-serif text-lg font-medium text-on-surface">Ainda sem publicações no pipeline</h3>
-            <p className="font-sans text-xs text-outline mt-1 max-w-sm">
+            <p className="font-sans text-xs text-on-surface-variant mt-1 max-w-sm">
               Nenhuma publicação encontrada para o filtro selecionado. Cria uma nova publicação no Arquiteto para iniciar a tua presença executiva.
             </p>
             <button
               onClick={() => appState.setPage("architect")}
-              className="mt-4 flex items-center gap-1.5 rounded-lg bg-primary-container px-4 py-2 font-sans text-xs font-semibold text-on-primary-container transition-colors hover:bg-primary/90"
+              className="mt-4 flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 font-sans text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary-active"
             >
               <Sparkles className="h-3.5 w-3.5" />
               Criar Primeira Publicação
@@ -707,27 +707,27 @@ export default function DashboardPage() {
                 <div className="max-w-2xl space-y-1.5">
                   <div className="flex flex-wrap items-center gap-2">
                     {item.status === "ready" && (
-                      <span className="rounded border border-secondary/30 bg-secondary/15 px-2 py-0.5 font-mono text-[10px] text-secondary">
+                      <span className="rounded border border-secondary/30 bg-secondary/10 px-2 py-0.5 font-mono text-xs text-secondary">
                         Validado pelo Gate
                       </span>
                     )}
                     {item.status === "draft" && (
-                      <span className="rounded border border-accent/30 bg-accent/15 px-2 py-0.5 font-mono text-[10px] text-accent">
+                      <span className="rounded border border-accent/30 bg-accent/10 px-2 py-0.5 font-mono text-xs text-accent">
                         Rascunho Editorial
                       </span>
                     )}
                     {item.status === "scheduled" && (
-                      <span className="rounded border border-primary/30 bg-primary/15 px-2 py-0.5 font-mono text-[10px] text-primary">
+                      <span className="rounded border border-primary/30 bg-primary/10 px-2 py-0.5 font-mono text-xs text-primary">
                         Agendado
                       </span>
                     )}
                     {item.status === "published" && (
-                      <span className="rounded border border-success/30 bg-success/15 px-2 py-0.5 font-mono text-[10px] text-success">
+                      <span className="rounded border border-success/30 bg-success/10 px-2 py-0.5 font-mono text-xs text-success">
                         Publicado
                       </span>
                     )}
 
-                    <span className="flex items-center gap-1 font-mono text-[11px] text-outline">
+                    <span className="flex items-center gap-1 font-mono text-xs text-on-surface-variant">
                       {item.status === "scheduled" ? (
                         <>
                           <Clock className="h-3 w-3" /> Agendado
@@ -743,7 +743,7 @@ export default function DashboardPage() {
                   <h3 className="cursor-pointer font-serif text-lg text-on-surface transition-colors hover:text-primary">
                     {item.topic}
                   </h3>
-                  <p className="line-clamp-2 font-sans text-xs text-outline">{item.body}</p>
+                  <p className="line-clamp-2 font-sans text-xs text-on-surface-variant">{item.body}</p>
 
                   {/* Se publicado, área de registo de interações */}
                   {item.status === "published" && (
@@ -847,10 +847,10 @@ export default function DashboardPage() {
       {/* ─── Mandatory Shared Component: Footer ─────────────────────────── */}
       <footer className="mt-12 border-t border-outline-variant/20 bg-transparent pt-6">
         <div className="mx-auto flex w-full max-w-4xl flex-col items-center justify-between gap-4 text-center md:flex-row">
-          <p className="font-mono text-[11px] uppercase tracking-widest text-outline text-left">
+          <p className="font-mono text-xs uppercase tracking-widest text-on-surface-variant text-left">
             SESSÃO SEGURA E ENCRIPTADA. OS TEUS DADOS SINCRONIZAM ENTRE O DESKTOP E A WEB.
           </p>
-          <div className="flex items-center gap-6 font-mono text-[11px] uppercase tracking-widest text-outline">
+          <div className="flex items-center gap-6 font-mono text-xs uppercase tracking-widest text-on-surface-variant">
             <span className="cursor-pointer transition-colors hover:text-primary">Termos de Serviço</span>
             <span className="cursor-pointer transition-colors hover:text-primary">Privacidade</span>
             <span className="flex cursor-pointer items-center gap-1.5 transition-colors hover:text-primary">

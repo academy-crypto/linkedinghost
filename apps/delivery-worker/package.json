@@ -1,0 +1,31 @@
+{
+  "name": "@ghost/delivery-worker",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "Cloudflare Worker de publicação resiliente, entrega de media R2 e endpoint MCP para Ghost Profile (derivado de CogSend, MIT)",
+  "scripts": {
+    "build": "tsup",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "lint": "eslint src test",
+    "setup:cf": "node scripts/setup-cloudflare.mjs",
+    "deploy:cf": "wrangler deploy --config wrangler.personal.jsonc",
+    "clean": "rimraf dist"
+  },
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "dependencies": {
+    "@ghost/mcp-server": "workspace:*",
+    "@ghost/publishers": "workspace:*",
+    "zod": "^3.24.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "rimraf": "^6.0.1",
+    "tsup": "^8.3.5",
+    "typescript": "^5.7.2",
+    "vitest": "^3.0.0"
+  }
+}

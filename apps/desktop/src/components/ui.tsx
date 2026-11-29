@@ -6,10 +6,10 @@ import { type ReactNode } from "react";
  * Paleta dark-only grafite/ouro/oliva, cantos retos (radius 0), flat sem sombra.
  */
 
-// ─── Variants de marca (Claude / Anthropic Design System) ────────────────
+// ─── Variants de marca (Editorial Instrument) ─────────────────────────────
 export const BRAND = {
-  primary: "bg-primary text-white hover:bg-primary-active shadow-sm hover:shadow-glow transition-all",
-  cta: "bg-secondary text-[#141413] hover:bg-secondary/90 font-medium shadow-sm transition-all",
+  primary: "bg-primary text-primary-foreground hover:bg-primary-active shadow-sm transition-all",
+  cta: "bg-secondary text-secondary-foreground hover:bg-secondary/90 font-medium shadow-sm transition-all",
   outline: "border border-outline-variant text-on-surface hover:bg-surface-container-high hover:border-outline transition-all",
   ghost: "text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors",
   danger: "bg-error/15 text-error border border-error/30 hover:bg-error/25 transition-colors",

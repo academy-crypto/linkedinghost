@@ -128,7 +128,7 @@ export default function LoginPage({ onBackToLanding }: { onBackToLanding?: () =>
             type="button"
             onClick={onBackToLanding}
             data-testid="login-back"
-            className="mb-6 inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-widest text-on-surface-variant transition-colors hover:text-primary"
+            className="mb-6 inline-flex items-center gap-1.5 font-mono text-xs uppercase tracking-widest text-on-surface-variant transition-colors hover:text-primary"
           >
             <Icon icon={ArrowLeft} size={14} />
             Voltar ao site
@@ -150,13 +150,7 @@ export default function LoginPage({ onBackToLanding }: { onBackToLanding?: () =>
         </div>
 
         {/* Card de login */}
-        <div className="relative rounded-2xl border border-outline-variant/80 bg-surface-container p-8 shadow-xl">
-          {/* Acorde de coral Claude no topo com gradiente */}
-          <span
-            className="absolute left-0 top-0 h-[2px] w-full rounded-t-2xl bg-gradient-to-r from-transparent via-primary/70 to-transparent"
-            aria-hidden="true"
-          />
-
+        <div className="relative rounded-2xl border border-outline-variant/80 bg-surface-container p-8 shadow-sm">
           {/* Alternância de Modo (Entrar vs Criar Conta) */}
           <div className="mb-6 flex rounded-xl bg-surface-container-lowest p-1 border border-outline-variant/60">
             <button
@@ -175,7 +169,7 @@ export default function LoginPage({ onBackToLanding }: { onBackToLanding?: () =>
               onClick={() => { setMode("signup"); setError(null); setSuccessMessage(null); }}
               className={`flex-1 min-h-[44px] flex items-center justify-center rounded-lg py-2 text-xs font-semibold tracking-wider transition-all ${
                 mode === "signup"
-                  ? "bg-primary text-white shadow-sm"
+                  ? "bg-primary text-primary-foreground shadow-sm"
                   : "text-on-surface-variant hover:text-on-surface"
               }`}
             >
@@ -210,7 +204,7 @@ export default function LoginPage({ onBackToLanding }: { onBackToLanding?: () =>
           {/* Divisor */}
           <div className="relative my-6 flex items-center justify-center">
             <div className="w-full border-t border-outline-variant/60" />
-            <span className="absolute bg-surface-container px-3 font-mono text-[10px] uppercase tracking-widest text-on-surface-variant">
+            <span className="absolute bg-surface-container px-3 font-mono text-xs uppercase tracking-widest text-on-surface-variant">
               {mode === "signin" ? "ou entrar com email" : "ou registar com email"}
             </span>
           </div>
@@ -285,7 +279,7 @@ export default function LoginPage({ onBackToLanding }: { onBackToLanding?: () =>
                 type="submit"
                 disabled={loading || !email.trim() || !password}
                 data-testid={mode === "signup" ? "login-signup" : undefined}
-                className="group flex w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 py-3 text-sm font-medium text-white shadow-md transition-all hover:bg-primary-active hover:shadow-glow disabled:opacity-50 disabled:shadow-none"
+                className="group flex w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 py-3 text-sm font-medium text-primary-foreground shadow-sm transition-all hover:bg-primary-active disabled:opacity-50 disabled:shadow-none"
               >
                 <span>{loading ? "A processar..." : mode === "signin" ? "Entrar" : "Criar Minha Conta"}</span>
                 <Icon
@@ -326,7 +320,7 @@ export default function LoginPage({ onBackToLanding }: { onBackToLanding?: () =>
           </div>
         </div>
 
-        <p className="mt-8 text-center font-mono text-[10px] uppercase tracking-widest text-on-surface-variant/60">
+        <p className="mt-8 text-center font-mono text-xs uppercase tracking-widest text-on-surface-variant">
           {cloud
             ? "A tua sessão fica ligada a esta conta e é o que mantém tudo sincronizado entre o desktop e a web."
             : "Modo de demonstração: qualquer email e palavra-passe abrem uma sessão local, sem dados reais."}

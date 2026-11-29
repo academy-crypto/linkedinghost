@@ -536,7 +536,7 @@ export default function ProfileEditForm({ onSaved, showCsvImport = true }: Profi
           type="button"
           onClick={() => void handleSave()}
           disabled={saving}
-          className="inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-2.5 font-sans text-sm font-semibold text-[#581e08] hover:bg-[#cf7a5e] hover:text-white transition-colors disabled:opacity-50"
+          className="inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-2.5 font-sans text-sm font-semibold text-primary-foreground hover:bg-primary-active transition-colors disabled:opacity-50"
         >
           <Save className="h-4 w-4" />
           {saving ? "A guardar…" : "Guardar Alterações"}

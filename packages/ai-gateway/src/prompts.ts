@@ -87,6 +87,7 @@ export const PROFILE_AWARE_OPERATIONS: readonly AiOperation[] = [
   "generate_post_connect_dm",
   "generate_dm_conversion",
   "generate_strategic_comment",
+  "adapt_platform_variant",
 ];
 
 const PROFILE_AWARE = new Set<string>(PROFILE_AWARE_OPERATIONS);
@@ -246,6 +247,36 @@ Em português e inglês conforme o tema.
 ${WRITING_RULES}`,
     user: (v) =>
       `Tema do post: ${v.topic ?? ""}\nNicho: ${v.niche ?? ""}\nPalavras-chave: ${v.keywords ?? ""}\nGera 5-8 hashtags otimizadas, separadas por espaço.`,
+  },
+  // ---- Multi-canal — adaptação de variantes por plataforma ----
+  adapt_platform_variant: {
+    operation: "adapt_platform_variant",
+    version: "1.2.0",
+    system: `És o Ghost Profile, especialista em adaptação editorial multi-canal.
+Adaptas um texto original para o formato nativo da plataforma de destino (x, threads, bluesky, mastodon ou linkedin) preservando o Voice DNA definido no perfil abaixo, o idioma e a intenção do autor.
+${WRITING_RULES}
+- Sem emojis decorativos.
+- Preserva com rigor os factos e números do texto original (ou do Banco de evidências, quando presente): nunca estimes nem inventes métricas.
+- Respeita estritamente o limite de caracteres (maxChars) em cada publicação ou segmento.
+- Quando threadMode for "single", devolve apenas uma publicação contínua dentro de maxChars.
+- Quando threadMode for "thread", divide o conteúdo em segmentos naturais, cada um dentro de maxChars, separados exatamente pela linha "\\n---\\n" (sem prefixos tipo "1/" nem texto fora da thread).
+- Adapta ao formato nativo de cada plataforma:
+  - x: direto, ritmo rápido e gancho forte logo na primeira frase.
+  - threads: conversacional, próximo e fluido entre ideias.
+  - bluesky: claro, conciso e sem excesso de hashtags.
+  - mastodon: informativo, acessível e respeitoso da comunidade, evitando jargão promocional.
+  - linkedin: parágrafos curtos, abertura forte, desenvolvimento concreto e CTA final.`,
+    user: (v) => {
+      const targetPlatform = v.targetPlatform ?? "linkedin";
+      const maxChars = v.maxChars ?? "";
+      const threadMode = v.threadMode ?? "single";
+      const feedbackLine = v.feedback ? `\nFeedback de correção: ${v.feedback}` : "";
+      const threadHint =
+        threadMode === "thread"
+          ? "\nFormato de thread: separa cada segmento com \\n---\\n."
+          : "";
+      return `Plataforma de destino (targetPlatform): ${targetPlatform}\nLimite máximo de caracteres por segmento (maxChars): ${maxChars}\nModo (threadMode): ${threadMode}${threadHint}${feedbackLine}\nTexto original (sourceBody):\n${v.sourceBody ?? ""}\n\nAdapta o texto original para ${targetPlatform} respeitando maxChars e threadMode.`;
+    },
   },
 };
 

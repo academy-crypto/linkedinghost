@@ -58,12 +58,12 @@ const SLOT_MINUTE = 30;
 
 /** Uma única fonte de verdade para rótulo e cores de cada estado. */
 const STATUS_META: Record<ItemStatus, { label: string; chip: string; dot: string }> = {
-  scheduled: { label: "Agendado", chip: "border-secondary/30 bg-secondary/15 text-secondary", dot: "bg-secondary" },
-  approved: { label: "Aprovado", chip: "border-primary/30 bg-primary/15 text-primary", dot: "bg-primary" },
-  draft: { label: "Rascunho", chip: "border-outline-variant bg-surface-container text-outline", dot: "bg-outline" },
-  published: { label: "Publicado", chip: "border-emerald-500/30 bg-emerald-500/15 text-emerald-400", dot: "bg-emerald-400" },
-  overdue: { label: "Atrasado", chip: "border-amber-500/30 bg-amber-500/15 text-amber-400", dot: "bg-amber-400" },
-  failed: { label: "Falhou", chip: "border-error/30 bg-error/15 text-error", dot: "bg-error" },
+  scheduled: { label: "Agendado", chip: "border-secondary/30 bg-secondary/10 text-secondary", dot: "bg-secondary" },
+  approved: { label: "Aprovado", chip: "border-primary/30 bg-primary/10 text-primary", dot: "bg-primary" },
+  draft: { label: "Rascunho", chip: "border-outline-variant bg-surface-container text-on-surface-variant", dot: "bg-outline" },
+  published: { label: "Publicado", chip: "border-success/30 bg-success/10 text-success", dot: "bg-success" },
+  overdue: { label: "Atrasado", chip: "border-warning/30 bg-warning/10 text-warning", dot: "bg-warning" },
+  failed: { label: "Falhou", chip: "border-error/30 bg-error/10 text-error", dot: "bg-error" },
 };
 
 const FILTER_ORDER: ItemStatus[] = ["scheduled", "overdue", "failed", "draft", "approved", "published"];
@@ -110,7 +110,7 @@ const formatSlot = (d: Date) =>
 function StatusChip({ status }: { status: ItemStatus }) {
   const meta = STATUS_META[status];
   return (
-    <span className={`rounded-full border px-2 py-0.5 font-mono text-[10px] font-medium ${meta.chip}`}>
+    <span className={`rounded-full border px-2 py-0.5 font-mono text-xs font-medium ${meta.chip}`}>
       {meta.label}
     </span>
   );
@@ -138,7 +138,7 @@ function PostCard({
           : "border-outline-variant/30 bg-surface-container-high/90 hover:border-primary/60"
         }`}
     >
-      <div className="mb-1 flex items-center justify-between gap-1 font-mono text-[10px]">
+      <div className="mb-1 flex items-center justify-between gap-1 font-mono text-xs">
         <span className="flex items-center gap-1 text-secondary">
           <Clock className="h-3 w-3" /> {post.timeStr}
         </span>
@@ -236,29 +236,29 @@ function PostDrawer({
     <>
       {/* Fundo escuro em ecrãs pequenos */}
       <div
-        className="fixed inset-0 z-40 bg-black/60 backdrop-blur-xs xl:hidden"
+        className="fixed inset-0 z-40 bg-black/50 xl:hidden"
         onClick={onClose}
         aria-hidden="true"
       />
-      <aside className="fixed inset-y-0 right-0 z-50 flex h-full w-full max-w-full shrink-0 flex-col justify-between border-l border-outline-variant/50 bg-surface-container-lowest shadow-2xl sm:w-[380px] xl:relative xl:z-10 xl:h-screen xl:shadow-none">
+      <aside className="fixed inset-y-0 right-0 z-50 flex h-full w-full max-w-full shrink-0 flex-col justify-between border-l border-outline-variant/50 bg-surface-container-lowest shadow-lg sm:w-[380px] xl:relative xl:z-10 xl:h-screen xl:shadow-none">
         <div className="flex items-start justify-between border-b border-outline-variant/40 p-5 pb-4">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="font-serif text-lg font-medium text-on-surface">Detalhes do post</h2>
               <StatusChip status={post.status} />
               {post.contentItem && (
-                <span className="rounded-full border border-outline-variant bg-surface-container px-2 py-0.5 font-mono text-[10px] font-medium text-outline">
+                <span className="rounded-full border border-outline-variant bg-surface-container px-2 py-0.5 font-mono text-xs font-medium text-on-surface-variant">
                   {post.contentItem.source === "ai_generated" ? "Gerado com IA" : "Motor local"}
                 </span>
               )}
             </div>
-            <p className="mt-1 font-sans text-xs capitalize text-outline">
+            <p className="mt-1 font-sans text-xs capitalize text-on-surface-variant">
               {when} · {post.timeStr}
             </p>
           </div>
           <button
             onClick={onClose}
-            className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg p-2 text-outline transition-colors hover:bg-surface-container-high hover:text-on-surface"
+            className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg p-2 text-on-surface-variant transition-colors hover:bg-surface-container-high hover:text-on-surface"
             title="Fechar painel (Esc)"
             aria-label="Fechar painel de detalhes"
           >
@@ -268,13 +268,13 @@ function PostDrawer({
 
         <div className="flex flex-1 flex-col gap-4 overflow-y-auto p-5">
           <div className="flex items-center justify-between px-1">
-            <span className="font-mono text-[10px] uppercase tracking-wider text-outline">Pré-visualização</span>
-            <span className="flex items-center gap-1 font-mono text-[10px] text-secondary">
+            <span className="font-mono text-xs uppercase tracking-wider text-on-surface-variant">Pré-visualização</span>
+            <span className="flex items-center gap-1 font-mono text-xs text-secondary">
               <Smartphone className="h-3 w-3" /> Formato feed
             </span>
           </div>
 
-          <div className="flex flex-col gap-3 rounded-xl border border-outline-variant/70 bg-[#1c1b18] p-4 shadow-2xl">
+          <div className="flex flex-col gap-3 rounded-xl border border-outline-variant/70 bg-surface-container p-4">
             <div className="flex items-center gap-2.5">
               <div className="h-10 w-10 shrink-0 overflow-hidden rounded-full border border-primary/40">
                 {user?.avatarUrl ? (
@@ -289,7 +289,7 @@ function PostDrawer({
             </div>
 
             {paragraphs.length === 0 ? (
-              <p className="py-4 text-center font-sans text-xs text-outline">
+              <p className="py-4 text-center font-sans text-xs text-on-surface-variant">
                 Este agendamento ainda não tem texto associado.
               </p>
             ) : (
@@ -300,19 +300,19 @@ function PostDrawer({
                     {p}
                   </p>
                 ))}
-                {hashtags.length > 0 && <p className="font-mono text-xs text-[#70b5f9]">{hashtags.join(" ")}</p>}
+                {hashtags.length > 0 && <p className="font-mono text-xs text-primary">{hashtags.join(" ")}</p>}
               </div>
             )}
 
             <div className="flex flex-col gap-2 rounded-lg border border-outline-variant/60 bg-surface-container-lowest p-3">
-              <div className="flex items-center justify-between font-mono text-[11px] text-outline">
+              <div className="flex items-center justify-between font-mono text-xs text-on-surface-variant">
                 <span className="flex items-center gap-1">
                   <ImageIcon className="h-3 w-3" /> Galeria ({media.length})
                 </span>
                 <span data-testid="calendar-gallery-count">{media.length} imagem(ns)</span>
               </div>
               {media.length === 0 ? (
-                <p className="py-1 text-center font-mono text-[10px] text-outline" role="status">
+                <p className="py-1 text-center font-mono text-xs text-on-surface-variant" role="status">
                   Sem imagens anexadas. Seleciona na Media em "Editar Rascunho" (Dashboard).
                 </p>
               ) : (
@@ -320,7 +320,7 @@ function PostDrawer({
                   {media.map((m, i) => (
                     <span
                       key={m.id}
-                      className="flex max-w-[140px] items-center gap-1 rounded border border-outline-variant/40 bg-surface-container px-1.5 py-0.5 font-mono text-[10px] text-on-surface-variant"
+                      className="flex max-w-[140px] items-center gap-1 rounded border border-outline-variant/40 bg-surface-container px-1.5 py-0.5 font-mono text-xs text-on-surface-variant"
                       title={m.originalName}
                     >
                       <span className="font-bold text-primary">{i + 1}</span>
@@ -333,7 +333,7 @@ function PostDrawer({
 
             {/* Barra de ações do LinkedIn: só ilustra o feed, não é interativa. */}
             <div
-              className="grid grid-cols-4 gap-1 border-t border-outline-variant/30 pt-1 text-center font-sans text-[11px] text-outline"
+              className="grid grid-cols-4 gap-1 border-t border-outline-variant/30 pt-1 text-center font-sans text-xs text-on-surface-variant"
               aria-hidden="true"
             >
               <div className="flex items-center justify-center gap-1 py-1">
@@ -384,7 +384,7 @@ function PostDrawer({
                 onClick={() => onPublish(post)}
                 disabled={!canPublish}
                 title={canPublish ? undefined : "Este agendamento não tem conteúdo associado."}
-                className="warm-glow flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-primary px-3 py-2.5 font-sans text-xs font-semibold text-[#581e08] transition-all hover:bg-[#cf7a5e] hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
+                className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-primary px-3 py-2.5 font-sans text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary-active disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <Send className="h-4 w-4" />
                 <span>Publicar agora</span>
@@ -393,7 +393,7 @@ function PostDrawer({
           </div>
 
           {post.status === "scheduled" && (
-            <p className="text-center font-mono text-[10px] leading-tight text-outline">
+            <p className="text-center font-mono text-xs leading-tight text-on-surface-variant">
               Se não publicares antes, publicamos por ti à hora marcada, mesmo com a app fechada.
             </p>
           )}
@@ -401,7 +401,7 @@ function PostDrawer({
           <button
             type="button"
             onClick={onAnalytics}
-            className="w-full text-center font-sans text-[11px] text-outline underline-offset-2 transition-colors hover:text-on-surface hover:underline"
+            className="w-full text-center font-sans text-xs text-on-surface-variant underline-offset-2 transition-colors hover:text-on-surface hover:underline"
           >
             Ver o desempenho das publicações já feitas
           </button>
@@ -741,8 +741,8 @@ export default function CalendarPage() {
         aria-label={`Agendar tema sugerido para ${formatSlot(slot)}`}
         className={
           label === "icon"
-            ? "rounded p-0.5 text-outline opacity-0 transition-opacity hover:text-primary focus:opacity-100 group-hover:opacity-100 disabled:cursor-not-allowed"
-            : "flex items-center justify-center gap-1 rounded-lg border border-dashed border-outline-variant/60 py-2 font-sans text-[11px] text-outline transition-colors hover:border-primary/50 hover:text-primary disabled:cursor-not-allowed"
+            ? "rounded p-0.5 text-on-surface-variant opacity-0 transition-opacity hover:text-primary focus:opacity-100 group-hover:opacity-100 disabled:cursor-not-allowed"
+            : "flex items-center justify-center gap-1 rounded-lg border border-dashed border-outline-variant/60 py-2 font-sans text-xs text-on-surface-variant transition-colors hover:border-primary/50 hover:text-primary disabled:cursor-not-allowed"
         }
       >
         <Plus className="h-3.5 w-3.5" />
@@ -799,13 +799,13 @@ export default function CalendarPage() {
     <div className="-mx-3 -my-4 flex h-[calc(100vh-2px)] overflow-hidden bg-background sm:-mx-6 sm:-my-6">
       {/* ─── Área principal ─────────────────────────────────────────────── */}
       <div className="flex flex-1 flex-col overflow-hidden bg-background">
-        <header className="shrink-0 border-b border-outline-variant/40 bg-surface-container-lowest/50 p-6 pb-4 backdrop-blur-md">
+        <header className="shrink-0 border-b border-outline-variant/40 bg-surface-container p-6 pb-4">
           <div className="flex flex-col justify-between gap-4 md:flex-row md:items-center">
             <div>
               <h1 className="font-serif text-3xl font-normal tracking-tight text-on-surface md:text-4xl">
                 Calendário editorial
               </h1>
-              <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 font-sans text-xs text-outline">
+              <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 font-sans text-xs text-on-surface-variant">
                 <span>{rangeLabel}</span>
                 <span className="font-mono text-secondary">{counts.scheduled} agendadas</span>
                 <span className="font-mono">{counts.published} publicadas</span>
@@ -813,13 +813,13 @@ export default function CalendarPage() {
                   <button
                     type="button"
                     onClick={() => setStatusFilter("attention")}
-                    className="flex items-center gap-1 rounded-full border border-error/30 bg-error/10 px-2 py-0.5 font-mono text-[11px] text-error hover:bg-error/20"
+                    className="flex items-center gap-1 rounded-full border border-error/30 bg-error/10 px-2 py-0.5 font-mono text-xs text-error hover:bg-error/20"
                   >
                     <AlertTriangle className="h-3 w-3" />
                     {attentionCount} a precisar de atenção
                   </button>
                 )}
-                {loadingEntries && <span className="font-mono text-[11px]">A atualizar…</span>}
+                {loadingEntries && <span className="font-mono text-xs">A atualizar…</span>}
               </div>
             </div>
 
@@ -883,7 +883,7 @@ export default function CalendarPage() {
               <button
                 onClick={() => scheduleFirstSuggestion(nextSlot())}
                 disabled={generating}
-                className="warm-glow flex items-center gap-2 rounded-xl bg-primary px-4 py-2 font-sans text-sm font-semibold text-[#581e08] transition-all duration-150 hover:bg-[#cf7a5e] hover:text-white disabled:opacity-60"
+                className="flex items-center gap-2 rounded-xl bg-primary px-4 py-2 font-sans text-sm font-semibold text-primary-foreground transition-colors duration-150 hover:bg-primary-active disabled:opacity-60"
               >
                 <Plus className="h-4 w-4" />
                 <span>{primaryLabel}</span>
@@ -893,11 +893,11 @@ export default function CalendarPage() {
 
           {(loadingSuggestions || suggestions.length > 0) && (
             <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-outline-variant/20 pt-3">
-              <span className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider text-outline">
+              <span className="flex items-center gap-1.5 font-mono text-xs uppercase tracking-wider text-on-surface-variant">
                 <Sparkles className="h-3 w-3" /> Temas sugeridos
               </span>
               {suggestions.length === 0 ? (
-                <span className="font-sans text-xs text-outline">A procurar temas…</span>
+                <span className="font-sans text-xs text-on-surface-variant">A procurar temas…</span>
               ) : (
                 suggestions.slice(0, 3).map((s) => {
                   const slot = nextSlot();
@@ -922,7 +922,7 @@ export default function CalendarPage() {
         {error && (
           <div
             role="alert"
-            className="mx-6 mt-3 flex items-start justify-between gap-3 border-l-4 border-error bg-surface-container-high p-3 font-sans text-xs text-error"
+            className="mx-6 mt-3 flex items-start justify-between gap-3 rounded-lg border border-error/40 bg-error/10 p-3 font-sans text-xs text-error"
           >
             <span>{error}</span>
             <button onClick={() => setError(null)} aria-label="Fechar aviso" className="shrink-0 hover:opacity-70">
@@ -942,7 +942,7 @@ export default function CalendarPage() {
                   {WEEKDAYS_SHORT.map((d, i) => (
                     <div
                       key={d}
-                      className={`py-1 text-center font-mono text-[11px] font-medium tracking-widest ${i >= 5 ? "text-primary/70" : "text-outline"
+                      className={`py-1 text-center font-mono text-xs font-medium tracking-widest ${i >= 5 ? "text-primary/80" : "text-on-surface-variant"
                         }`}
                     >
                       {d}
@@ -962,7 +962,7 @@ export default function CalendarPage() {
                       <div
                         key={cell.dateStr}
                         className={`group relative flex min-h-[125px] flex-col gap-1.5 rounded-xl p-2 transition-all ${isToday
-                            ? "border-2 border-primary bg-surface-container-high/90 shadow-[0_0_24px_-2px_rgba(204,120,92,0.2)]"
+                            ? "border-2 border-primary bg-surface-container-high/90"
                             : cell.isCurrentMonth
                               ? "border border-outline-variant/50 bg-surface-container-low hover:border-outline-variant"
                               : "border border-outline-variant/30 bg-surface-container-lowest/40 opacity-40"
@@ -971,16 +971,16 @@ export default function CalendarPage() {
                         <div className="flex items-center justify-between">
                           {isToday ? (
                             <div className="flex items-center gap-1.5">
-                              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-primary font-serif text-xs font-bold text-[#581e08]">
+                              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-primary font-serif text-xs font-bold text-primary-foreground">
                                 {dayNumber}
                               </span>
-                              <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-primary">
+                              <span className="font-mono text-xs font-bold uppercase tracking-wider text-primary">
                                 Hoje
                               </span>
                             </div>
                           ) : (
                             <span
-                              className={`font-serif text-sm ${cell.isCurrentMonth ? "text-on-surface" : "text-outline"}`}
+                              className={`font-serif text-sm ${cell.isCurrentMonth ? "text-on-surface" : "text-on-surface-variant"}`}
                             >
                               {String(dayNumber).padStart(2, "0")}
                             </span>
@@ -999,7 +999,7 @@ export default function CalendarPage() {
                               setCurrentDate(cell.date);
                               setViewMode("week");
                             }}
-                            className="rounded-md px-1 py-0.5 text-left font-mono text-[10px] text-outline hover:text-primary"
+                            className="rounded-md px-1 py-0.5 text-left font-mono text-xs text-on-surface-variant hover:text-primary"
                           >
                             +{hidden} {hidden === 1 ? "publicação" : "publicações"} · ver semana
                           </button>
@@ -1024,12 +1024,12 @@ export default function CalendarPage() {
                       <div
                         key={col.dateStr}
                         className={`flex min-h-[500px] flex-col rounded-xl border p-3 ${isToday
-                            ? "border-primary bg-surface-container-high/60 shadow-[0_0_24px_-2px_rgba(204,120,92,0.15)]"
+                            ? "border-primary bg-surface-container-high"
                             : "border-outline-variant/40 bg-surface-container-low"
                           }`}
                       >
                         <div className="mb-3 border-b border-outline-variant/20 pb-2 text-center">
-                          <span className="font-mono text-xs font-semibold text-outline">{col.dayName}</span>
+                          <span className="font-mono text-xs font-semibold text-on-surface-variant">{col.dayName}</span>
                           <span className="block font-serif text-xs text-on-surface/80">
                             {col.dateStr.slice(8, 10)}/{col.dateStr.slice(5, 7)}
                           </span>
@@ -1039,7 +1039,7 @@ export default function CalendarPage() {
                             <PostCard key={p.id} post={p} selected={selectedId === p.id} onOpen={openPost} />
                           ))}
                           {dayPosts.length === 0 && (
-                            <p className="py-6 text-center font-mono text-[10px] text-outline/50">Livre</p>
+                            <p className="py-6 text-center font-mono text-xs text-on-surface-variant">Livre</p>
                           )}
                           {renderAddButton(col.date, "text")}
                         </div>
@@ -1072,7 +1072,7 @@ export default function CalendarPage() {
                       </span>
                       <StatusChip status={p.status} />
                       {p.entry.publishError && (
-                        <span className="max-w-[250px] truncate font-mono text-[10px] text-error">
+                        <span className="max-w-[250px] truncate font-mono text-xs text-error">
                           ({p.entry.publishError})
                         </span>
                       )}

@@ -63,3 +63,13 @@ supabase/.storage_v1/
 env
 env.secrets
 apps/desktop/src.zip
+
+# Cloudflare Wrangler (override pessoal com IDs/buckets — nunca commitar)
+wrangler.personal.jsonc
+.wrangler/
+
+# Impeccable (estado local/runtime — manter .impeccable/config.json versionado)
+.impeccable/config.local.json
+.impeccable/questions/
+.impeccable/mocks/
+.impeccable/review/

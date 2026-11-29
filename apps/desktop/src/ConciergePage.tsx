@@ -49,13 +49,6 @@ import {
   X,
 } from "lucide-react";
 
-/**
- * REVIEW-P3 (docs/issue-tracker.md): os inline-hex deste ficheiro (#252320,
- * #38342e, #1f1e1b, #181715, #34322e, #e8a55a, #5db872, #cf7a5e) são dívida
- * já bilhetada em REVIEW-P3 → design tokens. Citados aqui como parte do
- * módulo Concierge (auditoria 09/15, Bloco 6) para não duplicar trabalho.
- */
-
 interface ChatMessage {
   id: string;
   role: "user" | "concierge";
@@ -992,7 +985,7 @@ export default function ConciergePage() {
       ...(msg.drafts ?? []).map((d, i) => [`${msg.id}-${i + 1}`, d] as const),
     ];
     return cards.map(([cardId, draft]) => (
-      <div key={cardId} className="rounded-xl border border-outline-variant bg-surface-container shadow-xl overflow-hidden">
+      <div key={cardId} className="rounded-xl border border-outline-variant bg-surface-container shadow-sm overflow-hidden">
         {/* Top Header do Artefato */}
         <div className="px-5 py-3 border-b border-outline-variant/60 bg-surface-container flex items-center justify-between flex-wrap gap-2">
           <div className="flex items-center gap-2">
@@ -1000,12 +993,12 @@ export default function ConciergePage() {
             <span className="font-mono text-xs uppercase tracking-wider text-on-surface font-semibold">
               {draft.title}
             </span>
-            <span className="text-outline text-xs font-mono">· {draft.format}</span>
+            <span className="text-on-surface-variant text-xs font-mono">· {draft.format}</span>
           </div>
-          <div className="flex items-center gap-3 text-xs font-mono text-outline">
+          <div className="flex items-center gap-3 text-xs font-mono text-on-surface-variant">
             <span>{draft.rawText.trim().split(/\s+/).length} palavras</span>
-            <span className="inline-flex items-center gap-1 text-outline font-medium">
-              <Zap className="h-3.5 w-3.5 text-outline" />
+            <span className="inline-flex items-center gap-1 text-on-surface-variant font-medium">
+              <Zap className="h-3.5 w-3.5 text-on-surface-variant" />
               Score Viral: {draft.viralScore === null ? "indisponível" : `${draft.viralScore}/100`}
             </span>
             {draft.gateStatus && (
@@ -1022,9 +1015,9 @@ export default function ConciergePage() {
           </div>
         </div>
 
-        {/* Conteúdo do Post com Tipografia Newsreader Serif */}
-        <div className="p-6 font-serif text-[16px] leading-relaxed text-on-surface/95 space-y-3.5 select-text border-l-2 border-primary/50 ml-4 my-2">
-          <p className="font-semibold text-on-surface text-[17px] leading-snug">
+        {/* Conteúdo do Post com Tipografia Editorial Serif */}
+        <div className="p-6 font-serif text-base leading-relaxed text-on-surface space-y-3.5 select-text border-l border-primary/40 ml-4 my-2">
+          <p className="font-semibold text-on-surface text-lg leading-snug">
             {draft.hook}
           </p>
           {draft.body.map((paragraph, pIdx) => (
@@ -1032,9 +1025,9 @@ export default function ConciergePage() {
           ))}
           <p className="text-primary font-medium">{draft.cta}</p>
 
-          <div className="pt-2 text-xs font-mono text-outline tracking-wider flex flex-wrap gap-2">
+          <div className="pt-2 text-xs font-mono text-on-surface-variant tracking-wider flex flex-wrap gap-2">
             {draft.tags.map((tag) => (
-              <span key={tag} className="text-outline hover:text-primary transition-colors">
+              <span key={tag} className="text-on-surface-variant hover:text-primary transition-colors">
                 {tag}
               </span>
             ))}
@@ -1047,7 +1040,7 @@ export default function ConciergePage() {
             <button
               onClick={() => void handleInsertInCalendar(draft, cardId)}
               disabled={scheduledId === cardId}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-primary text-on-primary font-sans font-semibold text-xs hover:bg-primary-active transition-all shadow-[0_0_16px_rgba(204,120,92,0.2)]"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-primary text-primary-foreground font-sans font-semibold text-xs hover:bg-primary-active transition-colors"
             >
               {scheduledId === cardId ? (
                 <>
@@ -1098,7 +1091,7 @@ export default function ConciergePage() {
               onClick={() =>
                 setCrmTraceModal({ draftHook: draft.hook, draftTitle: draft.title })
               }
-              className="inline-flex items-center gap-1 text-outline hover:text-tertiary text-xs font-sans px-2.5 py-1 rounded transition-colors"
+              className="inline-flex items-center gap-1 text-on-surface-variant hover:text-primary text-xs font-sans px-2.5 py-1 rounded transition-colors"
               title="Registar no CRM"
             >
               <Users className="h-3 w-3" />
@@ -1119,10 +1112,10 @@ export default function ConciergePage() {
             Editorial Concierge
           </h1>
           <div className="h-4 w-px bg-outline-variant" />
-          <span className="px-2.5 py-1 rounded-full bg-surface-container text-outline text-[11px] font-mono font-medium border border-outline-variant/60">
+          <span className="px-2.5 py-1 rounded-full bg-surface-container text-on-surface-variant text-xs font-mono font-medium border border-outline-variant/60">
             Ghostwriter
           </span>
-          <span className="hidden xl:inline-block text-xs text-outline font-sans">
+          <span className="hidden xl:inline-block text-xs text-on-surface-variant font-sans">
             Copiloto de estratégia e ghostwriting executivo para LinkedIn
           </span>
         </div>
@@ -1182,7 +1175,7 @@ export default function ConciergePage() {
               {!isEngineConnected && (
                 <div
                   role="status"
-                  className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 font-mono text-[11px] text-warning"
+                  className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 font-mono text-xs text-warning"
                 >
                   Modo demonstração: as respostas abaixo são texto de exemplo —
                   não análise dos teus dados. A ligação ao motor de IA (ai-gateway) está pendente.
@@ -1190,11 +1183,9 @@ export default function ConciergePage() {
               )}
 
               {/* WELCOME & ORIENTATION HERO CARD */}
-              <div className="bg-surface-container border border-outline-variant rounded-2xl p-6 relative overflow-hidden shadow-sm">
-                {/* Subtle warm atmospheric gradient top right */}
-                <div className="absolute -top-20 -right-20 w-64 h-64 bg-primary/10 rounded-full blur-3xl pointer-events-none" />
+              <div className="bg-surface-container border border-outline-variant rounded-2xl p-6 relative overflow-hidden">
                 <div className="flex items-start gap-4 mb-6 relative">
-                  <div className="w-10 h-10 rounded-xl bg-primary-container/20 border border-primary/30 flex items-center justify-center text-primary shrink-0 shadow-inner">
+                  <div className="w-10 h-10 rounded-xl bg-primary/10 border border-primary/30 flex items-center justify-center text-primary shrink-0">
                     <Sparkles className="h-5 w-5 fill-primary text-primary" />
                   </div>
                   <div>
@@ -1209,16 +1200,16 @@ export default function ConciergePage() {
 
                 {/* REFINED STARTER INVITATION CARDS (3-Column Grid) */}
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5 relative">
-                  {/* Card 1: Ideação (Amber Accent) */}
+                  {/* Card 1: Ideação */}
                   <button
                     type="button"
                     onClick={() =>
                       handleSendMessage("Explorar 3 ângulos editoriais para esta semana com base nas tuas experiências recentes")
                     }
-                    className="group text-left p-4 rounded-xl bg-surface-container-high border border-outline-variant hover:border-accent transition-all duration-200 hover:-translate-y-0.5 flex flex-col justify-between cursor-pointer"
+                    className="group text-left p-4 rounded-xl bg-surface-container-high border border-outline-variant hover:border-accent transition-colors duration-150 flex flex-col justify-between cursor-pointer"
                   >
                     <div>
-                      <div className="flex items-center gap-1.5 text-accent font-mono text-[11px] uppercase tracking-wider mb-2 font-semibold">
+                      <div className="flex items-center gap-1.5 text-accent font-mono text-xs uppercase tracking-wider mb-2 font-semibold">
                         <Lightbulb className="h-4 w-4" />
                         <span>Ideação</span>
                       </div>
@@ -1226,22 +1217,22 @@ export default function ConciergePage() {
                         Explorar 3 ângulos editoriais para esta semana com base nas tuas experiências recentes
                       </p>
                     </div>
-                    <div className="mt-4 flex items-center gap-1 text-[11px] text-outline group-hover:text-accent transition-colors font-sans">
+                    <div className="mt-4 flex items-center gap-1 text-xs text-on-surface-variant group-hover:text-accent transition-colors font-sans">
                       <span>Destilar ângulos</span>
                       <ArrowRight className="h-3.5 w-3.5 group-hover:translate-x-0.5 transition-transform" />
                     </div>
                   </button>
 
-                  {/* Card 2: Refinamento (Terracotta Accent) */}
+                  {/* Card 2: Refinamento */}
                   <button
                     type="button"
                     onClick={() =>
                       handleSendMessage("Reescrever um rascunho com tom assertivo, provocador e sem lugares-comuns")
                     }
-                    className="group text-left p-4 rounded-xl bg-surface-container-high border border-outline-variant hover:border-primary transition-all duration-200 hover:-translate-y-0.5 flex flex-col justify-between cursor-pointer"
+                    className="group text-left p-4 rounded-xl bg-surface-container-high border border-outline-variant hover:border-primary transition-colors duration-150 flex flex-col justify-between cursor-pointer"
                   >
                     <div>
-                      <div className="flex items-center gap-1.5 text-primary font-mono text-[11px] uppercase tracking-wider mb-2 font-semibold">
+                      <div className="flex items-center gap-1.5 text-primary font-mono text-xs uppercase tracking-wider mb-2 font-semibold">
                         <PenTool className="h-4 w-4" />
                         <span>Refinamento</span>
                       </div>
@@ -1250,22 +1241,22 @@ export default function ConciergePage() {
                         <span className="sr-only"> — Reescrever o rascunho com tom mais afirmativo</span>
                       </p>
                     </div>
-                    <div className="mt-4 flex items-center gap-1 text-[11px] text-outline group-hover:text-primary transition-colors font-sans">
+                    <div className="mt-4 flex items-center gap-1 text-xs text-on-surface-variant group-hover:text-primary transition-colors font-sans">
                       <span>Aperfeiçoar tom</span>
                       <ArrowRight className="h-3.5 w-3.5 group-hover:translate-x-0.5 transition-transform" />
                     </div>
                   </button>
 
-                  {/* Card 3: Auditoria (Teal Accent) */}
+                  {/* Card 3: Auditoria */}
                   <button
                     type="button"
                     onClick={() =>
                       handleSendMessage("Avaliar o gancho de abertura para captar a atenção de founders e C-levels")
                     }
-                    className="group text-left p-4 rounded-xl bg-surface-container-high border border-outline-variant hover:border-secondary transition-all duration-200 hover:-translate-y-0.5 flex flex-col justify-between cursor-pointer"
+                    className="group text-left p-4 rounded-xl bg-surface-container-high border border-outline-variant hover:border-secondary transition-colors duration-150 flex flex-col justify-between cursor-pointer"
                   >
                     <div>
-                      <div className="flex items-center gap-1.5 text-secondary font-mono text-[11px] uppercase tracking-wider mb-2 font-semibold">
+                      <div className="flex items-center gap-1.5 text-secondary font-mono text-xs uppercase tracking-wider mb-2 font-semibold">
                         <BarChart3 className="h-4 w-4" />
                         <span>Auditoria</span>
                       </div>
@@ -1273,7 +1264,7 @@ export default function ConciergePage() {
                         Avaliar o gancho de abertura para captar a atenção de founders e C-levels
                       </p>
                     </div>
-                    <div className="mt-4 flex items-center gap-1 text-[11px] text-outline group-hover:text-secondary transition-colors font-sans">
+                    <div className="mt-4 flex items-center gap-1 text-xs text-on-surface-variant group-hover:text-secondary transition-colors font-sans">
                       <span>Auditar gancho</span>
                       <ArrowRight className="h-3.5 w-3.5 group-hover:translate-x-0.5 transition-transform" />
                     </div>
@@ -1318,7 +1309,7 @@ export default function ConciergePage() {
                       <button
                         type="button"
                         onClick={() => appState.setPage("stories")}
-                        className="text-[11px] text-outline hover:text-on-surface cursor-pointer transition-colors font-sans whitespace-nowrap ml-2"
+                        className="text-xs text-on-surface-variant hover:text-on-surface cursor-pointer transition-colors font-sans whitespace-nowrap ml-2"
                       >
                         Ver todas ({stories.length}) →
                       </button>
@@ -1360,7 +1351,7 @@ export default function ConciergePage() {
                             >
                               <div className="flex items-center justify-between gap-2 mb-1.5 min-w-0">
                                 <span
-                                  className={`text-[10px] font-mono font-medium uppercase tracking-wider px-1.5 py-0.5 rounded border whitespace-nowrap shrink-0 ${
+                                  className={`text-xs font-mono font-medium uppercase tracking-wider px-1.5 py-0.5 rounded border whitespace-nowrap shrink-0 ${
                                     isFirst
                                       ? "text-accent bg-accent/10 border-accent/20"
                                       : "text-secondary bg-secondary/10 border-secondary/20"
@@ -1368,7 +1359,7 @@ export default function ConciergePage() {
                                 >
                                   {category}
                                 </span>
-                                <span className="text-[11px] text-on-surface-variant group-hover:text-primary flex items-center gap-0.5 font-medium whitespace-nowrap shrink-0 transition-colors">
+                                <span className="text-xs text-on-surface-variant group-hover:text-primary flex items-center gap-0.5 font-medium whitespace-nowrap shrink-0 transition-colors">
                                   Destilar{" "}
                                   <ArrowRight className="h-3 w-3 group-hover:translate-x-0.5 transition-transform" />
                                 </span>
@@ -1399,7 +1390,7 @@ export default function ConciergePage() {
                         <div className="bg-surface-container-high border border-outline-variant text-on-surface p-4 rounded-2xl rounded-tr-sm shadow-sm">
                           <p className="font-sans text-sm md:text-[15px] leading-relaxed">{msg.content}</p>
                         </div>
-                        <span className="font-mono text-outline text-[11px] mt-1.5 mr-1">{msg.timestamp}</span>
+                        <span className="font-mono text-on-surface-variant text-xs mt-1.5 mr-1">{msg.timestamp}</span>
                       </div>
                       <div className="w-8 h-8 rounded-full bg-surface-container-high border border-outline-variant flex items-center justify-center shrink-0 text-xs font-semibold text-primary">
                         {userInitials}
@@ -1411,7 +1402,7 @@ export default function ConciergePage() {
                 // Resposta do Concierge
                 return (
                   <div key={msg.id} className="flex gap-4 items-start">
-                    <div className="w-8 h-8 rounded-xl bg-primary-container/20 border border-primary/30 flex items-center justify-center text-primary shrink-0 mt-1 shadow-[0_0_12px_rgba(204,120,92,0.15)]">
+                    <div className="w-8 h-8 rounded-xl bg-primary/10 border border-primary/30 flex items-center justify-center text-primary shrink-0 mt-1">
                       <Sparkles className="h-4 w-4 fill-primary text-primary" />
                     </div>
 
@@ -1467,8 +1458,8 @@ export default function ConciergePage() {
 
               {/* Indicador de Digitação / Pensamento */}
               {isGenerating && (
-                <div className="flex gap-4 items-start animate-pulse">
-                  <div className="w-8 h-8 rounded-xl bg-primary-container/20 border border-primary/30 flex items-center justify-center text-primary shrink-0">
+                <div className="flex gap-4 items-start">
+                  <div className="w-8 h-8 rounded-xl bg-primary/10 border border-primary/30 flex items-center justify-center text-primary shrink-0">
                     <Sparkles className="h-4 w-4 fill-primary text-primary" />
                   </div>
                   <div className="flex-1 space-y-2">
@@ -1483,9 +1474,9 @@ export default function ConciergePage() {
           </div>
 
           {/* Docked Bottom Floating Prompt Composer */}
-          <div className="absolute bottom-0 left-0 right-0 p-4 md:p-6 bg-gradient-to-t from-surface via-surface/95 to-transparent pointer-events-none z-30">
+          <div className="absolute bottom-0 left-0 right-0 p-4 md:p-6 bg-surface/95 border-t border-outline-variant/40 pointer-events-none z-30">
             <div className="max-w-4xl mx-auto pointer-events-auto">
-              <div className="bg-surface-container border border-outline-variant rounded-2xl p-4 shadow-glow transition-all duration-200">
+              <div className="bg-surface-container border border-outline-variant rounded-2xl p-4 shadow-sm transition-all duration-200">
                 {/* Mode Selector Header Bar inside Dock */}
                 <div className="flex items-center justify-between pb-3 border-b border-outline-variant/60 text-xs flex-wrap gap-2">
                   <div className="flex items-center gap-2">
@@ -1494,11 +1485,11 @@ export default function ConciergePage() {
                       onClick={() => setMode("ghostwriting")}
                       className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium transition-all cursor-pointer ${
                         mode === "ghostwriting"
-                          ? "bg-primary text-white shadow-sm"
+                          ? "bg-primary text-primary-foreground shadow-sm"
                           : "border border-outline-variant bg-surface-container-low text-on-surface-variant hover:text-on-surface hover:border-outline"
                       }`}
                     >
-                      <span className={`w-1.5 h-1.5 rounded-full ${mode === "ghostwriting" ? "bg-white" : "bg-outline"}`} />
+                      <span className={`w-1.5 h-1.5 rounded-full ${mode === "ghostwriting" ? "bg-primary-foreground" : "bg-outline"}`} />
                       <span>Ghostwriting</span>
                     </button>
                     <button
@@ -1506,11 +1497,11 @@ export default function ConciergePage() {
                       onClick={() => setMode("strategy")}
                       className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium transition-all cursor-pointer ${
                         mode === "strategy"
-                          ? "bg-primary text-white shadow-sm"
+                          ? "bg-primary text-primary-foreground shadow-sm"
                           : "border border-outline-variant bg-surface-container-low text-on-surface-variant hover:text-on-surface hover:border-outline"
                       }`}
                     >
-                      <span className={`w-1.5 h-1.5 rounded-full ${mode === "strategy" ? "bg-white" : "bg-outline"}`} />
+                      <span className={`w-1.5 h-1.5 rounded-full ${mode === "strategy" ? "bg-primary-foreground" : "bg-outline"}`} />
                       <span>Estratégia &amp; Teses</span>
                     </button>
                     <button
@@ -1518,11 +1509,11 @@ export default function ConciergePage() {
                       onClick={() => setMode("audit")}
                       className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium transition-all cursor-pointer ${
                         mode === "audit"
-                          ? "bg-primary text-white shadow-sm"
+                          ? "bg-primary text-primary-foreground shadow-sm"
                           : "border border-outline-variant bg-surface-container-low text-on-surface-variant hover:text-on-surface hover:border-outline"
                       }`}
                     >
-                      <span className={`w-1.5 h-1.5 rounded-full ${mode === "audit" ? "bg-white" : "bg-outline"}`} />
+                      <span className={`w-1.5 h-1.5 rounded-full ${mode === "audit" ? "bg-primary-foreground" : "bg-outline"}`} />
                       <span>Auditoria de Hook</span>
                     </button>
                   </div>
@@ -1569,19 +1560,19 @@ export default function ConciergePage() {
                     aria-label="Enviar mensagem"
                     onClick={() => handleSendMessage()}
                     disabled={!inputMessage.trim() || isGenerating}
-                    className="absolute bottom-1 right-1 w-10 h-10 rounded-full bg-primary hover:bg-primary-active disabled:opacity-40 disabled:hover:bg-primary text-white flex items-center justify-center transition-all shadow-md active:scale-95 group cursor-pointer"
+                    className="absolute bottom-1 right-1 w-10 h-10 rounded-full bg-primary hover:bg-primary-active disabled:opacity-40 disabled:hover:bg-primary text-primary-foreground flex items-center justify-center transition-all shadow-sm active:scale-95 group cursor-pointer"
                   >
                     <ArrowUp className="h-5 w-5 group-hover:-translate-y-0.5 transition-transform" />
                   </button>
                 </div>
 
                 {/* Dock Micro-Footer Metadata */}
-                <div className="flex items-center justify-between pt-2 mt-1 border-t border-outline-variant/30 text-[11px]">
+                <div className="flex items-center justify-between pt-2 mt-1 border-t border-outline-variant/30 text-xs">
                   <div className="flex items-center gap-1.5 text-on-surface-variant">
                     <ShieldCheck className="h-3.5 w-3.5 text-primary shrink-0" />
                     <span>Calibrado com o teu tom de voz e evidências do workspace</span>
                   </div>
-                  <div className="text-outline text-[11px] font-normal hidden sm:inline">
+                  <div className="text-on-surface-variant text-xs font-normal hidden sm:inline">
                     Shift + Enter para nova linha
                   </div>
                 </div>
@@ -1595,7 +1586,7 @@ export default function ConciergePage() {
           <div className="flex items-center justify-between flex-wrap gap-3">
             <div>
               <h2 className="font-serif text-xl font-bold text-on-surface">Pacote Editorial Mensal</h2>
-              <p className="font-mono text-xs text-outline">Semana de {formatDate(weekKey)}</p>
+              <p className="font-mono text-xs text-on-surface-variant">Semana de {formatDate(weekKey)}</p>
             </div>
             <div className="flex items-center gap-2.5">
               {/* Jornada 3: aprovação única libera o pacote para agendamento */}
@@ -1604,7 +1595,7 @@ export default function ConciergePage() {
                   onClick={() => void handleApprovePackage()}
                   disabled={approving || pkg.metadata.draftsApproved === 0}
                   title={pkg.metadata.draftsApproved === 0 ? "Nenhum rascunho passou no gate — regenera o pacote" : undefined}
-                  className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-tertiary/90 text-on-primary font-sans text-xs font-semibold hover:bg-tertiary transition-all shadow-sm disabled:opacity-50"
+                  className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-primary-foreground font-sans text-xs font-semibold hover:bg-primary-active transition-colors disabled:opacity-50"
                 >
                   <CheckCircle2 className="h-3.5 w-3.5" />
                   {approving ? "A aprovar..." : `Aprovar pacote em bloco (${pkg.metadata.draftsApproved})`}
@@ -1613,7 +1604,7 @@ export default function ConciergePage() {
               <button
                 onClick={() => void generatePackage()}
                 disabled={pkgLoading}
-                className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-on-primary font-sans text-xs font-semibold hover:bg-primary-active transition-all shadow-sm disabled:opacity-50"
+                className="flex items-center gap-1.5 px-4 py-2 rounded-xl border border-outline-variant bg-surface-container text-on-surface font-sans text-xs font-semibold hover:bg-surface-container-high transition-colors disabled:opacity-50"
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${pkgLoading ? "animate-spin" : ""}`} />
                 {pkgLoading ? "A gerar pacote..." : "Regenerar Pacote"}
@@ -1622,7 +1613,7 @@ export default function ConciergePage() {
           </div>
 
           {pkgApproval && (
-            <div role="status" className="rounded-xl border border-tertiary/30 bg-tertiary/10 px-4 py-3 font-mono text-xs text-tertiary">
+            <div role="status" className="rounded-xl border border-success/30 bg-success/10 px-4 py-3 font-mono text-xs text-success">
               Pacote aprovado: {pkgApproval.draftsSaved} rascunhos guardados como aprovados ·{" "}
               {pkgApproval.calendarLinked} temas ligados a conteúdo no Calendário Editorial.
             </div>
@@ -1679,22 +1670,22 @@ export default function ConciergePage() {
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
                 <div className="rounded-2xl border border-outline-variant/30 bg-surface-container p-4">
                   <div className="font-serif text-3xl font-bold text-primary">{pkg.audit.completenessScore}%</div>
-                  <div className="font-mono text-[11px] uppercase tracking-wider text-outline mt-1">Score Auditoria</div>
+                  <div className="font-mono text-xs uppercase tracking-wider text-on-surface-variant mt-1">Score Auditoria</div>
                 </div>
 
                 <div className="rounded-2xl border border-outline-variant/30 bg-surface-container p-4">
                   <div className="font-serif text-3xl font-bold text-primary">{pkg.metadata.draftsApproved}</div>
-                  <div className="font-mono text-[11px] uppercase tracking-wider text-outline mt-1">Rascunhos Aprovados</div>
+                  <div className="font-mono text-xs uppercase tracking-wider text-on-surface-variant mt-1">Rascunhos Aprovados</div>
                 </div>
 
                 <div className="rounded-2xl border border-outline-variant/30 bg-surface-container p-4">
                   <div className="font-serif text-3xl font-bold text-accent">{pkg.metadata.draftsFailed}</div>
-                  <div className="font-mono text-[11px] uppercase tracking-wider text-outline mt-1">Com Falhas no Gate</div>
+                  <div className="font-mono text-xs uppercase tracking-wider text-on-surface-variant mt-1">Com Falhas no Gate</div>
                 </div>
 
                 <div className="rounded-2xl border border-outline-variant/30 bg-surface-container p-4">
                   <div className="font-serif text-3xl font-bold text-primary">{pkg.calendar.length}</div>
-                  <div className="font-mono text-[11px] uppercase tracking-wider text-outline mt-1">Temas no Calendário</div>
+                  <div className="font-mono text-xs uppercase tracking-wider text-on-surface-variant mt-1">Temas no Calendário</div>
                 </div>
               </div>
 
@@ -1716,8 +1707,8 @@ export default function ConciergePage() {
                 )}
 
                 {pkg.audit.recommendations.length > 0 && (
-                  <div className="rounded-xl border border-tertiary/30 bg-surface-container-low p-4">
-                    <span className="font-mono text-xs uppercase tracking-wider text-tertiary font-bold block mb-1.5">
+                  <div className="rounded-xl border border-secondary/30 bg-surface-container-low p-4">
+                    <span className="font-mono text-xs uppercase tracking-wider text-secondary font-bold block mb-1.5">
                       Recomendações Acionáveis
                     </span>
                     <ul className="list-inside list-disc text-xs text-on-surface-variant space-y-1">
@@ -1734,7 +1725,7 @@ export default function ConciergePage() {
                 <div className="flex items-center justify-between mb-4">
                   <h3 className="font-serif text-lg font-semibold text-on-surface">Temas Sugeridos para o Calendário</h3>
                   {pkgApproval && (
-                    <span className="font-mono text-[10px] uppercase tracking-wider text-tertiary">
+                    <span className="font-mono text-xs uppercase tracking-wider text-success">
                       ✓ enviados para o Calendário Editorial
                     </span>
                   )}
@@ -1743,7 +1734,7 @@ export default function ConciergePage() {
                   {pkg.calendar.map((c: PackageCalendarSuggestion) => (
                     <div key={c.id} className="py-3 flex items-center justify-between text-sm">
                       <span className="text-on-surface font-medium">{c.topic}</span>
-                      <span className="font-mono text-xs text-outline">
+                      <span className="font-mono text-xs text-on-surface-variant">
                         {formatDate(c.scheduledFor)}
                       </span>
                     </div>
@@ -1757,7 +1748,7 @@ export default function ConciergePage() {
                   Rascunhos Gerados em Bloco ({pkg.drafts.length})
                 </h3>
                 {pkg.metadata.draftsApproved === 0 && (
-                  <p className="font-sans text-xs text-outline mb-3">
+                  <p className="font-sans text-xs text-on-surface-variant mb-3">
                     Nenhum rascunho passou no gate editorial — a aprovação em bloco só guarda conteúdo validado.
                     Regenera o pacote ou melhora o perfil/keywords.
                   </p>
@@ -1774,13 +1765,13 @@ export default function ConciergePage() {
                           <span className="font-serif font-semibold text-on-surface">{d.item.topic}</span>
                           <span className="flex items-center gap-2">
                             {pkgApproval && approved && (
-                              <span className="font-mono text-[10px] uppercase tracking-wider text-tertiary">✓ guardado</span>
+                              <span className="font-mono text-xs uppercase tracking-wider text-success">✓ guardado</span>
                             )}
                             <span
-                              className={`inline-flex items-center gap-1 font-mono text-[10px] uppercase tracking-wider px-2 py-0.5 rounded-full font-bold ${
+                              className={`inline-flex items-center gap-1 font-mono text-xs uppercase tracking-wider px-2 py-0.5 rounded-full font-bold ${
                                 approved
-                                  ? "bg-success/20 text-success border border-success/30"
-                                  : "bg-accent/20 text-accent border border-accent/30"
+                                  ? "bg-success/15 text-success border border-success/30"
+                                  : "bg-accent/15 text-accent border border-accent/30"
                               }`}
                             >
                               {approved ? <CheckCircle2 className="h-3 w-3" /> : <AlertTriangle className="h-3 w-3" />}
@@ -1788,7 +1779,7 @@ export default function ConciergePage() {
                             </span>
                           </span>
                         </div>
-                        <p className="font-sans text-xs text-outline leading-relaxed line-clamp-3">
+                        <p className="font-sans text-xs text-on-surface-variant leading-relaxed line-clamp-3">
                           {d.item.body}
                         </p>
                       </div>
@@ -1823,7 +1814,7 @@ export default function ConciergePage() {
 }
 
 // -----------------------------------------------------------------------------
-// CrmTraceModal � Rastro Autom�tico (Fase 3)
+// CrmTraceModal — Rastro Automático (Fase 3)
 // -----------------------------------------------------------------------------
 
 interface CrmTraceModalProps {
@@ -1842,7 +1833,7 @@ function CrmTraceModal({ draftHook, draftTitle, workspaceId, onClose, onSaved }:
   const [linkedinUrl, setLinkedinUrl] = useState("");
   const [saving, setSaving] = useState(false);
 
-  const autoNotes = `[Gerado via Editorial Concierge]\nRascunho: "${draftTitle}"\nGancho: ${draftHook.slice(0, 200)}${draftHook.length > 200 ? "�" : ""}`;
+  const autoNotes = `[Gerado via Editorial Concierge]\nRascunho: "${draftTitle}"\nGancho: ${draftHook.slice(0, 200)}${draftHook.length > 200 ? "…" : ""}`;
 
   const handleSave = async () => {
     if (!name.trim()) return;
@@ -1885,25 +1876,25 @@ function CrmTraceModal({ draftHook, draftTitle, workspaceId, onClose, onSaved }:
       aria-modal="true"
       aria-labelledby="crm-trace-title"
     >
-      <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" onClick={onClose} aria-hidden="true" />
-      <div className="relative w-full max-w-sm rounded-2xl border border-outline-variant/60 bg-surface-container shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+      <div className="absolute inset-0 bg-black/60" onClick={onClose} aria-hidden="true" />
+      <div className="relative w-full max-w-sm rounded-2xl border border-outline-variant/60 bg-surface-container shadow-lg overflow-hidden animate-in fade-in zoom-in-95 duration-200">
         <div className="px-5 pt-5 pb-4 border-b border-outline-variant/30 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="p-2 rounded-xl bg-tertiary/10 border border-tertiary/20">
-              <Users className="h-4 w-4 text-tertiary" />
+            <div className="p-2 rounded-xl bg-primary/10 border border-primary/20">
+              <Users className="h-4 w-4 text-primary" />
             </div>
             <div>
               <h2 id="crm-trace-title" className="font-serif font-bold text-on-surface text-sm leading-tight">Registar no CRM</h2>
-              <p className="font-mono text-[10px] text-outline uppercase tracking-widest mt-0.5">Rastro autom�tico do rascunho</p>
+              <p className="font-mono text-xs text-on-surface-variant uppercase tracking-widest mt-0.5">Rastro automático do rascunho</p>
             </div>
           </div>
-          <button type="button" onClick={onClose} aria-label="Fechar" className="shrink-0 p-1.5 rounded-lg text-outline hover:text-on-surface hover:bg-surface-container-high transition-colors">
+          <button type="button" onClick={onClose} aria-label="Fechar" className="shrink-0 p-1.5 rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors">
             <X className="h-4 w-4" />
           </button>
         </div>
         <div className="px-5 pt-4">
           <div className="p-3 rounded-xl bg-surface-container-low border border-outline-variant/30 text-xs">
-            <p className="font-mono text-[10px] uppercase tracking-widest text-outline mb-1">Contexto do rascunho</p>
+            <p className="font-mono text-xs uppercase tracking-widest text-on-surface-variant mb-1">Contexto do rascunho</p>
             <p className="font-sans text-on-surface-variant leading-snug line-clamp-2">{draftHook}</p>
           </div>
         </div>
@@ -1918,23 +1909,23 @@ function CrmTraceModal({ draftHook, draftTitle, workspaceId, onClose, onSaved }:
         </div>
         <div className="px-5 py-4 space-y-3">
           <div>
-            <label className="block font-mono text-[10px] uppercase tracking-wider text-outline mb-1.5">Nome *</label>
-            <input type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder="Nome do contacto" className="w-full bg-surface-container-low border border-outline-variant/60 rounded-xl px-3.5 py-2 text-on-surface placeholder:text-outline/50 focus:border-primary focus:ring-1 focus:ring-primary font-sans text-xs" autoFocus />
+            <label className="block font-mono text-xs uppercase tracking-wider text-on-surface-variant mb-1.5">Nome *</label>
+            <input type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder="Nome do contacto" className="w-full bg-surface-container-low border border-outline-variant/60 rounded-xl px-3.5 py-2 text-on-surface placeholder:text-outline focus:border-primary focus:ring-1 focus:ring-primary font-sans text-xs" autoFocus />
           </div>
           <div>
-            <label className="block font-mono text-[10px] uppercase tracking-wider text-outline mb-1.5">Empresa</label>
-            <input type="text" value={company} onChange={(e) => setCompany(e.target.value)} placeholder="Empresa (opcional)" className="w-full bg-surface-container-low border border-outline-variant/60 rounded-xl px-3.5 py-2 text-on-surface placeholder:text-outline/50 focus:border-primary focus:ring-1 focus:ring-primary font-sans text-xs" />
+            <label className="block font-mono text-xs uppercase tracking-wider text-on-surface-variant mb-1.5">Empresa</label>
+            <input type="text" value={company} onChange={(e) => setCompany(e.target.value)} placeholder="Empresa (opcional)" className="w-full bg-surface-container-low border border-outline-variant/60 rounded-xl px-3.5 py-2 text-on-surface placeholder:text-outline focus:border-primary focus:ring-1 focus:ring-primary font-sans text-xs" />
           </div>
           <div>
-            <label className="block font-mono text-[10px] uppercase tracking-wider text-outline mb-1.5">URL LinkedIn</label>
-            <input type="url" value={linkedinUrl} onChange={(e) => setLinkedinUrl(e.target.value)} placeholder="https://linkedin.com/in/..." className="w-full bg-surface-container-low border border-outline-variant/60 rounded-xl px-3.5 py-2 text-on-surface placeholder:text-outline/50 focus:border-primary focus:ring-1 focus:ring-primary font-sans text-xs" />
+            <label className="block font-mono text-xs uppercase tracking-wider text-on-surface-variant mb-1.5">URL LinkedIn</label>
+            <input type="url" value={linkedinUrl} onChange={(e) => setLinkedinUrl(e.target.value)} placeholder="https://linkedin.com/in/..." className="w-full bg-surface-container-low border border-outline-variant/60 rounded-xl px-3.5 py-2 text-on-surface placeholder:text-outline focus:border-primary focus:ring-1 focus:ring-primary font-sans text-xs" />
           </div>
-          <p className="font-sans text-[10px] text-outline">As notas do rascunho ser�o registadas automaticamente como contexto.</p>
+          <p className="font-sans text-xs text-on-surface-variant">As notas do rascunho serão registadas automaticamente como contexto.</p>
         </div>
         <div className="px-5 pb-5 flex items-center justify-end gap-2">
           <button type="button" onClick={onClose} className="px-4 py-2 rounded-xl font-sans text-xs font-medium text-on-surface-variant bg-surface-container-high border border-outline-variant/40 hover:bg-surface-container-highest transition-all">Cancelar</button>
-          <button type="button" onClick={() => void handleSave()} disabled={!name.trim() || saving} className="flex items-center gap-1.5 px-4 py-2 rounded-xl font-sans text-xs font-semibold bg-tertiary text-on-tertiary hover:bg-tertiary/90 disabled:opacity-50 transition-all shadow-sm">
-            {saving ? <span>A guardar�</span> : <><Users className="h-3.5 w-3.5" /><span>Registar {type === "lead" ? "Lead" : "Contacto"}</span></>}
+          <button type="button" onClick={() => void handleSave()} disabled={!name.trim() || saving} className="flex items-center gap-1.5 px-4 py-2 rounded-xl font-sans text-xs font-semibold bg-primary text-primary-foreground hover:bg-primary-active disabled:opacity-50 transition-colors">
+            {saving ? <span>A guardar…</span> : <><Users className="h-3.5 w-3.5" /><span>Registar {type === "lead" ? "Lead" : "Contacto"}</span></>}
           </button>
         </div>
       </div>

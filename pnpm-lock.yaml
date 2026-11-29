@@ -185,6 +185,34 @@ importers:
         specifier: ^8.19.0
         version: 8.68.0(eslint@9.39.5(jiti@1.21.7)(supports-color@7.2.0))(supports-color@7.2.0)(typescript@5.9.3)
 
+  apps/delivery-worker:
+    dependencies:
+      '@ghost/mcp-server':
+        specifier: workspace:*
+        version: link:../../packages/mcp-server
+      '@ghost/publishers':
+        specifier: workspace:*
+        version: link:../../packages/publishers
+      zod:
+        specifier: ^3.24.1
+        version: 3.24.1
+    devDependencies:
+      '@types/node':
+        specifier: ^22.10.0
+        version: 22.20.1
+      rimraf:
+        specifier: ^6.0.1
+        version: 6.1.3
+      tsup:
+        specifier: ^8.3.5
+        version: 8.5.1(jiti@1.21.7)(postcss@8.5.26)(supports-color@7.2.0)(typescript@5.9.3)
+      typescript:
+        specifier: ^5.7.2
+        version: 5.9.3
+      vitest:
+        specifier: ^3.0.0
+        version: 3.2.7(@types/node@22.20.1)(jiti@1.21.7)(jsdom@30.0.1)(supports-color@7.2.0)
+
   apps/desktop:
     dependencies:
       '@fontsource/hanken-grotesk':
@@ -220,6 +248,9 @@ importers:
       '@ghost/linkedin':
         specifier: workspace:*
         version: link:../../packages/linkedin
+      '@ghost/publishers':
+        specifier: workspace:*
+        version: link:../../packages/publishers
       '@ghost/sync':
         specifier: workspace:*
         version: link:../../packages/sync
@@ -411,6 +442,49 @@ importers:
         version: 2.1.9(@types/node@22.20.1)(jsdom@30.0.1)(supports-color@7.2.0)
 
   packages/linkedin:
+    devDependencies:
+      '@types/node':
+        specifier: ^22.10.0
+        version: 22.20.1
+      rimraf:
+        specifier: ^6.0.1
+        version: 6.1.3
+      tsup:
+        specifier: ^8.3.5
+        version: 8.5.1(jiti@1.21.7)(postcss@8.5.26)(supports-color@7.2.0)(typescript@5.9.3)
+      typescript:
+        specifier: ^5.7.2
+        version: 5.9.3
+      vitest:
+        specifier: ^3.0.0
+        version: 3.2.7(@types/node@22.20.1)(jiti@1.21.7)(jsdom@30.0.1)(supports-color@7.2.0)
+
+  packages/mcp-server:
+    dependencies:
+      '@ghost/publishers':
+        specifier: workspace:*
+        version: link:../publishers
+      zod:
+        specifier: ^3.24.1
+        version: 3.24.1
+    devDependencies:
+      '@types/node':
+        specifier: ^22.10.0
+        version: 22.20.1
+      rimraf:
+        specifier: ^6.0.1
+        version: 6.1.3
+      tsup:
+        specifier: ^8.3.5
+        version: 8.5.1(jiti@1.21.7)(postcss@8.5.26)(supports-color@7.2.0)(typescript@5.9.3)
+      typescript:
+        specifier: ^5.7.2
+        version: 5.9.3
+      vitest:
+        specifier: ^3.0.0
+        version: 3.2.7(@types/node@22.20.1)(jiti@1.21.7)(jsdom@30.0.1)(supports-color@7.2.0)
+
+  packages/publishers:
     devDependencies:
       '@types/node':
         specifier: ^22.10.0

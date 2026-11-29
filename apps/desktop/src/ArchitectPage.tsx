@@ -509,7 +509,7 @@ export default function ArchitectPage() {
       {/* ─── Top Header Bar ─────────────────────────────────────────────── */}
       <header className="flex flex-col justify-between gap-4 border-b border-outline-variant/40 pb-6 lg:flex-row lg:items-center">
         <div>
-          <div className="mb-1.5 flex items-center gap-2 font-mono text-[11px] uppercase tracking-wider text-outline">
+          <div className="mb-1.5 flex items-center gap-2 font-mono text-xs uppercase tracking-wider text-on-surface-variant">
             <span>CONTEÚDO / THE ARCHITECT</span>
             <span className="h-1 w-1 rounded-full bg-outline" />
             <span className="text-secondary">CLAUDE 3.7 SONNET ENGINE</span>
@@ -518,8 +518,8 @@ export default function ArchitectPage() {
             <h1 className="font-serif text-3xl font-normal tracking-tight text-on-surface md:text-4xl">
               The Architect
             </h1>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-primary/30 bg-surface-container-high px-2.5 py-0.5 font-mono text-[11px] text-primary shadow-sm">
-              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-primary" />
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-primary/30 bg-surface-container-high px-2.5 py-0.5 font-mono text-xs text-primary shadow-sm">
+              <span className="h-1.5 w-1.5 rounded-full bg-primary" />
               IA-powered • Anthropic Engine
             </span>
           </div>
@@ -576,7 +576,7 @@ export default function ArchitectPage() {
       </header>
 
       {error && (
-        <div className="border-l-4 border-error bg-surface-container-high p-3 font-sans text-xs text-error">
+        <div className="rounded-lg border border-error/40 bg-error/10 p-3 font-sans text-xs text-error">
           {error}
         </div>
       )}
@@ -585,14 +585,14 @@ export default function ArchitectPage() {
       {activeTab === "narrative" && (
         <div className="grid grid-cols-1 items-start gap-7 xl:grid-cols-12">
           {/* LEFT PANEL: Control & Generation Prompts (5 cols) */}
-          <section className="flex flex-col gap-6 rounded-2xl border border-outline-variant bg-surface-container-low p-6 shadow-2xl shadow-black/40 xl:col-span-5">
+          <section className="flex flex-col gap-6 rounded-2xl border border-outline-variant bg-surface-container-low p-6 xl:col-span-5">
             {/* Panel Header */}
             <div className="flex items-center justify-between border-b border-outline-variant/40 pb-4">
               <div className="flex items-center gap-2.5">
                 <Sparkles className="h-5 w-5 text-primary" />
                 <h2 className="font-serif text-lg font-medium text-on-surface">Configuração da Narrativa</h2>
               </div>
-              <span className="rounded-md bg-surface-container-highest px-2 py-0.5 font-mono text-[10px] uppercase text-outline">
+              <span className="rounded-md bg-surface-container-highest px-2 py-0.5 font-mono text-xs uppercase text-on-surface-variant">
                 STEP 01
               </span>
             </div>
@@ -603,14 +603,14 @@ export default function ArchitectPage() {
                 <label className="font-sans text-xs font-semibold text-on-surface">
                   Tom &amp; Voz Executiva
                 </label>
-                <span className="font-mono text-[10px] text-outline">Persona Activa</span>
+                <span className="font-mono text-xs text-on-surface-variant">Persona Activa</span>
               </div>
               <div className="flex flex-wrap gap-2">
                 <button
                   onClick={() => setSelectedTone("thought_leader")}
                   className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 font-sans text-xs font-medium transition-all ${
                     selectedTone === "thought_leader"
-                      ? "border border-primary bg-secondary-container/40 text-primary shadow-sm"
+                      ? "border border-primary bg-primary/10 text-primary shadow-sm"
                       : "border border-outline-variant bg-surface-container text-on-surface-variant hover:text-on-surface"
                   }`}
                 >
@@ -621,7 +621,7 @@ export default function ArchitectPage() {
                   onClick={() => setSelectedTone("contrarian")}
                   className={`rounded-full px-3 py-1.5 font-sans text-xs font-medium transition-colors ${
                     selectedTone === "contrarian"
-                      ? "border border-primary bg-secondary-container/40 text-primary shadow-sm"
+                      ? "border border-primary bg-primary/10 text-primary shadow-sm"
                       : "border border-outline-variant bg-surface-container text-on-surface-variant hover:text-on-surface"
                   }`}
                 >
@@ -631,7 +631,7 @@ export default function ArchitectPage() {
                   onClick={() => setSelectedTone("analytical")}
                   className={`rounded-full px-3 py-1.5 font-sans text-xs font-medium transition-colors ${
                     selectedTone === "analytical"
-                      ? "border border-primary bg-secondary-container/40 text-primary shadow-sm"
+                      ? "border border-primary bg-primary/10 text-primary shadow-sm"
                       : "border border-outline-variant bg-surface-container text-on-surface-variant hover:text-on-surface"
                   }`}
                 >
@@ -641,7 +641,7 @@ export default function ArchitectPage() {
                   onClick={() => setSelectedTone("storyteller")}
                   className={`rounded-full px-3 py-1.5 font-sans text-xs font-medium transition-colors ${
                     selectedTone === "storyteller"
-                      ? "border border-primary bg-secondary-container/40 text-primary shadow-sm"
+                      ? "border border-primary bg-primary/10 text-primary shadow-sm"
                       : "border border-outline-variant bg-surface-container text-on-surface-variant hover:text-on-surface"
                   }`}
                 >
@@ -651,7 +651,7 @@ export default function ArchitectPage() {
                   onClick={() => setSelectedTone("tactical")}
                   className={`rounded-full px-3 py-1.5 font-sans text-xs font-medium transition-colors ${
                     selectedTone === "tactical"
-                      ? "border border-primary bg-secondary-container/40 text-primary shadow-sm"
+                      ? "border border-primary bg-primary/10 text-primary shadow-sm"
                       : "border border-outline-variant bg-surface-container text-on-surface-variant hover:text-on-surface"
                   }`}
                 >
@@ -708,16 +708,16 @@ export default function ArchitectPage() {
                 <label className="font-sans text-xs font-semibold text-on-surface">
                   Estrutura Narrativa (Framework)
                 </label>
-                <span className="font-mono text-[10px] text-secondary">4-STAGE HOOK</span>
+                <span className="font-mono text-xs text-secondary">4-STAGE HOOK</span>
               </div>
               <div className="space-y-2">
                 <div className="flex items-start gap-3 rounded-xl border border-outline-variant/60 bg-surface-container/60 p-2.5">
-                  <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-secondary-container font-mono text-[10px] font-bold text-primary">
+                  <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/15 font-mono text-xs font-bold text-primary">
                     1
                   </span>
                   <div className="min-w-0 flex-1">
                     <p className="font-sans text-xs font-semibold text-on-surface">Hook de Tensão</p>
-                    <p className="font-sans text-xs text-outline">
+                    <p className="font-sans text-xs text-on-surface-variant">
                       Primeiras 2 linhas para quebrar o feed e forçar &quot;ver mais&quot;.
                     </p>
                   </div>
@@ -725,12 +725,12 @@ export default function ArchitectPage() {
                 </div>
 
                 <div className="flex items-start gap-3 rounded-xl border border-outline-variant/60 bg-surface-container/60 p-2.5">
-                  <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-surface-container-highest font-mono text-[10px] font-bold text-on-surface-variant">
+                  <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-surface-container-highest font-mono text-xs font-bold text-on-surface-variant">
                     2
                   </span>
                   <div className="min-w-0 flex-1">
                     <p className="font-sans text-xs font-semibold text-on-surface">Contexto &amp; Desafio Real</p>
-                    <p className="font-sans text-xs text-outline">
+                    <p className="font-sans text-xs text-on-surface-variant">
                       Storytelling de fricção com contexto operacional palpável.
                     </p>
                   </div>
@@ -738,12 +738,12 @@ export default function ArchitectPage() {
                 </div>
 
                 <div className="flex items-start gap-3 rounded-xl border border-outline-variant/60 bg-surface-container/60 p-2.5">
-                  <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-surface-container-highest font-mono text-[10px] font-bold text-on-surface-variant">
+                  <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-surface-container-highest font-mono text-xs font-bold text-on-surface-variant">
                     3
                   </span>
                   <div className="min-w-0 flex-1">
                     <p className="font-sans text-xs font-semibold text-on-surface">Lição Operacional Contra-Intuitiva</p>
-                    <p className="font-sans text-xs text-outline">
+                    <p className="font-sans text-xs text-on-surface-variant">
                       Takeaway prático numerado, aplicável imediatamente.
                     </p>
                   </div>
@@ -751,12 +751,12 @@ export default function ArchitectPage() {
                 </div>
 
                 <div className="flex items-start gap-3 rounded-xl border border-outline-variant/60 bg-surface-container/60 p-2.5">
-                  <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-surface-container-highest font-mono text-[10px] font-bold text-on-surface-variant">
+                  <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-surface-container-highest font-mono text-xs font-bold text-on-surface-variant">
                     4
                   </span>
                   <div className="min-w-0 flex-1">
                     <p className="font-sans text-xs font-semibold text-on-surface">CTA de Alto Debate</p>
-                    <p className="font-sans text-xs text-outline">
+                    <p className="font-sans text-xs text-on-surface-variant">
                       Pergunta polarizadora no fecho para amplificar dwell time.
                     </p>
                   </div>
@@ -788,12 +788,12 @@ export default function ArchitectPage() {
                   </button>
 
                   {showStoryPicker && (
-                    <div className="absolute right-0 top-6 z-30 w-72 space-y-1 rounded-xl border border-outline-variant bg-surface-container-high p-2 shadow-xl">
-                      <div className="border-b border-outline-variant/40 pb-1.5 font-mono text-[10px] uppercase text-outline">
+                    <div className="absolute right-0 top-6 z-30 w-72 space-y-1 rounded-xl border border-outline-variant bg-surface-container-high p-2 shadow-lg">
+                      <div className="border-b border-outline-variant/40 pb-1.5 font-mono text-xs uppercase text-on-surface-variant">
                         Histórias Guardadas ({stories.length})
                       </div>
                       {stories.length === 0 ? (
-                        <p className="py-2 font-sans text-xs text-outline">Sem histórias ainda no banco.</p>
+                        <p className="py-2 font-sans text-xs text-on-surface-variant">Sem histórias ainda no banco.</p>
                       ) : (
                         stories.map((st) => (
                           <div
@@ -805,7 +805,7 @@ export default function ArchitectPage() {
                             className="cursor-pointer rounded-lg p-2 font-sans text-xs text-on-surface hover:bg-surface-container"
                           >
                             <p className="truncate font-semibold">{st.title}</p>
-                            <p className="line-clamp-1 text-[11px] text-outline">{st.fact || st.context}</p>
+                            <p className="line-clamp-1 text-xs text-on-surface-variant">{st.fact || st.context}</p>
                           </div>
                         ))
                       )}
@@ -823,8 +823,8 @@ export default function ArchitectPage() {
                   className="w-full resize-none border-0 bg-transparent p-0 font-sans text-xs leading-relaxed text-on-surface placeholder:text-outline focus:outline-none"
                 />
                 <div className="mt-2 flex items-center justify-between border-t border-outline-variant/40 pt-2">
-                  <span className="font-mono text-[11px] text-outline">{coreIdea.length} / 500 chars</span>
-                  <span className="flex items-center gap-1 font-mono text-[10px] text-secondary">
+                  <span className="font-mono text-xs text-on-surface-variant">{coreIdea.length} / 500 chars</span>
+                  <span className="flex items-center gap-1 font-mono text-xs text-secondary">
                     <Smile className="h-3 w-3" />
                     Densidade de sinal ótima
                   </span>
@@ -836,11 +836,11 @@ export default function ArchitectPage() {
             <button
               onClick={() => void handleGenerateNarrative()}
               disabled={generatingDraft}
-              className="warm-glow flex w-full items-center justify-center gap-3 rounded-xl bg-primary px-5 py-3.5 font-sans text-xs font-bold text-[#581e08] shadow-lg transition-all hover:bg-[#cf7a5e] hover:text-white active:scale-[0.99]"
+              className="flex w-full items-center justify-center gap-3 rounded-xl bg-primary px-5 py-3.5 font-sans text-xs font-bold text-primary-foreground shadow-sm transition-all hover:bg-primary-active active:scale-[0.99]"
             >
               <Sparkles className="h-4 w-4" />
               <span>{generatingDraft ? "A gerar narrativa..." : "Gerar narrativa com IA"}</span>
-              <span className="rounded bg-black/20 px-2 py-0.5 font-mono text-[10px] font-normal text-white">
+              <span className="rounded bg-primary-active/40 px-2 py-0.5 font-mono text-xs font-normal text-primary-foreground">
                 (~1.250 tokens)
               </span>
             </button>
@@ -849,17 +849,17 @@ export default function ArchitectPage() {
           {/* RIGHT PANEL: Live Editor & Editorial Audit (7 cols) */}
           <section className="flex flex-col gap-6 xl:col-span-7">
             {/* Editor Card */}
-            <div className="flex flex-col gap-4 rounded-2xl border border-outline-variant bg-surface-container-low p-6 shadow-xl">
+            <div className="flex flex-col gap-4 rounded-2xl border border-outline-variant bg-surface-container-low p-6">
               {/* Editor Top Bar */}
               <div className="flex flex-col justify-between gap-3 border-b border-outline-variant/50 pb-3 sm:flex-row sm:items-center">
                 <div className="flex items-center gap-3">
                   <h3 className="font-serif text-xl font-medium text-on-surface">Generated Editorial Draft</h3>
-                  <span className="inline-flex items-center gap-1 rounded-full border border-secondary/20 bg-surface-container px-2.5 py-0.5 font-mono text-[11px] text-secondary">
+                  <span className="inline-flex items-center gap-1 rounded-full border border-secondary/20 bg-surface-container px-2.5 py-0.5 font-mono text-xs text-secondary">
                     <span className="h-1.5 w-1.5 rounded-full bg-secondary" />
                     Rascunho v1.2 • Pronto para Validação
                   </span>
                 </div>
-                <div className="flex items-center gap-3 font-mono text-xs text-outline">
+                <div className="flex items-center gap-3 font-mono text-xs text-on-surface-variant">
                   <span className="flex items-center gap-1">{wordCount} palavras</span>
                   <span>•</span>
                   <span>{readingTimeText}</span>
@@ -910,7 +910,7 @@ export default function ArchitectPage() {
                 <button
                   onClick={() => void handleGenerateNarrative()}
                   disabled={generatingDraft}
-                  className="flex items-center gap-1.5 rounded border border-primary/30 bg-secondary-container/30 px-2.5 py-1 font-sans text-xs text-primary transition-colors hover:bg-secondary-container/50"
+                  className="flex items-center gap-1.5 rounded border border-primary/30 bg-primary/10 px-2.5 py-1 font-sans text-xs text-primary transition-colors hover:bg-primary/20"
                 >
                   <RefreshCw className="h-3.5 w-3.5" />
                   <span>Regenerar Parágrafo com IA</span>
@@ -949,7 +949,7 @@ export default function ArchitectPage() {
 
                 <button
                   onClick={() => void handleScheduleInCalendar()}
-                  className="flex items-center gap-2 rounded-xl bg-primary px-5 py-2 font-sans text-xs font-bold text-[#581e08] shadow-sm transition-colors hover:bg-[#cf7a5e] hover:text-white"
+                  className="flex items-center gap-2 rounded-xl bg-primary px-5 py-2 font-sans text-xs font-bold text-primary-foreground shadow-sm transition-colors hover:bg-primary-active"
                 >
                   <span>Agendar no Calendário</span>
                   <ArrowRight className="h-3.5 w-3.5" />
@@ -967,7 +967,7 @@ export default function ArchitectPage() {
                       <ShieldCheck className="h-4 w-4 text-secondary" />
                       <h4 className="font-sans text-xs font-bold text-on-surface">Editorial Guardrails</h4>
                     </div>
-                    <span className="rounded-full border border-secondary/30 bg-secondary/15 px-2 py-0.5 font-mono text-[10px] font-bold text-secondary">
+                    <span className="rounded-full border border-secondary/30 bg-secondary/10 px-2 py-0.5 font-mono text-xs font-bold text-secondary">
                       Gate v0.3.0 • APROVADO
                     </span>
                   </div>
@@ -977,14 +977,14 @@ export default function ArchitectPage() {
                       <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 text-secondary" />
                       <div>
                         <span className="font-sans text-xs font-medium text-on-surface">No buzzword stuffing</span>
-                        <p className="font-mono text-[11px] text-outline">0 clichês corporativos detetados</p>
+                        <p className="font-mono text-xs text-on-surface-variant">0 clichês corporativos detetados</p>
                       </div>
                     </li>
                     <li className="flex items-start gap-2.5">
                       <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 text-secondary" />
                       <div>
                         <span className="font-sans text-xs font-medium text-on-surface">Hook sob 120 caracteres</span>
-                        <p className="font-mono text-[11px] text-outline">Primeira linha tem exactamente 84 chars</p>
+                        <p className="font-mono text-xs text-on-surface-variant">Primeira linha tem exactamente 84 chars</p>
                       </div>
                     </li>
                     <li className="flex items-start gap-2.5">
@@ -993,7 +993,7 @@ export default function ArchitectPage() {
                         <span className="font-sans text-xs font-medium text-on-surface">
                           Pergunta de alta retenção no fecho
                         </span>
-                        <p className="font-mono text-[11px] text-outline">CTA focado em debate estratégico</p>
+                        <p className="font-mono text-xs text-on-surface-variant">CTA focado em debate estratégico</p>
                       </div>
                     </li>
                     <li className="flex items-start gap-2.5">
@@ -1002,15 +1002,15 @@ export default function ArchitectPage() {
                         <span className="font-sans text-xs font-medium text-on-surface">
                           Parágrafos curtos para leitura mobile
                         </span>
-                        <p className="font-mono text-[11px] text-outline">Máx 2 linhas por bloco visual</p>
+                        <p className="font-mono text-xs text-on-surface-variant">Máx 2 linhas por bloco visual</p>
                       </div>
                     </li>
                   </ul>
                 </div>
 
                 <div className="mt-3 flex items-center justify-between border-t border-outline-variant/30 pt-3">
-                  <span className="font-mono text-[10px] text-outline">Nível de Rigor Editorial: Alto</span>
-                  <span className="font-mono text-[11px] font-semibold text-secondary">100% Validado</span>
+                  <span className="font-mono text-xs text-on-surface-variant">Nível de Rigor Editorial: Alto</span>
+                  <span className="font-mono text-xs font-semibold text-secondary">100% Validado</span>
                 </div>
               </div>
 
@@ -1052,7 +1052,7 @@ export default function ArchitectPage() {
                         <span className="font-serif text-lg font-bold leading-none text-on-surface">
                           {audit ? audit.completenessScore : "—"}
                         </span>
-                        <span className="font-mono text-[9px] text-outline">/ 100</span>
+                        <span className="font-mono text-xs text-on-surface-variant">/ 100</span>
                       </div>
                     </div>
 
@@ -1075,21 +1075,21 @@ export default function ArchitectPage() {
                   </div>
 
                   {/* Metric Breakdowns */}
-                  <div className="space-y-1.5 border-t border-outline-variant/30 pt-2 font-mono text-[11px]">
+                  <div className="space-y-1.5 border-t border-outline-variant/30 pt-2 font-mono text-xs">
                     <div className="flex items-center justify-between">
-                      <span className="text-outline">Dwell Time estimado</span>
+                      <span className="text-on-surface-variant">Dwell Time estimado</span>
                       <span className="font-medium text-on-surface">
                         {audit ? (audit.completenessScore >= 80 ? "Alto (89% retenção > 3s)" : "Moderado") : "Pendente de auditoria"}
                       </span>
                     </div>
                     <div className="flex items-center justify-between">
-                      <span className="text-outline">Potencial de Comentários</span>
+                      <span className="text-on-surface-variant">Potencial de Comentários</span>
                       <span className="font-medium text-secondary">
                         {audit ? (audit.completenessScore >= 80 ? "Top 5% B2B" : "Em desenvolvimento") : "—"}
                       </span>
                     </div>
                     <div className="flex items-center justify-between">
-                      <span className="text-outline">Viralidade Orgânica</span>
+                      <span className="text-on-surface-variant">Viralidade Orgânica</span>
                       <span className="font-medium text-on-surface">
                         {audit ? (audit.completenessScore >= 80 ? "Focada em Decisores" : "Fase inicial") : "—"}
                       </span>
@@ -1098,8 +1098,8 @@ export default function ArchitectPage() {
                 </div>
 
                 <div className="mt-2 flex items-center justify-between border-t border-outline-variant/30 pt-3">
-                  <span className="font-mono text-[10px] text-outline">Algoritmo LinkedIn v2.8</span>
-                  <span className="flex items-center gap-0.5 font-mono text-[11px] text-primary">
+                  <span className="font-mono text-xs text-on-surface-variant">Algoritmo LinkedIn v2.8</span>
+                  <span className="flex items-center gap-0.5 font-mono text-xs text-primary">
                     {audit ? "Otimizado" : "Não avaliado"} <TrendingUp className="h-3 w-3" />
                   </span>
                 </div>
@@ -1126,11 +1126,11 @@ export default function ArchitectPage() {
               >
                 {profileData.profileDataSource === "csv_import" ? (
                   <>
-                    <span className="inline-flex items-center gap-1.5 rounded-full border border-tertiary/30 bg-tertiary/10 px-2.5 py-0.5 font-mono text-[11px] text-tertiary">
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-success/30 bg-success/10 px-2.5 py-0.5 font-mono text-xs text-success">
                       ✓ Importado do LinkedIn
                     </span>
                     {profileData.profileImportedAt && (
-                      <span className="font-sans text-[11px] text-on-surface-variant">
+                      <span className="font-sans text-xs text-on-surface-variant">
                         em{" "}
                         {new Date(profileData.profileImportedAt).toLocaleDateString("pt-PT", {
                           day: "2-digit",
@@ -1141,7 +1141,7 @@ export default function ArchitectPage() {
                     )}
                   </>
                 ) : (
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-outline-variant/60 bg-surface-container px-2.5 py-0.5 font-mono text-[11px] text-outline">
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-outline-variant/60 bg-surface-container px-2.5 py-0.5 font-mono text-xs text-on-surface-variant">
                     Preenchido manualmente
                   </span>
                 )}
@@ -1150,7 +1150,7 @@ export default function ArchitectPage() {
               <button
                 type="button"
                 onClick={() => setProfileCardOpen(true)}
-                className="flex items-center gap-2 rounded-xl border border-dashed border-outline-variant/60 bg-surface-container-low px-4 py-2.5 font-sans text-[11px] text-on-surface-variant transition-colors hover:border-primary/40 hover:text-primary"
+                className="flex items-center gap-2 rounded-xl border border-dashed border-outline-variant/60 bg-surface-container-low px-4 py-2.5 font-sans text-xs text-on-surface-variant transition-colors hover:border-primary/40 hover:text-primary"
               >
                 Ver o meu perfil
               </button>
@@ -1188,7 +1188,7 @@ export default function ArchitectPage() {
                 <button
                   onClick={() => void generateHeadline()}
                   disabled={generatingHeadline || !niche.trim() || !result.trim()}
-                  className="w-full rounded-xl bg-primary py-2 font-sans text-xs font-bold text-[#581e08] hover:bg-[#cf7a5e] hover:text-white disabled:opacity-50"
+                  className="w-full rounded-xl bg-primary py-2 font-sans text-xs font-bold text-primary-foreground transition-colors hover:bg-primary-active disabled:opacity-50"
                 >
                   {generatingHeadline ? "A gerar..." : "Gerar Headlines"}
                 </button>
@@ -1196,7 +1196,7 @@ export default function ArchitectPage() {
 
               {headlines.length > 0 && (
                 <div className="space-y-2 pt-2">
-                  <span className="font-mono text-[10px] uppercase text-outline">Variantes Sugeridas</span>
+                  <span className="font-mono text-xs uppercase text-on-surface-variant">Variantes Sugeridas</span>
                   {headlines.map((h, i) => (
                     <div
                       key={i}
@@ -1214,7 +1214,7 @@ export default function ArchitectPage() {
                         onClick={() =>
                           void saveGeneratedToProfile({ headline: h }, "Headline guardada no perfil.")
                         }
-                        className="shrink-0 font-mono text-[10px] text-primary hover:underline"
+                        className="shrink-0 font-mono text-xs text-primary hover:underline"
                       >
                         Guardar no perfil
                       </button>
@@ -1256,7 +1256,7 @@ export default function ArchitectPage() {
                 <button
                   onClick={() => void generateAbout()}
                   disabled={generatingAbout || !problem.trim() || !solution.trim()}
-                  className="w-full rounded-xl bg-primary py-2 font-sans text-xs font-bold text-[#581e08] hover:bg-[#cf7a5e] hover:text-white disabled:opacity-50"
+                  className="w-full rounded-xl bg-primary py-2 font-sans text-xs font-bold text-primary-foreground transition-colors hover:bg-primary-active disabled:opacity-50"
                 >
                   {generatingAbout ? "A gerar..." : "Gerar Secção About"}
                 </button>
@@ -1265,11 +1265,11 @@ export default function ArchitectPage() {
               {about && (
                 <div className="space-y-2 pt-2">
                   <div className="flex items-center justify-between">
-                    <span className="font-mono text-[10px] uppercase text-outline">Texto Gerado</span>
+                    <span className="font-mono text-xs uppercase text-on-surface-variant">Texto Gerado</span>
                     <div className="flex items-center gap-3">
                       <button
                         onClick={() => copyToClipboard(about)}
-                        className="font-mono text-[10px] text-primary hover:underline"
+                        className="font-mono text-xs text-primary hover:underline"
                       >
                         Copiar
                       </button>
@@ -1278,7 +1278,7 @@ export default function ArchitectPage() {
                         onClick={() =>
                           void saveGeneratedToProfile({ summary: about }, "Secção About guardada no perfil.")
                         }
-                        className="font-mono text-[10px] text-primary hover:underline"
+                        className="font-mono text-xs text-primary hover:underline"
                       >
                         Guardar no perfil
                       </button>
@@ -1314,7 +1314,7 @@ export default function ArchitectPage() {
                 <button
                   onClick={() => void generateHashtags()}
                   disabled={generatingHashtags || !hashtagTopic.trim()}
-                  className="w-full rounded-xl bg-primary py-2 font-sans text-xs font-bold text-[#581e08] hover:bg-[#cf7a5e] hover:text-white disabled:opacity-50"
+                  className="w-full rounded-xl bg-primary py-2 font-sans text-xs font-bold text-primary-foreground transition-colors hover:bg-primary-active disabled:opacity-50"
                 >
                   {generatingHashtags ? "A gerar..." : "Gerar Hashtags"}
                 </button>
@@ -1323,10 +1323,10 @@ export default function ArchitectPage() {
               {generatedHashtags.length > 0 && (
                 <div className="space-y-2 pt-2">
                   <div className="flex items-center justify-between">
-                    <span className="font-mono text-[10px] uppercase text-outline">Hashtags</span>
+                    <span className="font-mono text-xs uppercase text-on-surface-variant">Hashtags</span>
                     <button
                       onClick={() => copyToClipboard(generatedHashtags.join(" "))}
-                      className="font-mono text-[10px] text-primary hover:underline"
+                      className="font-mono text-xs text-primary hover:underline"
                     >
                       Copiar Todas
                     </button>

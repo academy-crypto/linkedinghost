@@ -17,6 +17,8 @@ export const AiOperationSchema = z.enum([
   "generate_headline",
   "generate_about",
   "generate_hashtags",
+  // Multi-canal — adaptação de conteúdo para plataformas externas.
+  "adapt_platform_variant",
 ]);
 export type AiOperation = z.infer<typeof AiOperationSchema>;
 

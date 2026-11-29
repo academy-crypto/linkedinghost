@@ -196,7 +196,7 @@ export default function ProfileCard({ open, onClose }: ProfileCardProps) {
               <button
                 type="button"
                 onClick={() => setEditOpen(true)}
-                className="mt-4 inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2 font-sans text-xs font-semibold text-[#581e08] hover:bg-[#cf7a5e] hover:text-white transition-colors"
+                className="mt-4 inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2 font-sans text-xs font-semibold text-primary-foreground hover:bg-primary-active transition-colors"
               >
                 <Edit3 className="h-3.5 w-3.5" />
                 Preencher o meu perfil

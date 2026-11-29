@@ -65,26 +65,30 @@ editorial, geração de conteúdo com gate de validação e gestão de contactos
 - **Trigger `content_gate_guard`**: é `security definer` e executa como dono da
   tabela. Confirmar que não permite elevar privilégios (só faz `select` em
   `content_gate_results`).
-- **`MemoryStore` (browser dev/E2E)** — **revisto 2026-09-14 (LEAK-01)**: o texto
-  original ("em memória, sem persistência… SQLite cifrado no lado Rust") deixou de
-  ser verdade quando o cloud-first (ADR-001) removeu o adapter nativo: hoje vivem
-  em `localStorage` **sem cifra** — `ghost.session` ( identidade), `ghost.workspace`
-  (nome/persona/quota) e `ghost.outbox.v1:<uid>` (OUTBOX-01: fila de transporte com
-  payloads de conteúdo/histórias). Risco aceito apenas porque o alvo é browser de
-  utilizador único; os mitigations aplicados: chave por dono ligado à store (nunca
-  pela sessão à hora da escrita), `bindUser` a limpar memória na troca de conta, e
-  `purgeOnLogout` a apagar o journal no logout explícito. Fica por avaliar (bilhete):
-  cifrar ou encurtar payloads em Tauri (webview partilhada) e decisão ADR sobre o
-  clause "perda em F5 é aceite" da ADR-001.
+- **`MemoryStore` e persistência local no browser — fechado `LEAK-01` (2026-09-25)**:
+  - **Outbox (`OUTBOX-01` / `secureOutboxStorage.ts`)**: o journal de outbox deixou de ser
+    gravado em `localStorage` (`ghost.outbox.v1:<uid>`). Passou a viver exclusivamente em
+    `sessionStorage` (`ghost.outbox.v2:<uid>`) com envelope JSON e **TTL de 30 minutos**
+    (`OUTBOX_JOURNAL_TTL_MS`), preservando sobrevivência a F5 na mesma aba e isolamento
+    por dono (`bindUser`). As chaves legadas `ghost.outbox.v1:<uid>` em `localStorage`
+    são removidas proativamente na leitura (`readOutboxJournal`) e no logout
+    (`purgeOnLogout` / `purgeOutboxJournal`), garantindo **zero escrita** de payloads de
+    conteúdo ou histórias em `localStorage`.
+  - **Workspace (`workspaceStorage.ts`)**: o objeto guardado em `localStorage`
+    (`ghost.workspace`) é sanitizado antes de persistir (`sanitizeWorkspaceForStorage`),
+    omitindo `profile` (nicho, público prioritário, frases banidas, vocabulário e
+    evidências) e detalhes sensíveis de `voice`, mantendo apenas metadados operacionais
+    mínimos (`id`, `name`, `persona`, `ownerId`, `createdAt`, `updatedAt`,
+    `aiQuotaMonthlyTokens`, `aiQuotaUsedTokens`). A migração da chave legada
+    `ghost_current_workspace` também grava já sanitizada.
 - **Gerador offline determinístico (Fase 1)**: sem chamadas de IA — nenhum token
   consumido e nenhum endpoint de IA exposto (T-04 não aplicável nesta fase).
 - **Sync outbox → Supabase (Fase 2)**: o `SyncEngine` envia upserts com
   `onConflict: "id"` — idempotente na cloud, nunca duplica por chave. O
   `SupabaseGateway` usa a chave anon (pública); a autenticação é feita por
-  sessão (RF-01). **Correção LEAK-01**: não existe cifra "em repouso no
-  dispositivo" — os payloads do journal local são plaintext no localStorage do
-  browser (ver bullet `MemoryStore`); o transporte até ao Postgres é HTTPS e o
-  repouso na cloud segue RLS/ATREST do projeto.
+  sessão (RF-01). Com o encerramento de `LEAK-01`, o journal local é estritamente
+  transitório por aba (`sessionStorage`, TTL 30 min) e purgado no logout; o transporte
+  até ao Postgres é HTTPS e o repouso na cloud segue RLS/at-rest do projeto.
 - **Auth demo (Fase 2)**: sem Supabase configurado, a UI corre com sessão local
   (demo) — nenhum dado sai do dispositivo. Com `VITE_SUPABASE_URL`, a mesma
   interface passa a usar Supabase Auth real (RF-01 mantido em ambos os modos).
@@ -191,8 +195,36 @@ editorial, geração de conteúdo com gate de validação e gestão de contactos
   `workspace_id` (RLS positivo/negativo testado). Contadores validados `>= 0`
   no domínio e na BD. Não há analytics API externa (ADR-004): é um registo
   autorreportado, sem endpoint público.
+- **MFA TOTP (`aal2`) obrigatório para `platform_admins` (hardening 2026-09-25)**:
+  a consola de operações (`AdminPage.tsx`), além da guarda `isPlatformAdmin`
+  (`public.platform_admins`), passa a exigir sessão cloud em nível `aal2` através
+  de `<AdminMfaGate>` (`apps/desktop/src/components/AdminMfaGate.tsx`) e
+  `mfaService.ts` (`supabase.auth.mfa.{listFactors, getAuthenticatorAssuranceLevel,
+  enroll, challenge, verify, unenroll}`). Em sessão `aal1`, o acesso é bloqueado
+  até verificação de código TOTP de 6 dígitos (ou conclusão de enrollment com QR e
+  segredo). A tabela `public.scheduler_heartbeats` expõe estado operacional do
+  scheduler apenas a `platform_admins` sob RLS. Em modo demo/local sem cliente
+  Supabase, o serviço devolve `{ mode: "demo", verified: true }` para preservar
+  fluxos offline e testes unitários.
+- **Guardrails `RF-05` em BD e `@ghost/mcp-server` (hardening 2026-09-25)**:
+  - **Base de dados (`20260923000000_multichannel_publishing_foundation.sql`)**:
+    o trigger `trg_enforce_publish_target_rf05_guard`
+    (`public.enforce_publish_target_rf05_guard()`, `security definer` com
+    `set search_path = public`) bloqueia qualquer `INSERT`/`UPDATE` em
+    `public.publish_targets` com `status in ('scheduled', 'publishing')` caso o
+    `content_item` não pertença ao mesmo `workspace_id` ou não esteja em
+    `('approved', 'scheduled', 'published')`.
+  - **`@ghost/mcp-server` (`packages/mcp-server/src/server.ts`)**:
+    `assertRf05Publishable` recusa ações de publicação ou agendamento via MCP com
+    erro `409` (`RF05_APPROVAL_REQUIRED` / `CONTENT_GATE_REQUIRED`) se o rascunho
+    não tiver aprovação humana (`approved` / `scheduled`) ou se o Content Gate
+    estiver em `failed` ou `pending`.
 
 ## 5. Checklist de segurança (a rever antes de fechar cada tarefa — PLR secção 4)
+
+- [x] `LEAK-01` fechado: outbox transitório em `sessionStorage` com TTL de 30 min, limpeza proativa de `ghost.outbox.v1:*` em `localStorage` e sanitização de `ghost.workspace`.
+- [x] MFA TOTP (`aal2`) exigido em sessão cloud para `platform_admins` (`mfaService.ts` + `AdminMfaGate.tsx`).
+- [x] Guardrails `RF-05` aplicados na camada de BD (`enforce_publish_target_rf05_guard`) e no `@ghost/mcp-server` (`assertRf05Publishable`).
 
 - [x] Nenhum endpoint de IA sem autenticação e quota testadas (AiGateway +
   Edge Function com JWT e quota antes do token; testes de bloqueio).

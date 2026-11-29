@@ -2,9 +2,11 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 import { generatePkcePair, buildAuthorizeUrl, validateCallbackState, exchangeCodeForToken } from "../src/oauth.js";
 import {
   createPost,
+  escapeLittleText,
   getMe,
   InsufficientScopeError,
   isTokenExpired,
+  LINKEDIN_API_VERSION,
   LinkedInApiError,
   normalizeAuthorUrn,
   RateLimitedError,
@@ -348,5 +350,132 @@ describe("normalizeAuthorUrn", () => {
   it("evita duplicação se receber prefixo duplicado (armadilha de formato)", () => {
     expect(normalizeAuthorUrn("urn:li:person:urn:li:person:abc123xyz")).toBe("urn:li:person:abc123xyz");
     expect(normalizeAuthorUrn("urn:li:person:urn:li:person:urn:li:person:abc123xyz")).toBe("urn:li:person:abc123xyz");
+  });
+});
+
+describe("LinkedIn 202609, little text & images", () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("usa LINKEDIN_API_VERSION 202609 nos pedidos REST", async () => {
+    expect(LINKEDIN_API_VERSION).toBe("202609");
+    let capturedHeaders: Record<string, string> = {};
+    vi.stubGlobal("fetch", vi.fn().mockImplementation((_url, init) => {
+      capturedHeaders = init.headers;
+      return Promise.resolve({ ok: true, headers: { get: () => "post-202609" } });
+    }));
+    await createPost({ accessToken: "at-valid" }, { text: "Oi", authorUrn: "abc", confirmed: true });
+    expect(capturedHeaders["LinkedIn-Version"]).toBe("202609");
+  });
+
+  it("aplica escapeLittleText em commentary preservando hashtags", async () => {
+    expect(escapeLittleText("Lançamento (v2) #ghostwriter e C#")).toBe(
+      "Lançamento \\(v2\\) #ghostwriter e C\\#",
+    );
+    let capturedPayload: Record<string, unknown> = {};
+    vi.stubGlobal("fetch", vi.fn().mockImplementation((_url, init) => {
+      capturedPayload = JSON.parse(init.body);
+      return Promise.resolve({ ok: true, headers: { get: () => "post-esc" } });
+    }));
+    await createPost(
+      { accessToken: "at-valid" },
+      { text: "Teste (1) [ok] #linkedin", authorUrn: "abc", confirmed: true },
+    );
+    expect(capturedPayload.commentary).toBe("Teste \\(1\\) \\[ok\\] #linkedin");
+  });
+
+  it("carrega imagem única via initializeUpload + PUT + content.media", async () => {
+    const calls: string[] = [];
+    let capturedPostPayload: Record<string, unknown> = {};
+    vi.stubGlobal("fetch", vi.fn().mockImplementation((url: string, init) => {
+      calls.push(`${init.method}:${url}`);
+      if (url.includes("/rest/images?action=initializeUpload")) {
+        const body = JSON.parse(init.body);
+        expect(body).toEqual({ initializeUploadRequest: { owner: "urn:li:person:abc" } });
+        return Promise.resolve({
+          ok: true,
+          json: () => Promise.resolve({ value: { uploadUrl: "https://up.test/img1", image: "urn:li:image:IMG1" } }),
+        });
+      }
+      if (url === "https://up.test/img1") {
+        expect(init.headers["Content-Type"]).toBe("image/png");
+        return Promise.resolve({ ok: true });
+      }
+      capturedPostPayload = JSON.parse(init.body);
+      return Promise.resolve({ ok: true, headers: { get: () => "post-img1" } });
+    }));
+
+    const res = await createPost(
+      { accessToken: "at-valid" },
+      {
+        text: "Post com imagem",
+        authorUrn: "abc",
+        images: [{ bytes: new Uint8Array([1, 2, 3]), mime: "image/png", altText: "  Alt  " }],
+        confirmed: true,
+      },
+    );
+    expect(res.id).toBe("post-img1");
+    expect(calls).toEqual([
+      "POST:https://api.linkedin.com/rest/images?action=initializeUpload",
+      "PUT:https://up.test/img1",
+      "POST:https://api.linkedin.com/rest/posts",
+    ]);
+    expect(capturedPostPayload.content).toEqual({
+      media: { id: "urn:li:image:IMG1", altText: "Alt" },
+    });
+  });
+
+  it("carrega múltiplas imagens via content.multiImage", async () => {
+    let idx = 0;
+    let capturedPostPayload: Record<string, unknown> = {};
+    vi.stubGlobal("fetch", vi.fn().mockImplementation((url: string, init) => {
+      if (url.includes("/rest/images?action=initializeUpload")) {
+        idx += 1;
+        return Promise.resolve({
+          ok: true,
+          json: () => Promise.resolve({ value: { uploadUrl: `https://up.test/i${idx}`, image: `urn:li:image:I${idx}` } }),
+        });
+      }
+      if (url.startsWith("https://up.test/")) {
+        return Promise.resolve({ ok: true });
+      }
+      capturedPostPayload = JSON.parse(init.body);
+      return Promise.resolve({ ok: true, headers: { get: () => "post-multi" } });
+    }));
+
+    const res = await createPost(
+      { accessToken: "at-valid" },
+      {
+        text: "Galeria",
+        authorUrn: "abc",
+        images: [
+          { bytes: new Uint8Array([1]), mime: "image/jpeg", altText: "Primeira" },
+          { bytes: new Uint8Array([2]), mime: "image/png" },
+        ],
+        confirmed: true,
+      },
+    );
+    expect(res.id).toBe("post-multi");
+    expect(capturedPostPayload.content).toEqual({
+      multiImage: {
+        images: [{ id: "urn:li:image:I1", altText: "Primeira" }, { id: "urn:li:image:I2" }],
+      },
+    });
+  });
+
+  it("propaga TokenExpiredError / InsufficientScopeError / RateLimitedError se upload de imagem falhar", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, status: 403, text: () => Promise.resolve("denied") }));
+    await expect(
+      createPost(
+        { accessToken: "at-valid" },
+        {
+          text: "Img",
+          authorUrn: "abc",
+          images: [{ bytes: new Uint8Array([1]), mime: "image/png" }],
+          confirmed: true,
+        },
+      ),
+    ).rejects.toThrow(InsufficientScopeError);
   });
 });

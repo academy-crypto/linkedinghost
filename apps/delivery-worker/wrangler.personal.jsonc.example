@@ -1,0 +1,27 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "ghost-delivery-worker",
+  "compatibility_date": "2026-08-17",
+  "main": "src/index.ts",
+  "workers_dev": true,
+  "preview_urls": false,
+  "triggers": {
+    "crons": ["* * * * *"]
+  },
+  "observability": {
+    "enabled": true,
+    "redact_query_string": true
+  },
+  "r2_buckets": [
+    {
+      "binding": "MEDIA",
+      // Substituir por um nome único global na conta Cloudflare
+      "bucket_name": "ghost-media"
+    }
+  ],
+  "vars": {
+    // URL público onde este Worker responde (ex.: https://ghost-delivery-worker.<subdominio>.workers.dev)
+    "MEDIA_PUBLIC_BASE_URL": "",
+    "PUBLIC_BASE_URL": ""
+  }
+}

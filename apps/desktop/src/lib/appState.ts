@@ -3,7 +3,7 @@ import type { ContentGateResult, ContentItem, ProfileAudit, Workspace, Workspace
 import { createAppStore, type AppStore } from "./store";
 import { getStoredWorkspace, saveStoredWorkspace } from "./workspaceStorage";
 
-export type Page = "onboarding" | "dashboard" | "calendar" | "stories" | "contacts" | "leads" | "analytics" | "architect" | "billing" | "admin" | "concierge" | "media" | "settings" | "progress" | "termos" | "privacidade" | "tratamento" | "suporte";
+export type Page = "onboarding" | "dashboard" | "composer" | "queue" | "calendar" | "stories" | "contacts" | "leads" | "analytics" | "architect" | "billing" | "admin" | "concierge" | "media" | "settings" | "progress" | "termos" | "privacidade" | "tratamento" | "suporte";
 
 export interface SessionUser {
   id: string;
@@ -64,7 +64,7 @@ const PLATFORM_ADMIN_KEY = "ghost.platformAdmin";
  * era uma `Page[]` livre que podia ficar para trás silenciosamente).
  */
 const PAGE_KEYS: Record<Page, true> = {
-  onboarding: true, dashboard: true, calendar: true, stories: true,
+  onboarding: true, dashboard: true, composer: true, queue: true, calendar: true, stories: true,
   contacts: true, leads: true, analytics: true, architect: true,
   billing: true, admin: true, concierge: true, media: true,
   settings: true, progress: true, termos: true, privacidade: true,
@@ -192,7 +192,8 @@ export const useAppStore = create<AppState>((set) => {
     try {
       if (user) {
         // Não persistimos o accessToken — só identidade para roteamento.
-        const { accessToken: _t, ...identity } = user;
+        const identity = { ...user };
+        delete identity.accessToken;
         localStorage.setItem(SESSION_KEY, JSON.stringify(identity));
       } else {
         localStorage.removeItem(SESSION_KEY);

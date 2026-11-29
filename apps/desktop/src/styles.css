@@ -4,22 +4,62 @@
 
 @layer base {
   :root {
+    color-scheme: light;
+    --surface: 249 248 246;
+    --surface-container: 255 255 255;
+    --surface-container-low: 243 241 236;
+    --surface-container-lowest: 255 255 255;
+    --surface-container-high: 239 236 230;
+    --surface-container-highest: 230 228 223;
+    --surface-bright: 255 255 255;
+    --outline: 133 130 122;
+    --outline-variant: 230 228 223;
+    --on-surface: 20 20 19;
+    --on-surface-variant: 87 85 79;
+    --primary: 30 58 95;
+    --primary-active: 22 44 73;
+    --primary-foreground: 255 255 255;
+    --secondary: 37 88 138;
+    --secondary-foreground: 255 255 255;
+    --accent: 154 103 0;
+    --success: 31 111 74;
+    --warning: 154 103 0;
+    --error: 180 35 24;
+  }
+
+  .dark {
     color-scheme: dark;
+    --surface: 17 17 16;
+    --surface-container: 25 25 23;
+    --surface-container-low: 21 21 19;
+    --surface-container-lowest: 14 14 13;
+    --surface-container-high: 33 32 29;
+    --surface-container-highest: 42 41 38;
+    --surface-bright: 52 50 46;
+    --outline: 133 130 122;
+    --outline-variant: 42 41 38;
+    --on-surface: 245 244 240;
+    --on-surface-variant: 160 157 150;
+    --primary: 96 165 250;
+    --primary-active: 59 130 246;
+    --primary-foreground: 17 17 16;
+    --secondary: 122 162 212;
+    --secondary-foreground: 17 17 16;
   }
 
   html,
   body,
   #root {
     height: 100%;
-    background-color: #181715;
-    color: #faf9f5;
+    background-color: rgb(var(--surface));
+    color: rgb(var(--on-surface));
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
   }
 
   body {
-    font-family: "Plus Jakarta Sans", "Hanken Grotesk", "Inter", system-ui, sans-serif;
+    font-family: "Hanken Grotesk", system-ui, sans-serif;
   }
 
   h1,
@@ -28,37 +68,93 @@
   h4,
   h5,
   h6 {
-    font-family: "Newsreader", "Libre Caslon Text", "Copernicus", serif;
+    font-family: "Source Serif 4", "Libre Caslon Text", serif;
   }
 
   .font-mono,
   code,
   kbd,
   samp {
-    font-family: "Space Mono", "JetBrains Mono", monospace;
+    font-family: "JetBrains Mono", ui-monospace, monospace;
+  }
+
+  .font-mono,
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
   }
 
   * {
-    border-color: var(--color-border, #34322e);
+    border-color: rgb(var(--outline-variant));
   }
 
-  /* Scrollbar personalizado com estética Claude */
+  ::selection {
+    background-color: rgb(var(--primary) / 0.18);
+    color: rgb(var(--on-surface));
+  }
+
+  button:not(:disabled),
+  a,
+  select,
+  summary,
+  [role="button"],
+  [role="tab"],
+  label:has(> input[type="checkbox"]),
+  label:has(> input[type="radio"]) {
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: default;
+  }
+
+  /* Focus ring layered so component focus: utilities take precedence;
+     text-entry fields keep their own border/bg focus affordance. */
+  :focus {
+    outline: none;
+  }
+  :focus-visible {
+    outline: 2px solid rgb(var(--primary));
+    outline-offset: 2px;
+  }
+  textarea:focus-visible,
+  input:is(
+      [type="text"],
+      [type="search"],
+      [type="url"],
+      [type="email"],
+      [type="password"],
+      [type="number"],
+      [type="date"],
+      [type="time"],
+      [type="datetime-local"],
+      [type="month"],
+      [type="week"],
+      [type="tel"]
+    ):focus-visible,
+  input:not([type]):focus-visible {
+    outline-style: none;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+
   ::-webkit-scrollbar {
     width: 8px;
     height: 8px;
   }
   ::-webkit-scrollbar-track {
-    background: #181715;
+    background: rgb(var(--surface));
   }
   ::-webkit-scrollbar-thumb {
-    background: #2d2a26;
+    background: rgb(var(--surface-container-highest));
     border-radius: 4px;
   }
   ::-webkit-scrollbar-thumb:hover {
-    background: #3d3a34;
+    background: rgb(var(--outline));
   }
-}
-
-.warm-glow {
-  box-shadow: 0 0 24px -2px rgba(204, 120, 92, 0.25);
 }

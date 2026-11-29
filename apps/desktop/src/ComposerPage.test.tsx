@@ -1,0 +1,454 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Workspace } from "@ghost/domain";
+import ComposerPage from "./ComposerPage";
+import Sidebar from "./components/Sidebar";
+import { ToastProvider } from "./components/ToastProvider";
+import { useAppStore } from "./lib/appState";
+import * as aiBridge from "./lib/aiBridge";
+import * as authService from "./lib/authService";
+import { MemoryStore } from "./lib/store";
+
+const WS_ID = "11111111-1111-4111-8111-111111111111";
+const USER_ID = "aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa";
+
+const BASE_WORKSPACE: Workspace = {
+  id: WS_ID,
+  name: "Estúdio Editorial",
+  persona: "P2",
+  voice: {
+    tone: "direto e sóbrio",
+    audience: "líderes técnicos",
+    language: "pt-PT",
+    volume: "medium",
+    preferredHook: null,
+    offLimitsTopics: [],
+  },
+  aiQuotaMonthlyTokens: 100000,
+  aiQuotaUsedTokens: 0,
+  createdAt: "2026-01-01T00:00:00Z",
+  updatedAt: "2026-01-01T00:00:00Z",
+};
+
+const VALID_POST_BODY = [
+  "Achava que reuniões diárias resolviam o alinhamento de engenharia.",
+  "Na última auditoria de engenharia reduzimos os bloqueios em entregas críticas com regras claras de arquitetura e revisão assíncrona.",
+  "Qual foi a mudança operacional que mais reduziu ruído na tua equipa este trimestre?",
+].join("\n\n");
+
+async function renderComposer() {
+  const utils = render(
+    <ToastProvider>
+      <ComposerPage />
+    </ToastProvider>,
+  );
+  // Aguarda hidratação inicial da store (stories, keywords, rules, evidence)
+  await waitFor(() => {
+    expect(screen.getByLabelText("Conteúdo da publicação")).toBeTruthy();
+  });
+  return utils;
+}
+
+describe("ComposerPage", () => {
+  let store: MemoryStore;
+
+  beforeEach(async () => {
+    localStorage.clear();
+    document.documentElement.classList.remove("dark");
+    store = new MemoryStore();
+    store.hydrateWorkspace(BASE_WORKSPACE);
+    await store.updateKeywordProfile(WS_ID, {
+      priorityKeywords: ["engenharia", "arquitetura"],
+      differentiationKeywords: ["assíncrona"],
+      isActive: true,
+    });
+    await store.createStory({
+      workspaceId: WS_ID,
+      title: "Migração sem paragem",
+      context: "Durante a migração de base de dados em produção tivemos de manter disponibilidade contínua.",
+      fact: "Dividimos o tráfego por fases com verificação de integridade em paralelo.",
+      number: "99.98% de disponibilidade",
+      categories: ["decision"],
+    });
+
+    useAppStore.setState({
+      store,
+      workspace: BASE_WORKSPACE,
+      user: { id: USER_ID, email: "editor@teste.pt", name: "Ana Silva", demo: true },
+      currentUserRole: "owner",
+      isPlatformAdmin: false,
+      page: "composer",
+    });
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+
+  it("permite trocar de separadores de plataforma e mostra contagens LinkedIn (3000) vs X (280)", async () => {
+    await renderComposer();
+
+    const editor = screen.getByLabelText("Conteúdo da publicação") as HTMLTextAreaElement;
+    fireEvent.change(editor, { target: { value: "Texto curto de teste sobre engenharia e arquitetura." } });
+
+    const counter = screen.getByTestId("composer-char-counter");
+    expect(counter.textContent).toContain("/ 3000");
+    expect(counter.textContent).toContain("LinkedIn");
+
+    const xTab = screen.getByRole("tab", { name: /^X\b/i });
+    fireEvent.click(xTab);
+
+    expect(counter.textContent).toContain("/ 280");
+    expect(counter.textContent).toContain("X");
+    expect(screen.getByTestId("thread-preview-x")).toBeTruthy();
+
+    const threadsTab = screen.getByRole("tab", { name: /^Threads\b/i });
+    fireEvent.click(threadsTab);
+    expect(counter.textContent).toContain("/ 500");
+    expect(screen.getByTestId("thread-preview-threads")).toBeTruthy();
+  });
+
+  it("auto-divide texto longo em segmentos de thread no X e mostra cards numerados 1/N", async () => {
+    await renderComposer();
+
+    const longParagraphs = [
+      "Primeiro bloco detalhado sobre decisões de engenharia distribuída e custos de coordenação em equipas remotas com mais de vinte pessoas a contribuir diariamente.",
+      "Segundo bloco igualmente extenso com observações concretas sobre métricas de latência, revisão de arquitetura e disciplina operacional durante picos de tráfego.",
+      "Terceiro bloco de fecho com pergunta prática dirigida aos leitores sobre como organizam revisões técnicas sem bloquear entregas.",
+    ].join("\n\n");
+
+    const xTab = screen.getByRole("tab", { name: /^X\b/i });
+    fireEvent.click(xTab);
+
+    const editor = screen.getByLabelText("Conteúdo da publicação") as HTMLTextAreaElement;
+    fireEvent.change(editor, { target: { value: longParagraphs } });
+
+    const splitBtn = screen.getByRole("button", { name: /Auto-dividir em thread/i });
+    fireEvent.click(splitBtn);
+
+    expect(editor.value).toContain("---");
+    const preview = screen.getByTestId("thread-preview-x");
+    expect(preview.textContent).toContain("1/");
+    expect(preview.textContent).toContain("2/");
+  });
+
+  it("bloqueia publicação (RF-05) quando há violação bloqueante de escrita ou falha no Content Gate", async () => {
+    await renderComposer();
+
+    const editor = screen.getByLabelText("Conteúdo da publicação");
+    const publishBtn = screen.getByRole("button", { name: /Agendar \/ Publicar/i }) as HTMLButtonElement;
+
+    // Texto com palavra banida ("sinergias") e travessão ("—")
+    fireEvent.change(editor, {
+      target: {
+        value:
+          "Achava que sinergias — entre engenharia e arquitetura — funcionavam.\n\nSegundo parágrafo longo o suficiente para cumprir o mínimo de caracteres.\n\nQual é a tua opinião prática sobre isto?",
+      },
+    });
+
+    expect(publishBtn.disabled).toBe(true);
+    expect(screen.getByText(/Gate: Bloqueado/i)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("tab", { name: /Content Gate & Voz/i }));
+    expect(screen.getByText(/Palavra banida/i)).toBeTruthy();
+  });
+
+  it("exige confirmação explícita RF-05 para aprovar e agendar um rascunho válido", async () => {
+    await renderComposer();
+
+    const editor = screen.getByLabelText("Conteúdo da publicação");
+    fireEvent.change(editor, { target: { value: VALID_POST_BODY } });
+
+    const scheduleInput = screen.getByLabelText("Data e hora opcional para agendamento");
+    fireEvent.change(scheduleInput, { target: { value: "2026-12-01T09:30" } });
+
+    const publishBtn = screen.getByRole("button", { name: /Agendar \/ Publicar/i }) as HTMLButtonElement;
+    await waitFor(() => {
+      expect(publishBtn.disabled).toBe(false);
+    });
+
+    const updateStatusSpy = vi.spyOn(store, "updateContentStatus");
+    const upsertCalSpy = vi.spyOn(store, "upsertCalendarEntry");
+
+    fireEvent.click(publishBtn);
+
+    // ConfirmDialog RF-05 deve abrir antes de qualquer persistência final
+    expect(updateStatusSpy).not.toHaveBeenCalled();
+    const confirmDialog = screen.getByRole("dialog");
+    expect(confirmDialog.textContent).toContain("Confirmar agendamento multi-canal?");
+
+    fireEvent.click(screen.getByRole("button", { name: "Confirmar agendamento" }));
+
+    await waitFor(() => {
+      expect(updateStatusSpy).toHaveBeenCalledWith(expect.any(String), "approved");
+      expect(upsertCalSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          workspaceId: WS_ID,
+          status: "scheduled",
+        }),
+      );
+    });
+  });
+
+  it("permite inserir uma história do Story Bank no rascunho", async () => {
+    await renderComposer();
+
+    fireEvent.click(screen.getByRole("tab", { name: /Histórias/i }));
+
+    expect(await screen.findByText("Migração sem paragem")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Inserir/i }));
+
+    const editor = screen.getByLabelText("Conteúdo da publicação") as HTMLTextAreaElement;
+    expect(editor.value).toContain("Durante a migração de base de dados em produção");
+    expect(editor.value).toContain("99.98% de disponibilidade");
+  });
+
+  it("Sidebar exibe Compositor Multi-Canal e permite alternar tema sem regressões", () => {
+    const onNavigate = vi.fn();
+    render(
+      <Sidebar
+        page="composer"
+        onNavigate={onNavigate}
+        workspace={BASE_WORKSPACE}
+        userEmail="editor@teste.pt"
+        userName="Ana Silva"
+        onSignOut={vi.fn()}
+      />,
+    );
+
+    const composerNav = screen.getByRole("button", { name: /Compositor Multi-Canal/i });
+    expect(composerNav.getAttribute("aria-current")).toBe("page");
+
+    const darkBtn = screen.getByRole("button", { name: "Escuro" });
+    fireEvent.click(darkBtn);
+    expect(document.documentElement.classList.contains("dark")).toBe(true);
+
+    const lightBtn = screen.getByRole("button", { name: "Claro" });
+    fireEvent.click(lightBtn);
+    expect(document.documentElement.classList.contains("dark")).toBe(false);
+  });
+
+  it("liga Preparar adaptação a adapt_platform_variant (IA e fallback offline + aviso unsupported_evidence)", async () => {
+    useAppStore.setState({
+      user: {
+        id: USER_ID,
+        email: "editor@teste.pt",
+        name: "Ana Silva",
+        demo: false,
+        accessToken: "jwt-real",
+      },
+    });
+
+    const bridgeSpy = vi
+      .spyOn(aiBridge, "generateWithAiBridge")
+      .mockImplementationOnce(async () => ({
+        status: "ok",
+        text: "Versão adaptada via IA para X.\n---\nSegundo segmento.",
+        runId: "run-ai-1",
+        model: "gemini-2.5-flash",
+        promptVersion: "1.2.0",
+      }))
+      .mockImplementationOnce(async () => ({
+        status: "offline",
+        reason: "no_token",
+      }))
+      .mockImplementationOnce(async () => ({
+        status: "error",
+        code: "unsupported_evidence",
+        message: "Números sem evidência",
+        unsupportedNumbers: ["91%"],
+      }));
+
+    await renderComposer();
+
+    const editor = screen.getByLabelText("Conteúdo da publicação") as HTMLTextAreaElement;
+    fireEvent.change(editor, { target: { value: VALID_POST_BODY } });
+
+    // Seleciona separador X e adapta via IA
+    fireEvent.click(screen.getByRole("tab", { name: /^X\b/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Preparar adaptação/i }));
+
+    await waitFor(() => {
+      expect(bridgeSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          workspaceId: WS_ID,
+          accessToken: "jwt-real",
+          operation: "adapt_platform_variant",
+          variables: expect.objectContaining({
+            targetPlatform: "x",
+            threadMode: "thread",
+          }),
+        }),
+      );
+      expect(screen.getByTestId("composer-adaptation-notice").textContent).toContain("Adaptado via IA");
+    });
+
+    const xEditor = screen.getByLabelText("Conteúdo da publicação") as HTMLTextAreaElement;
+    expect(xEditor.value).toContain("Versão adaptada via IA para X.");
+
+    // Muda para Threads e testa fallback offline
+    fireEvent.click(screen.getByRole("tab", { name: /^Threads\b/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Preparar adaptação/i }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("composer-adaptation-notice").textContent).toContain(
+        "Adaptado localmente (offline)",
+      );
+    });
+
+    // Muda para Bluesky e testa recusa por unsupported_evidence sem inventar números
+    fireEvent.click(screen.getByRole("tab", { name: /^Bluesky\b/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Preparar adaptação/i }));
+
+    await waitFor(() => {
+      const notice = screen.getByTestId("composer-adaptation-notice").textContent ?? "";
+      expect(notice).toContain("91%");
+      expect(notice).toContain("evidência");
+    });
+    expect((screen.getByLabelText("Conteúdo da publicação") as HTMLTextAreaElement).value).not.toContain("91%");
+  });
+
+  it("persiste content_variants ao guardar rascunho em cloud real", async () => {
+    useAppStore.setState({
+      user: {
+        id: USER_ID,
+        email: "editor@teste.pt",
+        name: "Ana Silva",
+        demo: false,
+        accessToken: "jwt-real",
+      },
+    });
+
+    const selectMock = vi.fn().mockResolvedValue({
+      data: [
+        { id: "var-li", platform: "linkedin" },
+        { id: "var-x", platform: "x" },
+      ],
+      error: null,
+    });
+    const upsertVariantsMock = vi.fn().mockReturnValue({ select: selectMock });
+    const fromMock = vi.fn((table: string) => {
+      if (table === "content_variants") {
+        return { upsert: upsertVariantsMock };
+      }
+      throw new Error(`unexpected table ${table}`);
+    });
+    vi.spyOn(authService, "getSupabaseClient").mockReturnValue({
+      from: fromMock,
+    } as unknown as ReturnType<typeof authService.getSupabaseClient>);
+
+    await renderComposer();
+
+    // Ativa também X além de LinkedIn
+    fireEvent.click(screen.getByRole("switch", { name: /^X$/i }));
+    fireEvent.change(screen.getByLabelText("Conteúdo da publicação"), {
+      target: { value: VALID_POST_BODY },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Guardar rascunho/i }));
+
+    await waitFor(() => {
+      expect(fromMock).toHaveBeenCalledWith("content_variants");
+      expect(upsertVariantsMock).toHaveBeenCalledWith(
+        expect.arrayContaining([
+          expect.objectContaining({
+            workspace_id: WS_ID,
+            platform: "linkedin",
+          }),
+          expect.objectContaining({
+            workspace_id: WS_ID,
+            platform: "x",
+          }),
+        ]),
+        { onConflict: "content_item_id,platform" },
+      );
+    });
+    expect((await store.listContent(WS_ID)).length).toBe(1);
+  });
+
+  it("cria publish_targets em cloud real após confirmação RF-05 e avisa canais sem conta ligada", async () => {
+    useAppStore.setState({
+      user: {
+        id: USER_ID,
+        email: "editor@teste.pt",
+        name: "Ana Silva",
+        demo: false,
+        accessToken: "jwt-real",
+      },
+    });
+
+    const selectVariantsMock = vi.fn().mockResolvedValue({
+      data: [
+        { id: "var-li", platform: "linkedin" },
+        { id: "var-x", platform: "x" },
+      ],
+      error: null,
+    });
+    const upsertVariantsMock = vi.fn().mockReturnValue({ select: selectVariantsMock });
+    const upsertTargetsMock = vi.fn().mockResolvedValue({ error: null });
+    const inMock = vi.fn().mockResolvedValue({
+      data: [{ id: "conn-li", provider: "linkedin", status: "connected" }],
+      error: null,
+    });
+
+    const fromMock = vi.fn((table: string) => {
+      if (table === "content_variants") {
+        return { upsert: upsertVariantsMock };
+      }
+      if (table === "integration_connections") {
+        return {
+          select: vi.fn().mockReturnValue({
+            eq: vi.fn().mockReturnValue({
+              eq: vi.fn().mockReturnValue({ in: inMock }),
+            }),
+          }),
+        };
+      }
+      if (table === "publish_targets") {
+        return { upsert: upsertTargetsMock };
+      }
+      throw new Error(`unexpected table ${table}`);
+    });
+
+    vi.spyOn(authService, "getSupabaseClient").mockReturnValue({
+      from: fromMock,
+    } as unknown as ReturnType<typeof authService.getSupabaseClient>);
+
+    await renderComposer();
+
+    // Ativa X (sem conta ligada) além de LinkedIn (ligado) e adapta X para caber em thread <= 280
+    fireEvent.click(screen.getByRole("switch", { name: /^X$/i }));
+    fireEvent.change(screen.getByLabelText("Conteúdo da publicação"), {
+      target: { value: VALID_POST_BODY },
+    });
+    fireEvent.click(screen.getByRole("tab", { name: /^X\b/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Auto-dividir em thread/i }));
+    fireEvent.click(screen.getByRole("tab", { name: "Base" }));
+    fireEvent.change(screen.getByLabelText("Data e hora opcional para agendamento"), {
+      target: { value: "2026-12-01T09:30" },
+    });
+
+    const publishBtn = screen.getByRole("button", { name: /Agendar \/ Publicar/i }) as HTMLButtonElement;
+    await waitFor(() => {
+      expect(publishBtn.disabled).toBe(false);
+    });
+
+    fireEvent.click(publishBtn);
+    fireEvent.click(screen.getByRole("button", { name: "Confirmar agendamento" }));
+
+    await waitFor(() => {
+      expect(upsertTargetsMock).toHaveBeenCalledWith([
+        expect.objectContaining({
+          workspace_id: WS_ID,
+          connection_id: "conn-li",
+          variant_id: "var-li",
+          status: "scheduled",
+        }),
+      ]);
+      const statuses = screen.getAllByRole("status").map((el) => el.textContent ?? "");
+      expect(statuses.some((text) => text.includes("1 alvo(s) criado(s)") && text.includes("X"))).toBe(true);
+    });
+  });
+});

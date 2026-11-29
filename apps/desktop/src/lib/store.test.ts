@@ -1020,7 +1020,7 @@ describe("MemoryStore", () => {
         },
         error: null,
       });
-      vi.spyOn(authService, "getSupabaseClient").mockReturnValue({ rpc } as any);
+      vi.spyOn(authService, "getSupabaseClient").mockReturnValue({ rpc } as unknown as SupabaseClient);
 
       const store = new MemoryStore();
       const result = await store.inviteMember({ workspaceId: "ws-1", email: "Ana@Exemplo.PT ", role: "member" });
@@ -1057,7 +1057,7 @@ describe("MemoryStore", () => {
         },
         error: null,
       });
-      vi.spyOn(authService, "getSupabaseClient").mockReturnValue({ rpc } as any);
+      vi.spyOn(authService, "getSupabaseClient").mockReturnValue({ rpc } as unknown as SupabaseClient);
 
       const store = new MemoryStore();
       const result = await store.inviteMember({ workspaceId: "ws-1", email: "novo@exemplo.pt" });
@@ -1074,7 +1074,7 @@ describe("MemoryStore", () => {
         data: null,
         error: { message: "sem permissão para convidar membros neste workspace" },
       });
-      vi.spyOn(authService, "getSupabaseClient").mockReturnValue({ rpc } as any);
+      vi.spyOn(authService, "getSupabaseClient").mockReturnValue({ rpc } as unknown as SupabaseClient);
 
       const store = new MemoryStore();
       await expect(store.inviteMember({ workspaceId: "ws-1", email: "x@exemplo.pt" })).rejects.toThrow(/sem permissão/);
@@ -1099,7 +1099,7 @@ describe("MemoryStore", () => {
       const eq1 = vi.fn(() => ({ eq: eq2 }));
       const del = vi.fn(() => ({ eq: eq1 }));
       const from = vi.fn(() => ({ delete: del }));
-      vi.spyOn(authService, "getSupabaseClient").mockReturnValue({ rpc, from } as any);
+      vi.spyOn(authService, "getSupabaseClient").mockReturnValue({ rpc, from } as unknown as SupabaseClient);
 
       const store = new MemoryStore();
       const result = await store.inviteMember({ workspaceId: "ws-1", email: "user@exemplo.pt" });
@@ -1134,7 +1134,7 @@ describe("MemoryStore", () => {
         }
         return Promise.resolve({ data: null, error: null });
       });
-      vi.spyOn(authService, "getSupabaseClient").mockReturnValue({ rpc } as any);
+      vi.spyOn(authService, "getSupabaseClient").mockReturnValue({ rpc } as unknown as SupabaseClient);
 
       const store = new MemoryStore();
       const result = await store.inviteMember({ workspaceId: "ws-1", email: "pendente@exemplo.pt" });

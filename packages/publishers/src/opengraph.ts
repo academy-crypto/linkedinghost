@@ -1,0 +1,313 @@
+/**
+ * Derived from CogSend (MIT License)
+ * Copyright (c) 2026 DeepakNess
+ *
+ * OpenGraph fetching for link-preview cards.
+ *
+ * Security: every outbound fetch validates the host with
+ * `isBlockedInstanceHost` (SSRF: localhost/metadata/wildcard-DNS blocked),
+ * caps HTML at 2MB / image at 5MB, 10s timeout, max 3 redirects, and only
+ * follows http(s).
+ */
+
+import { isBlockedInstanceHost } from "./domain/instance-host.ts";
+import type { FetchLike } from "./providers/types.ts";
+
+export interface OpenGraphData {
+  url: string;
+  title: string;
+  description: string;
+  image: string | null;
+  siteName: string | null;
+}
+
+export const OG_HTML_MAX_BYTES = 2_000_000;
+export const OG_IMAGE_MAX_BYTES = 5_000_000;
+const OG_FETCH_TIMEOUT_MS = 10_000;
+const OG_MAX_REDIRECTS = 3;
+
+function assertPublicHttpUrl(raw: string): URL {
+  let u: URL;
+  try {
+    u = new URL(raw);
+  } catch {
+    throw Object.assign(new Error("Invalid URL"), { status: 400 });
+  }
+  if (u.protocol !== "http:" && u.protocol !== "https:") {
+    throw Object.assign(new Error("Only http(s) URLs are supported"), { status: 400 });
+  }
+  if (isBlockedInstanceHost(u.hostname)) {
+    throw Object.assign(new Error("URL host not allowed"), { status: 400 });
+  }
+  return u;
+}
+
+export function decodeHtmlEntities(s: string): string {
+  return s
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&#(\d+);/g, (_, n) => {
+      try {
+        return String.fromCodePoint(Math.min(0x10ffff, parseInt(n, 10)));
+      } catch {
+        return "";
+      }
+    })
+    .replace(/&#x([0-9a-f]+);/gi, (_, h) => {
+      try {
+        return String.fromCodePoint(Math.min(0x10ffff, parseInt(h, 16)));
+      } catch {
+        return "";
+      }
+    });
+}
+
+function metaContent(html: string, attr: "property" | "name", key: string): string | null {
+  const esc = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const patterns = [
+    new RegExp(
+      `<meta[^>]*${attr}\\s*=\\s*["']${esc}["'][^>]*content\\s*=\\s*(["'])((?:(?!\\1).)*)\\1`,
+      "is",
+    ),
+    new RegExp(
+      `<meta[^>]*content\\s*=\\s*(["'])((?:(?!\\1).)*)\\1[^>]*${attr}\\s*=\\s*["']${esc}["']`,
+      "is",
+    ),
+  ];
+  for (const re of patterns) {
+    const m = re.exec(html);
+    if (m?.[2]) return decodeHtmlEntities(m[2].trim());
+  }
+  return null;
+}
+
+function metaScope(html: string): string {
+  const end = html.search(/<\/head\s*>|<body[\s>]/i);
+  if (end === -1) return html;
+  const head = html.slice(0, end);
+  return /<meta[^>]+(?:property|name)\s*=\s*["']?(?:og|twitter):/i.test(head) ? head : html;
+}
+
+export function parseOpenGraphHtml(page: string, baseUrl: string): OpenGraphData {
+  const html = metaScope(page);
+  const title =
+    metaContent(html, "property", "og:title") ||
+    metaContent(html, "name", "twitter:title") ||
+    /<title[^>]*>([^<]{1,500})<\/title>/i.exec(html)?.[1]?.trim() ||
+    "";
+  const description =
+    metaContent(html, "property", "og:description") ||
+    metaContent(html, "name", "twitter:description") ||
+    metaContent(html, "name", "description") ||
+    "";
+  const siteName =
+    metaContent(html, "property", "og:site_name") || metaContent(html, "name", "twitter:site");
+  let image =
+    metaContent(html, "property", "og:image") ||
+    metaContent(html, "property", "og:image:url") ||
+    metaContent(html, "name", "twitter:image") ||
+    null;
+  if (image) {
+    try {
+      image = new URL(image, baseUrl).toString();
+      const iu = new URL(image);
+      if (iu.protocol !== "http:" && iu.protocol !== "https:") image = null;
+      else if (isBlockedInstanceHost(iu.hostname)) image = null;
+    } catch {
+      image = null;
+    }
+  }
+  return {
+    url: baseUrl,
+    title: decodeHtmlEntities(title).slice(0, 300),
+    description: decodeHtmlEntities(description).slice(0, 1000),
+    image,
+    siteName: siteName?.slice(0, 200) ?? null,
+  };
+}
+
+export async function readCappedBody(res: Response, maxBytes: number): Promise<Uint8Array> {
+  const tooLarge = () => Object.assign(new Error("Preview response too large"), { status: 400 });
+  const declared = Number(res.headers.get("content-length") ?? "");
+  if (Number.isFinite(declared) && declared > maxBytes) throw tooLarge();
+  if (!res.body) return new Uint8Array(await res.arrayBuffer());
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) throw tooLarge();
+      chunks.push(value);
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+  const bytes = new Uint8Array(total);
+  let at = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, at);
+    at += chunk.byteLength;
+  }
+  return bytes;
+}
+
+async function fetchWithRedirects(
+  url: string,
+  fetchImpl: FetchLike,
+  opts: { maxBytes: number; timeoutMs: number },
+): Promise<{ finalUrl: string; bytes: Uint8Array; contentType: string }> {
+  let current = url;
+  for (let i = 0; i <= OG_MAX_REDIRECTS; i++) {
+    assertPublicHttpUrl(current);
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), opts.timeoutMs);
+    let res: Response;
+    try {
+      res = await fetchImpl(current, {
+        headers: {
+          "User-Agent": "ghost-publishers/1.0 (+link-preview)",
+          Accept: "text/html,application/xhtml+xml",
+        },
+        redirect: "manual",
+        signal: ctrl.signal,
+      } as RequestInit);
+    } catch (err) {
+      clearTimeout(timer);
+      if ((err as Error)?.name === "AbortError" || (err as Error)?.name === "TimeoutError") {
+        throw Object.assign(new Error("Preview fetch timed out"), { status: 504 });
+      }
+      throw err;
+    } finally {
+      clearTimeout(timer);
+    }
+    if (
+      res.status === 301 ||
+      res.status === 302 ||
+      res.status === 303 ||
+      res.status === 307 ||
+      res.status === 308
+    ) {
+      const loc = res.headers.get("location");
+      if (!loc)
+        throw Object.assign(new Error("Preview redirect without location"), {
+          status: 502,
+        });
+      try {
+        current = new URL(loc, current).toString();
+      } catch {
+        throw Object.assign(new Error("Preview redirect is not a valid URL"), {
+          status: 502,
+        });
+      }
+      continue;
+    }
+    if (!res.ok) {
+      throw Object.assign(new Error(`Preview fetch failed (${res.status})`), {
+        status: res.status >= 500 ? 502 : 400,
+      });
+    }
+    const contentType = res.headers.get("content-type") || "";
+    return { finalUrl: current, bytes: await readCappedBody(res, opts.maxBytes), contentType };
+  }
+  throw Object.assign(new Error("Too many redirects"), { status: 400 });
+}
+
+export async function fetchOpenGraph(
+  rawUrl: string,
+  fetchImpl: FetchLike = fetch,
+): Promise<OpenGraphData> {
+  const start = assertPublicHttpUrl(rawUrl).toString();
+  const { finalUrl, bytes, contentType } = await fetchWithRedirects(start, fetchImpl, {
+    maxBytes: OG_HTML_MAX_BYTES,
+    timeoutMs: OG_FETCH_TIMEOUT_MS,
+  });
+  if (!/text\/html|application\/xhtml/i.test(contentType)) {
+    throw Object.assign(new Error("URL did not return HTML"), { status: 400 });
+  }
+  const html = new TextDecoder().decode(bytes);
+  const og = parseOpenGraphHtml(html, finalUrl);
+  if (!og.title && !og.description && !og.image) {
+    throw Object.assign(new Error("No preview found for this link"), { status: 404 });
+  }
+  return og;
+}
+
+export interface FetchedOgImage {
+  bytes: Uint8Array;
+  mime: string;
+}
+
+export async function fetchOgImage(
+  rawUrl: string,
+  fetchImpl: FetchLike = fetch,
+): Promise<FetchedOgImage | null> {
+  let current: string;
+  try {
+    current = assertPublicHttpUrl(rawUrl).toString();
+  } catch {
+    return null;
+  }
+  try {
+    let res: Response | null = null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let endedOnRedirect = true;
+    for (let i = 0; i <= OG_MAX_REDIRECTS; i++) {
+      try {
+        assertPublicHttpUrl(current);
+      } catch {
+        return null;
+      }
+      const ctrl = new AbortController();
+      timer = setTimeout(() => ctrl.abort(), OG_FETCH_TIMEOUT_MS);
+      try {
+        res = await fetchImpl(current, {
+          headers: { "User-Agent": "ghost-publishers/1.0 (+link-preview)", Accept: "image/*" },
+          redirect: "manual",
+          signal: ctrl.signal,
+        } as RequestInit);
+      } catch {
+        clearTimeout(timer);
+        return null;
+      }
+      if (
+        res.status === 301 ||
+        res.status === 302 ||
+        res.status === 303 ||
+        res.status === 307 ||
+        res.status === 308
+      ) {
+        clearTimeout(timer);
+        timer = undefined;
+        const loc = res.headers.get("location");
+        if (!loc) return null;
+        try {
+          current = new URL(loc, current).toString();
+        } catch {
+          return null;
+        }
+        continue;
+      }
+      endedOnRedirect = false;
+      break;
+    }
+    try {
+      if (endedOnRedirect || !res || !res.ok) return null;
+      if (res.url) assertPublicHttpUrl(res.url);
+      const mime = (res.headers.get("content-type") || "").split(";")[0]!.trim().toLowerCase();
+      if (!mime.startsWith("image/")) return null;
+      const bytes = await readCappedBody(res, OG_IMAGE_MAX_BYTES);
+      if (!bytes.length) return null;
+      return { bytes, mime };
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+    }
+  } catch {
+    return null;
+  }
+}

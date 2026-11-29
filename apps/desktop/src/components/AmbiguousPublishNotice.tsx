@@ -55,7 +55,7 @@ export function AmbiguousPublishNotice({
         </button>
         <button
           onClick={onConfirmPublished}
-          className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-primary px-3 py-2 font-sans text-[11px] font-semibold text-[#581e08] transition-colors hover:bg-[#cf7a5e] hover:text-white"
+          className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-primary px-3 py-2 font-sans text-[11px] font-semibold text-primary-foreground transition-colors hover:bg-primary-active"
           aria-label="Confirmo que saiu"
         >
           <CheckCircle2 className="h-3.5 w-3.5" />

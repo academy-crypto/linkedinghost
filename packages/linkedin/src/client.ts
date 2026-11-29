@@ -7,7 +7,12 @@
  */
 
 const POSTS_URL = "https://api.linkedin.com/rest/posts";
+const IMAGES_INIT_URL = "https://api.linkedin.com/rest/images?action=initializeUpload";
 const ME_URL = "https://api.linkedin.com/v2/userinfo";
+
+export const LINKEDIN_MAX_IMAGES = 4;
+export const LINKEDIN_MAX_IMAGE_BYTES = 8_000_000;
+const LINKEDIN_MAX_ALT_TEXT = 4086;
 
 /**
  * Versão da LinkedIn API REST a usar nos pedidos versionados (`/rest/*`).
@@ -27,7 +32,7 @@ const ME_URL = "https://api.linkedin.com/v2/userinfo";
  * 426/400 que fazia o snapshot de identidade voltar `null` sem razão aparente.
  * Os cabeçalhos versionados ficam restritos a `/rest/*`.
  */
-export const LINKEDIN_API_VERSION = "202501";
+export const LINKEDIN_API_VERSION = "202609";
 export const RESTLI_PROTOCOL_VERSION = "2.0.0";
 
 export interface LinkedInConfig {
@@ -38,6 +43,12 @@ export interface LinkedInConfig {
   expiresAt?: string;
 }
 
+export interface LinkedInImageInput {
+  bytes: Uint8Array;
+  mime: string;
+  altText?: string;
+}
+
 export interface CreatePostInput {
   text: string;
   visibility?: "PUBLIC" | "LOGGED_IN" | "CONNECTIONS";
@@ -45,6 +56,8 @@ export interface CreatePostInput {
   /** Só é usado para decidir se há artigo anexado; o payload de /rest/posts não tem este campo. */
   shareMediaCategory?: "NONE" | "ARTICLE" | "IMAGE";
   externalContentUrl?: string;
+  /** Imagens opcionais a carregar via `/rest/images?action=initializeUpload` + PUT. */
+  images?: LinkedInImageInput[];
   /** RF-05: confirmação explícita antes de publicar. */
   confirmed: boolean;
 }
@@ -251,6 +264,65 @@ export function normalizeAuthorUrn(raw: string): string {
 }
 
 /**
+ * Escapa texto para o formato "little" do `commentary` do LinkedIn.
+ * Derived from CogSend (MIT License) — Copyright (c) 2026 DeepakNess.
+ *
+ * Caracteres reservados `\ | { } @ [ ] ( ) < > # * _ ~` têm de ser escapados
+ * com backslash (um `(` sem escape trunca o resto do post). Excepção: `#` que
+ * inicia palavra (`#hashtag`), para preservar hashtags nativas.
+ */
+export function escapeLittleText(text: string): string {
+  return text.replace(/[\\|{}@[\]()<>#*_~]/g, (ch, offset: number) => {
+    if (ch === "#") {
+      const before = offset === 0 ? "" : (text[offset - 1] ?? "");
+      const after = text[offset + 1] ?? "";
+      if ((before === "" || /\s/.test(before)) && /[\p{L}\p{N}]/u.test(after)) return ch;
+    }
+    return `\\${ch}`;
+  });
+}
+
+async function uploadImageAsset(
+  accessToken: string,
+  ownerUrn: string,
+  image: LinkedInImageInput,
+): Promise<{ id: string; altText?: string }> {
+  const initResp = await fetch(IMAGES_INIT_URL, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      "Content-Type": "application/json",
+      "LinkedIn-Version": LINKEDIN_API_VERSION,
+      "X-Restli-Protocol-Version": RESTLI_PROTOCOL_VERSION,
+    },
+    body: JSON.stringify({
+      initializeUploadRequest: { owner: ownerUrn },
+    }),
+  });
+  if (!initResp.ok) throw await toApiError(initResp);
+
+  const initData = (await initResp.json()) as {
+    value?: { uploadUrl?: string; image?: string };
+  };
+  const uploadUrl = initData.value?.uploadUrl;
+  const imageUrn = initData.value?.image;
+  if (!uploadUrl || !imageUrn) {
+    throw new Error("linkedin image init: resposta sem uploadUrl/image.");
+  }
+
+  const putResp = await fetch(uploadUrl, {
+    method: "PUT",
+    headers: { "Content-Type": image.mime },
+    body: image.bytes as unknown as BodyInit,
+  });
+  if (!putResp.ok) throw await toApiError(putResp);
+
+  const trimmedAlt = image.altText?.trim();
+  const altText = trimmedAlt ? trimmedAlt.slice(0, LINKEDIN_MAX_ALT_TEXT) : undefined;
+  return { id: imageUrn, ...(altText ? { altText } : {}) };
+}
+
+/**
  * Cria/publica um post no LinkedIn.
  * @throws {TokenExpiredError} 401 — token expirado ou inválido.
  * @throws {InsufficientScopeError} 403 — sem `w_member_social`.
@@ -266,21 +338,51 @@ export async function createPost(config: LinkedInConfig, input: CreatePostInput)
   // Verificação de expiração antes da chamada de rede (evita gastar rate limit)
   if (isTokenExpired(config)) throw new TokenExpiredError();
 
+  const author = normalizeAuthorUrn(input.authorUrn);
+  const images = input.images ?? [];
+  if (images.length > LINKEDIN_MAX_IMAGES) {
+    throw new LinkedInApiError(400, `LinkedIn allows max ${LINKEDIN_MAX_IMAGES} images`);
+  }
+  for (const img of images) {
+    if (img.bytes.length > LINKEDIN_MAX_IMAGE_BYTES) {
+      throw new LinkedInApiError(400, "LinkedIn allows max 8MB per image");
+    }
+    if (img.mime.toLowerCase() === "image/webp") {
+      throw new LinkedInApiError(400, "LinkedIn does not accept WebP — use JPEG, PNG, or GIF");
+    }
+  }
+
+  const uploadedImages: Array<{ id: string; altText?: string }> = [];
+  for (const img of images) {
+    uploadedImages.push(await uploadImageAsset(config.accessToken, author, img));
+  }
+
   // AUDITORIA 2026-09-19: `shareMediaCategory` pertence ao schema legado
   // `/v2/ugcPosts` e não existe em `/rest/posts` — ia no corpo apenas para ser
   // ignorado, ou rejeitado. E `content.article` só é válido com `source`
   // preenchido: enviá-lo com `undefined` produzia um 400 opaco.
   const hasArticle =
-    input.shareMediaCategory === "ARTICLE" && Boolean(input.externalContentUrl?.trim());
+    uploadedImages.length === 0 &&
+    input.shareMediaCategory === "ARTICLE" &&
+    Boolean(input.externalContentUrl?.trim());
+
+  let content: Record<string, unknown> | undefined;
+  if (uploadedImages.length === 1) {
+    content = { media: uploadedImages[0]! };
+  } else if (uploadedImages.length > 1) {
+    content = { multiImage: { images: uploadedImages } };
+  } else if (hasArticle) {
+    content = { article: { source: input.externalContentUrl!.trim() } };
+  }
 
   const payload = {
-    author: normalizeAuthorUrn(input.authorUrn),
-    commentary: input.text,
+    author,
+    commentary: escapeLittleText(input.text),
     visibility: input.visibility ?? "PUBLIC",
     distribution: { feedDistribution: "MAIN_FEED", targetEntities: [], thirdPartyDistributionChannels: [] },
     lifecycleState: "PUBLISHED",
     isReshareDisabledByAuthor: false,
-    ...(hasArticle ? { content: { article: { source: input.externalContentUrl!.trim() } } } : {}),
+    ...(content ? { content } : {}),
   };
 
   const resp = await fetch(POSTS_URL, {

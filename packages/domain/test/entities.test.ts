@@ -9,6 +9,7 @@ import {
   RedactionRuleSchema,
   KeywordProfileSchema,
   CalendarEntrySchema,
+  AiOperationSchema,
   AiRunSchema,
   IntegrationConnectionSchema,
   SubscriptionSchema,
@@ -274,6 +275,25 @@ describe("AiRunSchema", () => {
         createdAt: DATE,
       }),
     ).toBeDefined();
+  });
+
+  it("aceita operação adapt_platform_variant em AiOperationSchema e AiRunSchema", () => {
+    expect(AiOperationSchema.parse("adapt_platform_variant")).toBe("adapt_platform_variant");
+    expect(AiOperationSchema.options).toContain("adapt_platform_variant");
+    expect(
+      AiRunSchema.parse({
+        id: UUID,
+        workspaceId: UUID,
+        operation: "adapt_platform_variant",
+        model: "gpt-4o",
+        promptVersion: "1.2.0",
+        createdAt: DATE,
+      }).operation,
+    ).toBe("adapt_platform_variant");
+  });
+
+  it("rejeita operação desconhecida em AiOperationSchema", () => {
+    expect(() => AiOperationSchema.parse("unknown_operation")).toThrow();
   });
 });
 

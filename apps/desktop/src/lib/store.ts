@@ -47,6 +47,7 @@ import { auditProfile, type GeneratedDraft } from "@ghost/content-engine";
 import { computeWorkspaceAnalytics, type WorkspaceAnalytics } from "@ghost/analytics";
 import { getSupabaseClient, mapWorkspaceRowToDomain } from "./authService";
 import { getStoredWorkspace, saveStoredWorkspace } from "./workspaceStorage";
+import { readOutboxJournal, writeOutboxJournal, purgeOutboxJournal } from "./secureOutboxStorage";
 
 /**
  * Interface do armazenamento usada pela UI.
@@ -412,17 +413,11 @@ function getStoredSessionUser(): { id: string; email?: string; name?: string } |
  * (ADR-001 continua de pé): é um buffer transitório de operações ainda não
  * aplicadas no Postgres — entra e sai à medida que o SyncEngine confirma.
  *
- * Chaves por utilizador (`ghost.outbox.v1:<user-id>`) para não vazar entre
- * contas no mesmo browser. LEAK-01: a chave é resolvida pelo **dono ligado
- * ao store** (construção/`bindUser`), nunca pela sessão existente à hora da
- * escrita — com singleton vivo, "sessão do momento" podia ser a conta B
- * enquanto a fila em memória ainda era a de A.
- * CAP arbitrário: em overflow persiste-se só as
- * mais recentes (o resto seria re-hidratado da cloud no boot de qualquer
- * forma; a perda potencial são só operações nunca-sincronizadas antigas).
+/**
+ * OUTBOX-01 / LEAK-01: journal transitório em `sessionStorage` com TTL de 30 min.
+ * Chaves por utilizador (`ghost.outbox.v2:<user-id>`) para não vazar entre
+ * contas no mesmo browser, e limpeza proativa de chaves legadas em `localStorage`.
  */
-const OUTBOX_JOURNAL_PREFIX = "ghost.outbox.v1:";
-const OUTBOX_JOURNAL_CAP = 500;
 /** MEDIA-04: tentativas máximas de flush por entrada antes de sair para a lista morta. */
 const OUTBOX_MAX_ATTEMPTS = 8;
 /** Cap da lista morta mantida em memória para superfície de erro na UI. */
@@ -432,54 +427,16 @@ export interface OutboxDeadLetter extends PendingOperation {
   error: string;
 }
 
-function journalStorage(): Storage | null {
-  try {
-    if (typeof localStorage === "undefined") return null;
-    return localStorage;
-  } catch {
-    return null; // Tauri/WebView sem storage: degradar para volátil
-  }
-}
-
-function journalKeyFor(owner: string | null): string {
-  return OUTBOX_JOURNAL_PREFIX + (owner ?? "anon");
-}
-
-function loadOutboxJournalFor(owner: string | null): PendingOperation[] {
-  try {
-    const ls = journalStorage();
-    if (!ls) return [];
-    const raw = ls.getItem(journalKeyFor(owner));
-    if (!raw) return [];
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return (parsed as PendingOperation[]).filter(
-      (o) => o && typeof o.id === "string" && typeof o.entity === "string" && typeof o.entityId === "string",
-    );
-  } catch (e) {
-    console.warn("[outbox] journal ilegível — a começar com fila vazia:", e);
-    return [];
-  }
-}
-
 /**
  * AUDITORIA 2026-09-20 — OUTBOX-02, o lado da reconciliação.
  *
  * Para `publish_attempts` (uma tabela Postgres) escrevemos uma função SQL de
  * leitura primeiro, para revisão humana antes de qualquer escrita. Aqui o
  * equivalente correcto NÃO é uma migração: o outbox nunca foi uma tabela, é
- * `ghost.outbox.v1:<user-id>` no localStorage de cada browser. Não há nada em
+ * o journal transitório no `sessionStorage` de cada browser. Não há nada em
  * Postgres para eu consultar — `tableFor("workspace_member")` lançava antes
  * de qualquer pedido de rede sair, portanto nada disto chegou alguma vez ao
- * servidor. A fila presa, se existir, está no browser de quem já usou
- * "Convidar" antes desta correcção.
- *
- * A boa notícia, confirmada ao ler `markFailed` (MEDIA-04): isto não ficava
- * preso para sempre. Ao fim de `OUTBOX_MAX_ATTEMPTS` (8) tentativas falhadas,
- * a entrada já saía sozinha da fila para `outboxDead` — só que `outboxDead`
- * vive só em memória (nunca é escrito no journal), por isso qualquer entrada
- * já ali parada desaparece sem deixar rasto no próximo F5. O que pode
- * persistir entre sessões é uma entrada que AINDA não chegou às 8 tentativas.
+ * servidor.
  *
  * `listUnrecoverableOutboxEntries` é só leitura, e a classificação aqui é
  * determinística, não uma inferência a partir de texto de erro como no caso
@@ -489,7 +446,7 @@ function loadOutboxJournalFor(owner: string | null): PendingOperation[] {
  * é a fila local do próprio utilizador, não um recurso do servidor.
  */
 export function listUnrecoverableOutboxEntries(owner: string | null): PendingOperation[] {
-  return loadOutboxJournalFor(owner).filter((entry) => !(entry.entity in ENTITY_TABLES));
+  return readOutboxJournal(owner).filter((entry) => !(entry.entity in ENTITY_TABLES));
 }
 
 /**
@@ -502,19 +459,12 @@ export function listUnrecoverableOutboxEntries(owner: string | null): PendingOpe
  * `publish_attempts` exige `p_apply => true` explícito.
  */
 export function purgeUnrecoverableOutboxEntries(owner: string | null): PendingOperation[] {
-  const all = loadOutboxJournalFor(owner);
+  const all = readOutboxJournal(owner);
   const removed = all.filter((entry) => !(entry.entity in ENTITY_TABLES));
   if (removed.length === 0) return [];
 
   const kept = all.filter((entry) => entry.entity in ENTITY_TABLES);
-  const ls = journalStorage();
-  if (ls) {
-    try {
-      ls.setItem(journalKeyFor(owner), JSON.stringify(kept.slice(-OUTBOX_JOURNAL_CAP)));
-    } catch (e) {
-      console.warn("[outbox] falha ao gravar journal após purga:", e);
-    }
-  }
+  writeOutboxJournal(owner, kept);
   return removed;
 }
 
@@ -569,38 +519,29 @@ export class MemoryStore implements AppStore {
   private journalOwner: string | null = null;
 
   constructor() {
-    // OUTBOX-01: recuperar operações nunca-sincronizadas de boot anterior.
+    // OUTBOX-01: recuperar operações nunca-sincronizadas de boot anterior (sessionStorage com TTL).
     // LEAK-01: o dono fica LIGADO aqui — trocar de conta sem recriar o store
     // (singleton) não pode re-key a fila em memória para a nova sessão.
     this.journalOwner = getStoredSessionUser()?.id ?? null;
-    this.outbox = loadOutboxJournalFor(this.journalOwner);
+    this.outbox = readOutboxJournal(this.journalOwner);
   }
 
   /**
    * LEAK-01: troca de dono. Mesmo dono → no-op (não pode descartar a fila
    * em memória, que pode já ter operações deste boot ainda não escritas).
    * Dono diferente → memória do tenant anterior vai toda embora e o journal
-   * do novo dono é socado para dentro. O journal do dono anterior fica no
-   * localStorage dele (será lido quando ele voltar; é apagado no logout
-   * dele via purgeOnLogout).
+   * do novo dono é socado para dentro.
    */
   bindUser(ownerId: string | null): void {
     if (ownerId === this.journalOwner) return;
     this.journalOwner = ownerId;
     this.clearMemory();
-    this.outbox = loadOutboxJournalFor(ownerId);
+    this.outbox = readOutboxJournal(ownerId);
   }
 
-  /** LEAK-01: logout → apagar rasto no browser (journal + memória). */
+  /** LEAK-01: logout → apagar rasto no browser (sessionStorage + legado localStorage + memória). */
   purgeOnLogout(): void {
-    const ls = journalStorage();
-    if (ls) {
-      try {
-        ls.removeItem(journalKeyFor(this.journalOwner));
-      } catch (e) {
-        console.warn("[outbox] falha a purgar journal no logout:", e);
-      }
-    }
+    purgeOutboxJournal(this.journalOwner);
     this.journalOwner = null;
     this.clearMemory();
   }
@@ -654,22 +595,14 @@ export class MemoryStore implements AppStore {
     this.outboxAttempts.clear();
   }
 
-  /** Reescreve o journal com o estado atual da fila (cap: mais recentes). */
+  /** Reescreve o journal transitório em sessionStorage com TTL de 30 min. */
   private persistOutboxJournal(): void {
-    const ls = journalStorage();
-    if (!ls) return;
-    try {
-      ls.setItem(journalKeyFor(this.journalOwner), JSON.stringify(this.outbox.slice(-OUTBOX_JOURNAL_CAP)));
-    } catch (e) {
-      // quota/indisponível: a fila continua funcional em memória; só perde a
-      // recuperação pós-F5. Visível no console, nunca silencioso.
-      console.warn("[outbox] falha a persistir journal (continua em memória):", e);
-    }
+    writeOutboxJournal(this.journalOwner, this.outbox);
   }
 
   /**
-   * Fila de outbox em memória, com journal transitório em localStorage
-   * (OUTBOX-01). A persistência de verdade é o Postgres via SyncEngine.
+   * Fila de outbox em memória, com journal transitório em sessionStorage
+   * (OUTBOX-01 / LEAK-01). A persistência de verdade é o Postgres via SyncEngine.
    */
   get pendingOutbox(): ReadonlyArray<PendingOperation> {
     return this.outbox;
@@ -1856,8 +1789,29 @@ export class MemoryStore implements AppStore {
       });
       if (error) throw new Error(error.message);
 
-      const payload = data as { status: "added" | "pending"; member?: any; invitation?: any };
+      interface RpcMemberRow {
+        workspace_id: string;
+        user_id: string;
+        role: WorkspaceRole;
+        created_at: string;
+      }
+      interface RpcInvitationRow {
+        id: string;
+        workspace_id: string;
+        email: string;
+        role: WorkspaceInvitation["role"];
+        status: WorkspaceInvitation["status"];
+        invited_by: string;
+        created_at: string;
+        updated_at: string;
+      }
+      const payload = data as {
+        status: "added" | "pending";
+        member?: RpcMemberRow;
+        invitation?: RpcInvitationRow;
+      };
       if (payload.status === "added") {
+        if (!payload.member) throw new Error("Resposta inválida do servidor: membro ausente");
         // `workspace_members` não tem coluna `id` própria (PK composta
         // workspace_id+user_id) — mesmo padrão já usado em
         // `listWorkspaceMembers` para o mesmo motivo. Este id é só a chave do
@@ -1874,6 +1828,7 @@ export class MemoryStore implements AppStore {
         return { status: "added", member };
       }
 
+      if (!payload.invitation) throw new Error("Resposta inválida do servidor: convite ausente");
       const invitation: WorkspaceInvitation = {
         id: payload.invitation.id,
         workspaceId: payload.invitation.workspace_id,

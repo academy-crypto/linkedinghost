@@ -1,5 +1,14 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { buildMessages, promptFor, listPromptVersions } from "../src/prompts.js";
+import { AiOperationSchema } from "@ghost/domain";
+import {
+  buildMessages,
+  promptFor,
+  listPromptVersions,
+  PROFILE_AWARE_OPERATIONS,
+} from "../src/prompts.js";
+import { workspacePromptProfile } from "../src/profileContext.js";
 
 describe("prompts — novas operações Fase B (RF-4.3/4.4)", () => {
   // 1. Gerador de conexão fria (Tier 2)
@@ -111,5 +120,147 @@ describe("listPromptVersions — Fase B", () => {
     expect(v.generate_post_connect_dm).toBe("1.1.0");
     expect(v.generate_dm_conversion).toBe("1.1.0");
     expect(v.generate_strategic_comment).toBe("1.1.0");
+  });
+});
+
+describe("prompts — adapt_platform_variant (multi-canal)", () => {
+  it("está incluído em PROFILE_AWARE_OPERATIONS e tem versão 1.2.0", () => {
+    expect(PROFILE_AWARE_OPERATIONS).toContain("adapt_platform_variant");
+    const p = promptFor("adapt_platform_variant");
+    expect(p.version).toBe("1.2.0");
+    expect(listPromptVersions().adapt_platform_variant).toBe("1.2.0");
+  });
+
+  it("inclui regras de escrita, sem travessões/clichês/emojis decorativos e formato nativo + separador de thread", () => {
+    const p = promptFor("adapt_platform_variant");
+    expect(p.system).toMatch(/sem palavras.*banidas|BANNED_WORDS/i);
+    expect(p.system).toMatch(/sem travessões/i);
+    expect(p.system).toMatch(/sem clichês/i);
+    expect(p.system).toMatch(/sem emojis decorativos/i);
+    expect(p.system).toContain("\\n---\\n");
+    for (const platform of ["x", "threads", "bluesky", "mastodon", "linkedin"]) {
+      expect(p.system).toContain(platform);
+    }
+  });
+
+  it("buildMessages monta variáveis sourceBody, targetPlatform, maxChars e threadMode (single e thread)", () => {
+    const single = buildMessages("adapt_platform_variant", {
+      sourceBody: "Texto original sobre liderança prática.",
+      targetPlatform: "bluesky",
+      maxChars: "300",
+      threadMode: "single",
+    });
+    expect(single.version).toBe("1.2.0");
+    expect(single.user).toContain("Texto original sobre liderança prática.");
+    expect(single.user).toContain("bluesky");
+    expect(single.user).toContain("300");
+    expect(single.user).toContain("single");
+
+    const thread = buildMessages("adapt_platform_variant", {
+      sourceBody: "Texto longo dividido em pontos.",
+      targetPlatform: "x",
+      maxChars: "280",
+      threadMode: "thread",
+      feedback: "Remove travessões.",
+    });
+    expect(thread.user).toContain("x");
+    expect(thread.user).toContain("280");
+    expect(thread.user).toContain("thread");
+    expect(thread.user).toContain("---");
+    expect(thread.user).toContain("Remove travessões.");
+  });
+
+  it("injeta Voice DNA do perfil e EVIDENCE_INTEGRITY_RULE quando há evidências", () => {
+    const { context: withEvidence } = workspacePromptProfile(
+      {
+        persona: "P3",
+        voice: { tone: "direto e analítico", audience: "CTOs", language: "pt-PT" },
+        profile: { niche: "arquitetura cloud", bannedFramings: ["disruptivo"] },
+      },
+      [
+        {
+          claim: "reduzimos latência em 40%",
+          number: "40%",
+          source: "telemetria Q2",
+          occurred_on: "2026-06-15",
+        },
+      ],
+    );
+
+    const msgWithEvidence = buildMessages(
+      "adapt_platform_variant",
+      {
+        sourceBody: "Reduzimos latência em 40%.",
+        targetPlatform: "threads",
+        maxChars: "500",
+        threadMode: "single",
+      },
+      { profile: withEvidence },
+    );
+
+    expect(msgWithEvidence.system).toContain("arquitetura cloud");
+    expect(msgWithEvidence.system).toContain("direto e analítico");
+    expect(msgWithEvidence.system).toContain("disruptivo");
+    expect(msgWithEvidence.system).toContain("40%");
+    expect(msgWithEvidence.system).toContain("Integridade factual");
+
+    const { context: withoutEvidence } = workspacePromptProfile(
+      {
+        persona: "P3",
+        voice: { tone: "direto e analítico", audience: "CTOs", language: "pt-PT" },
+        profile: { niche: "arquitetura cloud" },
+      },
+      [],
+    );
+    const msgWithoutEvidence = buildMessages(
+      "adapt_platform_variant",
+      {
+        sourceBody: "Texto sem números.",
+        targetPlatform: "mastodon",
+        maxChars: "500",
+        threadMode: "single",
+      },
+      { profile: withoutEvidence },
+    );
+    expect(msgWithoutEvidence.system).toContain("arquitetura cloud");
+    expect(msgWithoutEvidence.system).not.toContain("Integridade factual");
+  });
+});
+
+describe("migration 20260924000000_ai_runs_adapt_variant_operation.sql", () => {
+  const migrationPath = fileURLToPath(
+    new URL(
+      "../../../supabase/migrations/20260924000000_ai_runs_adapt_variant_operation.sql",
+      import.meta.url,
+    ),
+  );
+  const rawSql = readFileSync(migrationPath, "utf8");
+  const normalized = rawSql
+    .replace(/\/\*[\s\S]*?\*\//g, " ")
+    .replace(/--[^\n]*/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+
+  it("é estritamente aditiva e idempotente na atualização dinâmica da CHECK constraint", () => {
+    expect(normalized).not.toMatch(/\bdrop\s+table\b/);
+    expect(normalized).not.toMatch(/\btruncate\s+table\b/);
+    expect(normalized).toContain("pg_constraint");
+    expect(normalized).toContain("drop constraint if exists ai_runs_operation_check");
+    expect(normalized).toContain("add constraint ai_runs_operation_check");
+  });
+
+  it("inclui adapt_platform_variant e todas as operações de AiOperationSchema", () => {
+    const match = normalized.match(/check\s*\(\s*operation\s+in\s*\(([\s\S]*?)\)\s*\)/i);
+    expect(match).not.toBeNull();
+    const ops = (match![1] ?? "")
+      .split(",")
+      .map((s) => s.replace(/['"\s]/g, ""))
+      .filter(Boolean);
+
+    expect(ops).toContain("adapt_platform_variant");
+    for (const op of AiOperationSchema.options) {
+      expect(ops).toContain(op);
+    }
   });
 });
