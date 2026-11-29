@@ -61,7 +61,7 @@ export function DraftEditor({
           role="status"
           aria-live="polite"
           className={`flex items-center gap-1.5 text-xs ${
-            blockingCount > 0 ? "text-[#e4c56a]" : "text-secondary"
+            blockingCount > 0 ? "text-warning" : "text-success"
           }`}
         >
           <Icon icon={blockingCount > 0 ? AlertTriangle : CheckCircle2} />
@@ -72,7 +72,7 @@ export function DraftEditor({
       </div>
 
       <textarea
-        className="w-full border border-outline-variant bg-surface p-2 text-sm text-on-surface whitespace-pre-wrap"
+        className="w-full rounded-sm border border-outline-variant bg-surface p-2 text-sm text-on-surface whitespace-pre-wrap"
         rows={10}
         value={text}
         readOnly={readOnly}
@@ -88,15 +88,15 @@ export function DraftEditor({
           {violations.map((v, i) => (
             <li
               key={`${v.position}-${i}`}
-              className={`flex items-start gap-2 border-l-[3px] px-2 py-1 text-xs ${
+              className={`flex items-start gap-2 rounded-sm border px-2 py-1 text-xs ${
                 v.blocking
-                  ? "border-error bg-surface-container-high text-on-surface-variant"
-                  : "border-secondary bg-surface-container-low text-on-surface-variant"
+                  ? "border-error/40 bg-error/10 text-on-surface"
+                  : "border-warning/40 bg-warning/10 text-on-surface"
               }`}
             >
               <Icon
                 icon={AlertTriangle}
-                className={`mt-0.5 shrink-0 ${v.blocking ? "text-error" : "text-secondary"}`}
+                className={`mt-0.5 shrink-0 ${v.blocking ? "text-error" : "text-warning"}`}
               />
               <span className="min-w-0">
                 <span className="font-medium">{v.message}</span>

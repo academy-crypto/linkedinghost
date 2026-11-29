@@ -389,10 +389,10 @@ export default function DashboardPage() {
         </div>
       </section>
 
-      {/* ─── Profile Health & Quality Gate Section (Bento Grid) ─────────── */}
-      <section className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        {/* Auditoria do Perfil Scorecard (col-span-4) */}
-        <div className="flex flex-col justify-between rounded-2xl border border-outline-variant/30 bg-surface-container-low p-6 lg:col-span-4">
+      {/* ─── Profile Health & Business Card Row ────────────────────────── */}
+      <section className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        {/* Auditoria do Perfil Scorecard */}
+        <div className="flex flex-col justify-between rounded-2xl border border-outline-variant/30 bg-surface-container-low p-6">
           <div>
             <div className="mb-4 flex items-center justify-between">
               <h2 className="font-serif text-xl font-medium text-on-surface">Auditoria do perfil</h2>
@@ -473,13 +473,12 @@ export default function DashboardPage() {
           </div>
         </div>
 
-        {/* Profile Business Card (col-span-4) */}
-        <div className="lg:col-span-4">
-          <ProfileBusinessCard />
-        </div>
+        {/* Profile Business Card */}
+        <ProfileBusinessCard />
+      </section>
 
-        {/* Quality Gate & Latest Draft Panel (col-span-8) */}
-        <div className="flex flex-col justify-between rounded-2xl border border-outline-variant/30 bg-surface-container-low p-6 lg:col-span-8">
+      {/* ─── Quality Gate & Latest Draft Panel ─────────────────────────── */}
+      <section className="flex flex-col justify-between rounded-2xl border border-outline-variant/30 bg-surface-container-low p-6">
           {!draft?.item && displayItems.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-10 px-4 text-center my-auto">
               <div className="w-12 h-12 rounded-2xl bg-surface-container-high border border-outline-variant/60 flex items-center justify-center text-outline mb-3">
@@ -563,13 +562,23 @@ export default function DashboardPage() {
                         <p className="font-sans text-sm leading-relaxed text-on-surface whitespace-pre-line">
                           {activeItem?.body ?? "Sem conteúdo de texto."}
                         </p>
-                        {activeItem?.hashtags && activeItem.hashtags.length > 0 && (
-                          <div className="flex flex-wrap gap-2 pt-2">
-                            {activeItem.hashtags.map((ht) => (
-                              <span key={ht} className="font-mono text-xs text-primary">#{ht.replace(/^#/, "")}</span>
-                            ))}
-                          </div>
-                        )}
+                        {(() => {
+                          if (!activeItem?.hashtags || activeItem.hashtags.length === 0) return null;
+                          const bodyHashtags = new Set(
+                            (activeItem.body.match(/#[\p{L}\p{N}_]+/gu) ?? []).map((t) => t.toLowerCase()),
+                          );
+                          const extraHashtags = activeItem.hashtags.filter(
+                            (ht) => !bodyHashtags.has(`#${ht.replace(/^#/, "").toLowerCase()}`),
+                          );
+                          if (extraHashtags.length === 0) return null;
+                          return (
+                            <div className="flex flex-wrap gap-2 pt-2">
+                              {extraHashtags.map((ht) => (
+                                <span key={ht} className="font-mono text-xs text-primary">#{ht.replace(/^#/, "")}</span>
+                              ))}
+                            </div>
+                          );
+                        })()}
                       </div>
                     )}
 
@@ -619,7 +628,6 @@ export default function DashboardPage() {
               );
             })()
           )}
-        </div>
       </section>
 
       {/* ─── Active Pipeline & Editorial Queue Section ──────────────────── */}

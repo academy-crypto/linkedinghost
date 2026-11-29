@@ -30,15 +30,15 @@ export function AmbiguousPublishNotice({
   onConfirmPublished: () => void;
 }) {
   return (
-    <div className="flex flex-col gap-2 rounded-xl border border-[#e4c56a]/40 bg-[#e4c56a]/10 p-3">
+    <div className="flex flex-col gap-2 rounded-xl border border-warning/40 bg-warning/10 p-3">
       <div className="flex items-start gap-2">
-        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#e4c56a]" />
+        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
         <div className="flex flex-col gap-1">
           <span className="font-sans text-xs font-semibold text-on-surface">
             Estado desconhecido — confirma no teu LinkedIn
           </span>
-          <span className="font-sans text-[11px] leading-snug text-on-surface-variant">{message}</span>
-          <span className="font-sans text-[11px] leading-snug text-outline">
+          <span className="font-sans text-xs leading-snug text-on-surface-variant">{message}</span>
+          <span className="font-sans text-xs leading-snug text-on-surface-variant">
             Não republicamos sozinhos: um post duplicado no teu perfil não se desfaz. Abre o
             LinkedIn, vê se o post está lá, e diz-nos.
           </span>
@@ -47,7 +47,7 @@ export function AmbiguousPublishNotice({
       <div className="flex flex-wrap gap-2">
         <button
           onClick={onRetry}
-          className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-outline-variant bg-surface-container-high px-3 py-2 font-sans text-[11px] font-semibold text-on-surface transition-colors hover:border-primary/40"
+          className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-outline-variant bg-surface-container-high px-3 py-2 font-sans text-xs font-semibold text-on-surface transition-colors hover:border-primary/40"
           aria-label="Não saiu, tentar de novo"
         >
           <RotateCcw className="h-3.5 w-3.5" />
@@ -55,7 +55,7 @@ export function AmbiguousPublishNotice({
         </button>
         <button
           onClick={onConfirmPublished}
-          className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-primary px-3 py-2 font-sans text-[11px] font-semibold text-primary-foreground transition-colors hover:bg-primary-active"
+          className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-primary px-3 py-2 font-sans text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary-active"
           aria-label="Confirmo que saiu"
         >
           <CheckCircle2 className="h-3.5 w-3.5" />

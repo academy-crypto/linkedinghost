@@ -510,17 +510,15 @@ export default function ArchitectPage() {
       <header className="flex flex-col justify-between gap-4 border-b border-outline-variant/40 pb-6 lg:flex-row lg:items-center">
         <div>
           <div className="mb-1.5 flex items-center gap-2 font-mono text-xs uppercase tracking-wider text-on-surface-variant">
-            <span>CONTEÚDO / THE ARCHITECT</span>
-            <span className="h-1 w-1 rounded-full bg-outline" />
-            <span className="text-secondary">CLAUDE 3.7 SONNET ENGINE</span>
+            <span>CONTEÚDO · THE ARCHITECT</span>
           </div>
           <div className="flex flex-wrap items-center gap-3">
             <h1 className="font-serif text-3xl font-normal tracking-tight text-on-surface md:text-4xl">
               The Architect
             </h1>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-primary/30 bg-surface-container-high px-2.5 py-0.5 font-mono text-xs text-primary shadow-sm">
+            <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-primary/25 bg-surface-container-low px-2.5 py-0.5 font-mono text-xs text-primary">
               <span className="h-1.5 w-1.5 rounded-full bg-primary" />
-              IA-powered • Anthropic Engine
+              Motor Editorial · Ghost Profile
             </span>
           </div>
           <p className="mt-1 font-sans text-sm text-on-surface-variant">
@@ -531,29 +529,29 @@ export default function ArchitectPage() {
         {/* Header Actions & Mode Tabs */}
         <div className="flex flex-wrap items-center gap-2.5">
           {/* Preset Voice Badge */}
-          <div className="flex items-center gap-2 rounded-xl border border-outline-variant bg-surface-container px-3 py-1.5 font-sans text-xs font-semibold text-on-surface transition-colors hover:border-primary/40">
-            <Sparkles className="h-4 w-4 text-primary" />
-            <span>Executive Founder Voice ({personaLabel})</span>
+          <div className="flex shrink-0 items-center gap-2 whitespace-nowrap rounded-xl border border-outline-variant bg-surface-container px-3 py-1.5 font-sans text-xs font-semibold text-on-surface transition-colors hover:border-primary/40">
+            <Sparkles className="h-4 w-4 shrink-0 text-primary" />
+            <span>Voz Executiva ({personaLabel})</span>
           </div>
 
           {/* Sub-Tabs Switcher */}
           <div className="flex items-center rounded-xl border border-outline-variant/60 bg-surface-container-low p-1">
             <button
               onClick={() => setActiveTab("narrative")}
-              className={`rounded-lg px-3 py-1.5 font-sans text-xs font-semibold transition-colors ${
+              className={`whitespace-nowrap rounded-lg px-3 py-1.5 font-sans text-xs font-semibold transition-colors ${
                 activeTab === "narrative"
-                  ? "bg-surface-container-high text-primary shadow-sm"
-                  : "text-outline hover:text-on-surface"
+                  ? "bg-surface-container-high text-primary"
+                  : "text-on-surface-variant hover:text-on-surface"
               }`}
             >
               Narrativa &amp; Ghostwriter
             </button>
             <button
               onClick={() => setActiveTab("profile")}
-              className={`rounded-lg px-3 py-1.5 font-sans text-xs font-semibold transition-colors ${
+              className={`whitespace-nowrap rounded-lg px-3 py-1.5 font-sans text-xs font-semibold transition-colors ${
                 activeTab === "profile"
-                  ? "bg-surface-container-high text-primary shadow-sm"
-                  : "text-outline hover:text-on-surface"
+                  ? "bg-surface-container-high text-primary"
+                  : "text-on-surface-variant hover:text-on-surface"
               }`}
             >
               Otimização de Perfil
@@ -566,7 +564,7 @@ export default function ArchitectPage() {
               setDraftBody("");
               toast.info("Campos limpos.");
             }}
-            className="flex items-center gap-1.5 rounded-xl border border-outline-variant/60 bg-surface-container-low px-3 py-1.5 font-sans text-xs text-on-surface-variant transition-colors hover:bg-surface-container hover:text-primary"
+            className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-outline-variant/60 bg-surface-container-low px-3 py-1.5 font-sans text-xs text-on-surface-variant transition-colors hover:bg-surface-container hover:text-primary"
             title="Limpar campos"
           >
             <RefreshCw className="h-3.5 w-3.5" />
@@ -587,30 +585,30 @@ export default function ArchitectPage() {
           {/* LEFT PANEL: Control & Generation Prompts (5 cols) */}
           <section className="flex flex-col gap-6 rounded-2xl border border-outline-variant bg-surface-container-low p-6 xl:col-span-5">
             {/* Panel Header */}
-            <div className="flex items-center justify-between border-b border-outline-variant/40 pb-4">
-              <div className="flex items-center gap-2.5">
-                <Sparkles className="h-5 w-5 text-primary" />
+            <div className="flex items-center justify-between gap-2 border-b border-outline-variant/40 pb-4">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <Sparkles className="h-5 w-5 shrink-0 text-primary" />
                 <h2 className="font-serif text-lg font-medium text-on-surface">Configuração da Narrativa</h2>
               </div>
-              <span className="rounded-md bg-surface-container-highest px-2 py-0.5 font-mono text-xs uppercase text-on-surface-variant">
-                STEP 01
+              <span className="shrink-0 whitespace-nowrap rounded-md bg-surface-container-highest px-2 py-0.5 font-mono text-xs uppercase tabular-nums text-on-surface-variant">
+                PASSO 01
               </span>
             </div>
 
             {/* Tone & Voice Selector */}
             <div className="flex flex-col gap-2.5">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <label className="font-sans text-xs font-semibold text-on-surface">
                   Tom &amp; Voz Executiva
                 </label>
-                <span className="font-mono text-xs text-on-surface-variant">Persona Activa</span>
+                <span className="shrink-0 whitespace-nowrap font-mono text-xs text-on-surface-variant">Persona Ativa</span>
               </div>
               <div className="flex flex-wrap gap-2">
                 <button
                   onClick={() => setSelectedTone("thought_leader")}
-                  className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 font-sans text-xs font-medium transition-all ${
+                  className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 font-sans text-xs font-medium transition-colors ${
                     selectedTone === "thought_leader"
-                      ? "border border-primary bg-primary/10 text-primary shadow-sm"
+                      ? "border border-primary bg-primary/10 text-primary"
                       : "border border-outline-variant bg-surface-container text-on-surface-variant hover:text-on-surface"
                   }`}
                 >
@@ -621,7 +619,7 @@ export default function ArchitectPage() {
                   onClick={() => setSelectedTone("contrarian")}
                   className={`rounded-full px-3 py-1.5 font-sans text-xs font-medium transition-colors ${
                     selectedTone === "contrarian"
-                      ? "border border-primary bg-primary/10 text-primary shadow-sm"
+                      ? "border border-primary bg-primary/10 text-primary"
                       : "border border-outline-variant bg-surface-container text-on-surface-variant hover:text-on-surface"
                   }`}
                 >
@@ -631,7 +629,7 @@ export default function ArchitectPage() {
                   onClick={() => setSelectedTone("analytical")}
                   className={`rounded-full px-3 py-1.5 font-sans text-xs font-medium transition-colors ${
                     selectedTone === "analytical"
-                      ? "border border-primary bg-primary/10 text-primary shadow-sm"
+                      ? "border border-primary bg-primary/10 text-primary"
                       : "border border-outline-variant bg-surface-container text-on-surface-variant hover:text-on-surface"
                   }`}
                 >
@@ -641,7 +639,7 @@ export default function ArchitectPage() {
                   onClick={() => setSelectedTone("storyteller")}
                   className={`rounded-full px-3 py-1.5 font-sans text-xs font-medium transition-colors ${
                     selectedTone === "storyteller"
-                      ? "border border-primary bg-primary/10 text-primary shadow-sm"
+                      ? "border border-primary bg-primary/10 text-primary"
                       : "border border-outline-variant bg-surface-container text-on-surface-variant hover:text-on-surface"
                   }`}
                 >
@@ -651,7 +649,7 @@ export default function ArchitectPage() {
                   onClick={() => setSelectedTone("tactical")}
                   className={`rounded-full px-3 py-1.5 font-sans text-xs font-medium transition-colors ${
                     selectedTone === "tactical"
-                      ? "border border-primary bg-primary/10 text-primary shadow-sm"
+                      ? "border border-primary bg-primary/10 text-primary"
                       : "border border-outline-variant bg-surface-container text-on-surface-variant hover:text-on-surface"
                   }`}
                 >
@@ -660,7 +658,7 @@ export default function ArchitectPage() {
               </div>
             </div>
 
-            {/* Dropdowns: Persona & Target Audience */}
+            {/* Dropdowns: Persona & Público-alvo */}
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="flex flex-col gap-1.5">
                 <label className="font-sans text-xs font-medium text-on-surface-variant">Persona</label>
@@ -685,7 +683,7 @@ export default function ArchitectPage() {
               </div>
 
               <div className="flex flex-col gap-1.5">
-                <label className="font-sans text-xs font-medium text-on-surface-variant">Target Audience</label>
+                <label className="font-sans text-xs font-medium text-on-surface-variant">Público-alvo</label>
                 <div className="relative">
                   <select
                     value={targetAudience}
@@ -702,13 +700,13 @@ export default function ArchitectPage() {
               </div>
             </div>
 
-            {/* Narrative Framework (4-Stage Hook) */}
+            {/* Narrative Framework (Estrutura 4 Atos) */}
             <div className="flex flex-col gap-2.5">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <label className="font-sans text-xs font-semibold text-on-surface">
                   Estrutura Narrativa (Framework)
                 </label>
-                <span className="font-mono text-xs text-secondary">4-STAGE HOOK</span>
+                <span className="shrink-0 whitespace-nowrap font-mono text-xs text-secondary">ESTRUTURA 4 ATOS</span>
               </div>
               <div className="space-y-2">
                 <div className="flex items-start gap-3 rounded-xl border border-outline-variant/60 bg-surface-container/60 p-2.5">
@@ -822,10 +820,10 @@ export default function ArchitectPage() {
                   rows={4}
                   className="w-full resize-none border-0 bg-transparent p-0 font-sans text-xs leading-relaxed text-on-surface placeholder:text-outline focus:outline-none"
                 />
-                <div className="mt-2 flex items-center justify-between border-t border-outline-variant/40 pt-2">
-                  <span className="font-mono text-xs text-on-surface-variant">{coreIdea.length} / 500 chars</span>
+                <div className="mt-2 flex items-center justify-between gap-2 border-t border-outline-variant/40 pt-2">
+                  <span className="whitespace-nowrap font-mono text-xs tabular-nums text-on-surface-variant">{coreIdea.length} / 500 chars</span>
                   <span className="flex items-center gap-1 font-mono text-xs text-secondary">
-                    <Smile className="h-3 w-3" />
+                    <Smile className="h-3 w-3 shrink-0" />
                     Densidade de sinal ótima
                   </span>
                 </div>
@@ -836,11 +834,11 @@ export default function ArchitectPage() {
             <button
               onClick={() => void handleGenerateNarrative()}
               disabled={generatingDraft}
-              className="flex w-full items-center justify-center gap-3 rounded-xl bg-primary px-5 py-3.5 font-sans text-xs font-bold text-primary-foreground shadow-sm transition-all hover:bg-primary-active active:scale-[0.99]"
+              className="flex w-full items-center justify-center gap-3 rounded-xl bg-primary px-5 py-3.5 font-sans text-xs font-bold text-primary-foreground transition-colors hover:bg-primary-active active:scale-[0.99]"
             >
-              <Sparkles className="h-4 w-4" />
+              <Sparkles className="h-4 w-4 shrink-0" />
               <span>{generatingDraft ? "A gerar narrativa..." : "Gerar narrativa com IA"}</span>
-              <span className="rounded bg-primary-active/40 px-2 py-0.5 font-mono text-xs font-normal text-primary-foreground">
+              <span className="whitespace-nowrap rounded bg-primary-active/40 px-2 py-0.5 font-mono text-xs font-normal tabular-nums text-primary-foreground">
                 (~1.250 tokens)
               </span>
             </button>
@@ -851,17 +849,17 @@ export default function ArchitectPage() {
             {/* Editor Card */}
             <div className="flex flex-col gap-4 rounded-2xl border border-outline-variant bg-surface-container-low p-6">
               {/* Editor Top Bar */}
-              <div className="flex flex-col justify-between gap-3 border-b border-outline-variant/50 pb-3 sm:flex-row sm:items-center">
-                <div className="flex items-center gap-3">
-                  <h3 className="font-serif text-xl font-medium text-on-surface">Generated Editorial Draft</h3>
-                  <span className="inline-flex items-center gap-1 rounded-full border border-secondary/20 bg-surface-container px-2.5 py-0.5 font-mono text-xs text-secondary">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-outline-variant/50 pb-3">
+                <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+                  <h3 className="font-serif text-xl font-medium text-on-surface">Rascunho Editorial</h3>
+                  <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-secondary/25 bg-surface-container px-2.5 py-0.5 font-mono text-xs text-secondary">
                     <span className="h-1.5 w-1.5 rounded-full bg-secondary" />
-                    Rascunho v1.2 • Pronto para Validação
+                    Rascunho v1.2 · Pronto para validação
                   </span>
                 </div>
-                <div className="flex items-center gap-3 font-mono text-xs text-on-surface-variant">
-                  <span className="flex items-center gap-1">{wordCount} palavras</span>
-                  <span>•</span>
+                <div className="flex shrink-0 items-center gap-2 whitespace-nowrap font-mono text-xs tabular-nums text-on-surface-variant">
+                  <span>{wordCount} palavras</span>
+                  <span aria-hidden="true">·</span>
                   <span>{readingTimeText}</span>
                 </div>
               </div>
@@ -949,7 +947,7 @@ export default function ArchitectPage() {
 
                 <button
                   onClick={() => void handleScheduleInCalendar()}
-                  className="flex items-center gap-2 rounded-xl bg-primary px-5 py-2 font-sans text-xs font-bold text-primary-foreground shadow-sm transition-colors hover:bg-primary-active"
+                  className="flex items-center gap-2 whitespace-nowrap rounded-xl bg-primary px-5 py-2 font-sans text-xs font-bold text-primary-foreground transition-colors hover:bg-primary-active"
                 >
                   <span>Agendar no Calendário</span>
                   <ArrowRight className="h-3.5 w-3.5" />
@@ -962,33 +960,33 @@ export default function ArchitectPage() {
               {/* Editorial Guardrails Card */}
               <div className="flex flex-col justify-between rounded-2xl border border-outline-variant bg-surface-container-low p-5">
                 <div>
-                  <div className="mb-3 flex items-center justify-between border-b border-outline-variant/40 pb-3">
-                    <div className="flex items-center gap-2">
-                      <ShieldCheck className="h-4 w-4 text-secondary" />
-                      <h4 className="font-sans text-xs font-bold text-on-surface">Editorial Guardrails</h4>
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-outline-variant/40 pb-3">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <ShieldCheck className="h-4 w-4 shrink-0 text-secondary" />
+                      <h4 className="font-sans text-xs font-bold text-on-surface">Guardrails Editoriais</h4>
                     </div>
-                    <span className="rounded-full border border-secondary/30 bg-secondary/10 px-2 py-0.5 font-mono text-xs font-bold text-secondary">
-                      Gate v0.3.0 • APROVADO
+                    <span className="shrink-0 whitespace-nowrap rounded-full border border-secondary/30 bg-secondary/10 px-2.5 py-0.5 font-mono text-xs font-bold tabular-nums text-secondary">
+                      Gate v0.3.0 · APROVADO
                     </span>
                   </div>
 
                   <ul className="space-y-2.5">
                     <li className="flex items-start gap-2.5">
-                      <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 text-secondary" />
+                      <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-secondary" />
                       <div>
-                        <span className="font-sans text-xs font-medium text-on-surface">No buzzword stuffing</span>
+                        <span className="font-sans text-xs font-medium text-on-surface">Sem clichês corporativos</span>
                         <p className="font-mono text-xs text-on-surface-variant">0 clichês corporativos detetados</p>
                       </div>
                     </li>
                     <li className="flex items-start gap-2.5">
-                      <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 text-secondary" />
+                      <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-secondary" />
                       <div>
                         <span className="font-sans text-xs font-medium text-on-surface">Hook sob 120 caracteres</span>
                         <p className="font-mono text-xs text-on-surface-variant">Primeira linha tem exactamente 84 chars</p>
                       </div>
                     </li>
                     <li className="flex items-start gap-2.5">
-                      <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 text-secondary" />
+                      <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-secondary" />
                       <div>
                         <span className="font-sans text-xs font-medium text-on-surface">
                           Pergunta de alta retenção no fecho
@@ -997,7 +995,7 @@ export default function ArchitectPage() {
                       </div>
                     </li>
                     <li className="flex items-start gap-2.5">
-                      <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 text-secondary" />
+                      <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-secondary" />
                       <div>
                         <span className="font-sans text-xs font-medium text-on-surface">
                           Parágrafos curtos para leitura mobile
@@ -1008,18 +1006,18 @@ export default function ArchitectPage() {
                   </ul>
                 </div>
 
-                <div className="mt-3 flex items-center justify-between border-t border-outline-variant/30 pt-3">
+                <div className="mt-3 flex items-center justify-between gap-2 border-t border-outline-variant/30 pt-3">
                   <span className="font-mono text-xs text-on-surface-variant">Nível de Rigor Editorial: Alto</span>
-                  <span className="font-mono text-xs font-semibold text-secondary">100% Validado</span>
+                  <span className="shrink-0 whitespace-nowrap font-mono text-xs font-semibold tabular-nums text-secondary">100% Validado</span>
                 </div>
               </div>
 
               {/* SSI & Performance Gauge Card */}
               <div className="flex flex-col justify-between rounded-2xl border border-outline-variant bg-surface-container-low p-5">
                 <div>
-                  <div className="mb-3 flex items-center justify-between border-b border-outline-variant/40 pb-3">
+                  <div className="mb-3 flex items-center justify-between gap-2 border-b border-outline-variant/40 pb-3">
                     <div className="flex items-center gap-2">
-                      <TrendingUp className="h-4 w-4 text-primary" />
+                      <TrendingUp className="h-4 w-4 shrink-0 text-primary" />
                       <h4 className="font-sans text-xs font-bold text-on-surface">Impacto Estimado no SSI</h4>
                     </div>
                     <span title="SSI — Social Selling Index do LinkedIn">
@@ -1049,10 +1047,10 @@ export default function ArchitectPage() {
                         />
                       </svg>
                       <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-                        <span className="font-serif text-lg font-bold leading-none text-on-surface">
+                        <span className="font-serif text-lg font-bold leading-none tabular-nums text-on-surface">
                           {audit ? audit.completenessScore : "—"}
                         </span>
-                        <span className="font-mono text-xs text-on-surface-variant">/ 100</span>
+                        <span className="font-mono text-xs tabular-nums text-on-surface-variant">/ 100</span>
                       </div>
                     </div>
 
@@ -1075,31 +1073,31 @@ export default function ArchitectPage() {
                   </div>
 
                   {/* Metric Breakdowns */}
-                  <div className="space-y-1.5 border-t border-outline-variant/30 pt-2 font-mono text-xs">
-                    <div className="flex items-center justify-between">
+                  <div className="space-y-2 border-t border-outline-variant/30 pt-2.5 font-mono text-xs tabular-nums">
+                    <div className="flex items-center justify-between gap-2">
                       <span className="text-on-surface-variant">Dwell Time estimado</span>
-                      <span className="font-medium text-on-surface">
+                      <span className="text-right font-medium text-on-surface">
                         {audit ? (audit.completenessScore >= 80 ? "Alto (89% retenção > 3s)" : "Moderado") : "Pendente de auditoria"}
                       </span>
                     </div>
-                    <div className="flex items-center justify-between">
+                    <div className="flex items-center justify-between gap-2">
                       <span className="text-on-surface-variant">Potencial de Comentários</span>
-                      <span className="font-medium text-secondary">
+                      <span className="text-right font-medium text-secondary">
                         {audit ? (audit.completenessScore >= 80 ? "Top 5% B2B" : "Em desenvolvimento") : "—"}
                       </span>
                     </div>
-                    <div className="flex items-center justify-between">
+                    <div className="flex items-center justify-between gap-2">
                       <span className="text-on-surface-variant">Viralidade Orgânica</span>
-                      <span className="font-medium text-on-surface">
+                      <span className="text-right font-medium text-on-surface">
                         {audit ? (audit.completenessScore >= 80 ? "Focada em Decisores" : "Fase inicial") : "—"}
                       </span>
                     </div>
                   </div>
                 </div>
 
-                <div className="mt-2 flex items-center justify-between border-t border-outline-variant/30 pt-3">
+                <div className="mt-2 flex items-center justify-between gap-2 border-t border-outline-variant/30 pt-3">
                   <span className="font-mono text-xs text-on-surface-variant">Algoritmo LinkedIn v2.8</span>
-                  <span className="flex items-center gap-0.5 font-mono text-xs text-primary">
+                  <span className="flex shrink-0 items-center gap-0.5 whitespace-nowrap font-mono text-xs text-primary">
                     {audit ? "Otimizado" : "Não avaliado"} <TrendingUp className="h-3 w-3" />
                   </span>
                 </div>
@@ -1127,7 +1125,8 @@ export default function ArchitectPage() {
                 {profileData.profileDataSource === "csv_import" ? (
                   <>
                     <span className="inline-flex items-center gap-1.5 rounded-full border border-success/30 bg-success/10 px-2.5 py-0.5 font-mono text-xs text-success">
-                      ✓ Importado do LinkedIn
+                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                      Importado do LinkedIn
                     </span>
                     {profileData.profileImportedAt && (
                       <span className="font-sans text-xs text-on-surface-variant">
@@ -1162,7 +1161,7 @@ export default function ArchitectPage() {
             <div className="space-y-4">
               <div className="border-b border-outline-variant/40 pb-3">
                 <h3 className="font-serif text-lg font-medium text-on-surface">Headlines Estratégicas</h3>
-                <p className="font-sans text-xs text-outline">Gera 3 variantes de impacto com IA.</p>
+                <p className="font-sans text-xs text-on-surface-variant">Gera 3 variantes de impacto com IA.</p>
               </div>
 
               <div className="space-y-3">
@@ -1230,7 +1229,7 @@ export default function ArchitectPage() {
             <div className="space-y-4">
               <div className="border-b border-outline-variant/40 pb-3">
                 <h3 className="font-serif text-lg font-medium text-on-surface">Secção About / Resumo</h3>
-                <p className="font-sans text-xs text-outline">Narrativa executiva em 1ª pessoa.</p>
+                <p className="font-sans text-xs text-on-surface-variant">Narrativa executiva em 1ª pessoa.</p>
               </div>
 
               <div className="space-y-3">
@@ -1297,7 +1296,7 @@ export default function ArchitectPage() {
             <div className="space-y-4">
               <div className="border-b border-outline-variant/40 pb-3">
                 <h3 className="font-serif text-lg font-medium text-on-surface">Hashtags Estratégicas</h3>
-                <p className="font-sans text-xs text-outline">Tags com densidade de busca B2B.</p>
+                <p className="font-sans text-xs text-on-surface-variant">Tags com densidade de busca B2B.</p>
               </div>
 
               <div className="space-y-3">

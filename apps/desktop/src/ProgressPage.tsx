@@ -65,31 +65,31 @@ const LEVEL_CONFIG: Record<
     code: "M1",
     title: "Fundação do Perfil",
     description: "Configuração base, tom de voz e diretrizes essenciais.",
-    badgeStyle: "bg-[#252320] text-[#a09d96] border-[#34322e]",
+    badgeStyle: "bg-surface-container-low text-on-surface-variant border-outline-variant",
   },
   solid_profile: {
     code: "M2",
     title: "Consistência Editorial",
     description: "Cadência regular, diversidade de formatos e presença contínua.",
-    badgeStyle: "bg-[#77d7ca]/15 text-[#77d7ca] border-[#77d7ca]/30",
+    badgeStyle: "bg-secondary/10 text-secondary border-secondary/25",
   },
   consistent_content: {
     code: "M3",
     title: "Autoridade Reconhecida",
     description: "Rascunhos aprovados no gate editorial, densidade de narrativas e interação qualificada.",
-    badgeStyle: "bg-[#cf7a5e]/15 text-[#ffb59d] border-[#cf7a5e]/30",
+    badgeStyle: "bg-primary/10 text-primary border-primary/25",
   },
   topical_authority: {
     code: "M4",
     title: "Alavanca & Inbound",
     description: "Geração orgânica contínua de conversas estratégicas e oportunidades.",
-    badgeStyle: "bg-[#e8a55a]/15 text-[#e8a55a] border-[#e8a55a]/30",
+    badgeStyle: "bg-warning/10 text-warning border-warning/25",
   },
   top_voice_eligible: {
     code: "M5",
     title: "Elegível para Top Voice",
     description: "Elegibilidade máxima de autoridade temática nos termos do LinkedIn.",
-    badgeStyle: "bg-gradient-to-r from-[#cf7a5e] to-[#77d7ca] text-[#141311] font-bold border-transparent",
+    badgeStyle: "bg-success/10 text-success font-semibold border-success/25",
   },
 };
 
@@ -260,37 +260,30 @@ export default function ProgressPage() {
   return (
     <div className="space-y-8 pb-12">
       {/* HEADER SECTION */}
-      <section className="border-b border-[#2e2b27] pb-6 flex flex-col md:flex-row md:items-end justify-between gap-5">
+      <section className="border-b border-outline-variant pb-6 flex flex-col md:flex-row md:items-end justify-between gap-5">
         <div>
-          {/* Breadcrumb de categoria */}
-          <div className="flex items-center gap-2 mb-2 font-mono text-[11px] tracking-wider uppercase text-[#cf7a5e] font-medium">
-            <span>Autoridade Executiva</span>
-            <span className="text-[#38342e]">/</span>
-            <span className="text-[#a09d96]">Crescimento Contínuo</span>
-          </div>
-
-          <h1 className="text-3xl lg:text-4xl font-serif font-semibold text-[#f5f1eb] tracking-tight">
+          <h1 className="text-3xl font-serif font-medium text-on-surface tracking-tight">
             Progresso &amp; Maturidade Editorial
           </h1>
-          <p className="mt-2 text-sm text-[#a09d96] max-w-2xl leading-relaxed font-sans">
+          <p className="mt-2 text-sm text-on-surface-variant max-w-2xl leading-relaxed font-sans">
             Índice de autoridade executiva e evolução contínua da voz no LinkedIn — critérios exatos e mensuráveis, sem falsas promessas de badges.
           </p>
         </div>
 
         {/* Right side Level Badge & Telemetria */}
         <div className="flex flex-col items-start md:items-end gap-2 shrink-0">
-          <div className="inline-flex items-center gap-2.5 px-4 py-2 rounded-full bg-[#1c1b19] border border-[#e8a55a]/40 shadow-sm">
-            <span className="w-2 h-2 rounded-full bg-[#e8a55a] animate-pulse" />
-            <span className="font-serif font-medium text-sm text-[#e8a55a]">
+          <div className="inline-flex items-center gap-2.5 px-3.5 py-1.5 rounded-md bg-surface-container border border-outline-variant">
+            <span className="w-2 h-2 rounded-full bg-primary shrink-0" />
+            <span className="font-serif font-medium text-sm text-on-surface">
               Nível {currentConfig.code} — {currentConfig.title}
             </span>
-            <span className="text-[10px] font-mono uppercase bg-[#e8a55a]/20 text-[#e8a55a] px-2 py-0.5 rounded-md font-semibold">
+            <span className="text-xs font-mono uppercase bg-surface-container-low text-on-surface-variant border border-outline-variant px-2 py-0.5 rounded font-semibold tabular-nums">
               Score {calculatedScore}
             </span>
           </div>
 
-          <div className="flex items-center gap-2 text-xs text-[#8e897f] font-mono">
-            <span className={`w-1.5 h-1.5 rounded-full ${linkedIn?.tokenValid ? "bg-[#77d7ca]" : "bg-[#e8a55a]"}`} />
+          <div className="flex items-center gap-2 text-xs text-on-surface-variant font-mono">
+            <span className={`w-1.5 h-1.5 rounded-full ${linkedIn?.tokenValid ? "bg-success" : "bg-warning"}`} />
             <span>
               {linkedIn?.tokenValid
                 ? "LinkedIn ligado e a sincronizar"
@@ -306,15 +299,15 @@ export default function ProgressPage() {
       {recalcError && (
         <div
           role="alert"
-          className="flex items-center justify-between border border-[#cf7a5e]/50 bg-[#cf7a5e]/10 p-4 rounded-xl text-sm text-[#ffb59d]"
+          className="flex items-center justify-between gap-4 border border-error/25 bg-error/10 p-4 rounded-lg text-sm text-error"
         >
           <div className="flex items-center gap-3">
-            <Icon icon={AlertCircle} size={18} className="text-[#cf7a5e] shrink-0" />
+            <Icon icon={AlertCircle} size={18} className="text-error shrink-0" />
             <span>{recalcError}</span>
           </div>
           <button
             onClick={() => void recalc(null, false)}
-            className="px-3 py-1.5 rounded-lg border border-[#cf7a5e]/30 bg-[#cf7a5e]/20 text-xs font-mono text-[#ffb59d] hover:bg-[#cf7a5e]/30 transition-colors flex items-center gap-1.5"
+            className="px-3 py-1.5 rounded-md border border-error/25 bg-surface-container text-xs font-mono text-error hover:bg-error/10 transition-colors flex items-center gap-1.5 shrink-0"
           >
             <Icon icon={RefreshCw} size={12} /> Tentar novamente
           </button>
@@ -327,16 +320,14 @@ export default function ProgressPage() {
         <>
           {/* MATURITY COMPASS (BENTO ROW) */}
           <section className="grid grid-cols-1 lg:grid-cols-12 gap-5" data-purpose="maturity-compass-grid">
-            {/* Bento Card 1: Score Gauge Radial (4 Cols) */}
-            <div className="lg:col-span-4 bg-[#1c1b19]/90 border border-[#2e2b27] rounded-2xl p-6 flex flex-col justify-between shadow-lg relative overflow-hidden">
-              <div className="absolute -right-8 -top-8 w-32 h-32 bg-[#cf7a5e]/10 rounded-full blur-2xl pointer-events-none" />
-
-              <div className="flex items-center justify-between">
+            {/* Card 1: Score Gauge Radial (4 Cols) */}
+            <div className="lg:col-span-4 bg-surface-container border border-outline-variant rounded-lg p-6 flex flex-col justify-between">
+              <div className="flex items-start justify-between gap-3">
                 <div>
-                  <h3 className="font-serif text-lg text-white font-medium">Índice Geral de Maturidade</h3>
-                  <p className="text-[11px] text-[#8e897f] mt-0.5">Índice algorítmico Ghost Profile (não oficial)</p>
+                  <h3 className="font-serif text-lg text-on-surface font-medium">Índice Geral de Maturidade</h3>
+                  <p className="text-xs text-on-surface-variant mt-0.5">Índice algorítmico Ghost Profile (não oficial)</p>
                 </div>
-                <span className="text-[11px] font-mono uppercase text-[#8e897f] border border-[#2e2b27] px-2 py-0.5 rounded bg-[#181715]">
+                <span className="text-xs font-mono uppercase text-on-surface-variant border border-outline-variant px-2 py-0.5 rounded bg-surface-container-low shrink-0">
                   Algorítmico
                 </span>
               </div>
@@ -344,45 +335,39 @@ export default function ProgressPage() {
               {/* Circular Radial Gauge */}
               <div className="my-6 flex items-center justify-center">
                 <div className="relative w-44 h-44 flex items-center justify-center">
-                  <svg className="w-full h-full transform -rotate-90" viewBox="0 0 120 120">
+                  <svg className="w-full h-full transform -rotate-90" viewBox="0 0 120 120" aria-hidden="true">
                     {/* Background track */}
                     <circle
                       cx="60"
                       cy="60"
                       r="50"
                       fill="transparent"
-                      stroke="#252320"
+                      stroke="currentColor"
+                      className="text-outline-variant"
                       strokeWidth="9"
                     />
-                    {/* Progress ring with gradient */}
+                    {/* Progress ring */}
                     <circle
                       cx="60"
                       cy="60"
                       r="50"
                       fill="transparent"
-                      stroke="url(#progressCoralTealGradient)"
+                      stroke="currentColor"
                       strokeWidth="9"
                       strokeDasharray={circumference}
                       strokeDashoffset={strokeDashoffset}
                       strokeLinecap="round"
-                      className="transition-all duration-1000 ease-out"
+                      className="text-primary transition-all duration-500 ease-out"
                     />
-                    <defs>
-                      <linearGradient id="progressCoralTealGradient" x1="0%" y1="0%" x2="100%" y2="100%">
-                        <stop offset="0%" stopColor="#cf7a5e" />
-                        <stop offset="60%" stopColor="#e8a55a" />
-                        <stop offset="100%" stopColor="#77d7ca" />
-                      </linearGradient>
-                    </defs>
                   </svg>
 
                   {/* Inside Gauge Content */}
                   <div className="absolute flex flex-col items-center justify-center text-center">
-                    <span className="font-mono text-4xl font-bold tracking-tighter text-white">
+                    <span className="font-mono text-3xl font-semibold tracking-tight text-on-surface tabular-nums">
                       {calculatedScore}
-                      <span className="text-lg text-[#8e897f] font-normal">/100</span>
+                      <span className="text-base text-on-surface-variant font-normal">/100</span>
                     </span>
-                    <span className="text-[11px] font-sans font-medium text-[#ffb59d] mt-0.5">
+                    <span className="text-xs font-sans font-medium text-primary mt-0.5">
                       {calculatedScore >= 80 ? "Autoridade Alta" : calculatedScore >= 50 ? "Maturidade Média" : "Fundação Inicial"}
                     </span>
                   </div>
@@ -390,31 +375,31 @@ export default function ProgressPage() {
               </div>
 
               {/* Bottom Metric Details */}
-              <div className="pt-4 border-t border-[#2e2b27]/80 flex items-center justify-between text-xs">
-                <div className="flex items-center gap-1.5 text-[#77d7ca] font-mono bg-[#77d7ca]/10 px-2 py-1 rounded-md">
+              <div className="pt-4 border-t border-outline-variant flex items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-1.5 text-success font-mono bg-success/10 border border-success/25 px-2 py-1 rounded tabular-nums shrink-0">
                   <Icon icon={TrendingUp} size={14} />
                   <span>
                     {result.criteriaMet.length}/{result.checks.length} critérios
                   </span>
                 </div>
-                <span className="text-[#a09d96] text-[11px]">
+                <span className="text-on-surface-variant text-xs truncate">
                   {nextLevelConfig ? `Próximo: ${nextLevelConfig.code} (${nextLevelConfig.title})` : "Nível Máximo Atingido"}
                 </span>
               </div>
             </div>
 
-            {/* Bento Card 2: 5-Level Journey (5 Cols) */}
-            <div className="lg:col-span-5 bg-[#1c1b19]/90 border border-[#2e2b27] rounded-2xl p-6 flex flex-col justify-between shadow-lg">
+            {/* Card 2: 5-Level Journey (5 Cols) */}
+            <div className="lg:col-span-5 bg-surface-container border border-outline-variant rounded-lg p-6 flex flex-col justify-between">
               <div>
                 <div className="flex items-center justify-between mb-1">
-                  <h3 className="font-serif text-lg text-white font-medium">Jornada de 5 Níveis</h3>
-                  <span className="text-xs font-mono text-[#cf7a5e]">Progresso: {journeyPct}%</span>
+                  <h3 className="font-serif text-lg text-on-surface font-medium">Jornada de 5 Níveis</h3>
+                  <span className="text-xs font-mono text-primary font-medium tabular-nums">Progresso: {journeyPct}%</span>
                 </div>
-                <p className="text-xs text-[#8e897f]">Critérios operacionais para progressão contínua</p>
+                <p className="text-xs text-on-surface-variant">Critérios operacionais para progressão contínua</p>
               </div>
 
               {/* Visual Track */}
-              <div className="my-4 space-y-2.5">
+              <div className="my-4 space-y-2">
                 {LEVEL_ORDER.map((lvl, idx) => {
                   const cfg = LEVEL_CONFIG[lvl];
                   const isPassed = idx < levelIndex;
@@ -424,21 +409,21 @@ export default function ProgressPage() {
                     return (
                       <div
                         key={lvl}
-                        className="flex items-center gap-3 p-2.5 rounded-xl bg-[#cf7a5e]/10 border border-[#cf7a5e]/40 shadow-sm"
+                        className="flex items-center gap-3 p-2.5 rounded-md bg-primary/10 border border-primary/30"
                       >
-                        <div className="w-7 h-7 rounded-full bg-[#cf7a5e] text-[#141311] flex items-center justify-center font-bold text-xs shrink-0 shadow">
+                        <div className="w-7 h-7 rounded-full bg-primary text-primary-foreground flex items-center justify-center font-semibold text-xs shrink-0 tabular-nums">
                           {idx + 1}
                         </div>
                         <div className="flex-1 min-w-0">
-                          <div className="flex items-center justify-between">
-                            <span className="text-xs font-semibold text-[#ffb59d]">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-semibold text-on-surface truncate">
                               {cfg.code}: {cfg.title}
                             </span>
-                            <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#cf7a5e]/20 text-[#ffb59d] font-bold uppercase">
+                            <span className="text-xs font-mono px-1.5 py-0.5 rounded bg-primary/15 text-primary font-semibold uppercase shrink-0">
                               Em Vigor
                             </span>
                           </div>
-                          <span className="text-[11px] text-[#c7beb3] block truncate">{cfg.description}</span>
+                          <span className="text-xs text-on-surface-variant block truncate">{cfg.description}</span>
                         </div>
                       </div>
                     );
@@ -448,19 +433,19 @@ export default function ProgressPage() {
                     return (
                       <div
                         key={lvl}
-                        className="flex items-center gap-3 p-2 rounded-lg bg-[#181715]/60 border border-[#2e2b27]/60"
+                        className="flex items-center gap-3 p-2 rounded-md bg-surface-container-low"
                       >
-                        <div className="w-7 h-7 rounded-full bg-[#77d7ca]/20 border border-[#77d7ca] text-[#77d7ca] flex items-center justify-center shrink-0">
+                        <div className="w-7 h-7 rounded-full bg-success/10 border border-success/25 text-success flex items-center justify-center shrink-0">
                           <Icon icon={Check} size={14} className="stroke-[2.5]" />
                         </div>
                         <div className="flex-1 min-w-0">
-                          <div className="flex items-center justify-between">
-                            <span className="text-xs font-semibold text-[#f0ece6]">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-semibold text-on-surface truncate">
                               {cfg.code}: {cfg.title}
                             </span>
-                            <span className="text-[10px] font-mono text-[#77d7ca]">Concluído</span>
+                            <span className="text-xs font-mono text-success shrink-0">Concluído</span>
                           </div>
-                          <span className="text-[11px] text-[#8e897f] block truncate">{cfg.description}</span>
+                          <span className="text-xs text-on-surface-variant block truncate">{cfg.description}</span>
                         </div>
                       </div>
                     );
@@ -469,19 +454,19 @@ export default function ProgressPage() {
                   return (
                     <div
                       key={lvl}
-                      className="flex items-center gap-3 p-2 rounded-lg bg-[#181715]/30 border border-[#2e2b27]/40 opacity-70"
+                      className="flex items-center gap-3 p-2 rounded-md bg-surface-container-low/60"
                     >
-                      <div className="w-7 h-7 rounded-full bg-[#211f1d] border border-[#38342e] text-[#8e897f] flex items-center justify-center text-xs font-mono shrink-0">
+                      <div className="w-7 h-7 rounded-full bg-surface-container border border-outline-variant text-on-surface-variant flex items-center justify-center text-xs font-mono shrink-0 tabular-nums">
                         {idx + 1}
                       </div>
                       <div className="flex-1 min-w-0">
-                        <div className="flex items-center justify-between">
-                          <span className="text-xs font-medium text-[#b5afa4]">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-medium text-on-surface truncate">
                             {cfg.code}: {cfg.title}
                           </span>
-                          <span className="text-[10px] font-mono text-[#8e897f]">Bloqueado</span>
+                          <span className="text-xs font-mono text-on-surface-variant shrink-0">Bloqueado</span>
                         </div>
-                        <span className="text-[11px] text-[#706b62] block truncate">{cfg.description}</span>
+                        <span className="text-xs text-on-surface-variant block truncate">{cfg.description}</span>
                       </div>
                     </div>
                   );
@@ -490,7 +475,7 @@ export default function ProgressPage() {
 
               {/* Progress Bar Acessível */}
               <div
-                className="h-1.5 w-full overflow-hidden bg-[#252320] rounded-full"
+                className="h-1.5 w-full overflow-hidden bg-surface-container-high rounded-full"
                 role="progressbar"
                 aria-valuenow={journeyPct}
                 aria-valuemin={0}
@@ -498,33 +483,33 @@ export default function ProgressPage() {
                 aria-label="Progresso até ao nível máximo"
               >
                 <div
-                  className="h-full bg-gradient-to-r from-[#cf7a5e] via-[#e8a55a] to-[#77d7ca] transition-all"
+                  className="h-full bg-primary transition-all"
                   style={{ width: `${journeyPct}%` }}
                 />
               </div>
 
-              <div className="pt-2 text-[11px] text-[#8e897f] flex items-center gap-2">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#e8a55a]" />
+              <div className="pt-2 text-xs text-on-surface-variant flex items-center gap-2">
+                <span className="w-1.5 h-1.5 rounded-full bg-warning shrink-0" />
                 <span>Elegibilidade Top Voice depende exclusivamente de critérios públicos do LinkedIn.</span>
               </div>
             </div>
 
-            {/* Bento Card 3: Weekly Consistency Gauge (3 Cols) */}
-            <div className="lg:col-span-3 bg-[#1c1b19]/90 border border-[#2e2b27] rounded-2xl p-6 flex flex-col justify-between shadow-lg">
+            {/* Card 3: Weekly Consistency Gauge (3 Cols) */}
+            <div className="lg:col-span-3 bg-surface-container border border-outline-variant rounded-lg p-6 flex flex-col justify-between">
               <div>
                 <div className="flex items-center justify-between">
-                  <h3 className="font-serif text-lg text-white font-medium">Cadência Semanal</h3>
-                  <span className="w-2.5 h-2.5 rounded-full bg-[#77d7ca] animate-ping" />
+                  <h3 className="font-serif text-lg text-on-surface font-medium">Cadência Semanal</h3>
+                  <span className="w-2 h-2 rounded-full bg-success shrink-0" />
                 </div>
-                <p className="text-xs text-[#8e897f] mt-1">Conformidade nas últimas 6 semanas</p>
+                <p className="text-xs text-on-surface-variant mt-1">Conformidade nas últimas 6 semanas</p>
               </div>
 
               <div className="my-6 text-center">
-                <div className="font-mono text-5xl font-bold tracking-tight text-white">
+                <div className="font-mono text-4xl font-semibold tracking-tight text-on-surface tabular-nums">
                   {result.metrics?.postsPublished6Weeks ?? 0}
-                  <span className="text-2xl text-[#8e897f]">/{result.metrics?.postsExpected6Weeks ?? 6}</span>
+                  <span className="text-xl text-on-surface-variant font-normal">/{result.metrics?.postsExpected6Weeks ?? 6}</span>
                 </div>
-                <p className="text-xs font-medium text-[#77d7ca] mt-1">
+                <p className="text-xs font-medium text-success mt-1">
                   {result.metrics && result.metrics.postsPublished6Weeks >= result.metrics.postsExpected6Weeks
                     ? "100% de Cumprimento"
                     : "Em Progressão Ativa"}
@@ -532,39 +517,39 @@ export default function ProgressPage() {
 
                 {/* 4-week visual block */}
                 <div className="grid grid-cols-4 gap-2 mt-4">
-                  <div className="h-10 rounded bg-[#77d7ca]/20 border border-[#77d7ca]/50 flex flex-col items-center justify-end pb-1">
-                    <span className="font-mono text-[9px] text-[#77d7ca] font-bold">W-3</span>
+                  <div className="h-10 rounded bg-surface-container-low border border-outline-variant flex flex-col items-center justify-end pb-1">
+                    <span className="font-mono text-xs text-on-surface-variant font-medium">W-3</span>
                   </div>
-                  <div className="h-10 rounded bg-[#77d7ca]/20 border border-[#77d7ca]/50 flex flex-col items-center justify-end pb-1">
-                    <span className="font-mono text-[9px] text-[#77d7ca] font-bold">W-2</span>
+                  <div className="h-10 rounded bg-surface-container-low border border-outline-variant flex flex-col items-center justify-end pb-1">
+                    <span className="font-mono text-xs text-on-surface-variant font-medium">W-2</span>
                   </div>
-                  <div className="h-10 rounded bg-[#77d7ca]/20 border border-[#77d7ca]/50 flex flex-col items-center justify-end pb-1">
-                    <span className="font-mono text-[9px] text-[#77d7ca] font-bold">W-1</span>
+                  <div className="h-10 rounded bg-surface-container-low border border-outline-variant flex flex-col items-center justify-end pb-1">
+                    <span className="font-mono text-xs text-on-surface-variant font-medium">W-1</span>
                   </div>
-                  <div className="h-10 rounded bg-[#77d7ca] border border-[#77d7ca] flex flex-col items-center justify-end pb-1 shadow-md shadow-[#77d7ca]/20">
-                    <span className="font-mono text-[9px] text-[#141311] font-bold">ATUAL</span>
+                  <div className="h-10 rounded bg-primary flex flex-col items-center justify-end pb-1">
+                    <span className="font-mono text-xs text-primary-foreground font-semibold">ATUAL</span>
                   </div>
                 </div>
               </div>
 
-              <div className="pt-4 border-t border-[#2e2b27]/80 text-xs text-[#a09d96]">
-                Meta recomendada: <strong className="text-white">2 a 3 ensaios</strong> por semana sem ruído algorítmico.
+              <div className="pt-4 border-t border-outline-variant text-xs text-on-surface-variant">
+                Meta recomendada: <strong className="text-on-surface font-semibold">2 a 3 ensaios</strong> por semana sem ruído algorítmico.
               </div>
             </div>
           </section>
 
           {/* ANÁLISE DIMENSIONAL DE AUTORIDADE (5 PILARES) */}
-          <section className="bg-[#1c1b19]/90 border border-[#2e2b27] rounded-2xl p-6 lg:p-7 shadow-lg">
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-2 mb-6 border-b border-[#2e2b27]/80 pb-4">
+          <section className="bg-surface-container border border-outline-variant rounded-lg p-6 lg:p-7">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-2 mb-6 border-b border-outline-variant pb-4">
               <div>
-                <h2 className="text-xl font-serif font-semibold text-white">Análise Dimensional de Autoridade (5 Pilares)</h2>
-                <p className="text-xs text-[#8e897f] mt-0.5">
+                <h2 className="text-xl font-serif font-medium text-on-surface">Análise Dimensional de Autoridade (5 Pilares)</h2>
+                <p className="text-xs text-on-surface-variant mt-0.5">
                   Diagnóstico analítico ponderado por impacto reputacional no ecossistema executivo.
                 </p>
               </div>
               <div className="flex items-center gap-3">
-                <span className="text-xs font-mono text-[#8e897f]">Critérios do Gate Editorial</span>
-                <span className="px-2 py-0.5 text-[10px] font-mono uppercase bg-[#77d7ca]/15 text-[#77d7ca] border border-[#77d7ca]/30 rounded">
+                <span className="text-xs font-mono text-on-surface-variant">Critérios do Gate Editorial</span>
+                <span className="px-2 py-0.5 text-xs font-mono uppercase bg-success/10 text-success border border-success/25 rounded">
                   Auditoria Ativa
                 </span>
               </div>
@@ -578,26 +563,26 @@ export default function ProgressPage() {
                 const score = Math.min(100, Math.round((published / expected) * 100));
                 return (
                   <div className="space-y-1.5">
-                    <div className="flex items-center justify-between text-xs">
+                    <div className="flex items-center justify-between text-xs gap-2">
                       <div className="flex items-center gap-2">
-                        <span className="font-medium text-[#ded9d2]">1. Cadência Editorial &amp; Frequência Saudável</span>
-                        <span className="text-[10px] font-mono text-[#77d7ca] bg-[#77d7ca]/10 px-1.5 py-0.5 rounded">
+                        <span className="font-medium text-on-surface">1. Cadência Editorial &amp; Frequência Saudável</span>
+                        <span className="text-xs font-mono text-success bg-success/10 px-1.5 py-0.5 rounded">
                           {score >= 80 ? "Excelente" : score >= 50 ? "Regular" : "Atenção"}
                         </span>
                       </div>
-                      <span className="font-mono font-semibold text-white">
-                        {score} <span className="text-[#8e897f] font-normal">/ 100</span>
+                      <span className="font-mono font-semibold text-on-surface tabular-nums">
+                        {score} <span className="text-on-surface-variant font-normal">/ 100</span>
                       </span>
                     </div>
-                    <div className="w-full bg-[#252320] h-2 rounded-full overflow-hidden">
+                    <div className="w-full bg-surface-container-high h-2 rounded-full overflow-hidden">
                       <div
-                        className="bg-gradient-to-r from-[#cf7a5e] to-[#77d7ca] h-full rounded-full transition-all"
+                        className="bg-primary h-full rounded-full transition-all"
                         style={{ width: `${score}%` }}
                       />
                     </div>
-                    <div className="flex justify-between text-[11px] text-[#8e897f]">
+                    <div className="flex justify-between text-xs text-on-surface-variant">
                       <span>Ritmo estável sem picos de saturação</span>
-                      <span>{published} posts publicados nas últimas 6 semanas</span>
+                      <span className="font-mono tabular-nums">{published} posts publicados nas últimas 6 semanas</span>
                     </div>
                   </div>
                 );
@@ -609,26 +594,26 @@ export default function ProgressPage() {
                 const hasAudit = auditScore > 0;
                 return (
                   <div className="space-y-1.5">
-                    <div className="flex items-center justify-between text-xs">
+                    <div className="flex items-center justify-between text-xs gap-2">
                       <div className="flex items-center gap-2">
-                        <span className="font-medium text-[#ded9d2]">2. Qualidade Editorial &amp; Auditoria de Voz</span>
-                        <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded ${hasAudit ? "text-[#e8a55a] bg-[#e8a55a]/10" : "text-[#8e897f] bg-[#252320]"}`}>
+                        <span className="font-medium text-on-surface">2. Qualidade Editorial &amp; Auditoria de Voz</span>
+                        <span className={`text-xs font-mono px-1.5 py-0.5 rounded ${hasAudit ? "text-warning bg-warning/10" : "text-on-surface-variant bg-surface-container-low"}`}>
                           {hasAudit ? "Auditado" : "Sem Auditoria"}
                         </span>
                       </div>
-                      <span className="font-mono font-semibold text-white">
-                        {auditScore} <span className="text-[#8e897f] font-normal">/ 100</span>
+                      <span className="font-mono font-semibold text-on-surface tabular-nums">
+                        {auditScore} <span className="text-on-surface-variant font-normal">/ 100</span>
                       </span>
                     </div>
-                    <div className="w-full bg-[#252320] h-2 rounded-full overflow-hidden">
+                    <div className="w-full bg-surface-container-high h-2 rounded-full overflow-hidden">
                       <div
-                        className="bg-gradient-to-r from-[#cf7a5e] to-[#e8a55a] h-full rounded-full transition-all"
+                        className="bg-primary h-full rounded-full transition-all"
                         style={{ width: `${auditScore}%` }}
                       />
                     </div>
-                    <div className="flex justify-between text-[11px] text-[#8e897f]">
+                    <div className="flex justify-between text-xs text-on-surface-variant">
                       <span>{hasAudit ? "Auditoria de voz e qualidade textual aprovada" : "Aguardando auditoria de voz no The Architect"}</span>
-                      <span>{hasAudit ? `Score de auditoria: ${auditScore}/100` : "Sem dados de auditoria"}</span>
+                      <span className="font-mono tabular-nums">{hasAudit ? `Score de auditoria: ${auditScore}/100` : "Sem dados de auditoria"}</span>
                     </div>
                   </div>
                 );
@@ -642,24 +627,24 @@ export default function ProgressPage() {
                 const score = hasData ? Math.round(((hooks / 4) * 50) + ((formats / 3) * 50)) : 0;
                 return (
                   <div className="space-y-1.5">
-                    <div className="flex items-center justify-between text-xs">
+                    <div className="flex items-center justify-between text-xs gap-2">
                       <div className="flex items-center gap-2">
-                        <span className="font-medium text-[#ded9d2]">3. Variedade de Aberturas &amp; Formatos</span>
-                        <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded ${hasData ? "text-[#77d7ca] bg-[#77d7ca]/10" : "text-[#8e897f] bg-[#252320]"}`}>
+                        <span className="font-medium text-on-surface">3. Variedade de Aberturas &amp; Formatos</span>
+                        <span className={`text-xs font-mono px-1.5 py-0.5 rounded ${hasData ? "text-success bg-success/10" : "text-on-surface-variant bg-surface-container-low"}`}>
                           {hasData ? "Dinâmico" : "Sem dados"}
                         </span>
                       </div>
-                      <span className="font-mono font-semibold text-white">
-                        {score} <span className="text-[#8e897f] font-normal">/ 100</span>
+                      <span className="font-mono font-semibold text-on-surface tabular-nums">
+                        {score} <span className="text-on-surface-variant font-normal">/ 100</span>
                       </span>
                     </div>
-                    <div className="w-full bg-[#252320] h-2 rounded-full overflow-hidden">
+                    <div className="w-full bg-surface-container-high h-2 rounded-full overflow-hidden">
                       <div
-                        className="bg-gradient-to-r from-[#e8a55a] to-[#77d7ca] h-full rounded-full transition-all"
+                        className="bg-primary h-full rounded-full transition-all"
                         style={{ width: `${score}%` }}
                       />
                     </div>
-                    <div className="flex justify-between text-[11px] text-[#8e897f]">
+                    <div className="flex justify-between text-xs text-on-surface-variant">
                       <span>{hooks > 0 ? `${hooks} de 4 ganchos testados` : "Sem ganchos registados"}</span>
                       <span>{formats > 0 ? `${formats} de 3 formatos editoriais ativos` : "Sem formatos registados"}</span>
                     </div>
@@ -673,24 +658,24 @@ export default function ProgressPage() {
                 const score = hasStory ? 100 : 0;
                 return (
                   <div className="space-y-1.5">
-                    <div className="flex items-center justify-between text-xs">
+                    <div className="flex items-center justify-between text-xs gap-2">
                       <div className="flex items-center gap-2">
-                        <span className="font-medium text-[#ded9d2]">4. Densidade de Histórias Próprias (Story Bank)</span>
-                        <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded ${hasStory ? "text-[#77d7ca] bg-[#77d7ca]/10" : "text-[#8e897f] bg-[#252320]"}`}>
+                        <span className="font-medium text-on-surface">4. Densidade de Histórias Próprias (Story Bank)</span>
+                        <span className={`text-xs font-mono px-1.5 py-0.5 rounded ${hasStory ? "text-success bg-success/10" : "text-on-surface-variant bg-surface-container-low"}`}>
                           {hasStory ? "Ativo" : "Sem dados"}
                         </span>
                       </div>
-                      <span className="font-mono font-semibold text-white">
-                        {score} <span className="text-[#8e897f] font-normal">/ 100</span>
+                      <span className="font-mono font-semibold text-on-surface tabular-nums">
+                        {score} <span className="text-on-surface-variant font-normal">/ 100</span>
                       </span>
                     </div>
-                    <div className="w-full bg-[#252320] h-2 rounded-full overflow-hidden">
+                    <div className="w-full bg-surface-container-high h-2 rounded-full overflow-hidden">
                       <div
-                        className="bg-gradient-to-r from-[#77d7ca]/80 to-[#77d7ca] h-full rounded-full transition-all"
+                        className="bg-success h-full rounded-full transition-all"
                         style={{ width: `${score}%` }}
                       />
                     </div>
-                    <div className="flex justify-between text-[11px] text-[#8e897f]">
+                    <div className="flex justify-between text-xs text-on-surface-variant">
                       <span>Histórias autênticas catalogadas e ativadas nos rascunhos</span>
                       <span>{hasStory ? "História recente integrada" : "Nenhuma história utilizada recentemente"}</span>
                     </div>
@@ -704,24 +689,24 @@ export default function ProgressPage() {
                 const score = contactsActive > 0 ? Math.min(100, Math.round((contactsActive / 3) * 100)) : 0;
                 return (
                   <div className="space-y-1.5">
-                    <div className="flex items-center justify-between text-xs">
+                    <div className="flex items-center justify-between text-xs gap-2">
                       <div className="flex items-center gap-2">
-                        <span className="font-medium text-[#ded9d2]">5. Conversão Social em DMs &amp; Contactos Prioritários</span>
-                        <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded ${contactsActive > 0 ? "text-[#cf7a5e] bg-[#cf7a5e]/15" : "text-[#8e897f] bg-[#252320]"}`}>
+                        <span className="font-medium text-on-surface">5. Conversão Social em DMs &amp; Contactos Prioritários</span>
+                        <span className={`text-xs font-mono px-1.5 py-0.5 rounded ${contactsActive > 0 ? "text-primary bg-primary/10" : "text-on-surface-variant bg-surface-container-low"}`}>
                           {contactsActive > 0 ? "Em Expansão" : "Sem dados"}
                         </span>
                       </div>
-                      <span className="font-mono font-semibold text-white">
-                        {score} <span className="text-[#8e897f] font-normal">/ 100</span>
+                      <span className="font-mono font-semibold text-on-surface tabular-nums">
+                        {score} <span className="text-on-surface-variant font-normal">/ 100</span>
                       </span>
                     </div>
-                    <div className="w-full bg-[#252320] h-2 rounded-full overflow-hidden">
+                    <div className="w-full bg-surface-container-high h-2 rounded-full overflow-hidden">
                       <div
-                        className="bg-[#cf7a5e] h-full rounded-full transition-all"
+                        className="bg-primary h-full rounded-full transition-all"
                         style={{ width: `${score}%` }}
                       />
                     </div>
-                    <div className="flex justify-between text-[11px] text-[#8e897f]">
+                    <div className="flex justify-between text-xs text-on-surface-variant">
                       <span>Geração orgânica de conversas com decisores e C-Levels</span>
                       <span>{contactsActive > 0 ? `${contactsActive} contacto(s) prioritário(s) ativo(s)` : "Sem contactos prioritários registados"}</span>
                     </div>
@@ -732,53 +717,53 @@ export default function ProgressPage() {
           </section>
 
           {/* CHECKLIST DE CRITÉRIOS DA ESCALA GHOST */}
-          <section className="bg-[#1c1b19]/90 border border-[#2e2b27] rounded-2xl p-6 shadow-lg">
-            <div className="flex items-center justify-between mb-4 border-b border-[#2e2b27]/80 pb-3">
+          <section className="bg-surface-container border border-outline-variant rounded-lg p-6">
+            <div className="flex items-center justify-between gap-4 mb-4 border-b border-outline-variant pb-3">
               <div>
-                <h3 className="text-lg font-serif font-semibold text-white">Checklist de Critérios da Escala Ghost</h3>
-                <p className="text-xs text-[#8e897f]">
+                <h3 className="text-lg font-serif font-medium text-on-surface">Checklist de Critérios da Escala Ghost</h3>
+                <p className="text-xs text-on-surface-variant">
                   Requisitos determinísticos validados para cada patamar de maturidade.
                 </p>
               </div>
-              <span className="text-xs font-mono text-[#8e897f]">
+              <span className="text-xs font-mono text-on-surface-variant tabular-nums shrink-0">
                 {result.criteriaMet.length} de {result.checks.length} aprovados
               </span>
             </div>
 
-            <ul className="divide-y divide-[#2e2b27]/60">
+            <ul className="divide-y divide-outline-variant">
               {result.checks.map((check) => (
                 <li
                   key={check.key}
-                  className="flex items-start gap-3.5 py-3 text-sm transition-colors hover:bg-[#181715]/40 px-2 rounded-lg"
+                  className="flex items-start gap-3.5 py-3 text-sm transition-colors hover:bg-surface-container-low/60 px-2 rounded"
                   role="status"
                 >
                   <div
                     aria-hidden="true"
                     className={`mt-0.5 w-5 h-5 rounded-full flex items-center justify-center shrink-0 ${
                       check.passed
-                        ? "bg-[#77d7ca]/15 text-[#77d7ca] border border-[#77d7ca]/30"
-                        : "bg-[#252320] text-[#706b62] border border-[#38342e]"
+                        ? "bg-success/10 text-success border border-success/25"
+                        : "bg-surface-container-low text-on-surface-variant border border-outline-variant"
                     }`}
                   >
                     <Icon icon={check.passed ? Check : Circle} size={12} className={check.passed ? "stroke-[2.5]" : ""} />
                   </div>
 
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-center justify-between">
-                      <span className={`font-medium ${check.passed ? "text-[#f0ece6]" : "text-[#a09d96]"}`}>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className={`font-medium ${check.passed ? "text-on-surface" : "text-on-surface-variant"}`}>
                         {CRITERION_LABEL[check.key] ?? check.key}
                       </span>
                       <span
-                        className={`text-[10px] font-mono uppercase px-2 py-0.5 rounded ${
+                        className={`text-xs font-mono uppercase px-2 py-0.5 rounded shrink-0 ${
                           check.passed
-                            ? "bg-[#77d7ca]/15 text-[#77d7ca]"
-                            : "bg-[#252320] text-[#8e897f]"
+                            ? "bg-success/10 text-success"
+                            : "bg-surface-container-low text-on-surface-variant"
                         }`}
                       >
                         {check.passed ? "Cumprido" : "Pendente"}
                       </span>
                     </div>
-                    <div className="text-xs text-[#8e897f] mt-0.5">{check.message}</div>
+                    <div className="text-xs text-on-surface-variant mt-0.5">{check.message}</div>
                   </div>
                 </li>
               ))}
@@ -789,12 +774,12 @@ export default function ProgressPage() {
           <section className="space-y-4" data-purpose="ai-coaching-milestones">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="flex items-center gap-3">
-                <div className="w-8 h-8 rounded-lg bg-[#cf7a5e]/20 border border-[#cf7a5e]/40 flex items-center justify-center text-[#ffb59d]">
+                <div className="w-8 h-8 rounded-md bg-surface-container border border-outline-variant flex items-center justify-center text-primary shrink-0">
                   <Icon icon={Sparkles} size={16} />
                 </div>
                 <div>
-                  <h2 className="text-lg font-serif font-semibold text-white">Recomendações do Coach de Maturidade</h2>
-                  <p className="text-xs text-[#8e897f]">
+                  <h2 className="text-lg font-serif font-medium text-on-surface">Recomendações do Coach de Maturidade</h2>
+                  <p className="text-xs text-on-surface-variant">
                     Ações priorizadas com maior impacto marginal no teu índice executivo.
                   </p>
                 </div>
@@ -804,18 +789,18 @@ export default function ProgressPage() {
                 <button
                   onClick={() => void handleCoaching()}
                   disabled={coachingLoading || !result}
-                  className="px-3.5 py-1.5 bg-[#cf7a5e]/15 hover:bg-[#cf7a5e]/25 text-xs font-mono text-[#ffb59d] rounded-lg border border-[#cf7a5e]/30 transition-colors flex items-center gap-1.5 disabled:opacity-50"
+                  className="px-3.5 py-2 bg-primary hover:bg-primary-active text-xs font-mono text-primary-foreground rounded-md transition-colors flex items-center gap-1.5 disabled:opacity-50 font-medium"
                   type="button"
                 >
-                  <Icon icon={Zap} size={12} className="text-[#cf7a5e]" />
+                  <Icon icon={Zap} size={13} />
                   <span>{coachingLoading ? "A gerar com IA..." : "Gerar Recomendações por IA"}</span>
                 </button>
               </div>
             </div>
 
             {coaching && (
-              <div className="text-xs font-mono text-[#8e897f] bg-[#1c1b19] border border-[#2e2b27] px-3 py-1.5 rounded-lg inline-flex items-center gap-2">
-                <span className="w-1.5 h-1.5 rounded-full bg-[#77d7ca]" />
+              <div className="text-xs font-mono text-on-surface-variant bg-surface-container border border-outline-variant px-3 py-1.5 rounded-md inline-flex items-center gap-2">
+                <span className="w-1.5 h-1.5 rounded-full bg-success" />
                 <span>
                   {coaching.source === "ai"
                     ? "Recomendações geradas com IA personalizada (provedor ativo)."
@@ -846,23 +831,23 @@ export default function ProgressPage() {
 
               if (topThree.length === 0) {
                 return (
-                  <div className="p-6 rounded-xl bg-[#1c1b19]/80 border border-[#77d7ca]/30 flex items-center justify-between">
+                  <div className="p-6 rounded-lg bg-surface-container border border-outline-variant flex items-center justify-between gap-4">
                     <div className="flex items-center gap-3">
-                      <div className="w-9 h-9 rounded-full bg-[#77d7ca]/15 text-[#77d7ca] flex items-center justify-center">
+                      <div className="w-9 h-9 rounded-full bg-success/10 text-success flex items-center justify-center shrink-0">
                         <Icon icon={Check} size={18} />
                       </div>
                       <div>
-                        <h4 className="font-serif text-base text-white font-medium">
+                        <h4 className="font-serif text-base text-on-surface font-medium">
                           Excelente progresso! Todos os critérios do patamar estão cumpridos.
                         </h4>
-                        <p className="text-xs text-[#8e897f] mt-0.5">
+                        <p className="text-xs text-on-surface-variant mt-0.5">
                           Continue com a sua cadência e mantenha as auditorias de voz atualizadas.
                         </p>
                       </div>
                     </div>
                     <button
                       onClick={() => appState.setPage("concierge")}
-                      className="px-3 py-1.5 rounded-lg bg-[#211f1d] hover:bg-[#2b2a28] text-xs font-mono text-[#ded9d2] border border-[#2e2b27] transition-colors"
+                      className="px-3 py-1.5 rounded-md bg-surface-container-low hover:bg-surface-container-high text-xs font-mono text-on-surface border border-outline-variant transition-colors shrink-0"
                     >
                       Novo Rascunho
                     </button>
@@ -871,9 +856,18 @@ export default function ProgressPage() {
               }
 
               const accentColors = [
-                { badge: "bg-[#cf7a5e]/15 text-[#ffb59d]", border: "hover:border-[#cf7a5e]/40", btn: "bg-[#cf7a5e]/10 hover:bg-[#cf7a5e]/20 text-[#ffb59d] border-[#cf7a5e]/30" },
-                { badge: "bg-[#77d7ca]/15 text-[#77d7ca]", border: "hover:border-[#77d7ca]/40", btn: "bg-[#211f1d] hover:bg-[#2b2a28] text-[#ded9d2] border-[#2e2b27]" },
-                { badge: "bg-[#e8a55a]/15 text-[#e8a55a]", border: "hover:border-[#e8a55a]/40", btn: "bg-[#211f1d] hover:bg-[#2b2a28] text-[#ded9d2] border-[#2e2b27]" },
+                {
+                  badge: "bg-primary/10 text-primary",
+                  btn: "bg-primary hover:bg-primary-active text-primary-foreground border-transparent",
+                },
+                {
+                  badge: "bg-secondary/10 text-secondary",
+                  btn: "bg-surface-container-low hover:bg-surface-container-high text-on-surface border-outline-variant",
+                },
+                {
+                  badge: "bg-warning/10 text-warning",
+                  btn: "bg-surface-container-low hover:bg-surface-container-high text-on-surface border-outline-variant",
+                },
               ];
 
               return (
@@ -885,33 +879,33 @@ export default function ProgressPage() {
                       return (
                         <div
                           key={rec.criterionKey}
-                          className={`bg-[#1c1b19]/80 border border-[#2e2b27] rounded-xl p-5 flex flex-col justify-between ${color.border} transition-colors group`}
+                          className="bg-surface-container border border-outline-variant rounded-lg p-5 flex flex-col justify-between transition-colors"
                         >
                           <div>
-                            <div className="flex items-center justify-between mb-3">
-                              <span className={`text-[10px] font-mono px-2 py-0.5 rounded ${color.badge} font-medium`}>
+                            <div className="flex items-center justify-between mb-3 gap-2">
+                              <span className={`text-xs font-mono px-2 py-0.5 rounded ${color.badge} font-medium tabular-nums`}>
                                 Prioridade 0{idx + 1}
                               </span>
-                              <span className="text-[11px] font-mono text-[#706b62]">Critério Pendente</span>
+                              <span className="text-xs font-mono text-on-surface-variant">Critério Pendente</span>
                             </div>
-                            <h4 className="font-serif text-base text-white font-medium group-hover:text-[#f0ece6] transition-colors">
+                            <h4 className="font-serif text-base text-on-surface font-medium">
                               {title}
                             </h4>
-                            <p className="text-xs text-[#8e897f] mt-2 leading-relaxed">
+                            <p className="text-xs text-on-surface-variant mt-2 leading-relaxed">
                               {rec.action}
                             </p>
                           </div>
-                          <div className="pt-5 mt-3 border-t border-[#2e2b27]/60">
+                          <div className="pt-4 mt-3 border-t border-outline-variant">
                             {rec.ctaHref ? (
                               <button
                                 onClick={() => handleCtaClick(rec.ctaHref)}
-                                className={`w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 text-xs font-medium rounded-lg ${color.btn} border transition-colors`}
+                                className={`w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 text-xs font-medium rounded-md ${color.btn} border transition-colors`}
                               >
                                 <span>{getCtaText(rec.ctaHref)}</span>
                                 <Icon icon={ChevronRight} size={14} />
                               </button>
                             ) : (
-                              <div className="text-[11px] font-mono text-[#706b62] text-center py-1">
+                              <div className="text-xs font-mono text-on-surface-variant text-center py-1">
                                 Ação interna sugerida
                               </div>
                             )}
@@ -923,24 +917,24 @@ export default function ProgressPage() {
 
                   {/* Recomendações Adicionais */}
                   {remaining.length > 0 && (
-                    <div className="mt-4 bg-[#181715]/60 border border-[#2e2b27] rounded-xl p-4">
-                      <h5 className="font-mono text-xs uppercase tracking-wider text-[#a09d96] mb-2 font-semibold">
+                    <div className="mt-4 bg-surface-container border border-outline-variant rounded-lg p-4">
+                      <h5 className="font-mono text-xs uppercase tracking-wider text-on-surface-variant mb-2 font-semibold">
                         Ações Adicionais do Diagnóstico ({remaining.length})
                       </h5>
-                      <ul className="space-y-2">
+                      <ul className="divide-y divide-outline-variant">
                         {remaining.map((rec) => (
                           <li
                             key={rec.criterionKey}
-                            className="flex items-center justify-between gap-3 text-xs p-2 rounded-lg bg-[#1c1b19]/60 hover:bg-[#1c1b19]"
+                            className="flex items-center justify-between gap-3 text-xs py-2.5 px-1"
                           >
                             <div className="flex items-center gap-2">
-                              <Icon icon={Target} size={14} className="text-[#cf7a5e] shrink-0" />
-                              <span className="text-[#ded9d2]">{rec.action}</span>
+                              <Icon icon={Target} size={14} className="text-primary shrink-0" />
+                              <span className="text-on-surface">{rec.action}</span>
                             </div>
                             {rec.ctaHref && (
                               <button
                                 onClick={() => handleCtaClick(rec.ctaHref)}
-                                className="font-mono text-[11px] text-[#cf7a5e] hover:underline flex items-center gap-1"
+                                className="font-mono text-xs text-primary hover:underline flex items-center gap-1 shrink-0"
                               >
                                 <span>{getCtaText(rec.ctaHref)}</span>
                                 <Icon icon={ChevronRight} size={12} />
@@ -957,97 +951,97 @@ export default function ProgressPage() {
           </section>
 
           {/* HISTÓRICO DE CONQUISTAS & MARCOS DESBLOQUEADOS */}
-          <section className="bg-[#1c1b19]/60 border border-[#2e2b27] rounded-2xl p-6 shadow-md" data-purpose="unlocked-milestones">
-            <div className="flex items-center justify-between mb-5">
+          <section className="bg-surface-container border border-outline-variant rounded-lg p-6" data-purpose="unlocked-milestones">
+            <div className="flex items-center justify-between gap-4 mb-5">
               <div className="flex items-center gap-2">
-                <span className="w-2 h-2 rounded-full bg-[#77d7ca]" />
-                <h3 className="font-serif text-base font-semibold text-white">
+                <span className="w-2 h-2 rounded-full bg-success" />
+                <h3 className="font-serif text-base font-semibold text-on-surface">
                   Histórico de Conquistas &amp; Marcos Desbloqueados
                 </h3>
               </div>
-              <span className="text-xs font-mono text-[#8e897f]">
+              <span className="text-xs font-mono text-on-surface-variant tabular-nums">
                 {result.criteriaMet.length} de {result.checks.length} desbloqueados
               </span>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
               {/* Achievement 1 */}
-              <div className="p-3.5 rounded-xl bg-[#181715] border border-[#2e2b27] flex items-start gap-3">
-                <div className="w-8 h-8 rounded-lg bg-[#77d7ca]/15 border border-[#77d7ca]/30 flex items-center justify-center text-[#77d7ca] shrink-0">
+              <div className="p-3.5 rounded-md bg-surface-container-low flex items-start gap-3">
+                <div className="w-8 h-8 rounded-md bg-success/10 border border-success/25 flex items-center justify-center text-success shrink-0">
                   <Icon icon={Award} size={16} />
                 </div>
                 <div>
-                  <h5 className="text-xs font-semibold text-white">Perfil Configurado</h5>
-                  <p className="text-[11px] text-[#8e897f] mt-0.5">Tom e posicionamento definidos</p>
-                  <span className="text-[9px] font-mono text-[#706b62] mt-1 block">Etapa Base</span>
+                  <h5 className="text-xs font-semibold text-on-surface">Perfil Configurado</h5>
+                  <p className="text-xs text-on-surface-variant mt-0.5">Tom e posicionamento definidos</p>
+                  <span className="text-xs font-mono text-on-surface-variant mt-1 block">Etapa Base</span>
                 </div>
               </div>
 
               {/* Achievement 2 */}
-              <div className="p-3.5 rounded-xl bg-[#181715] border border-[#2e2b27] flex items-start gap-3">
-                <div className="w-8 h-8 rounded-lg bg-[#77d7ca]/15 border border-[#77d7ca]/30 flex items-center justify-center text-[#77d7ca] shrink-0">
+              <div className="p-3.5 rounded-md bg-surface-container-low flex items-start gap-3">
+                <div className="w-8 h-8 rounded-md bg-success/10 border border-success/25 flex items-center justify-center text-success shrink-0">
                   <Icon icon={ShieldCheck} size={16} />
                 </div>
                 <div>
-                  <h5 className="text-xs font-semibold text-white">Semana sem falhas no gate</h5>
-                  <p className="text-[11px] text-[#8e897f] mt-0.5">Zero clichês detetados no gate</p>
-                  <span className="text-[9px] font-mono text-[#706b62] mt-1 block">Anti-Clichê</span>
+                  <h5 className="text-xs font-semibold text-on-surface">Semana sem falhas no gate</h5>
+                  <p className="text-xs text-on-surface-variant mt-0.5">Zero clichês detetados no gate</p>
+                  <span className="text-xs font-mono text-on-surface-variant mt-1 block">Anti-Clichê</span>
                 </div>
               </div>
 
               {/* Achievement 3 */}
-              <div className="p-3.5 rounded-xl bg-[#181715] border border-[#2e2b27] flex items-start gap-3">
-                <div className="w-8 h-8 rounded-lg bg-[#77d7ca]/15 border border-[#77d7ca]/30 flex items-center justify-center text-[#77d7ca] shrink-0">
+              <div className="p-3.5 rounded-md bg-surface-container-low flex items-start gap-3">
+                <div className="w-8 h-8 rounded-md bg-success/10 border border-success/25 flex items-center justify-center text-success shrink-0">
                   <Icon icon={Users} size={16} />
                 </div>
                 <div>
-                  <h5 className="text-xs font-semibold text-white">Contactos Prioritários</h5>
-                  <p className="text-[11px] text-[#8e897f] mt-0.5">Conectados com ICP qualificado</p>
-                  <span className="text-[9px] font-mono text-[#706b62] mt-1 block">Rede &amp; CRM</span>
+                  <h5 className="text-xs font-semibold text-on-surface">Contactos Prioritários</h5>
+                  <p className="text-xs text-on-surface-variant mt-0.5">Conectados com ICP qualificado</p>
+                  <span className="text-xs font-mono text-on-surface-variant mt-1 block">Rede &amp; CRM</span>
                 </div>
               </div>
 
               {/* Achievement 4 */}
-              <div className="p-3.5 rounded-xl bg-[#181715] border border-[#2e2b27] flex items-start gap-3">
-                <div className="w-8 h-8 rounded-lg bg-[#77d7ca]/15 border border-[#77d7ca]/30 flex items-center justify-center text-[#77d7ca] shrink-0">
+              <div className="p-3.5 rounded-md bg-surface-container-low flex items-start gap-3">
+                <div className="w-8 h-8 rounded-md bg-success/10 border border-success/25 flex items-center justify-center text-success shrink-0">
                   <Icon icon={BookOpen} size={16} />
                 </div>
                 <div>
-                  <h5 className="text-xs font-semibold text-white">Banco de Histórias</h5>
-                  <p className="text-[11px] text-[#8e897f] mt-0.5">Narrativas autênticas ativas</p>
-                  <span className="text-[9px] font-mono text-[#706b62] mt-1 block">Editorial</span>
+                  <h5 className="text-xs font-semibold text-on-surface">Banco de Histórias</h5>
+                  <p className="text-xs text-on-surface-variant mt-0.5">Narrativas autênticas ativas</p>
+                  <span className="text-xs font-mono text-on-surface-variant mt-1 block">Editorial</span>
                 </div>
               </div>
             </div>
 
             {/* Evolução de Snapshots Gravados */}
             {snapshots.length > 0 && (
-              <div className="mt-6 pt-5 border-t border-[#2e2b27]/70">
+              <div className="mt-6 pt-5 border-t border-outline-variant">
                 <div className="flex items-center justify-between mb-3">
-                  <span className="font-mono text-xs uppercase tracking-wider text-[#a09d96] font-semibold">
+                  <span className="font-mono text-xs uppercase tracking-wider text-on-surface-variant font-semibold">
                     Evolução ({snapshots.length} medições)
                   </span>
-                  <span className="text-[11px] font-mono text-[#706b62]">Guardado na tua conta</span>
+                  <span className="text-xs font-mono text-on-surface-variant">Guardado na tua conta</span>
                 </div>
 
                 <div className="flex items-center gap-3 overflow-x-auto pb-2">
                   {[...snapshots].reverse().map((s, i) => (
                     <div
                       key={s.id}
-                      className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#181715] border border-[#2e2b27] shrink-0 text-xs"
+                      className="flex items-center gap-2 px-3 py-1.5 rounded-md bg-surface-container-low border border-outline-variant shrink-0 text-xs"
                     >
-                      <span className="font-mono text-[10px] text-[#8e897f]">
+                      <span className="font-mono text-xs text-on-surface-variant tabular-nums">
                         {new Date(s.computedAt).toLocaleDateString()}
                       </span>
-                      <span className="font-serif font-medium text-[#f0ece6]">
+                      <span className="font-serif font-medium text-on-surface">
                         {LEVEL_CONFIG[s.level]?.code ?? s.level}
                       </span>
                       {s.selfReportedSSI !== null && (
-                        <span className="font-mono text-[10px] text-[#cf7a5e] bg-[#cf7a5e]/10 px-1 py-0.5 rounded">
+                        <span className="font-mono text-xs text-primary bg-primary/10 px-1.5 py-0.5 rounded tabular-nums">
                           SSI: {s.selfReportedSSI}
                         </span>
                       )}
-                      {i < snapshots.length - 1 && <span className="text-[#38342e]">→</span>}
+                      {i < snapshots.length - 1 && <span className="text-on-surface-variant">→</span>}
                     </div>
                   ))}
                 </div>
@@ -1056,17 +1050,17 @@ export default function ProgressPage() {
           </section>
 
           {/* DADOS OPCIONAIS & AUTO-AVALIAÇÃO (SSI + AUTO-NOMEAÇÃO) */}
-          <section className="bg-[#1c1b19]/60 border border-[#2e2b27] rounded-2xl p-6 shadow-md" data-purpose="manual-sync-form">
-            <div className="flex items-center justify-between mb-3">
-              <h4 className="text-xs font-mono uppercase tracking-wider text-[#a09d96] font-semibold">
+          <section className="bg-surface-container border border-outline-variant rounded-lg p-6" data-purpose="manual-sync-form">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <h4 className="text-xs font-mono uppercase tracking-wider text-on-surface font-semibold">
                 Dados Opcionais &amp; Auto-avaliação
               </h4>
-              <span className="text-[11px] text-[#706b62]">Atualizado manualmente conforme a tua conveniência</span>
+              <span className="text-xs text-on-surface-variant">Atualizado manualmente conforme a tua conveniência</span>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
               <div className="md:col-span-7">
-                <label className="block text-xs text-[#8e897f] mb-1.5" htmlFor="ssi-score">
+                <label className="block text-xs text-on-surface-variant mb-1.5" htmlFor="ssi-score">
                   SSI do LinkedIn (Social Selling Index 0–100) — opcional, introduzido por ti:
                 </label>
                 <input
@@ -1079,12 +1073,12 @@ export default function ProgressPage() {
                   onChange={(e) => setSsi(e.target.value)}
                   placeholder="Ex: 82"
                   aria-label="SSI autorreportado"
-                  className="w-full bg-[#181715] border border-[#2e2b27] rounded-xl px-3.5 py-2.5 text-xs font-mono text-white focus:outline-none focus:border-[#cf7a5e] transition-colors"
+                  className="w-full bg-surface border border-outline-variant rounded-md px-3.5 py-2 text-sm font-mono text-on-surface placeholder:text-outline focus:border-primary transition-colors"
                 />
-                {ssiError && <span className="mt-1 block text-xs text-[#e8a55a] font-mono">{ssiError}</span>}
-                <p className="mt-2 text-[11px] text-[#706b62] leading-relaxed">
-                  ℹ️ A página{" "}
-                  <span className="font-mono text-[#a09d96]">linkedin.com/sales/ssi</span>{" "}
+                {ssiError && <span className="mt-1 block text-xs text-error font-mono">{ssiError}</span>}
+                <p className="mt-2 text-xs text-on-surface-variant leading-relaxed">
+                  Nota: A página{" "}
+                  <span className="font-mono text-on-surface">linkedin.com/sales/ssi</span>{" "}
                   continua a abrir, mas em contas sem Sales Navigator mostra um aviso de que o
                   acesso vai ser descontinuado e, no lugar do score, um estado vazio. Se ainda
                   conseguires ver o teu número, regista-o aqui. O índice de maturidade do Ghost
@@ -1094,13 +1088,13 @@ export default function ProgressPage() {
               </div>
 
               <div className="md:col-span-5 flex flex-col justify-end gap-2.5">
-                <label className="flex items-center gap-2 text-xs text-[#ded9d2] cursor-pointer">
+                <label className="flex items-center gap-2 text-xs text-on-surface cursor-pointer">
                   <input
                     type="checkbox"
                     checked={nomination}
                     onChange={(e) => setNomination(e.target.checked)}
                     aria-label="Formulário de auto-nomeação submetido"
-                    className="rounded border-[#38342e] bg-[#181715] text-[#cf7a5e] focus:ring-[#cf7a5e] focus:ring-offset-[#141311]"
+                    className="rounded border-outline-variant bg-surface text-primary focus:ring-primary"
                   />
                   <span>Formulário de auto-nomeação submetido no LinkedIn</span>
                 </label>
@@ -1111,7 +1105,7 @@ export default function ProgressPage() {
                     else if (parsedSsi.ok) void recalc(parsedSsi.value, nomination);
                   }}
                   disabled={ssiError !== null || loading}
-                  className="w-full py-2.5 px-4 bg-[#cf7a5e] hover:bg-[#e58e72] disabled:opacity-50 text-[#141311] font-semibold rounded-xl text-xs transition-colors flex items-center justify-center gap-2 shadow"
+                  className="w-full py-2.5 px-4 bg-primary hover:bg-primary-active disabled:opacity-50 text-primary-foreground font-semibold rounded-md text-xs transition-colors flex items-center justify-center gap-2"
                 >
                   <Icon icon={RefreshCw} size={14} className={loading ? "animate-spin" : ""} />
                   <span>{loading ? "A recalcular..." : "Recalcular Maturidade"}</span>
@@ -1121,11 +1115,11 @@ export default function ProgressPage() {
           </section>
 
           {/* ESTADO DA LIGAÇÃO LINKEDIN (INFORMATIVO) */}
-          <section className="bg-[#181715]/40 border border-[#2e2b27]/60 rounded-xl p-4 flex items-center justify-between text-xs">
+          <section className="bg-surface-container-low border border-outline-variant rounded-lg p-4 flex items-center justify-between gap-4 text-xs">
             <div className="flex items-center gap-3">
-              <span className={`w-2 h-2 rounded-full ${linkedIn?.tokenValid ? "bg-[#77d7ca]" : "bg-[#e8a55a]"}`} />
+              <span className={`w-2 h-2 rounded-full shrink-0 ${linkedIn?.tokenValid ? "bg-success" : "bg-warning"}`} />
               <div>
-                <span className="font-medium text-[#ded9d2]">
+                <span className="font-medium text-on-surface">
                   {linkedIn === null
                     ? "A verificar ligação LinkedIn..."
                     : !linkedIn.connected
@@ -1134,7 +1128,7 @@ export default function ProgressPage() {
                         ? "LinkedIn conectado — publicação direta disponível (API oficial, com a tua confirmação)."
                         : "LinkedIn conectado mas token caducado — publicar vai falhar até reconectares."}
                 </span>
-                <p className="text-[11px] text-[#706b62] mt-0.5">
+                <p className="text-xs text-on-surface-variant mt-0.5">
                   A ligação é independente da maturidade e não bloqueia nenhum critério da Escala Ghost.
                 </p>
               </div>
@@ -1142,7 +1136,7 @@ export default function ProgressPage() {
 
             <button
               onClick={() => appState.setPage("settings")}
-              className="font-mono text-[11px] text-[#a09d96] hover:text-white transition-colors flex items-center gap-1"
+              className="font-mono text-xs text-on-surface-variant hover:text-on-surface transition-colors flex items-center gap-1 shrink-0"
             >
               <span>Gerir Ligações</span>
               <Icon icon={ChevronRight} size={12} />

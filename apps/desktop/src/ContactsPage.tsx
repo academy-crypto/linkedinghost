@@ -49,20 +49,20 @@ export const TIER_CONFIG: Record<
 > = {
   1: {
     label: "Tier 1 · Elite",
-    badge: "bg-[#3a2f0a] text-[#e4c56a] border-[#e4c56a]/30",
-    border: "border-l-[#e4c56a]",
+    badge: "bg-warning/10 text-warning border-warning/30",
+    border: "border-outline-variant",
     desc: "Alvos estratégicos C-Level e decisores principais.",
   },
   2: {
     label: "Tier 2 · Nicho",
     badge: "bg-primary/10 text-primary border-primary/30",
-    border: "border-l-primary",
+    border: "border-outline-variant",
     desc: "Pares do setor, influenciadores e potenciais parceiros.",
   },
   3: {
     label: "Tier 3 · Suporte",
-    badge: "bg-surface-container text-outline border-outline-variant/40",
-    border: "border-l-outline",
+    badge: "bg-surface-container-low text-on-surface-variant border-outline-variant",
+    border: "border-outline-variant",
     desc: "Comunidade alargada e amplificadores de conteúdo.",
   },
 };
@@ -73,35 +73,35 @@ export const PHASE_CONFIG: Record<
 > = {
   observing: {
     label: "A Observar",
-    badgeClass: "bg-surface-container text-on-surface-variant border-outline-variant/30",
+    badgeClass: "bg-surface-container-low text-on-surface-variant border-outline-variant",
     icon: Clock,
   },
   commenting: {
     label: "Parasitagem Ativa (Comentários)",
-    badgeClass: "bg-primary/15 text-primary border-primary/30",
+    badgeClass: "bg-primary/10 text-primary border-primary/30",
     icon: MessageSquare,
   },
   connect_requested: {
     label: "Convite Enviado",
-    badgeClass: "bg-secondary-container/20 text-secondary border-secondary-container/40",
+    badgeClass: "bg-secondary/10 text-secondary border-secondary/30",
     icon: Send,
   },
   connected: {
     label: "Conectado",
-    badgeClass: "bg-tertiary-container/20 text-tertiary border-tertiary/40",
+    badgeClass: "bg-success/10 text-success border-success/30",
     icon: CheckCircle2,
   },
   relationship: {
     label: "Relação Ativa & Follow-up",
-    badgeClass: "bg-tertiary-container/35 text-tertiary border-tertiary/60 font-semibold",
+    badgeClass: "bg-success/10 text-success border-success/40 font-semibold",
     icon: Sparkles,
   },
 };
 
 export const PRIORITY_CONFIG: Record<ContactPriority, { label: string; color: string }> = {
-  high: { label: "Alta", color: "bg-[#3a2f0a] text-[#e4c56a]" },
-  medium: { label: "Média", color: "bg-secondary/15 text-secondary" },
-  low: { label: "Baixa", color: "bg-surface-container text-on-surface-variant" },
+  high: { label: "Alta", color: "bg-warning/10 text-warning border border-warning/30" },
+  medium: { label: "Média", color: "bg-secondary/10 text-secondary border border-secondary/30" },
+  low: { label: "Baixa", color: "bg-surface-container-low text-on-surface-variant border border-outline-variant" },
 };
 
 /**
@@ -465,56 +465,56 @@ export default function ContactsPage({ onConvertToLead, onNavigateToLeads }: Con
             type="button"
             onClick={handleOpenCreate}
             data-testid="contact-add-btn"
-            className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-on-primary shadow-sm hover:bg-primary/90 transition-all active:scale-[0.98]"
+            className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground shadow-sm hover:bg-primary-active transition-colors active:scale-[0.98]"
           >
             <UserPlus className="h-4 w-4" />
-            <span>+ Novo Contacto</span>
+            <span>Novo Contacto</span>
           </button>
         </div>
       </div>
 
       {/* Cartões de Indicadores Estratégicos */}
       <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-        <div className="p-3.5 rounded-xl bg-surface-container border border-outline-variant/40">
-          <span className="font-mono text-[10px] uppercase tracking-wider text-on-surface-variant">
+        <div className="p-3.5 rounded-xl bg-surface-container border border-outline-variant">
+          <span className="font-mono text-xs uppercase tracking-wider text-on-surface-variant">
             Total na Rede
           </span>
-          <p className="text-xl font-bold font-serif text-on-surface mt-1">{stats.total}</p>
-          <span className="text-[10px] text-outline">Contactos monitorizados</span>
+          <p className="text-xl font-bold font-serif text-on-surface mt-1 tabular-nums">{stats.total}</p>
+          <span className="text-xs text-on-surface-variant">Contactos monitorizados</span>
         </div>
 
-        <div className="p-3.5 rounded-xl bg-surface-container border border-outline-variant/40">
-          <span className="font-mono text-[10px] uppercase tracking-wider text-[#e4c56a]">
+        <div className="p-3.5 rounded-xl bg-surface-container border border-outline-variant">
+          <span className="font-mono text-xs uppercase tracking-wider text-warning">
             Tier 1 Elite
           </span>
-          <p className="text-xl font-bold font-serif text-[#e4c56a] mt-1">{stats.tier1}</p>
-          <span className="text-[10px] text-outline">Alvos de maior valor</span>
+          <p className="text-xl font-bold font-serif text-warning mt-1 tabular-nums">{stats.tier1}</p>
+          <span className="text-xs text-on-surface-variant">Alvos de maior valor</span>
         </div>
 
-        <div className="p-3.5 rounded-xl bg-surface-container border border-outline-variant/40">
-          <span className="font-mono text-[10px] uppercase tracking-wider text-primary">
+        <div className="p-3.5 rounded-xl bg-surface-container border border-outline-variant">
+          <span className="font-mono text-xs uppercase tracking-wider text-primary">
             Parasitagem Ativa
           </span>
-          <p className="text-xl font-bold font-serif text-primary mt-1">{stats.commenting}</p>
-          <span className="text-[10px] text-outline">Em ciclo de comentários</span>
+          <p className="text-xl font-bold font-serif text-primary mt-1 tabular-nums">{stats.commenting}</p>
+          <span className="text-xs text-on-surface-variant">Em ciclo de comentários</span>
         </div>
 
-        <div className="p-3.5 rounded-xl bg-surface-container border border-outline-variant/40">
-          <span className="font-mono text-[10px] uppercase tracking-wider text-tertiary">
+        <div className="p-3.5 rounded-xl bg-surface-container border border-outline-variant">
+          <span className="font-mono text-xs uppercase tracking-wider text-success">
             Prontos para Conectar
           </span>
-          <p className="text-xl font-bold font-serif text-tertiary mt-1">{stats.readyToConnect}</p>
-          <span className="text-[10px] text-outline">≥14 dias cumpridos</span>
+          <p className="text-xl font-bold font-serif text-success mt-1 tabular-nums">{stats.readyToConnect}</p>
+          <span className="text-xs text-on-surface-variant">≥14 dias cumpridos</span>
         </div>
 
-        <div className={`p-3.5 rounded-xl border ${stats.inactiveCount > 0 ? "bg-error/5 border-error/30" : "bg-surface-container border-outline-variant/40"}`}>
-          <span className={`font-mono text-[10px] uppercase tracking-wider ${stats.inactiveCount > 0 ? "text-error font-semibold" : "text-outline"}`}>
+        <div className={`p-3.5 rounded-xl border ${stats.inactiveCount > 0 ? "bg-error/5 border-error/30" : "bg-surface-container border-outline-variant"}`}>
+          <span className={`font-mono text-xs uppercase tracking-wider ${stats.inactiveCount > 0 ? "text-error font-semibold" : "text-on-surface-variant"}`}>
             7+ Dias Sem Interação
           </span>
-          <p className={`text-xl font-bold font-serif mt-1 ${stats.inactiveCount > 0 ? "text-error" : "text-on-surface"}`}>
+          <p className={`text-xl font-bold font-serif mt-1 tabular-nums ${stats.inactiveCount > 0 ? "text-error" : "text-on-surface"}`}>
             {stats.inactiveCount}
           </p>
-          <span className="text-[10px] text-outline">Risco de arrefecimento</span>
+          <span className="text-xs text-on-surface-variant">Risco de arrefecimento</span>
         </div>
       </div>
 
@@ -586,7 +586,7 @@ export default function ContactsPage({ onConvertToLead, onNavigateToLeads }: Con
           <button
             type="button"
             onClick={handleOpenCreate}
-            className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-on-primary text-xs font-semibold"
+            className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-primary-foreground hover:bg-primary-active transition-colors text-xs font-semibold"
           >
             <Plus className="h-3.5 w-3.5" />
             <span>Adicionar Primeiro Contacto</span>
@@ -602,7 +602,7 @@ export default function ContactsPage({ onConvertToLead, onNavigateToLeads }: Con
             return (
               <div
                 key={c.id}
-                className={`p-4 rounded-xl bg-surface-container border border-outline-variant/40 border-l-4 ${tierInfo.border} hover:border-outline-variant transition-all`}
+                className="p-4 rounded-xl bg-surface-container border border-outline-variant hover:border-outline transition-colors"
               >
                 <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                   {/* Informações Principais do Perfil */}
@@ -613,26 +613,26 @@ export default function ContactsPage({ onConvertToLead, onNavigateToLeads }: Con
                       </h3>
 
                       {/* Badge de Tier */}
-                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono uppercase tracking-wider border ${tierInfo.badge}`}>
+                      <span className={`px-2 py-0.5 rounded text-xs font-mono uppercase tracking-wider border ${tierInfo.badge}`}>
                         {tierInfo.label}
                       </span>
 
                       {/* Badge de Fase */}
-                      <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] border ${phaseInfo.badgeClass}`}>
-                        <PhaseIcon className="h-2.5 w-2.5" />
+                      <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs border ${phaseInfo.badgeClass}`}>
+                        <PhaseIcon className="h-3 w-3" />
                         <span>{phaseInfo.label}</span>
                       </span>
 
                       {/* Alerta de Inatividade (>7 dias) */}
                       {isInactive && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] bg-error/15 text-error border border-error/30 font-medium">
-                          <AlertTriangle className="h-2.5 w-2.5" />
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs bg-error/10 text-error border border-error/30 font-medium">
+                          <AlertTriangle className="h-3 w-3" />
                           <span>{daysSinceInteraction > 0 ? `${daysSinceInteraction}d sem interação` : "Sem interação recente"}</span>
                         </span>
                       )}
 
                       {/* Prioridade */}
-                      <span className={`px-1.5 py-0.2 text-[10px] rounded ${PRIORITY_CONFIG[c.priority].color}`}>
+                      <span className={`px-2 py-0.5 text-xs rounded ${PRIORITY_CONFIG[c.priority].color}`}>
                         {PRIORITY_CONFIG[c.priority].label}
                       </span>
                     </div>
@@ -645,17 +645,17 @@ export default function ContactsPage({ onConvertToLead, onNavigateToLeads }: Con
                           href={c.linkedinUrl}
                           target="_blank"
                           rel="noreferrer"
-                          className="inline-flex items-center gap-1 text-primary hover:underline text-[11px]"
+                          className="inline-flex items-center gap-1 text-primary hover:underline text-xs"
                         >
                           <span>Perfil LinkedIn</span>
-                          <ExternalLink className="h-2.5 w-2.5" />
+                          <ExternalLink className="h-3 w-3" />
                         </a>
                       )}
 
                       {c.tags.length > 0 && (
-                        <div className="flex items-center gap-1">
+                        <div className="flex items-center gap-1.5">
                           {c.tags.map((t) => (
-                            <span key={t} className="text-[10px] text-outline font-mono">
+                            <span key={t} className="text-xs text-on-surface-variant font-mono">
                               #{t}
                             </span>
                           ))}
@@ -665,19 +665,19 @@ export default function ContactsPage({ onConvertToLead, onNavigateToLeads }: Con
 
                     {/* Barra de Progresso da Parasitagem Ética (14 dias mínimos de comentário) */}
                     {c.connectionPhase === "commenting" && (
-                      <div className="mt-2.5 p-2 rounded-lg bg-surface-container-high border border-outline-variant/30 flex items-center gap-3">
+                      <div className="mt-2.5 p-2.5 rounded-lg bg-surface-container-low border border-outline-variant flex items-center gap-3">
                         <div className="flex-1">
-                          <div className="flex items-center justify-between text-[11px] mb-1">
+                          <div className="flex items-center justify-between text-xs mb-1">
                             <span className="font-mono text-on-surface-variant">
                               Atividade de comentários: <strong className="text-primary">{commentDays} de {APPROACH_MIN_COMMENT_DAYS} dias</strong>
                             </span>
-                            <span className="text-[10px] text-outline">
+                            <span className="text-xs text-on-surface-variant">
                               {suggestion.allowed ? "✓ Conexão autorizada" : `${APPROACH_MIN_COMMENT_DAYS - commentDays} dias restantes`}
                             </span>
                           </div>
-                          <div className="w-full h-1.5 rounded-full bg-surface-container overflow-hidden">
+                          <div className="w-full h-1.5 rounded-full bg-surface-container-highest overflow-hidden">
                             <div
-                              className={`h-full transition-all duration-300 ${suggestion.allowed ? "bg-tertiary" : "bg-primary"}`}
+                              className={`h-full transition-all duration-300 ${suggestion.allowed ? "bg-success" : "bg-primary"}`}
                               style={{ width: `${Math.min(100, Math.round((commentDays / APPROACH_MIN_COMMENT_DAYS) * 100))}%` }}
                             />
                           </div>
@@ -687,10 +687,10 @@ export default function ContactsPage({ onConvertToLead, onNavigateToLeads }: Con
 
                     {/* Próxima Ação Sugerida pelo Motor ApproachGuard */}
                     <div className="mt-2 flex items-center gap-2 text-xs">
-                      <span className="font-mono text-[10px] uppercase tracking-wider text-outline">
+                      <span className="font-mono text-xs uppercase tracking-wider text-on-surface-variant">
                         Diretriz:
                       </span>
-                      <span className={suggestion.allowed ? "text-tertiary font-medium" : "text-on-surface"}>
+                      <span className={suggestion.allowed ? "text-success font-medium" : "text-on-surface"}>
                         {suggestion.action}
                       </span>
                     </div>
@@ -725,7 +725,7 @@ export default function ContactsPage({ onConvertToLead, onNavigateToLeads }: Con
                       className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-surface-container-high hover:bg-surface-container-highest text-on-surface border border-outline-variant/40 text-xs transition-colors"
                       title="Registar reunião realizada"
                     >
-                      <Calendar className="h-3 w-3 text-tertiary" />
+                      <Calendar className="h-3 w-3 text-success" />
                       <span>Reunião</span>
                     </button>
 
@@ -733,7 +733,7 @@ export default function ContactsPage({ onConvertToLead, onNavigateToLeads }: Con
                     <button
                       type="button"
                       onClick={() => void handlePromoteToLead(c)}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-primary/15 hover:bg-primary/25 text-primary border border-primary/30 text-xs font-medium transition-colors"
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-primary/10 hover:bg-primary/20 text-primary border border-primary/30 text-xs font-medium transition-colors"
                       title="Converter contacto em oportunidade no funil de leads"
                     >
                       <Sparkles className="h-3 w-3" />
@@ -769,8 +769,8 @@ export default function ContactsPage({ onConvertToLead, onNavigateToLeads }: Con
 
       {/* Modal de Criação / Edição de Contacto */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-xs">
-          <div className="w-full max-w-lg rounded-2xl bg-surface-container p-6 border border-outline-variant/60 shadow-xl space-y-4 max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-on-surface/40">
+          <div className="w-full max-w-lg rounded-2xl bg-surface-container p-6 border border-outline-variant shadow-md space-y-4 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-outline-variant/30 pb-3">
               <h2 className="font-serif text-lg font-bold text-on-surface">
                 {editingContact ? "Editar Contacto Estratégico" : "Novo Contacto de Rede"}
@@ -921,7 +921,7 @@ export default function ContactsPage({ onConvertToLead, onNavigateToLeads }: Con
               <button
                 type="button"
                 onClick={() => void handleSaveContact()}
-                className="px-4 py-2 rounded-xl bg-primary text-on-primary text-xs font-semibold hover:bg-primary/90 shadow-sm"
+                className="px-4 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-semibold hover:bg-primary-active transition-colors shadow-sm"
               >
                 {editingContact ? "Atualizar Contacto" : "Guardar Contacto"}
               </button>

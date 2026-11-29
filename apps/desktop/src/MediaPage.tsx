@@ -73,7 +73,7 @@ function formatSize(bytes: number): string {
 }
 
 const FIELD_CLASS =
-  "w-full border border-outline-variant bg-surface px-3 py-1.5 text-sm text-on-surface placeholder:text-on-surface-variant";
+  "h-10 w-full rounded-sm border border-outline-variant bg-surface px-3 py-1.5 text-sm text-on-surface placeholder:text-on-surface-variant";
 
 export default function MediaPage() {
   const appState = useAppStore();
@@ -194,7 +194,7 @@ export default function MediaPage() {
           flush aparecem aqui em vez de morrerem em retry silencioso. */}
       {lastSync && lastSync.failed > 0 && (
         <p
-          className="border border-outline-variant border-l-[3px] border-l-error bg-surface-container-high px-3 py-2 text-sm text-on-surface"
+          className="rounded-sm border border-error/40 bg-error/10 px-3 py-2 text-sm text-on-surface"
           role="status"
         >
           {lastSync.failed} operação(ões) falharam ao sincronizar
@@ -207,7 +207,7 @@ export default function MediaPage() {
 
       <Card>
         <CardHeader>Novo upload</CardHeader>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
           <select
             value={kind}
             onChange={(e) => {
@@ -221,7 +221,7 @@ export default function MediaPage() {
             }}
             aria-label="Tipo de ficheiro"
             data-testid="media-kind"
-            className={FIELD_CLASS}
+            className={`${FIELD_CLASS} sm:w-48 shrink-0`}
           >
             {(Object.keys(KIND_LABELS) as MediaKind[]).map((k) => (
               <option key={k} value={k}>{KIND_LABELS[k]}</option>
@@ -243,21 +243,26 @@ export default function MediaPage() {
             }}
             aria-label="Ficheiro a carregar"
             data-testid="media-file"
-            className="w-full border border-outline-variant bg-surface px-3 py-1.5 text-sm text-on-surface file:mr-2 file:border-0 file:bg-surface-container file:px-2 file:py-1 file:text-sm file:font-medium file:text-on-surface"
+            className="h-10 min-w-0 flex-1 rounded-sm border border-outline-variant bg-surface px-3 py-1.5 text-sm text-on-surface file:mr-2 file:rounded-xs file:border-0 file:bg-surface-container file:px-2.5 file:py-1 file:text-xs file:font-medium file:text-on-surface"
           />
-          <Button variant="primary" onClick={() => void handleUpload()} disabled={!file || uploading}>
-            <Icon icon={Upload} size={14} className="mr-1.5" />
-            {uploading ? "A guardar…" : "Carregar"}
+          <Button
+            variant="primary"
+            onClick={() => void handleUpload()}
+            disabled={!file || uploading}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 shrink-0"
+          >
+            <Icon icon={Upload} size={14} className="shrink-0" />
+            <span>{uploading ? "A guardar…" : "Carregar"}</span>
           </Button>
         </div>
-        <p className="mt-2 text-[11px] text-on-surface-variant">
+        <p className="mt-2 text-xs text-on-surface-variant">
           Formatos aceites: PNG, JPEG, WebP, GIF{kind === "comprovativo" || kind === "other" ? " e PDF" : ""} · máximo {formatSize(MAX_BYTES)}.
           {" "}{cloud
             ? "O ficheiro é guardado em segurança na tua conta e fica disponível no desktop e na web."
             : "Modo demo: só metadados são registados, o ficheiro não sai do dispositivo (armazenamento cloud desligado)."}
         </p>
         {error && (
-          <p className="mt-2 border border-outline-variant border-l-[3px] border-error bg-surface-container-high px-3 py-2 text-sm text-on-surface-variant" role="alert">
+          <p className="mt-2 rounded-sm border border-error/40 bg-error/10 px-3 py-2 text-sm text-error" role="alert">
             {error}
           </p>
         )}
@@ -289,12 +294,12 @@ export default function MediaPage() {
                 <div className="truncate text-xs font-medium text-on-surface" title={m.originalName}>
                   {m.originalName}
                 </div>
-                <div className="text-[11px] text-on-surface-variant">
+                <div className="text-xs text-on-surface-variant">
                   {KIND_LABELS[m.kind]} · {formatSize(m.size)}
                   {m.remoteUrl ? " · ☁ storage" : ""}
                 </div>
                 <div className="mt-1 flex items-center justify-between">
-                  <span className="bg-surface-container px-1.5 py-0.5 text-[10px] text-on-surface-variant">{m.mime.split("/")[1] ?? m.mime}</span>
+                  <span className="rounded-xs bg-surface-container px-1.5 py-0.5 text-xs text-on-surface-variant">{m.mime.split("/")[1] ?? m.mime}</span>
                   {confirmingId === m.id ? (
                     <span className="flex items-center gap-2">
                       <button

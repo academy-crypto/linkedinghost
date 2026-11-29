@@ -15,16 +15,16 @@ export function GateResult({ gate }: { gate: ContentGateResult }) {
   return (
     <div>
       <div
-        className={`flex items-center gap-2 border-l-[3px] p-3 ${
+        className={`flex items-center gap-2 rounded-sm border p-3 ${
           approved
-            ? "border-l-secondary bg-surface-container text-on-surface"
-            : "border-error bg-surface-container-high text-on-surface-variant"
+            ? "border-success/30 bg-success/10 text-on-surface"
+            : "border-error/40 bg-error/10 text-on-surface"
         }`}
         role="status"
         aria-live="polite"
         aria-label={`Gate editorial: ${estadoGate(gate.status)}`}
       >
-        <Icon icon={approved ? CheckCircle2 : AlertTriangle} className={approved ? "" : "text-error"} />
+        <Icon icon={approved ? CheckCircle2 : AlertTriangle} className={approved ? "text-success" : "text-error"} />
         <span className="font-mono text-xs uppercase tracking-widest">
           Gate editorial: {estadoGate(gate.status)}
         </span>
@@ -33,11 +33,11 @@ export function GateResult({ gate }: { gate: ContentGateResult }) {
         {gate.checks.map((check) => (
           <li
             key={check.key}
-            className="flex items-start gap-2 border border-outline-variant bg-surface p-2 text-xs text-on-surface"
+            className="flex items-start gap-2 rounded-sm border border-outline-variant bg-surface p-2 text-xs text-on-surface"
           >
             <Icon
               icon={check.passed ? CheckCircle2 : AlertTriangle}
-              className={check.passed ? "mt-0.5 shrink-0 text-secondary" : "mt-0.5 shrink-0 text-[#e4c56a]"}
+              className={check.passed ? "mt-0.5 shrink-0 text-success" : "mt-0.5 shrink-0 text-warning"}
             />
             <span className="min-w-0">
               <span className="font-medium text-on-surface">{rotuloGate(check.key)}</span>

@@ -501,9 +501,9 @@ export default function Sidebar({
             )}
           </div>
 
-          <div className="mt-2 flex items-center justify-between gap-1.5">
-            <NotificationBell />
-            {collapsed ? (
+          {collapsed ? (
+            <div className="mt-2 flex flex-col items-center gap-1.5">
+              <NotificationBell />
               <button
                 type="button"
                 onClick={handleCycleTheme}
@@ -513,11 +513,28 @@ export default function Sidebar({
               >
                 <Icon icon={themePref === "light" ? Sun : themePref === "dark" ? Moon : Monitor} size={15} />
               </button>
-            ) : (
+            </div>
+          ) : (
+            <>
+              <div className="mt-2 flex items-center justify-between gap-2 min-w-0">
+                {workspace ? (
+                  <div className="px-1 flex items-center gap-1.5 font-mono text-xs min-w-0">
+                    <span className="text-on-surface-variant truncate">{workspace.name}</span>
+                    <span className="text-outline-variant shrink-0">·</span>
+                    <span className="text-primary font-semibold shrink-0">{workspace.persona}</span>
+                  </div>
+                ) : (
+                  <div className="min-w-0" />
+                )}
+                <div className="shrink-0">
+                  <NotificationBell />
+                </div>
+              </div>
+
               <div
                 role="group"
                 aria-label="Tema da interface"
-                className="inline-flex items-center rounded-md border border-outline-variant bg-surface-container-low p-0.5"
+                className="mt-2 grid w-full grid-cols-3 gap-0.5 rounded-md border border-outline-variant bg-surface-container-low p-0.5"
               >
                 {(
                   [
@@ -534,26 +551,18 @@ export default function Sidebar({
                       onClick={() => handleSelectTheme(opt.value)}
                       aria-pressed={selected}
                       title={`Tema ${opt.label}`}
-                      className={`inline-flex items-center gap-1 px-2 py-1 rounded-xs text-xs font-medium transition-colors ${selected
+                      className={`flex items-center justify-center gap-1 min-w-0 px-1 py-1 rounded-xs text-xs font-medium transition-colors truncate ${selected
                           ? "bg-surface-container text-on-surface border border-outline-variant"
                           : "text-on-surface-variant hover:text-on-surface border border-transparent"
                         }`}
                     >
-                      <Icon icon={opt.icon} size={12} />
-                      <span>{opt.label}</span>
+                      <Icon icon={opt.icon} size={12} className="shrink-0" />
+                      <span className="truncate">{opt.label}</span>
                     </button>
                   );
                 })}
               </div>
-            )}
-          </div>
-
-          {!collapsed && workspace && (
-            <div className="mt-2 px-1 flex items-center gap-1.5 font-mono text-xs truncate">
-              <span className="text-outline truncate">{workspace.name}</span>
-              <span className="text-outline-variant">·</span>
-              <span className="text-primary font-semibold">{workspace.persona}</span>
-            </div>
+            </>
           )}
         </div>
       </aside>

@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 
 // Vite para o frontend web da app desktop (o Tauri carrega esta build).
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   plugins: [react()],
   resolve: {
     alias: {
@@ -11,7 +11,7 @@ export default defineConfig({
     },
   },
   clearScreen: false,
-  envDir: "../../", // .env na raiz do monorepo
+  envDir: mode === "test" ? "./src/testing" : "../../", // .env na raiz do monorepo (isolado em vitest)
   define: process.env.VITE_DEMO_MODE === "true" ? {
     "import.meta.env.VITE_SUPABASE_URL": JSON.stringify(""),
     "import.meta.env.VITE_SUPABASE_ANON_KEY": JSON.stringify(""),
@@ -30,4 +30,4 @@ export default defineConfig({
     include: ["src/**/*.test.ts", "src/**/*.test.tsx"],
     testTimeout: 15000,
   },
-});
+}));

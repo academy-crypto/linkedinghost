@@ -44,10 +44,10 @@ const PILLAR_LABELS = [
 ] as const;
 
 const PILLAR_COLORS = [
-  "var(--color-primary, #c97c5e)",
-  "var(--color-tertiary, #7a9e87)",
-  "var(--color-secondary, #8e7f6e)",
-  "var(--color-outline, #8a8278)",
+  "rgb(var(--primary))",
+  "rgb(var(--success))",
+  "rgb(var(--secondary))",
+  "rgb(var(--on-surface-variant))",
 ] as const;
 
 type Pillars = (number | null)[];
@@ -241,9 +241,9 @@ function SsiCard({ workspaceId }: { workspaceId: string }) {
   })();
 
   return (
-    <div className="flex flex-col justify-between rounded-2xl border border-outline-variant/30 bg-surface-container p-6 shadow-sm">
+    <div className="flex flex-col justify-between rounded-2xl border border-outline-variant bg-surface-container p-6">
       <div>
-        <span className="font-mono text-[10px] uppercase tracking-wider text-outline">
+        <span className="font-mono text-xs uppercase tracking-wider text-on-surface-variant">
           LINKEDIN SOCIAL SELLING INDEX
         </span>
         <h3 className="font-serif text-lg font-bold text-on-surface mt-0.5">Social Selling Index (SSI)</h3>
@@ -269,15 +269,15 @@ function SsiCard({ workspaceId }: { workspaceId: string }) {
               )}
             </svg>
             <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-              <span className="font-serif text-2xl font-bold text-on-surface leading-none">{score ?? "—"}</span>
-              <span className="font-mono text-[10px] text-outline">/ 100</span>
+              <span className="font-serif text-2xl font-bold text-on-surface leading-none tabular-nums">{score ?? "—"}</span>
+              <span className="font-mono text-xs text-on-surface-variant">/ 100</span>
             </div>
           </div>
 
           <div className="flex-1 space-y-1">
             {delta !== null ? (
               <div
-                className={`flex items-center gap-1 font-sans text-xs font-semibold ${delta >= 0 ? "text-[#5db872]" : "text-warning"
+                className={`flex items-center gap-1 font-sans text-xs font-semibold ${delta >= 0 ? "text-success" : "text-warning"
                   }`}
               >
                 {delta >= 0 ? <TrendingUp className="h-3.5 w-3.5" /> : <TrendingDown className="h-3.5 w-3.5" />}
@@ -297,7 +297,7 @@ function SsiCard({ workspaceId }: { workspaceId: string }) {
         </div>
 
         {/* 4 pilares editáveis */}
-        <div className="space-y-2.5 border-t border-outline-variant/20 pt-3 text-xs">
+        <div className="space-y-2.5 border-t border-outline-variant/40 pt-3 text-xs">
           {PILLAR_LABELS.map((label, idx) => {
             const val = pillars[idx] ?? null;
             const pct = val !== null ? (val / 25) * 100 : null;
@@ -329,23 +329,23 @@ function SsiCard({ workspaceId }: { workspaceId: string }) {
                           }
                           commitPillar(idx);
                         }}
-                        className="w-14 rounded-md border border-primary/60 bg-surface-container-low px-1.5 py-0.5 font-mono text-[11px] text-on-surface focus:outline-none focus:ring-1 focus:ring-primary"
+                        className="w-14 rounded-md border border-primary/60 bg-surface-container-low px-1.5 py-0.5 font-mono text-xs text-on-surface focus:outline-none focus:ring-1 focus:ring-primary"
                       />
-                      <span className="font-mono text-[11px] text-outline">/25</span>
+                      <span className="font-mono text-xs text-on-surface-variant">/25</span>
                     </span>
                   ) : (
                     <button
                       type="button"
                       title="Clica para editar"
                       onClick={() => startEdit(idx)}
-                      className="font-mono text-[11px] text-on-surface font-semibold hover:text-primary transition-colors cursor-text"
+                      className="font-mono text-xs text-on-surface font-semibold hover:text-primary transition-colors cursor-text"
                     >
                       {val !== null ? (
                         <>
-                          {val} <span className="text-outline">/25</span>
+                          {val} <span className="text-on-surface-variant">/25</span>
                         </>
                       ) : (
-                        <span className="text-outline/60 italic">— /25</span>
+                        <span className="text-on-surface-variant italic">— /25</span>
                       )}
                     </button>
                   )}
@@ -357,14 +357,14 @@ function SsiCard({ workspaceId }: { workspaceId: string }) {
                       style={{ width: `${pct}%`, background: PILLAR_COLORS[idx] }}
                     />
                   ) : (
-                    <div className="h-full w-full rounded-full border border-dashed border-outline-variant/40" />
+                    <div className="h-full w-full rounded-full border border-dashed border-outline-variant" />
                   )}
                 </div>
               </div>
             );
           })}
           {pillars.every((v) => v === null) && (
-            <p className="font-mono text-[10px] text-outline/70 pt-1">
+            <p className="font-mono text-xs text-on-surface-variant pt-1">
               Clica em cada valor para inserir os teus sub-scores do LinkedIn SSI.
             </p>
           )}
@@ -372,14 +372,14 @@ function SsiCard({ workspaceId }: { workspaceId: string }) {
       </div>
 
       {/* Histórico */}
-      <div className="mt-3 border-t border-outline-variant/20 pt-3">
+      <div className="mt-3 border-t border-outline-variant/40 pt-3">
         <input ref={fileInputRef} type="file" accept=".csv,text/csv" className="hidden" onChange={handleCsv} />
 
         {sparkline ? (
           <>
             <div className="flex items-center justify-between mb-2">
-              <span className="font-mono text-[10px] uppercase tracking-wider text-outline">Histórico SSI</span>
-              <span className="font-mono text-[10px] text-outline">
+              <span className="font-mono text-xs uppercase tracking-wider text-on-surface-variant">Histórico SSI</span>
+              <span className="font-mono text-xs text-on-surface-variant">
                 {history[0]?.date} → {lastReading?.date}
               </span>
             </div>
@@ -387,30 +387,30 @@ function SsiCard({ workspaceId }: { workspaceId: string }) {
               <svg className="h-full w-full overflow-visible" preserveAspectRatio="none" viewBox="0 0 300 64">
                 <defs>
                   <linearGradient id="ssiGradient" x1="0" x2="0" y1="0" y2="1">
-                    <stop offset="0%" stopColor="var(--color-primary, #c97c5e)" stopOpacity="0.25" />
-                    <stop offset="100%" stopColor="var(--color-primary, #c97c5e)" stopOpacity="0" />
+                    <stop offset="0%" stopColor="rgb(var(--primary))" stopOpacity="0.25" />
+                    <stop offset="100%" stopColor="rgb(var(--primary))" stopOpacity="0" />
                   </linearGradient>
                 </defs>
                 <path d={sparkline.area} fill="url(#ssiGradient)" />
                 <polyline
                   points={sparkline.line}
                   fill="none"
-                  stroke="var(--color-primary, #c97c5e)"
+                  stroke="rgb(var(--primary))"
                   strokeWidth="2"
                   strokeLinecap="round"
                   strokeLinejoin="round"
                 />
-                <circle cx={sparkline.lastX} cy={sparkline.lastY} r="3.5" fill="var(--color-primary, #c97c5e)" />
+                <circle cx={sparkline.lastX} cy={sparkline.lastY} r="3.5" fill="rgb(var(--primary))" />
               </svg>
             </div>
-            <div className="mt-1 flex justify-between font-mono text-[10px] text-outline">
+            <div className="mt-1 flex justify-between font-mono text-xs text-on-surface-variant">
               <span>{history[0]?.score}</span>
               <span className="text-primary font-semibold">{lastReading?.score} atual</span>
             </div>
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-outline-variant/40 bg-surface-container-low px-3 py-1.5 font-sans text-xs text-outline hover:text-primary hover:border-primary transition-colors"
+              className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-outline-variant bg-surface-container-low px-3 py-1.5 font-sans text-xs font-medium text-on-surface hover:text-primary hover:border-primary transition-colors"
             >
               <UploadCloud className="h-3.5 w-3.5" />
               <span>Atualizar CSV SSI</span>
@@ -421,12 +421,12 @@ function SsiCard({ workspaceId }: { workspaceId: string }) {
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="w-full flex items-center justify-center gap-2 rounded-xl border border-dashed border-outline-variant/60 bg-surface-container-low px-3 py-3 font-sans text-xs text-outline hover:border-primary hover:text-primary transition-colors"
+              className="w-full flex items-center justify-center gap-2 rounded-xl border border-dashed border-outline bg-surface-container-low px-3 py-3 font-sans text-xs font-medium text-on-surface hover:border-primary hover:text-primary transition-colors"
             >
               <UploadCloud className="h-4 w-4" />
               <span>Importar CSV do LinkedIn SSI</span>
             </button>
-            <p className="mt-1.5 text-center font-mono text-[10px] text-outline/70">
+            <p className="mt-1.5 text-center font-mono text-xs text-on-surface-variant">
               LinkedIn Analytics › Social Selling Index › Exportar
             </p>
           </>
@@ -605,14 +605,14 @@ export default function AnalyticsPage() {
   if (error && !data) {
     return (
       <div className="p-8 text-center space-y-4">
-        <div className="inline-flex items-center gap-2 text-sm text-[#e8a55a] bg-surface-container border border-primary/40 px-4 py-3 rounded-xl">
+        <div className="inline-flex items-center gap-2 text-sm text-warning bg-surface-container border border-warning/40 px-4 py-3 rounded-xl">
           <AlertCircle className="h-4 w-4" />
           {error}
         </div>
         <div>
           <button
             onClick={() => void load()}
-            className="inline-flex items-center gap-2 rounded-xl bg-primary-container px-4 py-2 font-sans text-xs font-semibold text-on-primary-container shadow"
+            className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2 font-sans text-xs font-semibold text-primary-foreground shadow-sm hover:bg-primary-active transition-colors"
           >
             <RefreshCw className="h-3.5 w-3.5" />
             <span>Tentar novamente</span>
@@ -642,7 +642,7 @@ export default function AnalyticsPage() {
   }
   if (bestTopic && overallAvg !== null) {
     readings.push({
-      dot: "bg-tertiary",
+      dot: "bg-success",
       title: `Tópico com melhor score: ${bestTopic.key}`,
       tag: "Conteúdo",
       text: `Score ponderado médio de ${fmt(bestTopic.avg)} em ${bestTopic.n} ${bestTopic.n === 1 ? "post" : "posts"}, contra ${fmt(overallAvg)} na média geral.`,
@@ -650,7 +650,7 @@ export default function AnalyticsPage() {
   }
   if (eg.total > eg.measured) {
     readings.push({
-      dot: "bg-[#e8a55a]",
+      dot: "bg-warning",
       title: `${eg.total - eg.measured} ${eg.total - eg.measured === 1 ? "post publicado" : "posts publicados"} sem métricas`,
       tag: "Dados",
       text: "Regista os números no Dashboard para os cálculos desta página ficarem completos.",
@@ -666,32 +666,32 @@ export default function AnalyticsPage() {
   return (
     <div className="space-y-8 pb-16 antialiased">
       {/* Cabeçalho */}
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-outline-variant/30 pb-6">
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-outline-variant/40 pb-6">
         <div>
           <div className="flex items-center gap-2 font-mono text-xs uppercase tracking-widest text-primary mb-1.5">
             <span>Crescimento e reputação</span>
-            <span className="text-outline">•</span>
-            <span className="text-tertiary">EDITORIAL ANALYTICS</span>
+            <span className="text-on-surface-variant">•</span>
+            <span className="text-success">EDITORIAL ANALYTICS</span>
           </div>
           <h1 className="font-serif text-3xl font-bold tracking-tight text-on-surface sm:text-4xl">
             Métricas Editoriais & Reputação
           </h1>
           <p className="mt-1 max-w-2xl font-sans text-xs text-on-surface-variant leading-relaxed">
             Consolidação local do teu funil editorial (conteúdo, agenda e registos de engajamento manuais)
-            e SSI autorreportado. Métricas nativas do LinkedIn não são expostas pela API oficial para
-            perfis pessoais — ver docs/linkedin-matriz-campos-escopos.md.
+            e SSI autorreportado. As métricas de alcance e interações refletem os registos manuais feitos
+            no teu painel, uma vez que a API pública do LinkedIn não expõe estatísticas de perfis pessoais.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          <div className="flex items-center rounded-xl border border-outline-variant/40 bg-surface-container p-1">
+          <div className="flex items-center rounded-xl border border-outline-variant bg-surface-container p-1">
             {PERIODS.map((p) => (
               <button
                 key={p.days}
                 onClick={() => setDays(p.days)}
                 className={`rounded-lg px-3 py-1 font-sans text-xs transition-colors ${days === p.days
-                    ? "bg-primary-container font-semibold text-on-primary-container shadow-sm"
-                    : "text-outline hover:text-on-surface"
+                    ? "bg-primary font-semibold text-primary-foreground shadow-sm"
+                    : "text-on-surface-variant hover:text-on-surface"
                   }`}
               >
                 {p.label}
@@ -765,34 +765,34 @@ export default function AnalyticsPage() {
             <SsiCard workspaceId={ws.id} />
 
             {/* Card 2: Engajamento médio por post */}
-            <div className="flex flex-col rounded-2xl border border-outline-variant/30 bg-surface-container p-6 shadow-sm">
+            <div className="flex flex-col rounded-2xl border border-outline-variant bg-surface-container p-6">
               <div className="flex items-start justify-between">
                 <div>
-                  <span className="font-mono text-[10px] uppercase tracking-wider text-outline">
+                  <span className="font-mono text-xs uppercase tracking-wider text-on-surface-variant">
                     REGISTOS MANUAIS DO PERÍODO
                   </span>
                   <h3 className="font-serif text-lg font-bold text-on-surface mt-0.5">
                     Engajamento médio por post
                   </h3>
                 </div>
-                <div className="rounded-lg border border-outline-variant/40 bg-surface-container-high p-1.5 text-[#e8a55a]">
+                <div className="rounded-lg border border-outline-variant bg-surface-container-low p-1.5 text-warning">
                   <Activity className="h-4 w-4" />
                 </div>
               </div>
 
               <div className="mt-4 flex items-baseline gap-3">
-                <span className="font-serif text-3xl font-bold text-on-surface">
+                <span className="font-serif text-3xl font-bold text-on-surface tabular-nums">
                   {eg.avgInteractions === null ? (
-                    <span className="text-xl text-outline">indisponível</span>
+                    <span className="text-xl text-on-surface-variant">indisponível</span>
                   ) : (
                     <>
                       {fmt(eg.avgInteractions)}{" "}
-                      <span className="font-sans text-base font-normal text-outline">interações</span>
+                      <span className="font-sans text-base font-normal text-on-surface-variant">interações</span>
                     </>
                   )}
                 </span>
                 {eg.rate !== null && (
-                  <span className="rounded-full bg-surface-container-high px-2.5 py-0.5 font-mono text-xs font-semibold text-on-surface">
+                  <span className="rounded-full bg-surface-container-low border border-outline-variant px-2.5 py-0.5 font-mono text-xs font-semibold text-on-surface">
                     {fmt(eg.rate)}% das impressões
                   </span>
                 )}
@@ -811,13 +811,13 @@ export default function AnalyticsPage() {
                     {bars.map((b, i) => (
                       <div
                         key={`${b.label}-${i}`}
-                        className="flex-1 rounded-t bg-primary-container"
+                        className="flex-1 rounded-t bg-primary"
                         style={{ height: `${Math.max((b.value / maxBar) * 100, 3)}%` }}
                         title={`${b.label}: ${b.value.toLocaleString("pt-PT")} impressões`}
                       />
                     ))}
                   </div>
-                  <div className="mt-1 flex justify-between font-mono text-[10px] text-outline">
+                  <div className="mt-1 flex justify-between font-mono text-xs text-on-surface-variant">
                     <span>{bars[0]?.label}</span>
                     <span>impressões por post</span>
                     <span>{bars[bars.length - 1]?.label}</span>
@@ -825,39 +825,39 @@ export default function AnalyticsPage() {
                 </div>
               )}
 
-              <div className="mt-auto grid grid-cols-3 gap-2 border-t border-outline-variant/20 pt-3">
+              <div className="mt-auto grid grid-cols-3 gap-2 border-t border-outline-variant/40 pt-3">
                 {[
                   { label: "Reações", v: eg.avgLikes },
                   { label: "Comentários", v: eg.avgComments },
                   { label: "Saves", v: eg.avgSaves },
                 ].map((s) => (
-                  <div key={s.label} className="rounded-xl border border-outline-variant/20 bg-surface-container-low p-2.5">
-                    <span className="font-mono text-[10px] uppercase text-outline block">{s.label}</span>
-                    <span className="font-serif text-lg font-bold text-on-surface block mt-0.5">
+                  <div key={s.label} className="rounded-xl border border-outline-variant/60 bg-surface-container-low p-2.5">
+                    <span className="font-mono text-xs uppercase text-on-surface-variant block">{s.label}</span>
+                    <span className="font-serif text-lg font-bold text-on-surface block mt-0.5 tabular-nums">
                       {s.v === null ? "—" : fmt(s.v)}
                     </span>
-                    <span className="font-mono text-[10px] text-outline">por post</span>
+                    <span className="font-mono text-xs text-on-surface-variant">por post</span>
                   </div>
                 ))}
               </div>
             </div>
 
             {/* Card 3: Alcance */}
-            <div className="flex flex-col rounded-2xl border border-outline-variant/30 bg-surface-container p-6 shadow-sm">
+            <div className="flex flex-col rounded-2xl border border-outline-variant bg-surface-container p-6">
               <div className="flex items-start justify-between">
                 <div>
-                  <span className="font-mono text-[10px] uppercase tracking-wider text-outline">
+                  <span className="font-mono text-xs uppercase tracking-wider text-on-surface-variant">
                     IMPRESSÕES REGISTADAS
                   </span>
                   <h3 className="font-serif text-lg font-bold text-on-surface mt-0.5">Alcance</h3>
                 </div>
-                <div className="rounded-lg border border-outline-variant/40 bg-surface-container-high p-1.5 text-tertiary">
+                <div className="rounded-lg border border-outline-variant bg-surface-container-low p-1.5 text-success">
                   <Zap className="h-4 w-4" />
                 </div>
               </div>
 
               <div className="mt-4">
-                <span className="font-serif text-3xl font-bold text-on-surface">
+                <span className="font-serif text-3xl font-bold text-on-surface tabular-nums">
                   {metricOrUnavailable(m.totalImpressions)}
                 </span>
               </div>
@@ -866,22 +866,22 @@ export default function AnalyticsPage() {
               </p>
 
               <div className="mt-auto space-y-3 pt-5">
-                <div className="rounded-xl border border-outline-variant/20 bg-surface-container-low p-3">
-                  <span className="font-mono text-[10px] uppercase text-outline block">Impressões por post publicado</span>
-                  <span className="font-serif text-lg font-bold text-on-surface block mt-0.5">
+                <div className="rounded-xl border border-outline-variant/60 bg-surface-container-low p-3">
+                  <span className="font-mono text-xs uppercase text-on-surface-variant block">Impressões por post publicado</span>
+                  <span className="font-serif text-lg font-bold text-on-surface block mt-0.5 tabular-nums">
                     {typeof m.totalImpressions === "number" && m.publishedPosts > 0
                       ? fmt(m.totalImpressions / m.publishedPosts, 0)
                       : "indisponível"}
                   </span>
                 </div>
 
-                <div className="flex items-center gap-2.5 rounded-xl border border-outline-variant/20 bg-surface-container-low p-3">
+                <div className="flex items-center gap-2.5 rounded-xl border border-outline-variant/60 bg-surface-container-low p-3">
                   <Clock className="h-4 w-4 text-primary" />
                   <div>
                     <span className="font-sans text-xs font-semibold text-on-surface block leading-tight">
                       Cadência no período
                     </span>
-                    <span className="font-mono text-[10px] text-outline">
+                    <span className="font-mono text-xs text-on-surface-variant">
                       {metricOrUnavailable(m.publishedPosts)} posts publicados · {fmt(postsPerWeek)} por semana
                     </span>
                   </div>
@@ -891,9 +891,9 @@ export default function AnalyticsPage() {
           </div>
 
           {/* Gráfico: impressões por post */}
-          <section className="rounded-2xl border border-outline-variant/30 bg-surface-container p-6 shadow-sm">
-            <div className="border-b border-outline-variant/20 pb-4">
-              <span className="font-mono text-[10px] uppercase tracking-widest text-primary">
+          <section className="rounded-2xl border border-outline-variant bg-surface-container p-6">
+            <div className="border-b border-outline-variant/40 pb-4">
+              <span className="font-mono text-xs uppercase tracking-widest text-primary">
                 DESEMPENHO POR PUBLICAÇÃO
               </span>
               <h2 className="font-serif text-xl font-bold text-on-surface mt-0.5">
@@ -902,7 +902,7 @@ export default function AnalyticsPage() {
             </div>
 
             {bars.length === 0 ? (
-              <p className="py-10 text-center text-xs text-outline">
+              <p className="py-10 text-center text-xs text-on-surface-variant">
                 Ainda não há impressões registadas para posts deste período. Regista as métricas no Dashboard.
               </p>
             ) : (
@@ -910,59 +910,59 @@ export default function AnalyticsPage() {
                 <div className="flex h-56 items-end gap-2">
                   {bars.map((b, i) => (
                     <div key={`${b.label}-${i}`} className="flex h-full flex-1 flex-col items-center justify-end gap-1">
-                      <span className="font-mono text-[10px] text-outline">{b.value.toLocaleString("pt-PT")}</span>
+                      <span className="font-mono text-xs text-on-surface-variant">{b.value.toLocaleString("pt-PT")}</span>
                       <div
-                        className="w-full rounded-t bg-primary-container"
+                        className="w-full rounded-t bg-primary"
                         style={{ height: `${Math.max((b.value / maxBar) * 100, 2)}%` }}
                       />
-                      <span className="font-mono text-[10px] text-outline">{b.label}</span>
+                      <span className="font-mono text-xs text-on-surface-variant">{b.label}</span>
                     </div>
                   ))}
                 </div>
               </div>
             )}
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 border-t border-outline-variant/20 pt-4 mt-2">
-              <div className="flex items-center gap-3 rounded-xl border border-outline-variant/20 bg-surface-container-low p-3.5">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 border-t border-outline-variant/40 pt-4 mt-2">
+              <div className="flex items-center gap-3 rounded-xl border border-outline-variant/60 bg-surface-container-low p-3.5">
                 <div className="rounded-lg bg-primary/10 p-2 text-primary">
                   <Eye className="h-5 w-5" />
                 </div>
                 <div>
-                  <span className="font-mono text-[10px] uppercase text-outline block">Posts com métricas</span>
-                  <span className="font-serif text-lg font-bold text-on-surface">
+                  <span className="font-mono text-xs uppercase text-on-surface-variant block">Posts com métricas</span>
+                  <span className="font-serif text-lg font-bold text-on-surface tabular-nums">
                     {eg.measured} de {eg.total}
                   </span>
-                  <span className="font-mono text-[10px] text-outline block">
+                  <span className="font-mono text-xs text-on-surface-variant block">
                     {coverage === null ? "sem posts no período" : `${coverage}% do período coberto`}
                   </span>
                 </div>
               </div>
 
-              <div className="flex items-center gap-3 rounded-xl border border-outline-variant/20 bg-surface-container-low p-3.5">
-                <div className="rounded-lg bg-[#e8a55a]/10 p-2 text-[#e8a55a]">
+              <div className="flex items-center gap-3 rounded-xl border border-outline-variant/60 bg-surface-container-low p-3.5">
+                <div className="rounded-lg bg-warning/10 p-2 text-warning">
                   <Clock className="h-5 w-5" />
                 </div>
                 <div>
-                  <span className="font-mono text-[10px] uppercase text-outline block">Melhor dia de publicação</span>
+                  <span className="font-mono text-xs uppercase text-on-surface-variant block">Melhor dia de publicação</span>
                   <span className="font-serif text-lg font-bold text-on-surface">
                     {bestDay ? bestDay.key : "indisponível"}
                   </span>
-                  <span className="font-mono text-[10px] text-outline block">
+                  <span className="font-mono text-xs text-on-surface-variant block">
                     {bestDay ? `${bestDay.n} ${bestDay.n === 1 ? "post" : "posts"} nessa amostra` : "precisa de posts em 2 dias diferentes"}
                   </span>
                 </div>
               </div>
 
-              <div className="flex items-center gap-3 rounded-xl border border-outline-variant/20 bg-surface-container-low p-3.5">
-                <div className="rounded-lg bg-tertiary/10 p-2 text-tertiary">
+              <div className="flex items-center gap-3 rounded-xl border border-outline-variant/60 bg-surface-container-low p-3.5">
+                <div className="rounded-lg bg-success/10 p-2 text-success">
                   <Target className="h-5 w-5" />
                 </div>
                 <div>
-                  <span className="font-mono text-[10px] uppercase text-outline block">Leads</span>
-                  <span className="font-serif text-lg font-bold text-on-surface">
+                  <span className="font-mono text-xs uppercase text-on-surface-variant block">Leads</span>
+                  <span className="font-serif text-lg font-bold text-on-surface tabular-nums">
                     {metricOrUnavailable(m.totalLeads)}
                   </span>
-                  <span className="font-mono text-[10px] text-outline block">
+                  <span className="font-mono text-xs text-on-surface-variant block">
                     {typeof m.conversionRate === "number"
                       ? `${m.conversionRate}% taxa de conversão`
                       : "taxa de conversão indisponível"}
@@ -974,9 +974,9 @@ export default function AnalyticsPage() {
 
           {/* Post de topo + leituras */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <section className="flex flex-col justify-between rounded-2xl border border-outline-variant/30 bg-surface-container p-6 shadow-sm">
+            <section className="flex flex-col justify-between rounded-2xl border border-outline-variant bg-surface-container p-6">
               <div>
-                <div className="flex items-center justify-between border-b border-outline-variant/20 pb-3">
+                <div className="flex items-center justify-between border-b border-outline-variant/40 pb-3">
                   <div className="flex items-center gap-2">
                     <Award className="h-5 w-5 text-primary" />
                     <h3 className="font-serif text-base font-bold text-on-surface">
@@ -986,12 +986,12 @@ export default function AnalyticsPage() {
                 </div>
 
                 {topPost ? (
-                  <div className="mt-4 rounded-xl border border-outline-variant/30 bg-surface-container-low p-4 space-y-3">
+                  <div className="mt-4 rounded-xl border border-outline-variant/60 bg-surface-container-low p-4 space-y-3">
                     <div className="flex items-center justify-between">
                       <span className="font-mono text-xs text-primary font-semibold">
                         {topPost.post.topic || "Sem tópico"}
                       </span>
-                      <span className="font-mono text-[10px] text-outline">
+                      <span className="font-mono text-xs text-on-surface-variant">
                         {new Date(topPost.post.publishedAt ?? topPost.post.updatedAt).toLocaleDateString("pt-PT")}
                       </span>
                     </div>
@@ -1000,30 +1000,30 @@ export default function AnalyticsPage() {
                       "{topPost.post.body.slice(0, 85)}…"
                     </h4>
 
-                    <div className="grid grid-cols-4 gap-2 pt-2 border-t border-outline-variant/15 text-center">
+                    <div className="grid grid-cols-4 gap-2 pt-2 border-t border-outline-variant/40 text-center">
                       {[
                         { label: "Impressões", v: topPost.eng.impressions, cls: "text-on-surface" },
                         { label: "Reações", v: topPost.eng.likes, cls: "text-primary" },
-                        { label: "Comentários", v: topPost.eng.comments, cls: "text-tertiary" },
-                        { label: "Saves", v: topPost.eng.saves, cls: "text-accent" },
+                        { label: "Comentários", v: topPost.eng.comments, cls: "text-success" },
+                        { label: "Saves", v: topPost.eng.saves, cls: "text-warning" },
                       ].map((s) => (
                         <div key={s.label} className="rounded-lg bg-surface-container p-2">
-                          <span className={`font-serif text-base font-bold block ${s.cls}`}>
+                          <span className={`font-serif text-base font-bold block tabular-nums ${s.cls}`}>
                             {metricOrUnavailable(s.v)}
                           </span>
-                          <span className="font-mono text-[9px] uppercase text-outline">{s.label}</span>
+                          <span className="font-mono text-xs uppercase text-on-surface-variant">{s.label}</span>
                         </div>
                       ))}
                     </div>
                   </div>
                 ) : (
-                  <p className="mt-4 text-xs text-outline">
+                  <p className="mt-4 text-xs text-on-surface-variant">
                     Nenhum post publicado neste período tem métricas registadas.
                   </p>
                 )}
               </div>
 
-              <div className="mt-4 pt-3 flex items-center justify-end border-t border-outline-variant/15 text-xs">
+              <div className="mt-4 pt-3 flex items-center justify-end border-t border-outline-variant/40 text-xs">
                 <button
                   type="button"
                   onClick={() => appState.setPage("architect")}
@@ -1035,10 +1035,10 @@ export default function AnalyticsPage() {
               </div>
             </section>
 
-            <section className="flex flex-col justify-between rounded-2xl border border-outline-variant/30 bg-surface-container p-6 shadow-sm">
+            <section className="flex flex-col justify-between rounded-2xl border border-outline-variant bg-surface-container p-6">
               <div>
-                <div className="flex items-center gap-2 border-b border-outline-variant/20 pb-3">
-                  <Target className="h-5 w-5 text-tertiary" />
+                <div className="flex items-center gap-2 border-b border-outline-variant/40 pb-3">
+                  <Target className="h-5 w-5 text-success" />
                   <h3 className="font-serif text-base font-bold text-on-surface">Leituras dos teus dados</h3>
                 </div>
                 <p className="mt-2 text-xs text-on-surface-variant font-sans">
@@ -1047,34 +1047,34 @@ export default function AnalyticsPage() {
 
                 <div className="mt-4 space-y-3">
                   {readings.length === 0 ? (
-                    <p className="rounded-xl border border-dashed border-outline-variant/40 p-4 text-xs text-outline">
+                    <p className="rounded-xl border border-dashed border-outline-variant p-4 text-xs text-on-surface-variant">
                       Ainda não há dados suficientes. Publica e regista métricas em pelo menos 2 posts, em dias ou
                       tópicos diferentes, para aparecerem comparações aqui.
                     </p>
                   ) : (
                     readings.map((r) => (
-                      <div key={r.title} className="rounded-xl border border-outline-variant/30 bg-surface-container-low p-3.5">
+                      <div key={r.title} className="rounded-xl border border-outline-variant/60 bg-surface-container-low p-3.5">
                         <div className="flex items-start justify-between gap-2">
                           <div className="flex items-center gap-2">
                             <span className={`h-2 w-2 rounded-full ${r.dot}`} />
                             <span className="font-sans text-xs font-semibold text-on-surface">{r.title}</span>
                           </div>
-                          <span className="rounded bg-surface-container-high px-1.5 py-0.5 font-mono text-[9px] text-outline font-bold">
+                          <span className="rounded bg-surface-container-high px-1.5 py-0.5 font-mono text-xs text-on-surface-variant font-semibold">
                             {r.tag}
                           </span>
                         </div>
-                        <p className="mt-1.5 pl-4 font-sans text-xs text-outline leading-relaxed">{r.text}</p>
+                        <p className="mt-1.5 pl-4 font-sans text-xs text-on-surface-variant leading-relaxed">{r.text}</p>
                       </div>
                     ))
                   )}
                 </div>
               </div>
 
-              <div className="mt-4 pt-3 flex items-center justify-end border-t border-outline-variant/15 text-xs">
+              <div className="mt-4 pt-3 flex items-center justify-end border-t border-outline-variant/40 text-xs">
                 <button
                   type="button"
                   onClick={() => appState.setPage("calendar")}
-                  className="rounded-lg bg-surface-container-high px-3 py-1.5 font-sans text-xs font-semibold text-primary hover:bg-primary hover:text-on-primary border border-outline-variant/40 transition-all"
+                  className="rounded-lg bg-surface-container-high px-3.5 py-1.5 font-sans text-xs font-semibold text-primary hover:bg-primary hover:text-primary-foreground border border-outline-variant transition-colors"
                 >
                   Abrir calendário editorial
                 </button>
@@ -1086,13 +1086,13 @@ export default function AnalyticsPage() {
 
       {/* ABA 2: TABELA DE POSTS */}
       {activeTab === "posts" && (
-        <div className="overflow-hidden rounded-2xl border border-outline-variant/30 bg-surface-container shadow-sm">
+        <div className="overflow-hidden rounded-2xl border border-outline-variant bg-surface-container">
           {posts.length === 0 ? (
-            <div className="p-12 text-center text-xs text-outline">Nenhum post encontrado neste workspace.</div>
+            <div className="p-12 text-center text-xs text-on-surface-variant">Nenhum post encontrado neste workspace.</div>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full min-w-[700px] text-left text-xs">
-                <thead className="border-b border-outline-variant/30 bg-surface-container-low font-mono text-[10px] uppercase tracking-wider text-outline">
+                <thead className="border-b border-outline-variant bg-surface-container-low font-mono text-xs uppercase tracking-wider text-on-surface-variant">
                   <tr>
                     <th className="py-3.5 px-5">Tópico & Post</th>
                     <th className="py-3.5 px-4">Estado</th>
@@ -1103,7 +1103,7 @@ export default function AnalyticsPage() {
                     <th className="py-3.5 px-4 text-right">Score Ponderado</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-outline-variant/20 font-sans">
+                <tbody className="divide-y divide-outline-variant/40 font-sans">
                   {posts.map((p) => {
                     const eng = engagementsByPost.get(p.id);
                     const score = eng ? weightedScore(eng) : null;
@@ -1111,7 +1111,7 @@ export default function AnalyticsPage() {
                       <tr key={p.id} className="hover:bg-surface-container-low/60 transition-colors">
                         <td className="py-3.5 px-5 max-w-sm">
                           <p className="font-semibold text-on-surface truncate">{p.topic || "Sem tópico"}</p>
-                          <p className="font-serif text-[11px] text-on-surface-variant truncate mt-0.5">
+                          <p className="font-serif text-xs text-on-surface-variant truncate mt-0.5">
                             {p.body.slice(0, 70)}…
                           </p>
                         </td>
@@ -1120,38 +1120,38 @@ export default function AnalyticsPage() {
                             status={p.status}
                             label={rotuloEstadoPost(p.status)}
                             colorMap={{
-                              published: "bg-tertiary/15 text-tertiary border border-tertiary/30",
-                              approved: "bg-primary/15 text-primary border border-primary/30",
-                              scheduled: "bg-[#e8a55a]/15 text-[#e8a55a] border border-[#e8a55a]/30",
-                              draft: "bg-surface-container-high text-on-surface-variant border border-outline-variant/30",
+                              published: "bg-success/10 text-success border border-success/30",
+                              approved: "bg-primary/10 text-primary border border-primary/30",
+                              scheduled: "bg-warning/10 text-warning border border-warning/30",
+                              draft: "bg-surface-container-high text-on-surface-variant border border-outline-variant",
                             }}
                           />
                         </td>
-                        <td className="py-3.5 px-4 text-right font-mono text-xs">
+                        <td className="py-3.5 px-4 text-right font-mono text-xs tabular-nums">
                           <span className="inline-flex items-center gap-1">
-                            <Eye className="h-3 w-3 text-outline" />
+                            <Eye className="h-3 w-3 text-on-surface-variant" />
                             {eng?.impressions ?? "—"}
                           </span>
                         </td>
-                        <td className="py-3.5 px-4 text-right font-mono text-xs">
+                        <td className="py-3.5 px-4 text-right font-mono text-xs tabular-nums">
                           <span className="inline-flex items-center gap-1">
-                            <ThumbsUp className="h-3 w-3 text-outline" />
+                            <ThumbsUp className="h-3 w-3 text-on-surface-variant" />
                             {eng?.likes ?? "—"}
                           </span>
                         </td>
-                        <td className="py-3.5 px-4 text-right font-mono text-xs">
+                        <td className="py-3.5 px-4 text-right font-mono text-xs tabular-nums">
                           <span className="inline-flex items-center gap-1">
-                            <MessageSquare className="h-3 w-3 text-outline" />
+                            <MessageSquare className="h-3 w-3 text-on-surface-variant" />
                             {eng?.comments ?? "—"}
                           </span>
                         </td>
-                        <td className="py-3.5 px-4 text-right font-mono text-xs">
+                        <td className="py-3.5 px-4 text-right font-mono text-xs tabular-nums">
                           <span className="inline-flex items-center gap-1">
-                            <Bookmark className="h-3 w-3 text-outline" />
+                            <Bookmark className="h-3 w-3 text-on-surface-variant" />
                             {eng?.saves ?? "—"}
                           </span>
                         </td>
-                        <td className="py-3.5 px-4 text-right font-mono text-xs font-bold text-primary">
+                        <td className="py-3.5 px-4 text-right font-mono text-xs font-bold text-primary tabular-nums">
                           {score !== null ? score : "—"}
                         </td>
                       </tr>
@@ -1167,7 +1167,7 @@ export default function AnalyticsPage() {
       {/* ABA 3: DIAGNÓSTICOS (valores calculados do store) */}
       {activeTab === "diagnostics" && (
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          <div className="rounded-2xl border border-outline-variant/30 bg-surface-container p-5 space-y-3">
+          <div className="rounded-2xl border border-outline-variant bg-surface-container p-5 space-y-3">
             <div className="flex items-center gap-2 text-primary font-mono text-xs font-bold">
               <Zap className="h-4 w-4" />
               <span>Funil editorial</span>
@@ -1177,7 +1177,7 @@ export default function AnalyticsPage() {
                 ? "Ainda não tens posts neste workspace."
                 : `${byStatus.published} de ${posts.length} posts já foram publicados.`}
             </p>
-            <div className="grid grid-cols-2 gap-2 pt-1 font-mono text-[11px] text-on-surface">
+            <div className="grid grid-cols-2 gap-2 pt-1 font-mono text-xs text-on-surface tabular-nums">
               <span>Publicados: {byStatus.published}</span>
               <span>Agendados: {byStatus.scheduled}</span>
               <span>Aprovados: {byStatus.approved}</span>
@@ -1185,8 +1185,8 @@ export default function AnalyticsPage() {
             </div>
           </div>
 
-          <div className="rounded-2xl border border-outline-variant/30 bg-surface-container p-5 space-y-3">
-            <div className="flex items-center gap-2 text-tertiary font-mono text-xs font-bold">
+          <div className="rounded-2xl border border-outline-variant bg-surface-container p-5 space-y-3">
+            <div className="flex items-center gap-2 text-success font-mono text-xs font-bold">
               <Activity className="h-4 w-4" />
               <span>Cobertura de métricas</span>
             </div>
@@ -1195,13 +1195,13 @@ export default function AnalyticsPage() {
                 ? "Sem posts publicados no período selecionado."
                 : `${eg.measured} de ${eg.total} posts publicados no período têm engajamento registado.`}
             </p>
-            <div className="pt-2 font-mono text-[11px] text-tertiary">
+            <div className="pt-2 font-mono text-xs font-semibold text-success tabular-nums">
               {coverage === null ? "—" : `${coverage}% coberto`}
             </div>
           </div>
 
-          <div className="rounded-2xl border border-outline-variant/30 bg-surface-container p-5 space-y-3">
-            <div className="flex items-center gap-2 text-[#e8a55a] font-mono text-xs font-bold">
+          <div className="rounded-2xl border border-outline-variant bg-surface-container p-5 space-y-3">
+            <div className="flex items-center gap-2 text-warning font-mono text-xs font-bold">
               <Target className="h-4 w-4" />
               <span>Conversão em leads</span>
             </div>
@@ -1210,7 +1210,7 @@ export default function AnalyticsPage() {
                 ? `${m.totalLeads.toLocaleString("pt-PT")} ${m.totalLeads === 1 ? "lead" : "leads"} no período.`
                 : "Número de leads indisponível."}
             </p>
-            <div className="pt-2 font-mono text-[11px] text-[#e8a55a]">
+            <div className="pt-2 font-mono text-xs font-semibold text-on-surface tabular-nums">
               {typeof m.conversionRate === "number" ? `${m.conversionRate}% taxa de conversão` : "taxa indisponível"}
             </div>
           </div>

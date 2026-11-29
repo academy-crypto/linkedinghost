@@ -45,6 +45,7 @@ export default function ProfileCard({ open, onClose }: ProfileCardProps) {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
+  const [imgError, setImgError] = useState(false);
   // Lido pelo listener de teclado (ref, para o handler ver o valor actual sem
   // reinscrever o efeito): com o modal de edição aberto por cima, o Escape e o
   // Tab deste cartão ficam inertes — quem manda é o modal de cima.
@@ -116,6 +117,10 @@ export default function ProfileCard({ open, onClose }: ProfileCardProps) {
   const displayName = profile?.fullName || ws?.name || "";
   const avatar = profile?.photoUrl || appState.user?.avatarUrl;
 
+  useEffect(() => {
+    setImgError(false);
+  }, [avatar]);
+
   return (
     <div
       className="fixed inset-0 z-[100] flex items-center justify-center p-4"
@@ -125,7 +130,7 @@ export default function ProfileCard({ open, onClose }: ProfileCardProps) {
     >
       {/* Backdrop */}
       <div
-        className="absolute inset-0 bg-black/70 backdrop-blur-sm"
+        className="absolute inset-0 bg-black/70"
         onClick={onClose}
         aria-hidden="true"
       />
@@ -139,10 +144,11 @@ export default function ProfileCard({ open, onClose }: ProfileCardProps) {
         {/* Header */}
         <div className="flex items-start justify-between gap-3 border-b border-outline-variant/40 bg-surface-container-low px-6 py-5">
           <div className="flex items-center gap-4">
-            {avatar ? (
+            {avatar && !imgError ? (
               <img
                 src={avatar}
                 alt={displayName}
+                onError={() => setImgError(true)}
                 className="h-16 w-16 rounded-full border-2 border-primary/30 object-cover"
               />
             ) : (
@@ -163,7 +169,7 @@ export default function ProfileCard({ open, onClose }: ProfileCardProps) {
               {profile?.headline ? (
                 <p className="mt-1 font-sans text-sm text-on-surface-variant">{profile.headline}</p>
               ) : (
-                <p className="mt-1 font-sans text-xs italic text-outline">Sem headline definida</p>
+                <p className="mt-1 font-sans text-xs italic text-on-surface-variant">Sem headline definida</p>
               )}
             </div>
           </div>
@@ -171,7 +177,7 @@ export default function ProfileCard({ open, onClose }: ProfileCardProps) {
             type="button"
             onClick={onClose}
             aria-label="Fechar pré-visualização do perfil"
-            className="shrink-0 rounded-lg p-1.5 text-outline transition-colors hover:bg-surface-container-high hover:text-on-surface"
+            className="shrink-0 rounded-lg p-1.5 text-on-surface-variant transition-colors hover:bg-surface-container-high hover:text-on-surface"
           >
             <X className="h-4 w-4" />
           </button>
@@ -180,7 +186,7 @@ export default function ProfileCard({ open, onClose }: ProfileCardProps) {
         {/* Corpo */}
         <div className="flex-1 space-y-6 overflow-y-auto px-6 py-5">
           {loading ? (
-            <p className="text-sm text-outline" role="status" aria-busy="true">
+            <p className="text-sm text-on-surface-variant" role="status" aria-busy="true">
               A carregar perfil…
             </p>
           ) : !profile ? (
@@ -207,12 +213,12 @@ export default function ProfileCard({ open, onClose }: ProfileCardProps) {
               {(profile.industry || profile.location) && (
                 <div className="flex flex-wrap gap-2">
                   {profile.industry && (
-                    <span className="inline-flex items-center gap-1.5 rounded-full border border-outline-variant/60 bg-surface-container px-2.5 py-0.5 font-mono text-[11px] text-on-surface-variant">
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-outline-variant/60 bg-surface-container px-2.5 py-0.5 font-mono text-xs text-on-surface-variant">
                       {profile.industry}
                     </span>
                   )}
                   {profile.location && (
-                    <span className="inline-flex items-center gap-1.5 rounded-full border border-outline-variant/60 bg-surface-container px-2.5 py-0.5 font-mono text-[11px] text-on-surface-variant">
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-outline-variant/60 bg-surface-container px-2.5 py-0.5 font-mono text-xs text-on-surface-variant">
                       <MapPin className="h-3 w-3" />
                       {profile.location}
                     </span>
@@ -221,7 +227,7 @@ export default function ProfileCard({ open, onClose }: ProfileCardProps) {
               )}
 
               <section>
-                <h3 className="mb-1.5 font-mono text-[10px] uppercase tracking-widest text-outline">
+                <h3 className="mb-1.5 font-mono text-xs uppercase tracking-widest text-on-surface-variant">
                   About
                 </h3>
                 {profile.summary ? (
@@ -229,7 +235,7 @@ export default function ProfileCard({ open, onClose }: ProfileCardProps) {
                     {profile.summary}
                   </p>
                 ) : (
-                  <p className="font-sans text-xs italic text-outline">Sem About definido.</p>
+                  <p className="font-sans text-xs italic text-on-surface-variant">Sem About definido.</p>
                 )}
               </section>
 
@@ -240,12 +246,12 @@ export default function ProfileCard({ open, onClose }: ProfileCardProps) {
                   <summary className="flex cursor-pointer items-center gap-2 font-serif text-base font-medium text-on-surface hover:text-primary transition-colors">
                     <Briefcase className="h-4 w-4 text-primary" />
                     Experiência
-                    <span className="font-sans text-[11px] font-normal text-outline">
+                    <span className="font-sans text-xs font-normal text-on-surface-variant">
                       ({profile.experience.length})
                     </span>
                   </summary>
                   {profile.experience.length === 0 ? (
-                    <p className="mt-2 font-sans text-xs italic text-outline">
+                    <p className="mt-2 font-sans text-xs italic text-on-surface-variant">
                       Sem experiência registada — adiciona-a em Definições.
                     </p>
                   ) : (
@@ -263,7 +269,7 @@ export default function ProfileCard({ open, onClose }: ProfileCardProps) {
                             )}
                           </p>
                           {(exp.startDate || exp.endDate || exp.location) && (
-                            <p className="mt-0.5 font-mono text-[11px] text-outline">
+                            <p className="mt-0.5 font-mono text-xs text-on-surface-variant">
                               {[exp.startDate, exp.endDate || (exp.isCurrent ? "atual" : null), exp.location]
                                 .filter(Boolean)
                                 .join(" — ")}
@@ -284,10 +290,10 @@ export default function ProfileCard({ open, onClose }: ProfileCardProps) {
               <section>
                 <details open={profile.skills.length === 0}>
                   <summary className="cursor-pointer font-serif text-base font-medium text-on-surface hover:text-primary transition-colors">
-                    Competências <span className="font-sans text-[11px] font-normal text-outline">({profile.skills.length})</span>
+                    Competências <span className="font-sans text-xs font-normal text-on-surface-variant">({profile.skills.length})</span>
                   </summary>
                   {profile.skills.length === 0 ? (
-                    <p className="mt-2 font-sans text-xs italic text-outline">
+                    <p className="mt-2 font-sans text-xs italic text-on-surface-variant">
                       Sem competências registadas — adiciona-as em Definições.
                     </p>
                   ) : (
@@ -295,7 +301,7 @@ export default function ProfileCard({ open, onClose }: ProfileCardProps) {
                       {profile.skills.map((s) => (
                         <span
                           key={s}
-                          className="rounded-full border border-outline-variant/60 bg-surface-container px-2.5 py-0.5 font-mono text-[11px] text-on-surface-variant"
+                          className="rounded-full border border-outline-variant/60 bg-surface-container px-2.5 py-0.5 font-mono text-xs text-on-surface-variant"
                         >
                           {s}
                         </span>
@@ -308,10 +314,10 @@ export default function ProfileCard({ open, onClose }: ProfileCardProps) {
               <section>
                 <details open={profile.languages.length === 0}>
                   <summary className="cursor-pointer font-serif text-base font-medium text-on-surface hover:text-primary transition-colors">
-                    Idiomas <span className="font-sans text-[11px] font-normal text-outline">({profile.languages.length})</span>
+                    Idiomas <span className="font-sans text-xs font-normal text-on-surface-variant">({profile.languages.length})</span>
                   </summary>
                   {profile.languages.length === 0 ? (
-                    <p className="mt-2 font-sans text-xs italic text-outline">
+                    <p className="mt-2 font-sans text-xs italic text-on-surface-variant">
                       Sem idiomas registados — adiciona-os em Definições.
                     </p>
                   ) : (
@@ -319,7 +325,7 @@ export default function ProfileCard({ open, onClose }: ProfileCardProps) {
                       {profile.languages.map((l) => (
                         <span
                           key={l}
-                          className="rounded-full border border-outline-variant/60 bg-surface-container px-2.5 py-0.5 font-mono text-[11px] text-on-surface-variant"
+                          className="rounded-full border border-outline-variant/60 bg-surface-container px-2.5 py-0.5 font-mono text-xs text-on-surface-variant"
                         >
                           {l}
                         </span>
@@ -337,7 +343,7 @@ export default function ProfileCard({ open, onClose }: ProfileCardProps) {
           {profile ? (
             <ProfileSourceBadge profile={profile} />
           ) : (
-            <span className="font-sans text-[11px] text-outline">Perfil não preenchido</span>
+            <span className="font-sans text-xs text-on-surface-variant">Perfil não preenchido</span>
           )}
           <button
             type="button"

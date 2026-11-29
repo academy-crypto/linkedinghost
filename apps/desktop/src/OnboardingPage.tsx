@@ -340,19 +340,15 @@ export default function OnboardingPage() {
   // Renderização do rascunho gerado (conclusão do onboarding)
   if (draft) {
     return (
-      <div className="relative min-h-screen bg-background text-on-background">
-        <div className="fixed inset-0 pointer-events-none overflow-hidden z-0">
-          <div className="absolute -top-[20%] left-1/2 -translate-x-1/2 w-[900px] h-[500px] bg-primary/10 blur-[130px] rounded-full" />
-        </div>
-
-        <main className="relative z-10 mx-auto max-w-3xl px-4 sm:px-6 pt-12 pb-24">
-          <div className="rounded-2xl border border-outline-variant/40 bg-surface-container-low p-8 shadow-2xl backdrop-blur-md">
-            <div className="flex items-center gap-3 border-b border-outline-variant/30 pb-6 mb-6">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary/15 text-primary border border-primary/30">
+      <div className="min-h-screen bg-surface text-on-surface">
+        <main className="mx-auto max-w-3xl px-4 sm:px-6 pt-12 pb-24">
+          <div className="rounded-lg border border-outline-variant bg-surface-container p-8">
+            <div className="flex items-center gap-3 border-b border-outline-variant pb-6 mb-6">
+              <div className="flex h-10 w-10 items-center justify-center rounded-md bg-primary/10 text-primary border border-primary/25">
                 <Icon icon={CheckCircle2} size={22} className="text-primary" />
               </div>
               <div>
-                <h2 className="font-serif text-2xl font-bold text-on-surface">
+                <h2 className="font-serif text-2xl font-medium text-on-surface">
                   Primeiro Rascunho Editorial Gerado
                 </h2>
                 <p className="text-xs text-on-surface-variant">
@@ -365,10 +361,10 @@ export default function OnboardingPage() {
               <div className="flex items-center gap-2">
                 <span className="text-xs font-medium text-on-surface-variant">Status do Gate:</span>
                 <span
-                  className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-mono font-semibold ${
+                  className={`inline-flex items-center px-2.5 py-0.5 rounded text-xs font-mono font-semibold border ${
                     draft.gate.status === "approved"
-                      ? "bg-secondary-container/30 text-tertiary border border-tertiary/40"
-                      : "bg-error-container/30 text-error border border-error/40"
+                      ? "bg-success/10 text-success border-success/25"
+                      : "bg-error/10 text-error border-error/25"
                   }`}
                   role="status"
                   aria-live="polite"
@@ -394,10 +390,10 @@ export default function OnboardingPage() {
               <div
                 role="status"
                 aria-label="Proteção de dados"
-                className={`mb-6 flex items-start gap-2.5 rounded-xl border p-4 text-xs ${
+                className={`mb-6 flex items-start gap-2.5 rounded-md border p-4 text-xs ${
                   redactionNotice.ok
-                    ? "border-tertiary/30 bg-tertiary/10 text-tertiary"
-                    : "border-error/30 bg-error/10 text-error"
+                    ? "border-success/25 bg-success/10 text-success"
+                    : "border-error/25 bg-error/10 text-error"
                 }`}
               >
                 {redactionNotice.ok ? (
@@ -410,12 +406,12 @@ export default function OnboardingPage() {
             )}
 
             {/* Visualizador Editorial do Post */}
-            <div className="mb-6 rounded-xl border border-outline-variant/40 bg-surface-container p-6 shadow-inner">
-              <div className="mb-3 flex items-center justify-between border-b border-outline-variant/20 pb-3">
+            <div className="mb-6 rounded-md bg-surface-container-low p-6">
+              <div className="mb-3 flex items-center justify-between border-b border-outline-variant pb-3">
                 <span className="font-mono text-xs uppercase tracking-widest text-primary">
                   Prévia Executiva
                 </span>
-                <span className="font-mono text-xs text-outline">LinkedIn Format</span>
+                <span className="font-mono text-xs text-on-surface-variant">LinkedIn Format</span>
               </div>
               <p className="font-serif text-base leading-relaxed text-on-surface whitespace-pre-wrap">
                 {draft.item.body}
@@ -426,22 +422,22 @@ export default function OnboardingPage() {
               <GateResult gate={draft.gate} />
             </div>
 
-            <div className="flex flex-wrap justify-end gap-3 pt-4 border-t border-outline-variant/30">
+            <div className="flex flex-wrap justify-end gap-3 pt-4 border-t border-outline-variant">
               <button
                 onClick={() => setProfileCardOpen(true)}
-                className="inline-flex items-center gap-2 rounded-xl border border-outline-variant/50 px-5 py-3 font-sans text-sm font-medium text-on-surface-variant transition-colors hover:bg-surface-container hover:text-on-surface"
+                className="inline-flex items-center gap-2 rounded-md border border-outline-variant bg-surface-container px-5 py-2.5 font-sans text-sm font-medium text-on-surface transition-colors hover:bg-surface-container-high"
               >
                 <span>Aqui está o meu perfil</span>
               </button>
               <button
                 onClick={() => useAppStore.getState().setPage("architect")}
-                className="inline-flex items-center gap-2 rounded-xl border border-outline-variant/50 px-5 py-3 font-sans text-sm font-medium text-on-surface-variant transition-colors hover:bg-surface-container hover:text-on-surface"
+                className="inline-flex items-center gap-2 rounded-md border border-outline-variant bg-surface-container px-5 py-2.5 font-sans text-sm font-medium text-on-surface transition-colors hover:bg-surface-container-high"
               >
                 <span>Auditar o meu perfil agora</span>
               </button>
               <button
                 onClick={() => useAppStore.getState().setPage("dashboard")}
-                className="inline-flex items-center gap-2 rounded-xl bg-primary-container px-6 py-3 font-sans text-sm font-semibold text-on-primary-container shadow-lg transition-all hover:bg-primary/90 active:scale-[0.98]"
+                className="inline-flex items-center gap-2 rounded-md bg-primary px-6 py-2.5 font-sans text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary-active"
               >
                 <span>Aceder ao Dashboard Editorial</span>
                 <Icon icon={ArrowRight} size={16} />
@@ -458,26 +454,21 @@ export default function OnboardingPage() {
   }
 
   return (
-    <div className="relative min-h-screen bg-background text-on-background flex flex-col antialiased">
-      {/* Background Warm Subtle Radial Ambient */}
-      <div className="fixed inset-0 pointer-events-none overflow-hidden z-0">
-        <div className="absolute -top-[20%] left-1/2 -translate-x-1/2 w-[900px] h-[500px] bg-primary/10 blur-[130px] rounded-full" />
-      </div>
-
+    <div className="min-h-screen bg-surface text-on-surface flex flex-col antialiased">
       {/* Top Navigation Bar */}
-      <header className="sticky top-0 z-30 w-full border-b border-outline-variant/30 bg-surface-container-low/95 backdrop-blur-md">
+      <header className="sticky top-0 z-30 w-full border-b border-outline-variant bg-surface-container-low">
         <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-4">
           <div className="flex items-center gap-4">
             <div className="flex items-center gap-2.5">
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-outline-variant bg-surface-container font-serif text-base font-bold text-primary">
+              <div className="flex h-8 w-8 items-center justify-center rounded-md border border-outline-variant bg-surface-container font-serif text-base font-bold text-primary">
                 G
               </div>
-              <span className="font-serif text-xl font-bold tracking-tight text-primary">
+              <span className="font-serif text-xl font-semibold tracking-tight text-on-surface">
                 Ghost Profile
               </span>
             </div>
-            <div className="hidden sm:block h-4 w-px bg-outline-variant/40" />
-            <span className="hidden sm:inline-flex items-center px-2.5 py-0.5 rounded-full bg-surface-container border border-outline-variant/50 font-mono text-[11px] text-outline uppercase tracking-wider">
+            <div className="hidden sm:block h-4 w-px bg-outline-variant" />
+            <span className="hidden sm:inline-flex items-center px-2.5 py-0.5 rounded bg-surface-container border border-outline-variant font-mono text-xs text-on-surface-variant uppercase tracking-wider">
               {onboarding.isRecalibrating ? "Recalibração" : `Passo ${currentStepNumber} de 3`}
             </span>
           </div>
@@ -489,14 +480,14 @@ export default function OnboardingPage() {
                 currentStepNumber === 1
                   ? "border-b-2 border-primary pb-1 text-primary"
                   : currentStepNumber > 1
-                    ? "text-tertiary hover:text-on-surface"
+                    ? "text-success hover:text-on-surface"
                     : "text-on-surface-variant hover:text-on-surface"
               }`}
             >
               {currentStepNumber > 1 ? (
-                <Check className="h-3.5 w-3.5 text-tertiary" />
+                <Check className="h-3.5 w-3.5 text-success" />
               ) : (
-                <span className="h-1.5 w-1.5 rounded-full bg-primary animate-pulse" />
+                <span className="h-1.5 w-1.5 rounded-full bg-primary" />
               )}
               <span>1. Conta & Persona</span>
             </button>
@@ -511,14 +502,14 @@ export default function OnboardingPage() {
                 currentStepNumber === 2
                   ? "border-b-2 border-primary pb-1 text-primary"
                   : currentStepNumber > 2
-                    ? "text-tertiary hover:text-on-surface"
+                    ? "text-success hover:text-on-surface"
                     : "text-on-surface-variant hover:text-on-surface"
               }`}
             >
               {currentStepNumber > 2 ? (
-                <Check className="h-3.5 w-3.5 text-tertiary" />
+                <Check className="h-3.5 w-3.5 text-success" />
               ) : currentStepNumber === 2 ? (
-                <span className="h-1.5 w-1.5 rounded-full bg-primary animate-pulse" />
+                <span className="h-1.5 w-1.5 rounded-full bg-primary" />
               ) : (
                 <span className="h-1.5 w-1.5 rounded-full bg-outline-variant" />
               )}
@@ -538,7 +529,7 @@ export default function OnboardingPage() {
               }`}
             >
               {currentStepNumber === 3 ? (
-                <span className="h-1.5 w-1.5 rounded-full bg-primary animate-pulse" />
+                <span className="h-1.5 w-1.5 rounded-full bg-primary" />
               ) : (
                 <span className="h-1.5 w-1.5 rounded-full bg-outline-variant" />
               )}
@@ -551,12 +542,12 @@ export default function OnboardingPage() {
               <button
                 type="button"
                 onClick={() => useAppStore.getState().setPage("dashboard")}
-                className="rounded-xl border border-outline-variant/40 px-3.5 py-1.5 text-xs font-medium text-on-surface-variant transition-colors hover:bg-surface-container hover:text-on-surface"
+                className="rounded-md border border-outline-variant bg-surface-container px-3.5 py-1.5 text-xs font-medium text-on-surface-variant transition-colors hover:bg-surface-container-high hover:text-on-surface"
               >
                 Voltar ao Dashboard
               </button>
             ) : (
-              <span className="text-xs text-outline font-mono hidden sm:inline">
+              <span className="text-xs text-on-surface-variant font-mono hidden sm:inline">
                 Funciona offline
               </span>
             )}
@@ -565,36 +556,36 @@ export default function OnboardingPage() {
       </header>
 
       {/* Main Content Area */}
-      <main className="relative z-10 flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 pt-8 pb-24">
+      <main className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 pt-8 pb-24">
         {/* Stepper Horizontal Node Bar */}
         <div className="mx-auto mb-8 w-full max-w-2xl">
           <div className="relative flex items-center justify-between">
             {/* Connecting Base Line */}
-            <div className="absolute left-0 top-1/2 -translate-y-1/2 w-full h-[1px] bg-outline-variant/40 -z-0" />
+            <div className="absolute left-0 top-1/2 -translate-y-1/2 w-full h-[1px] bg-outline-variant" />
             {/* Progress Fill Line */}
             <div
-              className="absolute left-0 top-1/2 -translate-y-1/2 h-[2px] bg-primary -z-0 transition-all duration-300"
+              className="absolute left-0 top-1/2 -translate-y-1/2 h-[2px] bg-primary transition-all duration-300"
               style={{
                 width: currentStepNumber === 1 ? "0%" : currentStepNumber === 2 ? "50%" : "100%",
               }}
             />
 
             {/* Step 1 Node */}
-            <div className="relative z-10 flex flex-col items-center bg-background px-3">
+            <div className="relative z-10 flex flex-col items-center bg-surface px-3">
               <div
-                className={`flex h-8 w-8 items-center justify-center rounded-full transition-all ${
+                className={`flex h-8 w-8 items-center justify-center rounded-full transition-colors ${
                   currentStepNumber > 1
-                    ? "bg-primary/20 border border-primary text-primary"
+                    ? "bg-primary/15 border border-primary text-primary"
                     : currentStepNumber === 1
-                      ? "bg-primary-container text-on-primary-container shadow-[0_0_16px_rgba(207,122,94,0.35)] ring-2 ring-primary/40 font-bold"
-                      : "bg-surface-container border border-outline-variant text-outline"
+                      ? "bg-primary text-primary-foreground ring-2 ring-primary/25 font-semibold"
+                      : "bg-surface-container border border-outline-variant text-on-surface-variant"
                 }`}
               >
-                {currentStepNumber > 1 ? <Check className="h-4 w-4" /> : <span className="text-xs">1</span>}
+                {currentStepNumber > 1 ? <Check className="h-4 w-4" /> : <span className="text-xs tabular-nums">1</span>}
               </div>
               <span
-                className={`mt-1.5 font-mono text-[11px] ${
-                  currentStepNumber === 1 ? "text-primary font-medium" : "text-outline"
+                className={`mt-1.5 font-mono text-xs ${
+                  currentStepNumber === 1 ? "text-primary font-medium" : "text-on-surface-variant"
                 }`}
               >
                 1. Conta
@@ -602,21 +593,21 @@ export default function OnboardingPage() {
             </div>
 
             {/* Step 2 Node */}
-            <div className="relative z-10 flex flex-col items-center bg-background px-3">
+            <div className="relative z-10 flex flex-col items-center bg-surface px-3">
               <div
-                className={`flex h-8 w-8 items-center justify-center rounded-full transition-all ${
+                className={`flex h-8 w-8 items-center justify-center rounded-full transition-colors ${
                   currentStepNumber > 2
-                    ? "bg-primary/20 border border-primary text-primary"
+                    ? "bg-primary/15 border border-primary text-primary"
                     : currentStepNumber === 2
-                      ? "bg-primary-container text-on-primary-container shadow-[0_0_16px_rgba(207,122,94,0.35)] ring-2 ring-primary/40 font-bold"
-                      : "bg-surface-container border border-outline-variant text-outline"
+                      ? "bg-primary text-primary-foreground ring-2 ring-primary/25 font-semibold"
+                      : "bg-surface-container border border-outline-variant text-on-surface-variant"
                 }`}
               >
-                {currentStepNumber > 2 ? <Check className="h-4 w-4" /> : <span className="text-xs">2</span>}
+                {currentStepNumber > 2 ? <Check className="h-4 w-4" /> : <span className="text-xs tabular-nums">2</span>}
               </div>
               <span
-                className={`mt-1.5 font-mono text-[11px] ${
-                  currentStepNumber === 2 ? "text-primary font-medium" : "text-outline"
+                className={`mt-1.5 font-mono text-xs ${
+                  currentStepNumber === 2 ? "text-primary font-medium" : "text-on-surface-variant"
                 }`}
               >
                 2. Proteção
@@ -624,19 +615,19 @@ export default function OnboardingPage() {
             </div>
 
             {/* Step 3 Node */}
-            <div className="relative z-10 flex flex-col items-center bg-background px-3">
+            <div className="relative z-10 flex flex-col items-center bg-surface px-3">
               <div
-                className={`flex h-8 w-8 items-center justify-center rounded-full transition-all ${
+                className={`flex h-8 w-8 items-center justify-center rounded-full transition-colors ${
                   currentStepNumber === 3
-                    ? "bg-primary-container text-on-primary-container shadow-[0_0_16px_rgba(207,122,94,0.35)] ring-2 ring-primary/40 font-bold"
-                    : "bg-surface-container border border-outline-variant text-outline"
+                    ? "bg-primary text-primary-foreground ring-2 ring-primary/25 font-semibold"
+                    : "bg-surface-container border border-outline-variant text-on-surface-variant"
                 }`}
               >
-                <span className="text-xs">3</span>
+                <span className="text-xs tabular-nums">3</span>
               </div>
               <span
-                className={`mt-1.5 font-mono text-[11px] ${
-                  currentStepNumber === 3 ? "text-primary font-medium" : "text-outline"
+                className={`mt-1.5 font-mono text-xs ${
+                  currentStepNumber === 3 ? "text-primary font-medium" : "text-on-surface-variant"
                 }`}
               >
                 3. História
@@ -649,7 +640,7 @@ export default function OnboardingPage() {
         {error && (
           <div
             role="alert"
-            className="mb-6 flex items-start gap-3 rounded-xl border border-error/30 bg-surface-container p-4 text-sm text-error shadow-md"
+            className="mb-6 flex items-start gap-3 rounded-lg border border-error/25 bg-error/10 p-4 text-sm text-error"
           >
             <Icon icon={AlertTriangle} size={18} className="mt-0.5 shrink-0 text-error" />
             <span>{error}</span>
@@ -657,8 +648,7 @@ export default function OnboardingPage() {
         )}
 
         {/* Main Editorial Card Container */}
-        <section className="relative overflow-hidden rounded-2xl border border-outline-variant/40 bg-surface-container-low p-6 sm:p-10 shadow-2xl backdrop-blur-md">
-          <div className="pointer-events-none absolute right-0 top-0 h-96 w-96 rounded-full bg-primary/5 blur-3xl" />
+        <section className="rounded-lg border border-outline-variant bg-surface-container p-6 sm:p-10">
 
           {/* ========================================================================= */}
           {/* PASSO 1: CONTA, ARQUÉTIPOS E VOZ EXECUTIVA                                */}
@@ -666,9 +656,9 @@ export default function OnboardingPage() {
           {onboarding.step === "conta" && (
             <div className="space-y-8">
               {/* Header com Perfil Conectado */}
-              <div className="flex flex-col md:flex-row md:items-start justify-between gap-6 border-b border-outline-variant/30 pb-8">
+              <div className="flex flex-col md:flex-row md:items-start justify-between gap-6 border-b border-outline-variant pb-8">
                 <div className="max-w-xl">
-                  <h1 className="font-serif text-3xl font-bold tracking-tight text-on-surface sm:text-4xl">
+                  <h1 className="font-serif text-3xl font-medium tracking-tight text-on-surface sm:text-4xl">
                     {onboarding.isRecalibrating ? "Recalibra a tua Persona" : "Define a tua Voz Executiva"}
                   </h1>
                   <p className="mt-2 text-sm text-on-surface-variant">
@@ -677,8 +667,8 @@ export default function OnboardingPage() {
                 </div>
 
                 {/* Pill do Perfil Conectado (LinkedIn ou Local) */}
-                <div className="flex items-center gap-3 self-start rounded-xl border border-outline-variant/40 bg-surface-container px-4 py-2.5">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-outline-variant/50 bg-surface-container-high">
+                <div className="flex items-center gap-3 self-start rounded-lg border border-outline-variant bg-surface-container-low px-4 py-2.5">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-md border border-outline-variant bg-surface-container">
                     {appState.user?.avatarUrl ? (
                       <img
                         src={appState.user.avatarUrl}
@@ -686,7 +676,7 @@ export default function OnboardingPage() {
                         className="h-full w-full object-cover"
                       />
                     ) : (
-                      <div className="flex h-full w-full items-center justify-center bg-primary/20 font-bold text-primary">
+                      <div className="flex h-full w-full items-center justify-center bg-primary/15 font-bold text-primary">
                         in
                       </div>
                     )}
@@ -696,16 +686,16 @@ export default function OnboardingPage() {
                       <span className="font-sans text-xs font-semibold text-on-surface">
                         {appState.user?.name || onboarding.name || "Utilizador Executivo"}
                       </span>
-                      <span className="flex h-3.5 w-3.5 items-center justify-center rounded-sm bg-[#0077b5] text-[9px] font-bold text-white">
+                      <span className="inline-flex h-4 w-4 items-center justify-center rounded-xs bg-primary text-xs font-bold text-primary-foreground">
                         in
                       </span>
                     </div>
-                    <span className="font-mono text-[11px] text-outline">
+                    <span className="font-mono text-xs text-on-surface-variant">
                       {appState.user?.email || "Conta local"}
                     </span>
                   </div>
                   <span title="Perfil Sincronizado">
-                    <CheckCircle2 className="ml-1 h-4 w-4 text-tertiary" />
+                    <CheckCircle2 className="ml-1 h-4 w-4 text-success" />
                   </span>
                 </div>
               </div>
@@ -721,7 +711,7 @@ export default function OnboardingPage() {
                     value={onboarding.name}
                     onChange={(e) => useOnboardingStore.setState({ name: e.target.value })}
                     placeholder="Ex: A minha marca pessoal ou Luciano Amós"
-                    className="w-full rounded-xl border border-outline-variant/50 bg-surface-container px-4 py-2.5 text-sm text-on-surface placeholder:text-on-surface-variant/40 focus:border-primary focus:outline-none"
+                    className="w-full rounded-md border border-outline-variant bg-surface px-4 py-2.5 text-sm text-on-surface placeholder:text-outline focus:border-primary focus:outline-none"
                   />
                 </div>
 
@@ -740,10 +730,10 @@ export default function OnboardingPage() {
                     aria-label="SSI do LinkedIn (0 a 100)"
                     aria-invalid={ssiError !== null}
                     aria-describedby={ssiError ? "onboarding-ssi-error" : undefined}
-                    className={`w-full rounded-xl border bg-surface-container px-4 py-2.5 text-sm text-on-surface placeholder:text-on-surface-variant/40 focus:outline-none ${
+                    className={`w-full rounded-md border bg-surface px-4 py-2.5 text-sm text-on-surface placeholder:text-outline focus:outline-none ${
                       ssiError
-                        ? "border-error/60 focus:border-error"
-                        : "border-outline-variant/50 focus:border-primary"
+                        ? "border-error focus:border-error"
+                        : "border-outline-variant focus:border-primary"
                     }`}
                   />
                   {/* Achado 5.1: o erro aparece onde foi cometido, não no fim. */}
@@ -751,15 +741,15 @@ export default function OnboardingPage() {
                     <p
                       id="onboarding-ssi-error"
                       role="alert"
-                      className="mt-1.5 flex items-start gap-1.5 text-[11px] text-error"
+                      className="mt-1.5 flex items-start gap-1.5 text-xs text-error"
                     >
                       <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                       <span>{ssiError}</span>
                     </p>
                   )}
-                  <p className="mt-1.5 text-[11px] text-on-surface-variant/60 leading-relaxed">
-                    ℹ️ A página{" "}
-                    <span className="font-mono">linkedin.com/sales/ssi</span>{" "}
+                  <p className="mt-1.5 text-xs text-on-surface-variant leading-relaxed">
+                    Nota: A página{" "}
+                    <span className="font-mono text-on-surface">linkedin.com/sales/ssi</span>{" "}
                     ainda abre, mas em contas sem Sales Navigator mostra um aviso de
                     descontinuação e nenhum score. Se conseguires ver o teu, escreve-o aqui; se
                     não, deixa vazio — o Ghost Profile acompanha o teu progresso pela tua
@@ -783,16 +773,16 @@ export default function OnboardingPage() {
                     maxLength={PROFILE_LIMITS.headline}
                     aria-label="Headline"
                     placeholder="Ex: Diretora de Engenharia · a escalar equipas de plataforma"
-                    className="w-full rounded-xl border border-outline-variant/50 bg-surface-container px-4 py-2.5 text-sm text-on-surface placeholder:text-on-surface-variant/40 focus:border-primary focus:outline-none"
+                    className="w-full rounded-md border border-outline-variant bg-surface px-4 py-2.5 text-sm text-on-surface placeholder:text-outline focus:border-primary focus:outline-none"
                   />
                   <div className="mt-1.5 flex items-start justify-between gap-3">
-                    <p className="text-[11px] text-on-surface-variant/60 leading-relaxed">
+                    <p className="text-xs text-on-surface-variant leading-relaxed">
                       {onboarding.headline.trim() !== "" &&
                       onboarding.headlineSource === "suggested"
                         ? "Já estava no teu perfil — é tua, corrige à vontade."
                         : "É esta frase que o motor usa para saber quem és profissionalmente."}
                     </p>
-                    <span className="font-mono text-[10px] text-outline shrink-0">
+                    <span className="font-mono text-xs text-on-surface-variant tabular-nums shrink-0">
                       {onboarding.headline.length}/{PROFILE_LIMITS.headline}
                     </span>
                   </div>
@@ -800,16 +790,16 @@ export default function OnboardingPage() {
               </div>
 
               {/* ── ATALHOS LINKEDIN & IMPORTAÇÃO DE PERFIL ── */}
-              <div className="rounded-xl border border-outline-variant/40 bg-surface-container-low p-5 space-y-4">
+              <div className="rounded-md bg-surface-container-low p-5 space-y-4">
                 <div className="flex items-center gap-2 mb-1">
                   <FileText className="h-4 w-4 text-primary" />
-                  <span className="font-mono text-xs uppercase tracking-wider text-outline font-semibold">
+                  <span className="font-mono text-xs uppercase tracking-wider text-on-surface-variant font-semibold">
                     Dados do Perfil LinkedIn
                   </span>
                 </div>
                 <p className="text-xs text-on-surface-variant leading-relaxed">
                   Copia manualmente os campos abaixo do teu perfil LinkedIn, ou importa o{" "}
-                  <code className="font-mono text-[11px] bg-surface-container px-1 py-0.5 rounded">Profile.csv</code>{" "}
+                  <code className="font-mono text-xs bg-surface-container px-1 py-0.5 rounded border border-outline-variant">Profile.csv</code>{" "}
                   do export oficial para acelerar o preenchimento.
                 </p>
 
@@ -826,7 +816,7 @@ export default function OnboardingPage() {
                     href="https://www.linkedin.com/me/"
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="flex items-center gap-2.5 rounded-lg border border-outline-variant/40 bg-surface-container px-3.5 py-2.5 text-xs text-on-surface hover:border-primary/40 hover:bg-surface-container-high transition-colors"
+                    className="flex items-center gap-2.5 rounded-md border border-outline-variant bg-surface-container px-3.5 py-2.5 text-xs text-on-surface hover:border-primary hover:bg-surface-container-high transition-colors"
                   >
                     <ExternalLink className="h-3.5 w-3.5 text-primary shrink-0" />
                     <div>
@@ -840,7 +830,7 @@ export default function OnboardingPage() {
                     href="https://www.linkedin.com/analytics/profile-views/"
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="flex items-center gap-2.5 rounded-lg border border-outline-variant/40 bg-surface-container px-3.5 py-2.5 text-xs text-on-surface hover:border-primary/40 hover:bg-surface-container-high transition-colors"
+                    className="flex items-center gap-2.5 rounded-md border border-outline-variant bg-surface-container px-3.5 py-2.5 text-xs text-on-surface hover:border-primary hover:bg-surface-container-high transition-colors"
                   >
                     <ExternalLink className="h-3.5 w-3.5 text-primary shrink-0" />
                     <div>
@@ -853,7 +843,7 @@ export default function OnboardingPage() {
                 {/* Import CSV — componente partilhado com as Definições, para o
                     feedback e o fluxo de erro não divergirem entre os dois. */}
                 <div className="pt-1">
-                  <p className="text-[11px] text-on-surface-variant mb-2">
+                  <p className="text-xs text-on-surface-variant mb-2">
                     Já tens o export de dados do LinkedIn?{" "}
                     <a
                       href="https://www.linkedin.com/mypreferences/d/download-my-data"
@@ -864,7 +854,7 @@ export default function OnboardingPage() {
                       Descarrega aqui
                     </a>{" "}
                     e importa o ficheiro{" "}
-                    <code className="font-mono text-[11px] bg-surface-container px-1 rounded">Profile.csv</code>:
+                    <code className="font-mono text-xs bg-surface-container px-1 rounded border border-outline-variant">Profile.csv</code>:
                   </p>
                   <ProfileCsvImport
                     onImported={(fields) => {
@@ -884,11 +874,11 @@ export default function OnboardingPage() {
                 </div>
               </div>
 
-              {/* Grid Bento de 6 Arquétipos Editoriais */}
+              {/* Grid de 6 Arquétipos Editoriais */}
               <div className="pt-4">
-                <div className="mb-4 flex items-center justify-between">
+                <div className="mb-4 flex items-center justify-between gap-4">
                   <div>
-                    <span className="font-mono text-[11px] uppercase tracking-wider text-outline">
+                    <span className="font-mono text-xs uppercase tracking-wider text-on-surface-variant">
                       Arquétipo Central
                     </span>
                     <h2 className="font-serif text-lg font-semibold text-on-surface">
@@ -898,7 +888,7 @@ export default function OnboardingPage() {
                       Escolhe um perfil. Preenchemos o tom e o público por ti — podes mudar tudo depois.
                     </p>
                   </div>
-                  <span className="hidden font-mono text-[11px] text-primary sm:block">
+                  <span className="hidden font-mono text-xs text-primary sm:block shrink-0">
                     {archetypeSelecionado
                       ? `Perfil: ${archetypeSelecionado.title}`
                       : "Nenhum perfil escolhido"}
@@ -926,36 +916,36 @@ export default function OnboardingPage() {
                         type="button"
                         onClick={() => handleSelectArchetype(arch)}
                         aria-pressed={isSelected}
-                        className={`group relative flex cursor-pointer flex-col justify-between rounded-xl p-5 text-left transition-all duration-200 ${
+                        className={`group relative flex cursor-pointer flex-col justify-between rounded-md p-5 text-left transition-colors ${
                           isSelected
-                            ? "border-2 border-primary bg-surface-container shadow-[0_0_20px_rgba(204,120,92,0.18)]"
-                            : "border border-outline-variant/40 bg-surface-container hover:border-primary/40 hover:bg-surface-container-high"
+                            ? "border-2 border-primary bg-surface-container"
+                            : "border border-outline-variant bg-surface-container-low hover:border-primary/50 hover:bg-surface-container-high"
                         }`}
                       >
                         <span className="block">
                           <span className="mb-3 flex items-start justify-between">
                             <span
-                              className={`flex h-10 w-10 items-center justify-center rounded-lg border ${
+                              className={`flex h-10 w-10 items-center justify-center rounded-md border ${
                                 isSelected
                                   ? "border-primary/30 bg-primary/10 text-primary"
-                                  : "border-outline-variant/40 bg-surface-container-highest text-on-surface-variant group-hover:text-primary"
+                                  : "border-outline-variant bg-surface-container text-on-surface-variant group-hover:text-primary"
                               }`}
                             >
                               <ArchIcon className="h-5 w-5" />
                             </span>
                             {isSelected ? (
-                              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-primary text-on-primary shadow-sm">
+                              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-primary text-primary-foreground">
                                 <Check className="h-3 w-3 font-bold" />
                               </span>
                             ) : (
-                              <span className="h-5 w-5 rounded-full border border-outline-variant/60" />
+                              <span className="h-5 w-5 rounded-full border border-outline-variant" />
                             )}
                           </span>
 
                           <span className="mb-1 block">
                             <span
-                              className={`font-mono text-[10px] uppercase tracking-wider ${
-                                isSelected ? "text-primary" : "text-outline"
+                              className={`font-mono text-xs uppercase tracking-wider ${
+                                isSelected ? "text-primary" : "text-on-surface-variant"
                               }`}
                             >
                               {arch.categoryTag}
@@ -970,10 +960,10 @@ export default function OnboardingPage() {
                           </span>
                         </span>
 
-                        <span className="mt-4 flex items-center justify-between border-t border-outline-variant/30 pt-3">
-                          <span className="font-mono text-[10px] text-outline">{arch.cadence}</span>
+                        <span className="mt-4 flex items-center justify-between border-t border-outline-variant pt-3">
+                          <span className="font-mono text-xs text-on-surface-variant">{arch.cadence}</span>
                           {arch.isRecommended && (
-                            <span className="font-mono text-[10px] text-primary">Recomendado</span>
+                            <span className="font-mono text-xs text-primary font-medium">Recomendado</span>
                           )}
                         </span>
                       </button>
@@ -985,17 +975,17 @@ export default function OnboardingPage() {
               {/* Como queres soar — Fase B: o rótulo deixou de ser "Intensidade &
                   Frequência do Tom" / "modular a assertividade e o calor
                   literário", que é vocabulário de crítica literária. */}
-              <div className="border-t border-outline-variant/30 pt-6">
+              <div className="border-t border-outline-variant pt-6">
                 <div className="mb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-1">
                   <div>
-                    <span className="font-mono text-[11px] uppercase tracking-wider text-outline">
+                    <span className="font-mono text-xs uppercase tracking-wider text-on-surface-variant">
                       Tom de Voz
                     </span>
                     <p className="text-xs text-on-surface-variant">
                       Como queres soar nos teus posts? Escolhe uma opção ou escreve a tua.
                     </p>
                   </div>
-                  <span className="font-mono text-[11px] text-primary">
+                  <span className="font-mono text-xs text-primary">
                     Tom: {onboarding.tone || "afirmativo e confiante"}
                   </span>
                 </div>
@@ -1009,10 +999,10 @@ export default function OnboardingPage() {
                         type="button"
                         onClick={() => onboarding.setTone(t.value)}
                         aria-pressed={isSelected}
-                        className={`flex items-center gap-2 rounded-xl px-4 py-2 font-sans text-xs font-medium transition-all ${
+                        className={`flex items-center gap-2 rounded-md px-4 py-2 font-sans text-xs font-medium transition-colors ${
                           isSelected
-                            ? "border border-primary bg-primary/15 text-primary shadow-[0_0_12px_rgba(207,122,94,0.15)]"
-                            : "border border-outline-variant/40 bg-surface-container text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface"
+                            ? "border border-primary bg-primary/10 text-primary"
+                            : "border border-outline-variant bg-surface-container-low text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface"
                         }`}
                       >
                         <span
@@ -1035,10 +1025,10 @@ export default function OnboardingPage() {
                   onChange={(e) => onboarding.setTone(e.target.value)}
                   aria-label="Tom de voz"
                   placeholder="Descreve como queres soar — ou escolhe uma opção acima"
-                  className="mt-3 w-full rounded-xl border border-outline-variant/50 bg-surface-container px-4 py-2.5 text-sm text-on-surface placeholder:text-on-surface-variant/40 focus:border-primary focus:outline-none"
+                  className="mt-3 w-full rounded-md border border-outline-variant bg-surface px-4 py-2.5 text-sm text-on-surface placeholder:text-outline focus:border-primary focus:outline-none"
                 />
                 {onboarding.toneSource === "suggested" && (
-                  <p className="mt-1.5 text-[11px] text-on-surface-variant/60">
+                  <p className="mt-1.5 text-xs text-on-surface-variant">
                     Tom sugerido pelo perfil que escolheste — afina-o aqui, ou
                     escolhe uma das opções acima.
                   </p>
@@ -1047,7 +1037,7 @@ export default function OnboardingPage() {
 
               {/* Para quem escreves — Fase B: "Público-Alvo & Objetivos
                   Editoriais" era redundante e técnico. */}
-              <div className="border-t border-outline-variant/30 pt-6">
+              <div className="border-t border-outline-variant pt-6">
                 <label className="mb-2 block font-mono text-xs uppercase tracking-widest text-on-surface-variant">
                   Para quem escreves?
                 </label>
@@ -1056,9 +1046,9 @@ export default function OnboardingPage() {
                   value={onboarding.goals}
                   onChange={(e) => onboarding.setGoals(e.target.value)}
                   placeholder="Ex: Gestores de equipa técnica, Founders de startups B2B e Investidores seed..."
-                  className="w-full rounded-xl border border-outline-variant/50 bg-surface-container px-4 py-2.5 text-sm text-on-surface placeholder:text-on-surface-variant/40 focus:border-primary focus:outline-none"
+                  className="w-full rounded-md border border-outline-variant bg-surface px-4 py-2.5 text-sm text-on-surface placeholder:text-outline focus:border-primary focus:outline-none"
                 />
-                <p className="mt-1.5 text-[11px] text-on-surface-variant/60">
+                <p className="mt-1.5 text-xs text-on-surface-variant">
                   {onboarding.goalsSource === "suggested"
                     ? "Público sugerido pelo perfil que escolheste. Especifica-o ou muda-o — assim que editares, deixamos de lhe tocar."
                     : "Quem queres que leia o que escreves. É este campo que decide para quem o motor escreve."}
@@ -1071,22 +1061,22 @@ export default function OnboardingPage() {
                   isto que faz o mesmo motor escrever de forma diferente para
                   perfis diferentes. Nenhum dos dois bloqueia a geração — os
                   rótulos dizem-no, para ninguém pensar que está obrigado. */}
-              <div className="grid gap-6 border-t border-outline-variant/30 pt-6 sm:grid-cols-2">
+              <div className="grid gap-6 border-t border-outline-variant pt-6 sm:grid-cols-2">
                 <div>
                   <div className="mb-2 flex items-center justify-between">
                     <label className="font-mono text-xs uppercase tracking-widest text-on-surface-variant">
                       Área em que és referência
                     </label>
-                    <span className="font-mono text-[10px] text-outline">Opcional</span>
+                    <span className="font-mono text-xs text-on-surface-variant">Opcional</span>
                   </div>
                   <input
                     type="text"
                     value={onboarding.niche}
                     onChange={(e) => useOnboardingStore.setState({ niche: e.target.value })}
                     placeholder="Ex: segurança corporativa e gestão de risco"
-                    className="w-full rounded-xl border border-outline-variant/50 bg-surface-container px-4 py-2.5 text-sm text-on-surface placeholder:text-on-surface-variant/40 focus:border-primary focus:outline-none"
+                    className="w-full rounded-md border border-outline-variant bg-surface px-4 py-2.5 text-sm text-on-surface placeholder:text-outline focus:border-primary focus:outline-none"
                   />
-                  <p className="mt-1.5 font-mono text-[10px] text-outline/70">
+                  <p className="mt-1.5 font-mono text-xs text-on-surface-variant">
                     A área em que queres ser lido como referência.
                   </p>
                 </div>
@@ -1095,7 +1085,7 @@ export default function OnboardingPage() {
                     <label className="font-mono text-xs uppercase tracking-widest text-on-surface-variant">
                       Público Prioritário
                     </label>
-                    <span className="font-mono text-[10px] text-outline">Opcional</span>
+                    <span className="font-mono text-xs text-on-surface-variant">Opcional</span>
                   </div>
                   <input
                     type="text"
@@ -1104,17 +1094,17 @@ export default function OnboardingPage() {
                       useOnboardingStore.setState({ audiencePriority: e.target.value })
                     }
                     placeholder="Ex: CISOs de empresas cotadas"
-                    className="w-full rounded-xl border border-outline-variant/50 bg-surface-container px-4 py-2.5 text-sm text-on-surface placeholder:text-on-surface-variant/40 focus:border-primary focus:outline-none"
+                    className="w-full rounded-md border border-outline-variant bg-surface px-4 py-2.5 text-sm text-on-surface placeholder:text-outline focus:border-primary focus:outline-none"
                   />
-                  <p className="mt-1.5 font-mono text-[10px] text-outline/70">
+                  <p className="mt-1.5 font-mono text-xs text-on-surface-variant">
                     A quem falas primeiro, quando só podes escolher um.
                   </p>
                 </div>
               </div>
 
               {/* Rodapé de Ação do Passo 1 */}
-              <div className="flex flex-col sm:flex-row items-center justify-between gap-4 border-t border-outline-variant/30 pt-6">
-                <p className="font-mono text-[11px] text-outline/70 text-center sm:text-left">
+              <div className="flex flex-col sm:flex-row items-center justify-between gap-4 border-t border-outline-variant pt-6">
+                <p className="font-mono text-xs text-on-surface-variant text-center sm:text-left">
                   Podes recalibrar a tua persona e tom de voz a qualquer momento nas definições do workspace.
                 </p>
 
@@ -1122,7 +1112,7 @@ export default function OnboardingPage() {
                      bloqueado enquanto o valor for inválido — a razão está
                      imediatamente acima do botão, não dois passos à frente. */}
                 {ssiError && (
-                  <p className="font-mono text-[11px] text-error text-center sm:text-left">
+                  <p className="font-mono text-xs text-error text-center sm:text-left">
                     Corrige o SSI para poderes continuar.
                   </p>
                 )}
@@ -1140,7 +1130,7 @@ export default function OnboardingPage() {
                     }
                   }}
                   disabled={!podeSairDoPasso1}
-                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl bg-primary-container px-6 py-3 font-sans text-sm font-semibold text-on-primary-container shadow-lg transition-all duration-150 hover:bg-primary/90 active:scale-[0.98] disabled:opacity-50"
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-md bg-primary px-6 py-2.5 font-sans text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary-active disabled:opacity-50"
                 >
                   <span>Continuar para Proteção (Passo 2)</span>
                   <ArrowRight className="h-4 w-4" />
@@ -1154,8 +1144,8 @@ export default function OnboardingPage() {
           {/* ========================================================================= */}
           {onboarding.step === "redacao" && (
             <div className="space-y-8">
-              <div className="border-b border-outline-variant/30 pb-6">
-                <h1 className="font-serif text-3xl font-bold tracking-tight text-on-surface sm:text-4xl">
+              <div className="border-b border-outline-variant pb-6">
+                <h1 className="font-serif text-3xl font-medium tracking-tight text-on-surface sm:text-4xl">
                   Regras de Proteção & Anonimização
                 </h1>
                 <p className="mt-2 text-sm text-on-surface-variant">
@@ -1164,8 +1154,8 @@ export default function OnboardingPage() {
               </div>
 
               {/* Callout Visual de Segurança */}
-              <div className="flex items-start gap-3.5 rounded-xl border border-outline-variant/40 bg-surface-container p-5">
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10 border border-primary/30 text-primary">
+              <div className="flex items-start gap-3.5 rounded-md bg-surface-container-low p-5">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-primary/10 border border-primary/25 text-primary">
                   <ShieldCheck className="h-5 w-5" />
                 </div>
                 <div className="text-left">
@@ -1185,16 +1175,16 @@ export default function OnboardingPage() {
                     <label className="font-mono text-xs uppercase tracking-widest text-on-surface-variant">
                       Termo Proibido / Confidencial
                     </label>
-                    <span className="font-mono text-[10px] text-error">Obrigatório</span>
+                    <span className="font-mono text-xs text-error">Obrigatório</span>
                   </div>
                   <input
                     type="text"
                     value={onboarding.redactionForbidden}
                     onChange={(e) => useOnboardingStore.setState({ redactionForbidden: e.target.value })}
                     placeholder="Ex: Nome da Empresa Secreta ou Cliente X"
-                    className="w-full rounded-xl border border-outline-variant/50 bg-surface-container px-4 py-2.5 text-sm text-on-surface placeholder:text-on-surface-variant/40 focus:border-primary focus:outline-none"
+                    className="w-full rounded-md border border-outline-variant bg-surface px-4 py-2.5 text-sm text-on-surface placeholder:text-outline focus:border-primary focus:outline-none"
                   />
-                  <p className="mt-1.5 font-mono text-[11px] text-outline">
+                  <p className="mt-1.5 font-mono text-xs text-on-surface-variant">
                     Qualquer menção a este termo será censurada automaticamente.
                   </p>
                 </div>
@@ -1204,16 +1194,16 @@ export default function OnboardingPage() {
                     <label className="font-mono text-xs uppercase tracking-widest text-on-surface-variant">
                       Termo Substituto Amigável
                     </label>
-                    <span className="font-mono text-[10px] text-outline">Opcional</span>
+                    <span className="font-mono text-xs text-on-surface-variant">Opcional</span>
                   </div>
                   <input
                     type="text"
                     value={onboarding.redactionSubstitute}
                     onChange={(e) => useOnboardingStore.setState({ redactionSubstitute: e.target.value })}
                     placeholder="Ex: uma scale-up europeia de fintech"
-                    className="w-full rounded-xl border border-outline-variant/50 bg-surface-container px-4 py-2.5 text-sm text-on-surface placeholder:text-on-surface-variant/40 focus:border-primary focus:outline-none"
+                    className="w-full rounded-md border border-outline-variant bg-surface px-4 py-2.5 text-sm text-on-surface placeholder:text-outline focus:border-primary focus:outline-none"
                   />
-                  <p className="mt-1.5 font-mono text-[11px] text-outline">
+                  <p className="mt-1.5 font-mono text-xs text-on-surface-variant">
                     Texto que será exibido no lugar do termo proibido.
                   </p>
                 </div>
@@ -1224,31 +1214,31 @@ export default function OnboardingPage() {
                   sair), este é sobre ângulos que o utilizador recusa (como não
                   quer ser lido). Fase B: "Frases e Enquadramentos Banidos" era
                   vocabulário de storytelling. */}
-              <div className="border-t border-outline-variant/30 pt-6">
+              <div className="border-t border-outline-variant pt-6">
                 <div className="mb-2 flex items-center justify-between">
                   <label className="font-mono text-xs uppercase tracking-widest text-on-surface-variant">
                     Frases e ideias que não queres usar
                   </label>
-                  <span className="font-mono text-[10px] text-outline">Opcional · um por linha</span>
+                  <span className="font-mono text-xs text-on-surface-variant">Opcional · um por linha</span>
                 </div>
                 <textarea
                   rows={3}
                   value={onboarding.bannedFramings}
                   onChange={(e) => useOnboardingStore.setState({ bannedFramings: e.target.value })}
                   placeholder={"Ex:\nguru\nhustle\ncase study disfarçado de lição"}
-                  className="w-full rounded-xl border border-outline-variant/50 bg-surface-container px-4 py-2.5 text-sm text-on-surface placeholder:text-on-surface-variant/40 focus:border-primary focus:outline-none"
+                  className="w-full rounded-md border border-outline-variant bg-surface px-4 py-2.5 text-sm text-on-surface placeholder:text-outline focus:border-primary focus:outline-none"
                 />
-                <p className="mt-1.5 font-mono text-[11px] text-outline">
+                <p className="mt-1.5 font-mono text-xs text-on-surface-variant">
                   Ângulos e expressões que nunca queres ver no teu conteúdo. O gerador recusa-os.
                 </p>
               </div>
 
               {/* Rodapé de Ação do Passo 2 */}
-              <div className="flex flex-col sm:flex-row items-center justify-between gap-4 border-t border-outline-variant/30 pt-6">
+              <div className="flex flex-col sm:flex-row items-center justify-between gap-4 border-t border-outline-variant pt-6">
                 <button
                   type="button"
                   onClick={() => useOnboardingStore.setState({ step: "conta" })}
-                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl border border-outline-variant/40 px-5 py-2.5 font-sans text-xs font-medium text-on-surface-variant transition-colors hover:bg-surface-container hover:text-on-surface"
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-md border border-outline-variant bg-surface-container px-5 py-2.5 font-sans text-xs font-medium text-on-surface transition-colors hover:bg-surface-container-high"
                 >
                   <ArrowLeft className="h-3.5 w-3.5" />
                   <span>Voltar para Passo 1</span>
@@ -1265,7 +1255,7 @@ export default function OnboardingPage() {
                     }
                   }}
                   disabled={!onboarding.redactionForbidden.trim()}
-                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl bg-primary-container px-6 py-3 font-sans text-sm font-semibold text-on-primary-container shadow-lg transition-all duration-150 hover:bg-primary/90 active:scale-[0.98] disabled:opacity-50"
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-md bg-primary px-6 py-2.5 font-sans text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary-active disabled:opacity-50"
                 >
                   <span>Continuar para História (Passo 3)</span>
                   <ArrowRight className="h-4 w-4" />
@@ -1279,8 +1269,8 @@ export default function OnboardingPage() {
           {/* ========================================================================= */}
           {onboarding.step === "historia" && (
             <div className="space-y-8">
-              <div className="border-b border-outline-variant/30 pb-6">
-                <h1 className="font-serif text-3xl font-bold tracking-tight text-on-surface sm:text-4xl">
+              <div className="border-b border-outline-variant pb-6">
+                <h1 className="font-serif text-3xl font-medium tracking-tight text-on-surface sm:text-4xl">
                   Conta uma História de Impacto
                 </h1>
                 <p className="mt-2 text-sm text-on-surface-variant">
@@ -1300,7 +1290,7 @@ export default function OnboardingPage() {
                       value={onboarding.storyTitle}
                       onChange={(e) => onboarding.setStory({ storyTitle: e.target.value })}
                       placeholder="Ex: Como reduzimos em 60% as reuniões na equipa"
-                      className="w-full rounded-xl border border-outline-variant/50 bg-surface-container px-4 py-2.5 text-sm text-on-surface placeholder:text-on-surface-variant/40 focus:border-primary focus:outline-none"
+                      className="w-full rounded-md border border-outline-variant bg-surface px-4 py-2.5 text-sm text-on-surface placeholder:text-outline focus:border-primary focus:outline-none"
                     />
                   </div>
 
@@ -1313,7 +1303,7 @@ export default function OnboardingPage() {
                       onChange={(e) =>
                         onboarding.setStory({ storyCategory: e.target.value as StoryCategory })
                       }
-                      className="w-full rounded-xl border border-outline-variant/50 bg-surface-container px-4 py-2.5 text-sm text-on-surface focus:border-primary focus:outline-none"
+                      className="w-full rounded-md border border-outline-variant bg-surface px-4 py-2.5 text-sm text-on-surface focus:border-primary focus:outline-none"
                     >
                       {STORY_CATEGORIES.map((c) => (
                         <option key={c.value} value={c.value}>
@@ -1334,7 +1324,7 @@ export default function OnboardingPage() {
                       value={onboarding.storyContext}
                       onChange={(e) => onboarding.setStory({ storyContext: e.target.value })}
                       placeholder="O que estava a acontecer antes? Qual era a dor, bloqueio ou rotina antiga?"
-                      className="w-full rounded-xl border border-outline-variant/50 bg-surface-container px-4 py-2.5 text-sm text-on-surface placeholder:text-on-surface-variant/40 focus:border-primary focus:outline-none"
+                      className="w-full rounded-md border border-outline-variant bg-surface px-4 py-2.5 text-sm text-on-surface placeholder:text-outline focus:border-primary focus:outline-none"
                     />
                   </div>
 
@@ -1347,7 +1337,7 @@ export default function OnboardingPage() {
                       value={onboarding.storyFact}
                       onChange={(e) => onboarding.setStory({ storyFact: e.target.value })}
                       placeholder="Qual foi a decisão tomada, mudança implementada ou resultado alcançado?"
-                      className="w-full rounded-xl border border-outline-variant/50 bg-surface-container px-4 py-2.5 text-sm text-on-surface placeholder:text-on-surface-variant/40 focus:border-primary focus:outline-none"
+                      className="w-full rounded-md border border-outline-variant bg-surface px-4 py-2.5 text-sm text-on-surface placeholder:text-outline focus:border-primary focus:outline-none"
                     />
                   </div>
                 </div>
@@ -1357,24 +1347,24 @@ export default function OnboardingPage() {
                     <label className="font-mono text-xs uppercase tracking-widest text-on-surface-variant">
                       Número / Métrica Quantitativa (Opcional mas Fortalece o Hook)
                     </label>
-                    <span className="font-mono text-[10px] text-primary">Recomendado para Hook</span>
+                    <span className="font-mono text-xs text-primary">Recomendado para Hook</span>
                   </div>
                   <input
                     type="text"
                     value={onboarding.storyNumber}
                     onChange={(e) => onboarding.setStory({ storyNumber: e.target.value })}
                     placeholder="Ex: -40% no tempo até autonomia real ou +120k ARR"
-                    className="w-full max-w-md rounded-xl border border-outline-variant/50 bg-surface-container px-4 py-2.5 text-sm text-on-surface placeholder:text-on-surface-variant/40 focus:border-primary focus:outline-none"
+                    className="w-full max-w-md rounded-md border border-outline-variant bg-surface px-4 py-2.5 text-sm text-on-surface placeholder:text-outline focus:border-primary focus:outline-none"
                   />
                 </div>
               </div>
 
               {/* Rodapé de Ação do Passo 3 */}
-              <div className="flex flex-col sm:flex-row items-center justify-between gap-4 border-t border-outline-variant/30 pt-6">
+              <div className="flex flex-col sm:flex-row items-center justify-between gap-4 border-t border-outline-variant pt-6">
                 <button
                   type="button"
                   onClick={() => useOnboardingStore.setState({ step: "redacao" })}
-                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl border border-outline-variant/40 px-5 py-2.5 font-sans text-xs font-medium text-on-surface-variant transition-colors hover:bg-surface-container hover:text-on-surface"
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-md border border-outline-variant bg-surface-container px-5 py-2.5 font-sans text-xs font-medium text-on-surface transition-colors hover:bg-surface-container-high"
                 >
                   <ArrowLeft className="h-3.5 w-3.5" />
                   <span>Voltar para Passo 2</span>
@@ -1382,7 +1372,7 @@ export default function OnboardingPage() {
 
                 <div className="flex flex-col sm:flex-row items-center gap-3 w-full sm:w-auto">
                   {!onboarding.canGenerate && (
-                    <p className="font-mono text-[11px] text-[#e8a55a] text-center" role="status">
+                    <p className="font-mono text-xs text-warning text-center" role="status">
                       Preenche o título, contexto e facto para ativar a geração.
                     </p>
                   )}
@@ -1391,7 +1381,7 @@ export default function OnboardingPage() {
                     type="button"
                     onClick={handleGenerate}
                     disabled={!onboarding.canGenerate || generating}
-                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2.5 rounded-xl bg-primary-container px-7 py-3 font-sans text-sm font-semibold text-on-primary-container shadow-lg transition-all duration-150 hover:bg-primary/90 active:scale-[0.98] disabled:opacity-50"
+                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2.5 rounded-md bg-primary px-7 py-2.5 font-sans text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary-active disabled:opacity-50"
                   >
                     {generating ? (
                       <>
@@ -1413,15 +1403,15 @@ export default function OnboardingPage() {
       </main>
 
       {/* Footer Executivo Fixo Discreto */}
-      <footer className="w-full border-t border-outline-variant/30 bg-surface-container-low/90 py-3.5 backdrop-blur-md">
+      <footer className="w-full border-t border-outline-variant bg-surface-container-low py-3.5">
         <div className="mx-auto flex max-w-6xl items-center justify-between px-6">
           <div className="flex items-center gap-2.5">
-            <span className="h-2 w-2 rounded-full bg-tertiary animate-pulse" />
-            <span className="font-mono text-[11px] text-on-surface-variant">
+            <span className="h-2 w-2 rounded-full bg-success" />
+            <span className="font-mono text-xs text-on-surface-variant">
               Ghost Profile · configuração inicial
             </span>
           </div>
-          <span className="font-mono text-[11px] text-outline hidden sm:inline">
+          <span className="font-mono text-xs text-on-surface-variant hidden sm:inline">
             Sessão segura · gate editorial ativo
           </span>
         </div>

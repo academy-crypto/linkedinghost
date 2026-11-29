@@ -110,7 +110,7 @@ const formatSlot = (d: Date) =>
 function StatusChip({ status }: { status: ItemStatus }) {
   const meta = STATUS_META[status];
   return (
-    <span className={`rounded-full border px-2 py-0.5 font-mono text-xs font-medium ${meta.chip}`}>
+    <span className={`shrink-0 whitespace-nowrap rounded-full border px-2 py-0.5 font-mono text-xs font-medium ${meta.chip}`}>
       {meta.label}
     </span>
   );
@@ -138,9 +138,9 @@ function PostCard({
           : "border-outline-variant/30 bg-surface-container-high/90 hover:border-primary/60"
         }`}
     >
-      <div className="mb-1 flex items-center justify-between gap-1 font-mono text-xs">
-        <span className="flex items-center gap-1 text-secondary">
-          <Clock className="h-3 w-3" /> {post.timeStr}
+      <div className="mb-1 flex items-center justify-between gap-1 font-mono text-xs tabular-nums">
+        <span className="flex items-center gap-1 whitespace-nowrap text-secondary">
+          <Clock className="h-3 w-3 shrink-0" /> {post.timeStr}
         </span>
         <StatusChip status={post.status} />
       </div>
@@ -240,7 +240,7 @@ function PostDrawer({
         onClick={onClose}
         aria-hidden="true"
       />
-      <aside className="fixed inset-y-0 right-0 z-50 flex h-full w-full max-w-full shrink-0 flex-col justify-between border-l border-outline-variant/50 bg-surface-container-lowest shadow-lg sm:w-[380px] xl:relative xl:z-10 xl:h-screen xl:shadow-none">
+      <aside className="fixed inset-y-0 right-0 z-50 flex h-full w-full max-w-full shrink-0 flex-col justify-between border-l border-outline-variant/60 bg-surface-container-lowest shadow-lg sm:w-[380px] xl:sticky xl:top-6 xl:z-10 xl:h-[calc(100vh-3rem)] xl:overflow-hidden xl:rounded-2xl xl:border xl:border-outline-variant xl:shadow-none">
         <div className="flex items-start justify-between border-b border-outline-variant/40 p-5 pb-4">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
@@ -355,7 +355,7 @@ function PostDrawer({
             <button
               type="button"
               onClick={() => void copyText()}
-              className="flex items-center justify-center gap-1.5 self-start rounded-lg border border-outline-variant/60 px-3 py-1.5 font-sans text-xs text-outline transition-colors hover:border-primary/40 hover:text-on-surface"
+              className="flex items-center justify-center gap-1.5 self-start rounded-lg border border-outline-variant/60 px-3 py-1.5 font-sans text-xs text-on-surface-variant transition-colors hover:border-primary/40 hover:text-on-surface"
             >
               <Copy className="h-3.5 w-3.5" /> Copiar texto
             </button>
@@ -796,43 +796,43 @@ export default function CalendarPage() {
     ) : null;
 
   return (
-    <div className="-mx-3 -my-4 flex h-[calc(100vh-2px)] overflow-hidden bg-background sm:-mx-6 sm:-my-6">
+    <div className="mx-auto flex max-w-7xl items-start gap-6 pb-12">
       {/* ─── Área principal ─────────────────────────────────────────────── */}
-      <div className="flex flex-1 flex-col overflow-hidden bg-background">
-        <header className="shrink-0 border-b border-outline-variant/40 bg-surface-container p-6 pb-4">
-          <div className="flex flex-col justify-between gap-4 md:flex-row md:items-center">
+      <div className="min-w-0 flex-1 space-y-6">
+        <header className="flex flex-col gap-4 border-b border-outline-variant/40 pb-6">
+          <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
             <div>
               <h1 className="font-serif text-3xl font-normal tracking-tight text-on-surface md:text-4xl">
                 Calendário editorial
               </h1>
               <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 font-sans text-xs text-on-surface-variant">
                 <span>{rangeLabel}</span>
-                <span className="font-mono text-secondary">{counts.scheduled} agendadas</span>
-                <span className="font-mono">{counts.published} publicadas</span>
+                <span className="whitespace-nowrap font-mono tabular-nums text-secondary">{counts.scheduled} agendadas</span>
+                <span className="whitespace-nowrap font-mono tabular-nums">{counts.published} publicadas</span>
                 {attentionCount > 0 && (
                   <button
                     type="button"
                     onClick={() => setStatusFilter("attention")}
-                    className="flex items-center gap-1 rounded-full border border-error/30 bg-error/10 px-2 py-0.5 font-mono text-xs text-error hover:bg-error/20"
+                    className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-error/30 bg-error/10 px-2 py-0.5 font-mono text-xs tabular-nums text-error hover:bg-error/20"
                   >
-                    <AlertTriangle className="h-3 w-3" />
+                    <AlertTriangle className="h-3 w-3 shrink-0" />
                     {attentionCount} a precisar de atenção
                   </button>
                 )}
-                {loadingEntries && <span className="font-mono text-xs">A atualizar…</span>}
+                {loadingEntries && <span className="whitespace-nowrap font-mono text-xs">A atualizar…</span>}
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2.5">
               <div className="flex items-center rounded-xl border border-outline-variant/60 bg-surface-container-low p-1">
                 {VIEW_MODES.map((m) => (
                   <button
                     key={m.id}
                     onClick={() => setViewMode(m.id)}
                     aria-pressed={viewMode === m.id}
-                    className={`rounded-lg px-3 py-1.5 font-sans text-xs font-semibold transition-colors ${viewMode === m.id
-                        ? "bg-surface-container-high text-on-surface shadow-sm"
-                        : "text-outline hover:text-on-surface"
+                    className={`whitespace-nowrap rounded-lg px-3 py-1.5 font-sans text-xs font-semibold transition-colors ${viewMode === m.id
+                        ? "bg-surface-container-high text-on-surface"
+                        : "text-on-surface-variant hover:text-on-surface"
                       }`}
                   >
                     {m.label}
@@ -843,7 +843,7 @@ export default function CalendarPage() {
               <div className="flex items-center gap-1 rounded-xl border border-outline-variant/60 bg-surface-container-low p-1">
                 <button
                   onClick={handlePrev}
-                  className="rounded-lg p-1 text-outline transition-colors hover:bg-surface-container-high hover:text-on-surface"
+                  className="rounded-lg p-1 text-on-surface-variant transition-colors hover:bg-surface-container-high hover:text-on-surface"
                   title="Período anterior"
                   aria-label="Período anterior"
                 >
@@ -851,13 +851,13 @@ export default function CalendarPage() {
                 </button>
                 <button
                   onClick={() => setCurrentDate(new Date())}
-                  className="rounded-lg px-2.5 py-1 font-sans text-xs font-medium text-on-surface transition-colors hover:bg-surface-container-high"
+                  className="whitespace-nowrap rounded-lg px-2.5 py-1 font-sans text-xs font-medium text-on-surface transition-colors hover:bg-surface-container-high"
                 >
                   Hoje
                 </button>
                 <button
                   onClick={handleNext}
-                  className="rounded-lg p-1 text-outline transition-colors hover:bg-surface-container-high hover:text-on-surface"
+                  className="rounded-lg p-1 text-on-surface-variant transition-colors hover:bg-surface-container-high hover:text-on-surface"
                   title="Próximo período"
                   aria-label="Próximo período"
                 >
@@ -869,7 +869,7 @@ export default function CalendarPage() {
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value as StatusFilter)}
                 aria-label="Filtrar por estado"
-                className="cursor-pointer rounded-xl border border-outline-variant/60 bg-surface-container-low px-3 py-1.5 font-sans text-xs font-semibold text-outline transition-colors hover:border-outline-variant hover:text-on-surface focus:outline-none"
+                className="cursor-pointer rounded-xl border border-outline-variant/60 bg-surface-container-low px-3 py-1.5 font-sans text-xs font-semibold text-on-surface-variant transition-colors hover:border-outline-variant hover:text-on-surface focus:outline-none"
               >
                 <option value="all">Todos os estados ({allCalendarItems.length})</option>
                 {attentionCount > 0 && <option value="attention">A precisar de atenção ({attentionCount})</option>}
@@ -883,18 +883,18 @@ export default function CalendarPage() {
               <button
                 onClick={() => scheduleFirstSuggestion(nextSlot())}
                 disabled={generating}
-                className="flex items-center gap-2 rounded-xl bg-primary px-4 py-2 font-sans text-sm font-semibold text-primary-foreground transition-colors duration-150 hover:bg-primary-active disabled:opacity-60"
+                className="flex shrink-0 items-center gap-2 whitespace-nowrap rounded-xl bg-primary px-4 py-2 font-sans text-xs font-semibold text-primary-foreground transition-colors duration-150 hover:bg-primary-active disabled:opacity-60"
               >
-                <Plus className="h-4 w-4" />
+                <Plus className="h-4 w-4 shrink-0" />
                 <span>{primaryLabel}</span>
               </button>
             </div>
           </div>
 
           {(loadingSuggestions || suggestions.length > 0) && (
-            <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-outline-variant/20 pt-3">
-              <span className="flex items-center gap-1.5 font-mono text-xs uppercase tracking-wider text-on-surface-variant">
-                <Sparkles className="h-3 w-3" /> Temas sugeridos
+            <div className="flex flex-wrap items-center gap-2 border-t border-outline-variant/30 pt-3">
+              <span className="flex items-center gap-1.5 whitespace-nowrap font-mono text-xs uppercase tracking-wider text-on-surface-variant">
+                <Sparkles className="h-3 w-3 shrink-0" /> Temas sugeridos
               </span>
               {suggestions.length === 0 ? (
                 <span className="font-sans text-xs text-on-surface-variant">A procurar temas…</span>
@@ -922,7 +922,7 @@ export default function CalendarPage() {
         {error && (
           <div
             role="alert"
-            className="mx-6 mt-3 flex items-start justify-between gap-3 rounded-lg border border-error/40 bg-error/10 p-3 font-sans text-xs text-error"
+            className="flex items-start justify-between gap-3 rounded-lg border border-error/40 bg-error/10 p-3 font-sans text-xs text-error"
           >
             <span>{error}</span>
             <button onClick={() => setError(null)} aria-label="Fechar aviso" className="shrink-0 hover:opacity-70">
@@ -931,7 +931,7 @@ export default function CalendarPage() {
           </div>
         )}
 
-        <div className="flex flex-1 flex-col overflow-y-auto p-6 pt-4">
+        <div className="flex flex-col">
           {emptyNotice}
 
           {/* Mês */}

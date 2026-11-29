@@ -38,37 +38,37 @@ const STATUS_CONFIG: Record<
   new: {
     label: "Descoberta",
     column: "descoberta",
-    badgeClass: "bg-surface-container-high text-on-surface-variant border-outline-variant/30",
+    badgeClass: "bg-surface-container-high text-on-surface-variant border-outline-variant",
     dotClass: "bg-outline",
   },
   nurturing: {
     label: "Aquecimento",
     column: "aquecimento",
-    badgeClass: "bg-primary/15 text-primary border-primary/30",
+    badgeClass: "bg-primary/10 text-primary border-primary/30",
     dotClass: "bg-primary",
   },
   contacted: {
     label: "Abordagem Realizada",
     column: "abordagem",
-    badgeClass: "bg-secondary-container/25 text-secondary border-secondary-container/40",
+    badgeClass: "bg-secondary/10 text-secondary border-secondary/30",
     dotClass: "bg-secondary",
   },
   qualified: {
     label: "Qualificado / Reunião",
     column: "oportunidade",
-    badgeClass: "bg-tertiary-container/20 text-tertiary border-tertiary/40",
-    dotClass: "bg-tertiary",
+    badgeClass: "bg-success/10 text-success border-success/30",
+    dotClass: "bg-success",
   },
   converted: {
     label: "Convertido",
     column: "oportunidade",
-    badgeClass: "bg-tertiary-container/30 text-tertiary border-tertiary/50",
-    dotClass: "bg-tertiary",
+    badgeClass: "bg-success/10 text-success border-success/40",
+    dotClass: "bg-success",
   },
   lost: {
     label: "Perdido",
     column: "perdido",
-    badgeClass: "bg-error-container/20 text-error border-error/30",
+    badgeClass: "bg-error/10 text-error border-error/30",
     dotClass: "bg-error",
   },
 };
@@ -83,8 +83,8 @@ const SOURCE_LABEL: Record<LeadSource, string> = {
 
 const TIER_AFFINITY: Record<LeadTier, { score: number; label: string; color: string }> = {
   1: { score: 92, label: "Alta Afinidade", color: "text-primary bg-primary/10 border-primary/30" },
-  2: { score: 78, label: "Média", color: "text-tertiary bg-tertiary/10 border-tertiary/30" },
-  3: { score: 55, label: "A Monitorizar", color: "text-outline bg-surface-container border-outline-variant/30" },
+  2: { score: 78, label: "Média", color: "text-success bg-success/10 border-success/30" },
+  3: { score: 55, label: "A Monitorizar", color: "text-on-surface-variant bg-surface-container-low border-outline-variant" },
 };
 
 // Next status in pipeline cycle
@@ -318,8 +318,8 @@ export default function LeadsPage() {
         <div>
           <div className="flex items-center gap-2 font-mono text-xs uppercase tracking-widest text-primary">
             <span>Rede e conversão</span>
-            <span className="text-outline">/</span>
-            <span className="text-tertiary">Warm Social Funnel</span>
+            <span className="text-on-surface-variant">/</span>
+            <span className="text-success">Warm Social Funnel</span>
           </div>
           <h1 className="mt-1 font-serif text-3xl font-bold tracking-tight text-on-surface sm:text-4xl">
             Rede Executiva & Prospeção
@@ -376,28 +376,28 @@ export default function LeadsPage() {
             type="button"
             data-testid="lead-add-btn"
             onClick={() => setCreateModalOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-primary-container px-4 py-2 font-sans text-xs font-semibold text-on-primary-container shadow-md transition-all hover:bg-primary/90 active:scale-[0.98]"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2 font-sans text-xs font-semibold text-primary-foreground shadow-sm transition-colors hover:bg-primary-active active:scale-[0.98]"
           >
             <Plus className="h-4 w-4" />
-            <span>+ Novo Lead / Contacto</span>
+            <span>Novo Lead / Contacto</span>
           </button>
         </div>
       </div>
 
       {/* Executive Metric Stats Row (Bento Strip) */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div className="flex flex-col justify-between rounded-xl border border-outline-variant/30 bg-surface-container p-4">
+        <div className="flex flex-col justify-between rounded-xl border border-outline-variant bg-surface-container p-4">
           <div className="mb-2 flex items-center justify-between">
-            <span className="font-mono text-[10px] uppercase tracking-wider text-outline">
+            <span className="font-mono text-xs uppercase tracking-wider text-on-surface-variant">
               Total de Contactos Mapeados
             </span>
-            <Users className="h-4 w-4 text-outline" />
+            <Users className="h-4 w-4 text-on-surface-variant" />
           </div>
           <div className="flex items-baseline gap-3">
-            <span className="font-serif text-3xl font-bold text-on-surface">
+            <span className="font-serif text-3xl font-bold text-on-surface tabular-nums">
               {stats.total}
             </span>
-            <span className="inline-flex items-center gap-0.5 font-mono text-xs text-tertiary">
+            <span className="inline-flex items-center gap-0.5 font-mono text-xs text-success">
               <Check className="h-3 w-3" /> Monitorização Ativa
             </span>
           </div>
@@ -406,18 +406,18 @@ export default function LeadsPage() {
           </p>
         </div>
 
-        <div className="flex flex-col justify-between rounded-xl border border-outline-variant/30 bg-surface-container p-4">
+        <div className="flex flex-col justify-between rounded-xl border border-outline-variant bg-surface-container p-4">
           <div className="mb-2 flex items-center justify-between">
-            <span className="font-mono text-[10px] uppercase tracking-wider text-outline">
+            <span className="font-mono text-xs uppercase tracking-wider text-on-surface-variant">
               Leads de Alta Afinidade (Tier 1)
             </span>
             <Flame className="h-4 w-4 text-primary" />
           </div>
           <div className="flex items-baseline gap-3">
-            <span className="font-serif text-3xl font-bold text-primary">
+            <span className="font-serif text-3xl font-bold text-primary tabular-nums">
               {stats.tier1Count}
             </span>
-            <span className="rounded border border-primary/30 bg-primary-container/20 px-2 py-0.5 font-mono text-[11px] text-primary">
+            <span className="rounded border border-primary/30 bg-primary/10 px-2 py-0.5 font-mono text-xs text-primary">
               Intenção Detetada
             </span>
           </div>
@@ -426,29 +426,29 @@ export default function LeadsPage() {
           </p>
         </div>
 
-        <div className="flex flex-col justify-between rounded-xl border border-outline-variant/30 bg-surface-container p-4">
+        <div className="flex flex-col justify-between rounded-xl border border-outline-variant bg-surface-container p-4">
           <div className="mb-2 flex items-center justify-between">
-            <span className="font-mono text-[10px] uppercase tracking-wider text-outline">
+            <span className="font-mono text-xs uppercase tracking-wider text-on-surface-variant">
               Taxa de Conversão do Funil
             </span>
-            <MailCheck className="h-4 w-4 text-tertiary" />
+            <MailCheck className="h-4 w-4 text-success" />
           </div>
           <div className="flex items-baseline gap-3">
-            <span className="font-serif text-3xl font-bold text-tertiary">
+            <span className="font-serif text-3xl font-bold text-success tabular-nums">
               {stats.conversionRate}%
             </span>
-            <span className="rounded border border-tertiary/30 bg-tertiary/15 px-2 py-0.5 font-mono text-[11px] text-tertiary">
+            <span className="rounded border border-success/30 bg-success/10 px-2 py-0.5 font-mono text-xs text-success">
               Alta Eficácia
             </span>
           </div>
           <p className="mt-2 font-sans text-xs text-on-surface-variant leading-relaxed">
-            Conversidos sobre o total de leads do teu funil — métrica real da tua workspace.
+            Convertidos sobre o total de leads do teu funil — métrica real da tua workspace.
           </p>
         </div>
       </div>
 
       {/* Pipeline Stage Tabs & Filtros Rápidos */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-outline-variant/20 pb-2">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-outline-variant/40 pb-2">
         <div className="flex items-center gap-1 overflow-x-auto pb-1 text-xs">
           <button
             type="button"
@@ -459,7 +459,7 @@ export default function LeadsPage() {
                 : "text-on-surface-variant hover:text-on-surface"
             }`}
           >
-            Todos <span className="ml-1 font-mono text-[11px] text-outline">{leads.length}</span>
+            Todos <span className="ml-1 font-mono text-xs text-on-surface-variant">{leads.length}</span>
           </button>
           <button
             type="button"
@@ -471,7 +471,7 @@ export default function LeadsPage() {
             }`}
           >
             Descoberta{" "}
-            <span className="ml-1 font-mono text-[11px] text-outline">
+            <span className="ml-1 font-mono text-xs text-on-surface-variant">
               {leads.filter((l) => l.status === "new").length}
             </span>
           </button>
@@ -485,7 +485,7 @@ export default function LeadsPage() {
             }`}
           >
             Aquecimento{" "}
-            <span className="ml-1 rounded bg-primary/20 px-1.5 py-0.5 font-mono text-[11px] text-primary">
+            <span className="ml-1 rounded bg-primary/10 px-1.5 py-0.5 font-mono text-xs text-primary">
               {leads.filter((l) => l.status === "nurturing").length}
             </span>
           </button>
@@ -499,7 +499,7 @@ export default function LeadsPage() {
             }`}
           >
             Abordagem Realizada{" "}
-            <span className="ml-1 font-mono text-[11px] text-outline">
+            <span className="ml-1 font-mono text-xs text-on-surface-variant">
               {leads.filter((l) => l.status === "contacted").length}
             </span>
           </button>
@@ -513,7 +513,7 @@ export default function LeadsPage() {
             }`}
           >
             Oportunidade / Conexão{" "}
-            <span className="ml-1 font-mono text-[11px] text-outline">
+            <span className="ml-1 font-mono text-xs text-on-surface-variant">
               {leads.filter((l) => l.status === "qualified" || l.status === "converted").length}
             </span>
           </button>
@@ -522,18 +522,18 @@ export default function LeadsPage() {
         {/* Filtros de ICP e Pesquisa */}
         <div className="flex items-center gap-3">
           <div className="relative">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-outline" />
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-on-surface-variant" />
             <input
               type="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Pesquisar leads..."
-              className="w-48 rounded-xl border border-outline-variant/40 bg-surface-container py-1.5 pl-8 pr-3 text-xs text-on-surface placeholder:text-outline focus:border-primary focus:outline-none"
+              className="w-48 rounded-xl border border-outline-variant bg-surface-container py-1.5 pl-8 pr-3 text-xs text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none"
             />
           </div>
 
           <div className="flex items-center gap-1.5 text-xs text-on-surface-variant">
-            <span className="font-mono text-[10px] uppercase text-outline">ICP:</span>
+            <span className="font-mono text-xs uppercase text-on-surface-variant">ICP:</span>
             {["Founder", "VP", "CTO", "Head"].map((icp) => (
               <button
                 key={icp}
@@ -541,8 +541,8 @@ export default function LeadsPage() {
                 onClick={() => setIcpFilter(icpFilter === icp ? null : icp)}
                 className={`rounded-full border px-2.5 py-0.5 text-xs transition-colors ${
                   icpFilter === icp
-                    ? "border-primary bg-primary/20 text-primary font-medium"
-                    : "border-outline-variant/30 bg-surface-container text-on-surface-variant hover:bg-surface-container-high"
+                    ? "border-primary bg-primary/10 text-primary font-medium"
+                    : "border-outline-variant bg-surface-container text-on-surface-variant hover:bg-surface-container-high"
                 }`}
               >
                 {icp}
@@ -560,14 +560,14 @@ export default function LeadsPage() {
           {/* Quadro Kanban de 4 Colunas */}
           <div className="flex-1 w-full grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4 items-start">
             {/* Coluna 1: Descoberta */}
-            <div className="flex flex-col gap-3 rounded-xl border border-outline-variant/20 bg-surface-container-low/60 p-3">
+            <div className="flex flex-col gap-3 rounded-xl border border-outline-variant bg-surface-container-low p-3">
               <div className="flex items-center justify-between px-1 py-1">
                 <div className="flex items-center gap-2">
                   <span className="h-2 w-2 rounded-full bg-outline" />
                   <span className="font-sans text-xs font-semibold text-on-surface">
                     Descoberta
                   </span>
-                  <span className="rounded bg-surface-container px-1.5 py-0.5 font-mono text-[10px] text-outline">
+                  <span className="rounded bg-surface-container px-1.5 py-0.5 font-mono text-xs text-on-surface-variant">
                     {kanbanColumns.descoberta.length}
                   </span>
                 </div>
@@ -585,24 +585,24 @@ export default function LeadsPage() {
               ))}
 
               {kanbanColumns.descoberta.length === 0 && (
-                <div className="py-8 text-center text-xs text-outline border border-dashed border-outline-variant/30 rounded-xl">
+                <div className="py-8 text-center text-xs text-on-surface-variant border border-dashed border-outline-variant rounded-xl">
                   Nenhum lead em descoberta
                 </div>
               )}
             </div>
 
             {/* Coluna 2: Aquecimento (Coluna em Destaque) */}
-            <div className="flex flex-col gap-3 rounded-xl border border-primary/30 bg-surface-container-low/90 p-3 shadow-[0_0_24px_-2px_rgba(204,120,92,0.08)]">
+            <div className="flex flex-col gap-3 rounded-xl border border-primary/40 bg-surface-container-low p-3">
               <div className="flex items-center justify-between border-b border-primary/20 px-1 py-1 pb-2">
                 <div className="flex items-center gap-2">
-                  <span className="h-2 w-2 rounded-full bg-primary animate-pulse" />
+                  <span className="h-2 w-2 rounded-full bg-primary" />
                   <span className="font-sans text-xs font-bold text-primary">Aquecimento</span>
-                  <span className="rounded border border-primary/30 bg-primary-container/20 px-1.5 py-0.5 font-mono text-[10px] text-primary">
+                  <span className="rounded border border-primary/30 bg-primary/10 px-1.5 py-0.5 font-mono text-xs text-primary">
                     {kanbanColumns.aquecimento.length}
                   </span>
                 </div>
-                <span className="font-mono text-[9px] uppercase tracking-widest text-primary/80">
-                  Foco Atual
+                <span className="font-mono text-xs uppercase tracking-wider text-primary">
+                  Foco
                 </span>
               </div>
 
@@ -618,21 +618,21 @@ export default function LeadsPage() {
               ))}
 
               {kanbanColumns.aquecimento.length === 0 && (
-                <div className="py-8 text-center text-xs text-outline border border-dashed border-outline-variant/30 rounded-xl">
+                <div className="py-8 text-center text-xs text-on-surface-variant border border-dashed border-outline-variant rounded-xl">
                   Nenhum lead em aquecimento
                 </div>
               )}
             </div>
 
             {/* Coluna 3: Abordagem Realizada */}
-            <div className="flex flex-col gap-3 rounded-xl border border-outline-variant/20 bg-surface-container-low/60 p-3">
+            <div className="flex flex-col gap-3 rounded-xl border border-outline-variant bg-surface-container-low p-3">
               <div className="flex items-center justify-between px-1 py-1">
                 <div className="flex items-center gap-2">
                   <span className="h-2 w-2 rounded-full bg-secondary" />
                   <span className="font-sans text-xs font-semibold text-on-surface">
                     Abordagem Realizada
                   </span>
-                  <span className="rounded bg-surface-container px-1.5 py-0.5 font-mono text-[10px] text-outline">
+                  <span className="rounded bg-surface-container px-1.5 py-0.5 font-mono text-xs text-on-surface-variant">
                     {kanbanColumns.abordagem.length}
                   </span>
                 </div>
@@ -650,21 +650,21 @@ export default function LeadsPage() {
               ))}
 
               {kanbanColumns.abordagem.length === 0 && (
-                <div className="py-8 text-center text-xs text-outline border border-dashed border-outline-variant/30 rounded-xl">
+                <div className="py-8 text-center text-xs text-on-surface-variant border border-dashed border-outline-variant rounded-xl">
                   Nenhum lead contactado
                 </div>
               )}
             </div>
 
             {/* Coluna 4: Oportunidade / Conexão */}
-            <div className="flex flex-col gap-3 rounded-xl border border-outline-variant/20 bg-surface-container-low/60 p-3">
+            <div className="flex flex-col gap-3 rounded-xl border border-outline-variant bg-surface-container-low p-3">
               <div className="flex items-center justify-between px-1 py-1">
                 <div className="flex items-center gap-2">
-                  <span className="h-2 w-2 rounded-full bg-tertiary" />
+                  <span className="h-2 w-2 rounded-full bg-success" />
                   <span className="font-sans text-xs font-semibold text-on-surface">
                     Oportunidade / Chamada
                   </span>
-                  <span className="rounded border border-tertiary/20 bg-tertiary/10 px-1.5 py-0.5 font-mono text-[10px] text-tertiary">
+                  <span className="rounded border border-success/30 bg-success/10 px-1.5 py-0.5 font-mono text-xs text-success">
                     {kanbanColumns.oportunidade.length}
                   </span>
                 </div>
@@ -693,9 +693,9 @@ export default function LeadsPage() {
           {/* SLIDE-OUT PROFILE DRAWER (Painel Lateral de Inspeção & CRM)                */}
           {/* ========================================================================= */}
           {selectedLead && (
-            <aside className="w-full xl:w-[420px] shrink-0 rounded-2xl border border-outline-variant/40 bg-surface-container p-5 shadow-2xl space-y-5 sticky top-20">
+            <aside className="w-full xl:w-[420px] shrink-0 rounded-2xl border border-outline-variant bg-surface-container p-5 space-y-5 sticky top-20">
               {/* Drawer Header */}
-              <div className="flex items-start justify-between border-b border-outline-variant/20 pb-4">
+              <div className="flex items-start justify-between border-b border-outline-variant/40 pb-4">
                 <div className="flex items-center gap-3">
                   <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-primary/40 bg-primary/10 font-serif text-lg font-bold text-primary">
                     {selectedLead.name.charAt(0).toUpperCase()}
@@ -705,7 +705,7 @@ export default function LeadsPage() {
                       <h3 className="font-serif text-base font-bold text-on-surface truncate">
                         {selectedLead.name}
                       </h3>
-                      <span className="rounded bg-[#0077b5]/20 px-1.5 py-0.5 font-mono text-[9px] font-bold text-[#70b5f9]">
+                      <span className="rounded bg-primary/10 border border-primary/20 px-1.5 py-0.5 font-mono text-xs font-semibold text-primary">
                         in
                       </span>
                     </div>
@@ -714,7 +714,7 @@ export default function LeadsPage() {
                         "Lead Executivo"}
                     </p>
                     {selectedLead.email && (
-                      <p className="font-mono text-[10px] text-outline truncate">{selectedLead.email}</p>
+                      <p className="font-mono text-xs text-on-surface-variant truncate">{selectedLead.email}</p>
                     )}
                   </div>
                 </div>
@@ -723,32 +723,32 @@ export default function LeadsPage() {
                   type="button"
                   onClick={() => setDeletingLeadId(selectedLead.id)}
                   title="Remover lead"
-                  className="rounded-lg p-1.5 text-outline hover:bg-error-container/20 hover:text-error transition-colors"
+                  className="rounded-lg p-1.5 text-on-surface-variant hover:bg-error/10 hover:text-error transition-colors"
                 >
                   <Trash2 className="h-4 w-4" />
                 </button>
               </div>
 
               {/* Affinity Gauge & Metrics Card */}
-              <div className="rounded-xl border border-outline-variant/30 bg-surface-container-low p-4 space-y-3">
+              <div className="rounded-xl border border-outline-variant bg-surface-container-low p-4 space-y-3">
                 <div className="flex items-center justify-between">
                   <div>
-                    <span className="block font-mono text-[10px] uppercase tracking-wider text-outline">
+                    <span className="block font-mono text-xs uppercase tracking-wider text-on-surface-variant">
                       Afinidade (heurística offline)
                     </span>
                     <div className="mt-0.5 flex items-baseline gap-2">
-                      <span className="font-serif text-3xl font-bold text-tertiary">
+                      <span className="font-serif text-3xl font-bold text-success tabular-nums">
                         {TIER_AFFINITY[selectedLead.tier].score}
                       </span>
-                      <span className="font-mono text-xs text-outline">/ 100</span>
+                      <span className="font-mono text-xs text-on-surface-variant">/ 100</span>
                     </div>
                   </div>
-                  <div className="flex h-12 w-12 items-center justify-center rounded-full border-2 border-tertiary/30 bg-tertiary/10 text-tertiary">
+                  <div className="flex h-12 w-12 items-center justify-center rounded-full border-2 border-success/30 bg-success/10 text-success">
                     <Sparkles className="h-6 w-6" />
                   </div>
                 </div>
 
-                <div className="space-y-1.5 border-t border-outline-variant/20 pt-2 font-sans text-xs">
+                <div className="space-y-1.5 border-t border-outline-variant/40 pt-2 font-sans text-xs">
                   <div className="flex justify-between items-center text-on-surface-variant">
                     <span>Estágio do Funil:</span>
                     <span className="font-mono text-xs font-semibold text-primary">
@@ -757,13 +757,13 @@ export default function LeadsPage() {
                   </div>
                   <div className="flex justify-between items-center text-on-surface-variant">
                     <span>Origem do Contacto:</span>
-                    <span className="font-mono text-[11px] text-on-surface">
+                    <span className="font-mono text-xs text-on-surface">
                       {SOURCE_LABEL[selectedLead.source]}
                     </span>
                   </div>
                   <div className="flex justify-between items-center text-on-surface-variant">
                     <span>Prioridade:</span>
-                    <span className="font-mono text-[11px] text-tertiary font-medium">
+                    <span className="font-mono text-xs text-success font-medium">
                       Tier {selectedLead.tier} · {TIER_AFFINITY[selectedLead.tier].label}
                     </span>
                   </div>
@@ -777,7 +777,7 @@ export default function LeadsPage() {
                     <Sparkles className="h-3.5 w-3.5" />
                     <span>Abordagem The Architect</span>
                   </div>
-                  <span className="rounded border border-outline-variant/30 bg-surface-container-high px-2 py-0.5 font-mono text-[9px] uppercase tracking-wider text-outline">
+                  <span className="rounded border border-outline-variant bg-surface-container-high px-2 py-0.5 font-mono text-xs uppercase tracking-wider text-on-surface-variant">
                     Gancho Pessoal
                   </span>
                 </div>
@@ -787,11 +787,11 @@ export default function LeadsPage() {
                     "{suggestedMessage}"
                   </p>
 
-                  <div className="flex items-center justify-between border-t border-outline-variant/20 pt-2">
+                  <div className="flex items-center justify-between border-t border-outline-variant/40 pt-2">
                     <button
                       type="button"
                       onClick={() => copyToClipboard(suggestedMessage, "Mensagem")}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1 font-sans text-xs font-semibold text-on-primary hover:bg-primary-container transition-all"
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1 font-sans text-xs font-semibold text-primary-foreground hover:bg-primary-active transition-colors"
                     >
                       <Copy className="h-3.5 w-3.5" />
                       <span>Copiar Mensagem</span>
@@ -800,7 +800,7 @@ export default function LeadsPage() {
                     <button
                       type="button"
                       onClick={() => handleStatusChange(selectedLead.id, "contacted")}
-                      className="inline-flex items-center gap-1 font-mono text-[11px] text-outline hover:text-tertiary transition-colors"
+                      className="inline-flex items-center gap-1 font-mono text-xs text-on-surface-variant hover:text-success transition-colors"
                       title="Marcar como abordado"
                     >
                       <CheckCircle2 className="h-3.5 w-3.5" />
@@ -818,7 +818,7 @@ export default function LeadsPage() {
                   </span>
                 </div>
 
-                <div className="relative space-y-3 border-l border-outline-variant/30 pl-3.5 ml-1 pt-1 text-xs">
+                <div className="relative space-y-3 border-l border-outline-variant pl-3.5 ml-1 pt-1 text-xs">
                   {/* CRM-08: o evento "Reagiu e visualizou publicação sobre
                       autonomia de equipas" era hardcoded e idêntico para todos
                       os leads — removido. Só se mostra o que existe: a última
@@ -826,7 +826,7 @@ export default function LeadsPage() {
                   {selectedLead.lastContactAt && (
                     <div className="relative">
                       <span className="absolute -left-[19px] top-1 h-2 w-2 rounded-full border-2 border-surface bg-primary" />
-                      <span className="font-mono text-[10px] text-outline uppercase">
+                      <span className="font-mono text-xs text-on-surface-variant uppercase">
                         Última abordagem
                       </span>
                       <p className="mt-0.5 text-on-surface font-sans">
@@ -837,7 +837,7 @@ export default function LeadsPage() {
 
                   <div className="relative">
                     <span className="absolute -left-[19px] top-1 h-2 w-2 rounded-full border-2 border-surface bg-outline" />
-                    <span className="font-mono text-[10px] text-outline uppercase">
+                    <span className="font-mono text-xs text-on-surface-variant uppercase">
                       Criado em {new Date(selectedLead.createdAt).toLocaleDateString()}
                     </span>
                     <p className="mt-0.5 text-on-surface-variant font-sans">
@@ -851,13 +851,13 @@ export default function LeadsPage() {
               <div className="space-y-1.5 pt-1">
                 <div className="flex items-center justify-between">
                   <label className="flex items-center gap-1.5 font-sans text-xs font-medium text-on-surface">
-                    <Lock className="h-3 w-3 text-outline" />
+                    <Lock className="h-3 w-3 text-on-surface-variant" />
                     <span>Notas Estratégicas Privadas</span>
                   </label>
                   <button
                     type="button"
                     onClick={handleSaveNotes}
-                    className="font-mono text-[10px] text-primary hover:underline"
+                    className="font-mono text-xs text-primary hover:underline"
                   >
                     Guardar
                   </button>
@@ -868,20 +868,20 @@ export default function LeadsPage() {
                   onChange={(e) => setLeadNotes(e.target.value)}
                   onBlur={handleSaveNotes}
                   placeholder="Adiciona anotações, dores do decisor ou notas de call..."
-                  className="w-full rounded-xl border border-outline-variant/40 bg-surface-container-low p-2.5 font-sans text-xs text-on-surface placeholder:text-outline focus:border-primary focus:outline-none resize-none"
+                  className="w-full rounded-xl border border-outline-variant bg-surface-container-low p-2.5 font-sans text-xs text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none resize-none"
                 />
               </div>
 
               {/* Bottom Drawer Actions */}
-              <div className="flex items-center gap-2 pt-2 border-t border-outline-variant/20">
+              <div className="flex items-center gap-2 pt-2 border-t border-outline-variant/40">
                 {selectedLead.linkedinUrl && (
                   <a
                     href={selectedLead.linkedinUrl}
                     target="_blank"
                     rel="noreferrer"
-                    className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl border border-outline-variant/40 bg-surface-container-low py-2 font-sans text-xs font-medium text-on-surface hover:bg-surface-container-high transition-colors"
+                    className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl border border-outline-variant bg-surface-container-low py-2 font-sans text-xs font-medium text-on-surface hover:bg-surface-container-high transition-colors"
                   >
-                    <ExternalLink className="h-3.5 w-3.5 text-outline" />
+                    <ExternalLink className="h-3.5 w-3.5 text-on-surface-variant" />
                     <span>Abrir LinkedIn</span>
                   </a>
                 )}
@@ -889,7 +889,7 @@ export default function LeadsPage() {
                 <button
                   type="button"
                   onClick={() => handleAdvanceStage(selectedLead)}
-                  className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-primary-container py-2 font-sans text-xs font-semibold text-on-primary-container shadow hover:bg-primary/90 transition-all active:scale-[0.98]"
+                  className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-primary py-2 font-sans text-xs font-semibold text-primary-foreground shadow-sm hover:bg-primary-active transition-colors active:scale-[0.98]"
                 >
                   <span>Avançar Estágio</span>
                   <ArrowRight className="h-3.5 w-3.5" />
@@ -902,9 +902,9 @@ export default function LeadsPage() {
         /* ========================================================================= */
         /* MODO LISTA / TABELA                                                       */
         /* ========================================================================= */
-        <div className="overflow-x-auto rounded-2xl border border-outline-variant/30 bg-surface-container shadow-sm">
+        <div className="overflow-x-auto rounded-2xl border border-outline-variant bg-surface-container">
           <table className="w-full min-w-[650px] text-left text-xs">
-            <thead className="border-b border-outline-variant/30 bg-surface-container-low font-mono text-[10px] uppercase tracking-wider text-outline">
+            <thead className="border-b border-outline-variant bg-surface-container-low font-mono text-xs uppercase tracking-wider text-on-surface-variant">
               <tr>
                 <th className="px-5 py-3.5">Nome & Perfil</th>
                 <th className="px-5 py-3.5">Empresa & Cargo</th>
@@ -914,7 +914,7 @@ export default function LeadsPage() {
                 <th className="px-5 py-3.5 text-right">Ações</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-outline-variant/20 font-sans">
+            <tbody className="divide-y divide-outline-variant/40 font-sans">
               {filteredLeads.map((lead) => (
                 <tr
                   key={lead.id}
@@ -932,24 +932,24 @@ export default function LeadsPage() {
                       </div>
                       <div>
                         <span className="font-semibold text-on-surface block">{lead.name}</span>
-                        {lead.email && <span className="font-mono text-[10px] text-outline">{lead.email}</span>}
+                        {lead.email && <span className="font-mono text-xs text-on-surface-variant">{lead.email}</span>}
                       </div>
                     </div>
                   </td>
                   <td className="px-5 py-3 text-on-surface-variant">
                     <span className="block font-medium text-on-surface">{lead.position || "—"}</span>
-                    <span className="text-[11px] text-outline">{lead.company || "—"}</span>
+                    <span className="text-xs text-on-surface-variant">{lead.company || "—"}</span>
                   </td>
                   <td className="px-5 py-3">
                     <span
-                      className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 font-mono text-[11px] ${
+                      className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 font-mono text-xs ${
                         TIER_AFFINITY[lead.tier].color
                       }`}
                     >
                       Tier {lead.tier} · {TIER_AFFINITY[lead.tier].score}%
                     </span>
                   </td>
-                  <td className="px-5 py-3 font-mono text-[11px] text-outline">
+                  <td className="px-5 py-3 font-mono text-xs text-on-surface-variant">
                     {SOURCE_LABEL[lead.source]}
                   </td>
                   <td className="px-5 py-3">
@@ -992,7 +992,7 @@ export default function LeadsPage() {
         <>
           <div
             onClick={() => setCreateModalOpen(false)}
-            className="fixed inset-0 z-50 bg-surface-container-lowest/70 backdrop-blur-sm"
+            className="fixed inset-0 z-50 bg-on-surface/40"
           />
 
           <div
@@ -1001,8 +1001,8 @@ export default function LeadsPage() {
             aria-labelledby="modal-title"
             className="fixed inset-0 z-50 flex items-center justify-center p-4"
           >
-            <div className="w-full max-w-lg rounded-2xl border border-outline-variant/40 bg-surface-container p-6 shadow-2xl space-y-5">
-              <div className="flex items-center justify-between border-b border-outline-variant/20 pb-4">
+            <div className="w-full max-w-lg rounded-2xl border border-outline-variant bg-surface-container p-6 shadow-md space-y-5">
+              <div className="flex items-center justify-between border-b border-outline-variant/40 pb-4">
                 <div className="flex items-center gap-2">
                   <UserPlus className="h-5 w-5 text-primary" />
                   <h3 id="modal-title" className="font-serif text-lg font-bold text-on-surface">
@@ -1012,7 +1012,7 @@ export default function LeadsPage() {
                 <button
                   type="button"
                   onClick={() => setCreateModalOpen(false)}
-                  className="rounded-lg p-1 text-outline hover:text-on-surface"
+                  className="rounded-lg p-1 text-on-surface-variant hover:text-on-surface"
                 >
                   <X className="h-4 w-4" />
                 </button>
@@ -1020,7 +1020,7 @@ export default function LeadsPage() {
 
               <div className="space-y-4 text-xs">
                 <div>
-                  <label className="mb-1 block font-mono text-[11px] uppercase tracking-wider text-on-surface">
+                  <label className="mb-1 block font-mono text-xs uppercase tracking-wider text-on-surface">
                     Nome Completo *
                   </label>
                   <input
@@ -1028,13 +1028,13 @@ export default function LeadsPage() {
                     onChange={(e) => setFormName(e.target.value)}
                     placeholder="Ex: Marta Silveira"
                     data-testid="lead-name"
-                    className="w-full rounded-xl border border-outline-variant/40 bg-surface-container-low px-3.5 py-2 text-sm text-on-surface placeholder:text-outline focus:border-primary focus:outline-none"
+                    className="w-full rounded-xl border border-outline-variant bg-surface-container-low px-3.5 py-2 text-sm text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none"
                   />
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="mb-1 block font-mono text-[11px] uppercase tracking-wider text-on-surface">
+                    <label className="mb-1 block font-mono text-xs uppercase tracking-wider text-on-surface">
                       Empresa
                     </label>
                     <input
@@ -1042,12 +1042,12 @@ export default function LeadsPage() {
                       onChange={(e) => setFormCompany(e.target.value)}
                       placeholder="Ex: FinScale Technologies"
                       data-testid="lead-company"
-                      className="w-full rounded-xl border border-outline-variant/40 bg-surface-container-low px-3.5 py-2 text-xs text-on-surface placeholder:text-outline focus:border-primary focus:outline-none"
+                      className="w-full rounded-xl border border-outline-variant bg-surface-container-low px-3.5 py-2 text-xs text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none"
                     />
                   </div>
 
                   <div>
-                    <label className="mb-1 block font-mono text-[11px] uppercase tracking-wider text-on-surface">
+                    <label className="mb-1 block font-mono text-xs uppercase tracking-wider text-on-surface">
                       Cargo / Função
                     </label>
                     <input
@@ -1055,14 +1055,14 @@ export default function LeadsPage() {
                       onChange={(e) => setFormPosition(e.target.value)}
                       placeholder="Ex: VP of Product"
                       data-testid="lead-position"
-                      className="w-full rounded-xl border border-outline-variant/40 bg-surface-container-low px-3.5 py-2 text-xs text-on-surface placeholder:text-outline focus:border-primary focus:outline-none"
+                      className="w-full rounded-xl border border-outline-variant bg-surface-container-low px-3.5 py-2 text-xs text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none"
                     />
                   </div>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="mb-1 block font-mono text-[11px] uppercase tracking-wider text-on-surface">
+                    <label className="mb-1 block font-mono text-xs uppercase tracking-wider text-on-surface">
                       Email Corporativo
                     </label>
                     <input
@@ -1071,12 +1071,12 @@ export default function LeadsPage() {
                       onChange={(e) => setFormEmail(e.target.value)}
                       placeholder="marta@finscale.io"
                       data-testid="lead-email"
-                      className="w-full rounded-xl border border-outline-variant/40 bg-surface-container-low px-3.5 py-2 text-xs text-on-surface placeholder:text-outline focus:border-primary focus:outline-none"
+                      className="w-full rounded-xl border border-outline-variant bg-surface-container-low px-3.5 py-2 text-xs text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none"
                     />
                   </div>
 
                   <div>
-                    <label className="mb-1 block font-mono text-[11px] uppercase tracking-wider text-on-surface">
+                    <label className="mb-1 block font-mono text-xs uppercase tracking-wider text-on-surface">
                       Perfil LinkedIn
                     </label>
                     <input
@@ -1084,21 +1084,21 @@ export default function LeadsPage() {
                       onChange={(e) => setFormLinkedinUrl(e.target.value)}
                       placeholder="https://linkedin.com/in/marta"
                       data-testid="lead-linkedin"
-                      className="w-full rounded-xl border border-outline-variant/40 bg-surface-container-low px-3.5 py-2 text-xs text-on-surface placeholder:text-outline focus:border-primary focus:outline-none"
+                      className="w-full rounded-xl border border-outline-variant bg-surface-container-low px-3.5 py-2 text-xs text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none"
                     />
                   </div>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="mb-1 block font-mono text-[11px] uppercase tracking-wider text-on-surface">
+                    <label className="mb-1 block font-mono text-xs uppercase tracking-wider text-on-surface">
                       Origem do Lead
                     </label>
                     <select
                       value={formSource}
                       onChange={(e) => setSource(e.target.value as LeadSource)}
                       data-testid="lead-source"
-                      className="w-full rounded-xl border border-outline-variant/40 bg-surface-container-low px-3.5 py-2 text-xs text-on-surface focus:border-primary focus:outline-none"
+                      className="w-full rounded-xl border border-outline-variant bg-surface-container-low px-3.5 py-2 text-xs text-on-surface focus:border-primary focus:outline-none"
                     >
                       {(Object.keys(SOURCE_LABEL) as LeadSource[]).map((s) => (
                         <option key={s} value={s}>
@@ -1109,14 +1109,14 @@ export default function LeadsPage() {
                   </div>
 
                   <div>
-                    <label className="mb-1 block font-mono text-[11px] uppercase tracking-wider text-on-surface">
+                    <label className="mb-1 block font-mono text-xs uppercase tracking-wider text-on-surface">
                       Prioridade (Tier)
                     </label>
                     <select
                       value={formTier}
                       onChange={(e) => setFormTier(Number(e.target.value) as LeadTier)}
                       data-testid="lead-tier"
-                      className="w-full rounded-xl border border-outline-variant/40 bg-surface-container-low px-3.5 py-2 text-xs text-on-surface focus:border-primary focus:outline-none"
+                      className="w-full rounded-xl border border-outline-variant bg-surface-container-low px-3.5 py-2 text-xs text-on-surface focus:border-primary focus:outline-none"
                     >
                       <option value={1}>Tier 1 · Alta afinidade (92%)</option>
                       <option value={2}>Tier 2 · Médio potencial (78%)</option>
@@ -1126,7 +1126,7 @@ export default function LeadsPage() {
                 </div>
 
                 <div>
-                  <label className="mb-1 block font-mono text-[11px] uppercase tracking-wider text-on-surface">
+                  <label className="mb-1 block font-mono text-xs uppercase tracking-wider text-on-surface">
                     Notas Estratégicas Iniciais
                   </label>
                   <textarea
@@ -1134,23 +1134,23 @@ export default function LeadsPage() {
                     value={formNotes}
                     onChange={(e) => setFormNotes(e.target.value)}
                     placeholder="Contexto da interação, comentários ou interesses..."
-                    className="w-full rounded-xl border border-outline-variant/40 bg-surface-container-low p-2.5 text-xs text-on-surface placeholder:text-outline focus:border-primary focus:outline-none resize-none"
+                    className="w-full rounded-xl border border-outline-variant bg-surface-container-low p-2.5 text-xs text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none resize-none"
                   />
                 </div>
               </div>
 
-              <div className="flex justify-end gap-3 border-t border-outline-variant/20 pt-4">
+              <div className="flex justify-end gap-3 border-t border-outline-variant/40 pt-4">
                 <button
                   type="button"
                   onClick={() => setCreateModalOpen(false)}
-                  className="rounded-xl border border-outline-variant/40 px-4 py-2 font-sans text-xs font-medium text-on-surface-variant hover:bg-surface-container-high transition-colors"
+                  className="rounded-xl border border-outline-variant px-4 py-2 font-sans text-xs font-medium text-on-surface-variant hover:bg-surface-container-high transition-colors"
                 >
                   Cancelar
                 </button>
                 <button
                   type="button"
                   onClick={() => void handleAddLead()}
-                  className="rounded-xl bg-primary-container px-5 py-2 font-sans text-xs font-semibold text-on-primary-container shadow hover:bg-primary/90 transition-all active:scale-[0.98]"
+                  className="rounded-xl bg-primary px-5 py-2 font-sans text-xs font-semibold text-primary-foreground shadow-sm hover:bg-primary-active transition-colors active:scale-[0.98]"
                 >
                   Adicionar Lead
                 </button>
@@ -1189,14 +1189,14 @@ function LeadCard({ lead, isSelected, onSelect, onAdvance, onCopy }: LeadCardPro
   return (
     <div
       onClick={onSelect}
-      className={`group relative rounded-xl p-3.5 space-y-3 transition-all duration-200 cursor-pointer ${
+      className={`group relative rounded-xl p-3.5 space-y-3 transition-colors duration-150 cursor-pointer ${
         isSelected
-          ? "border-2 border-primary bg-surface-container-high shadow-lg"
-          : "border border-outline-variant/30 bg-surface-container hover:border-outline-variant/60 shadow-sm"
+          ? "border-2 border-primary bg-surface-container"
+          : "border border-outline-variant bg-surface-container hover:border-outline"
       }`}
     >
       {isSelected && (
-        <div className="absolute -top-2 right-3 rounded-full bg-primary px-2 py-0.5 font-mono text-[9px] uppercase font-bold text-on-primary shadow-sm">
+        <div className="absolute -top-2.5 right-3 rounded bg-primary px-2 py-0.5 font-mono text-xs uppercase font-semibold text-primary-foreground">
           Selecionado
         </div>
       )}
@@ -1204,31 +1204,31 @@ function LeadCard({ lead, isSelected, onSelect, onAdvance, onCopy }: LeadCardPro
       {/* Card Header */}
       <div className="flex items-start justify-between">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-outline-variant/40 bg-surface-container-high font-serif text-sm font-bold text-primary">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-outline-variant bg-surface-container-high font-serif text-sm font-bold text-primary">
             {lead.name.charAt(0)}
           </div>
           <div className="min-w-0">
             <h4 className="font-sans text-xs font-semibold text-on-surface leading-tight truncate group-hover:text-primary transition-colors">
               {lead.name}
             </h4>
-            <p className="font-sans text-[11px] text-on-surface-variant truncate">
+            <p className="font-sans text-xs text-on-surface-variant truncate">
               {lead.position || "Sem cargo"}
             </p>
-            <p className="font-mono text-[10px] text-outline truncate">
+            <p className="font-mono text-xs text-on-surface-variant truncate">
               {lead.company ? `@ ${lead.company}` : "LinkedIn Connection"}
             </p>
           </div>
         </div>
 
         <span
-          className={`shrink-0 rounded px-1.5 py-0.5 font-mono text-[10px] font-bold border ${affinity.color}`}
+          className={`shrink-0 rounded px-1.5 py-0.5 font-mono text-xs font-semibold border ${affinity.color}`}
         >
           {affinity.score}%
         </span>
       </div>
 
       {/* Context note / interaction snippet */}
-      <div className="rounded-lg border border-outline-variant/20 bg-surface-container-lowest p-2 text-[11px] text-on-surface-variant flex items-start gap-1.5">
+      <div className="rounded-lg border border-outline-variant/60 bg-surface-container-low p-2 text-xs text-on-surface-variant flex items-start gap-1.5">
         <Sparkles className="h-3 w-3 text-primary shrink-0 mt-0.5" />
         <p className="line-clamp-2 leading-relaxed">
           {lead.notes || `Interação recente via ${SOURCE_LABEL[lead.source].toLowerCase()}. Gancho contextual disponível.`}
@@ -1236,14 +1236,14 @@ function LeadCard({ lead, isSelected, onSelect, onAdvance, onCopy }: LeadCardPro
       </div>
 
       {/* Action Row */}
-      <div className="flex items-center justify-between border-t border-outline-variant/15 pt-2 text-xs">
+      <div className="flex items-center justify-between border-t border-outline-variant/40 pt-2 text-xs">
         <button
           type="button"
           onClick={(e) => {
             e.stopPropagation();
             onCopy();
           }}
-          className="inline-flex items-center gap-1 font-sans text-[11px] font-semibold text-primary hover:text-primary-container transition-colors"
+          className="inline-flex items-center gap-1 font-sans text-xs font-semibold text-primary hover:text-primary-active transition-colors"
         >
           <Copy className="h-3 w-3" />
           <span>Copiar Gancho</span>
@@ -1256,7 +1256,7 @@ function LeadCard({ lead, isSelected, onSelect, onAdvance, onCopy }: LeadCardPro
             onAdvance();
           }}
           title="Avançar para o próximo estágio"
-          className="inline-flex items-center gap-0.5 font-mono text-[10px] text-outline hover:text-on-surface transition-colors"
+          className="inline-flex items-center gap-0.5 font-mono text-xs text-on-surface-variant hover:text-on-surface transition-colors"
         >
           <span>Avançar</span>
           <ChevronRight className="h-3 w-3" />

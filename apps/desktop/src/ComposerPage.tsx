@@ -534,7 +534,7 @@ export default function ComposerPage() {
             overrides={overrides}
           />
 
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="space-y-3">
             <input
               id="composer-topic"
               type="text"
@@ -542,10 +542,10 @@ export default function ComposerPage() {
               onChange={(e) => setTopic(e.target.value)}
               placeholder="Assunto ou tese principal do rascunho"
               aria-label="Assunto do rascunho"
-              className="w-full sm:max-w-sm rounded-sm border border-outline-variant bg-surface px-3 py-2 text-sm text-on-surface focus:border-primary transition-colors"
+              className="w-full rounded-sm border border-outline-variant bg-surface px-3 py-2 text-sm text-on-surface focus:border-primary transition-colors"
             />
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 rounded-sm border border-outline-variant/60 bg-surface-container-low px-2.5 py-1.5">
               <Button variant="outline" size="sm" onClick={handleAutoSplit} disabled={!activeText.trim()}>
                 <span className="inline-flex items-center gap-1.5">
                   <Icon icon={Scissors} size={13} />

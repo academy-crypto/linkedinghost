@@ -158,10 +158,10 @@ export function PublishDialog({
 
         {demo && (
           <p
-            className="mb-3 flex items-start gap-2 border-l-4 border-tertiary bg-surface-container p-2 text-xs text-on-surface"
+            className="mb-3 flex items-start gap-2 rounded-sm border border-warning/40 bg-warning/10 p-2.5 text-xs text-on-surface"
             role="status"
           >
-            <Icon icon={AlertTriangle} className="mt-0.5 shrink-0 text-tertiary" />
+            <Icon icon={AlertTriangle} className="mt-0.5 shrink-0 text-warning" />
             <span>
               LinkedIn não ligado. A publicação será simulada em modo de demonstração — nada é enviado.
               <br />
@@ -187,7 +187,7 @@ export function PublishDialog({
 
         {error && (
           <div
-            className="mb-3 border-l-[3px] border-error bg-surface-container-high p-2 text-xs text-on-surface-variant"
+            className="mb-3 rounded-sm border border-error/40 bg-error/10 p-2.5 text-xs text-on-surface-variant"
             role="alert"
             data-failure-kind={failure ? (failure.offersReconnect ? "reconnect" : "other") : "generic"}
           >
@@ -211,7 +211,7 @@ export function PublishDialog({
         {result && (
           <p
             className={`mb-3 flex items-start gap-2 text-sm ${
-              result.kind === "success" ? "text-secondary" : "text-[#e4c56a]"
+              result.kind === "success" ? "text-success" : "text-warning"
             }`}
             role="status"
             aria-live="polite"

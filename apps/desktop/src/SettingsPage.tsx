@@ -475,12 +475,11 @@ export default function SettingsPage() {
             Gere a conectividade OAuth, salvaguardas de confidencialidade/NDA, quotas de inteligência e recalibração editorial da tua persona.
           </p>
         </div>
-        <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-surface-container border border-outline-variant/60 self-start shadow-sm">
+        <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-surface-container border border-outline-variant self-start">
           <span className="relative flex h-2 w-2">
-            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-tertiary opacity-75"></span>
-            <span className="relative inline-flex rounded-full h-2 w-2 bg-tertiary"></span>
+            <span className="relative inline-flex rounded-full h-2 w-2 bg-success"></span>
           </span>
-          <span className="font-mono text-xs text-tertiary font-medium">
+          <span className="font-mono text-xs text-success font-medium">
             Definições sincronizadas e guardadas em segurança
           </span>
         </div>
@@ -488,7 +487,7 @@ export default function SettingsPage() {
 
       {/* Alerta de erro caso ocorra */}
       {error && (
-        <div className="border border-error/40 bg-error-container/20 rounded-xl p-4 flex items-center gap-3 text-error text-sm">
+        <div className="border border-error/30 bg-error/10 rounded-xl p-4 flex items-center gap-3 text-error text-sm">
           <AlertTriangle className="h-5 w-5 shrink-0" />
           <span>{error}</span>
         </div>
@@ -496,22 +495,22 @@ export default function SettingsPage() {
 
       {/* Alerta de sucesso pós-OAuth */}
       {oauthSuccessMsg && (
-        <div className="border border-emerald-500/40 bg-emerald-500/10 rounded-xl p-4 flex items-center gap-3 text-emerald-400 text-sm">
+        <div className="border border-success/30 bg-success/10 rounded-xl p-4 flex items-center gap-3 text-success text-sm">
           <CheckCircle2 className="h-5 w-5 shrink-0" />
           <span>{oauthSuccessMsg}</span>
         </div>
       )}
 
       {/* ================= SECTION 0: PERFIL PROFISSIONAL ================= */}
-      <section className="bg-surface-container rounded-2xl border border-outline-variant/60 p-6 shadow-sm">
+      <section className="bg-surface-container rounded-2xl border border-outline-variant p-6">
         <div className="flex items-center justify-between flex-wrap gap-4">
           <div className="flex items-center gap-3.5">
-            <div className="w-10 h-10 rounded-xl bg-surface-container-high border border-outline-variant flex items-center justify-center text-primary">
+            <div className="w-10 h-10 rounded-xl bg-surface-container-low border border-outline-variant flex items-center justify-center text-primary">
               <FileText className="h-5 w-5" />
             </div>
             <div>
               <h2 className="font-serif text-xl font-medium text-on-surface">Perfil Profissional</h2>
-              <p className="font-sans text-xs text-outline mt-0.5 leading-relaxed max-w-xl">
+              <p className="font-sans text-xs text-on-surface-variant mt-0.5 leading-relaxed max-w-xl">
                 A tua headline, About, indústria, localização, experiência e competências — a base
                 que a auditoria e os geradores de IA usam.
               </p>
@@ -522,7 +521,7 @@ export default function SettingsPage() {
             <button
               type="button"
               onClick={() => setProfileCardOpen(true)}
-              className="inline-flex items-center gap-2 rounded-xl border border-outline-variant/80 bg-surface-container-high px-4 py-2 font-sans text-xs font-semibold text-on-surface hover:border-primary/40 hover:text-primary transition-colors"
+              className="inline-flex items-center gap-2 rounded-xl border border-outline-variant bg-surface-container-high px-4 py-2 font-sans text-xs font-semibold text-on-surface hover:border-primary/40 hover:text-primary transition-colors"
             >
               <Eye className="h-3.5 w-3.5" />
               Ver perfil profissional
@@ -540,44 +539,43 @@ export default function SettingsPage() {
       </section>
 
       {/* ================= SECTION 1: CONEXÃO LINKEDIN & IDENTIDADE EXECUTIVA ================= */}
-      <section className="bg-surface-container rounded-2xl border border-outline-variant/60 p-6 flex flex-col gap-6 shadow-sm">
+      <section className="bg-surface-container rounded-2xl border border-outline-variant p-6 flex flex-col gap-6">
         <div className="flex items-center justify-between flex-wrap gap-4">
           <div className="flex items-center gap-3.5">
-            <div className="w-10 h-10 rounded-xl bg-surface-container-high border border-outline-variant flex items-center justify-center text-[#0A66C2]">
+            <div className="w-10 h-10 rounded-xl bg-surface-container-low border border-outline-variant flex items-center justify-center text-primary">
               <Share2 className="h-5 w-5" />
             </div>
             <div>
-              <div className="flex items-center gap-2.5">
+              <div className="flex items-center gap-2.5 flex-wrap">
                 <h2 className="font-serif text-xl font-medium text-on-surface">Conexão LinkedIn &amp; Identidade Executiva</h2>
                 {isConnected ? (
-                  <span className="px-2 py-0.5 rounded-full text-xs font-mono font-medium bg-tertiary/15 text-tertiary border border-tertiary/30">
+                  <span className="px-2 py-0.5 rounded text-xs font-mono font-medium bg-success/10 text-success border border-success/30">
                     Ligação ativa
                   </span>
                 ) : needsReconnect ? (
-                  <span className="px-2 py-0.5 rounded-full text-xs font-mono font-medium bg-amber-500/15 text-amber-400 border border-amber-500/30 flex items-center gap-1">
+                  <span className="px-2 py-0.5 rounded text-xs font-mono font-medium bg-warning/10 text-warning border border-warning/30 flex items-center gap-1">
                     <AlertTriangle className="h-3 w-3" />
                     Requer reautenticação
                   </span>
                 ) : (
-                  <span className="px-2 py-0.5 rounded-full text-xs font-mono font-medium bg-surface-container-high text-outline border border-outline-variant/60">
+                  <span className="px-2 py-0.5 rounded text-xs font-mono font-medium bg-surface-container-low text-on-surface-variant border border-outline-variant">
                     Não ligado
                   </span>
                 )}
                 {isTokenExpiringSoon && !isTokenExpired && (
-                  <span className="px-2 py-0.5 rounded-full text-xs font-mono font-medium bg-amber-500/10 text-amber-400 border border-amber-500/20">
+                  <span className="px-2 py-0.5 rounded text-xs font-mono font-medium bg-warning/10 text-warning border border-warning/30">
                     Expira em breve
                   </span>
                 )}
                 {user?.demo && (
-                  <span className="px-2 py-0.5 rounded-full text-xs font-mono font-medium bg-amber-500/10 text-amber-400 border border-amber-500/30">
+                  <span className="px-2 py-0.5 rounded text-xs font-mono font-medium bg-warning/10 text-warning border border-warning/30">
                     Modo Demo
                   </span>
                 )}
               </div>
-              <p className="font-sans text-xs text-outline mt-0.5">
+              <p className="font-sans text-xs text-on-surface-variant mt-0.5">
                 Identidade oficial via OpenID Connect e publicação via w_member_social. Ligações e métricas
-                não são expostos pela API oficial do LinkedIn — ver matriz em
-                docs/linkedin-matriz-campos-escopos.md.
+                nativas não são expostas pela API oficial do LinkedIn.
               </p>
             </div>
           </div>
@@ -587,20 +585,20 @@ export default function SettingsPage() {
               onClick={() => void handleTestSync()}
               disabled={isSyncTesting}
               data-testid="test-linkedin-conn-btn"
-              className={`px-3.5 py-2 rounded-xl border font-sans text-xs font-semibold transition-all flex items-center gap-2 cursor-pointer shadow-sm disabled:opacity-50 ${
+              className={`px-3.5 py-2 rounded-xl border font-sans text-xs font-semibold transition-colors flex items-center gap-2 cursor-pointer disabled:opacity-50 ${
                 syncTestStatus === "success"
-                  ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-400"
+                  ? "bg-success/10 border-success/30 text-success"
                   : syncTestStatus === "failed"
-                  ? "bg-error/15 border-error/40 text-error"
-                  : "bg-surface-container-high border-outline-variant/80 text-on-surface hover:bg-surface-container-highest hover:border-primary/40"
+                  ? "bg-error/10 border-error/30 text-error"
+                  : "bg-surface-container-high border-outline-variant text-on-surface hover:bg-surface-container-highest hover:border-primary/40"
               }`}
             >
               {syncTestStatus === "success" ? (
-                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
+                <CheckCircle2 className="h-3.5 w-3.5 text-success" />
               ) : syncTestStatus === "failed" ? (
                 <AlertTriangle className="h-3.5 w-3.5 text-error" />
               ) : (
-                <RefreshCw className={`h-3.5 w-3.5 text-tertiary ${isSyncTesting ? "animate-spin" : ""}`} />
+                <RefreshCw className={`h-3.5 w-3.5 text-success ${isSyncTesting ? "animate-spin" : ""}`} />
               )}
               {isSyncTesting
                 ? "A testar..."
@@ -616,10 +614,10 @@ export default function SettingsPage() {
                 onClick={() => void handleConnectLinkedIn()}
                 disabled={isConnectingLinkedIn}
                 data-testid="connect-linkedin-btn"
-                className={`px-4 py-2 rounded-xl font-sans text-xs font-semibold flex items-center gap-2 cursor-pointer shadow-sm disabled:opacity-60 transition-colors ${
+                className={`px-4 py-2 rounded-xl font-sans text-xs font-semibold flex items-center gap-2 cursor-pointer disabled:opacity-60 transition-colors ${
                   needsReconnect
-                    ? "bg-amber-500/20 border border-amber-500/40 text-amber-300 hover:bg-amber-500/30"
-                    : "bg-primary-container text-on-primary hover:bg-primary shadow-[0_0_16px_rgba(204,120,92,0.15)]"
+                    ? "bg-warning/10 border border-warning/30 text-warning hover:bg-warning/20"
+                    : "bg-primary text-primary-foreground hover:bg-primary-active shadow-sm"
                 }`}
               >
                 <RotateCw className={`h-3.5 w-3.5 ${isConnectingLinkedIn ? "animate-spin" : ""}`} />
@@ -635,14 +633,14 @@ export default function SettingsPage() {
 
         {syncTestMessage && (
           <div
-            className={`border rounded-xl p-3.5 flex items-center gap-3 text-xs transition-all ${
+            className={`border rounded-xl p-3.5 flex items-center gap-3 text-xs transition-colors ${
               syncTestStatus === "success"
-                ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
-                : "border-error/40 bg-error-container/20 text-error"
+                ? "border-success/30 bg-success/10 text-success"
+                : "border-error/30 bg-error/10 text-error"
             }`}
           >
             {syncTestStatus === "success" ? (
-              <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-success" />
             ) : (
               <AlertTriangle className="h-4 w-4 shrink-0 text-error" />
             )}
@@ -652,17 +650,17 @@ export default function SettingsPage() {
 
         {/* Aviso de reautenticação necessária */}
         {needsReconnect && (
-          <div className="border border-amber-500/30 bg-amber-500/8 rounded-xl p-4 flex items-start gap-3 text-xs">
-            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400 mt-0.5" />
+          <div className="border border-warning/30 bg-warning/10 rounded-xl p-4 flex items-start gap-3 text-xs">
+            <AlertTriangle className="h-4 w-4 shrink-0 text-warning mt-0.5" />
             <div>
-              <p className="font-semibold text-amber-300 mb-1">
+              <p className="font-semibold text-warning mb-1">
                 {connectionState === "expiring_soon"
                   ? "Token LinkedIn expira nas próximas 24h — reautenticação necessária"
                   : isExpired
                     ? "Token LinkedIn expirado — reautenticação necessária"
                     : "Estado do token LinkedIn por confirmar — reautenticação necessária"}
               </p>
-              <p className="text-amber-300/80 leading-relaxed">
+              <p className="text-on-surface-variant leading-relaxed">
                 O token de acesso do LinkedIn tem duração de <strong>60 dias</strong> e não é renovável
                 automaticamente neste plano de acesso (Open Permissions).{" "}
                 {connectionState === "needs_reconnect" && !isExpired && linkedInConn?.status === "connected"
@@ -675,7 +673,7 @@ export default function SettingsPage() {
         )}
 
         {/* Connected Profile Card Sub-pane */}
-        <div className="p-4 rounded-xl bg-surface-container-low border border-outline-variant/40 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+        <div className="p-4 rounded-xl bg-surface-container-low border border-outline-variant flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
           <div className="flex items-center gap-4">
             <div className="relative">
               {(linkedInConn?.profileSnapshot?.picture ?? user?.avatarUrl) ? (
@@ -689,7 +687,7 @@ export default function SettingsPage() {
                   {user?.name ? user.name.slice(0, 2).toUpperCase() : "GP"}
                 </div>
               )}
-              <span className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full ring-2 ring-surface-container-low ${isConnected ? "bg-tertiary" : "bg-outline/50"}`} />
+              <span className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full ring-2 ring-surface-container-low ${isConnected ? "bg-success" : "bg-outline"}`} />
             </div>
 
             <div>
@@ -697,17 +695,17 @@ export default function SettingsPage() {
                 <span className="font-sans text-sm font-semibold text-on-surface">
                   {linkedInConn?.profileSnapshot?.name ?? user?.name ?? ws.name}
                 </span>
-                <span className="font-mono text-xs px-2 py-0.5 rounded bg-surface-container-high text-primary border border-outline-variant/60 font-medium">
+                <span className="font-mono text-xs px-2 py-0.5 rounded bg-surface-container-high text-primary border border-outline-variant font-medium">
                   Persona {ws.persona}
                 </span>
               </div>
-              <p className="font-sans text-xs text-outline mt-0.5">
+              <p className="font-sans text-xs text-on-surface-variant mt-0.5">
                 {linkedInConn?.profileSnapshot?.email ?? user?.email ?? "—"}{" "}
                 {isConnected ? "· Conta LinkedIn vinculada" : "· Sem conta LinkedIn vinculada"}
               </p>
               {/* LINK-01: proveniência explícita da identidade mostrada — nunca
                   "dados do LinkedIn" sem origem; indisponível é o estado honesto. */}
-              <p className="font-mono text-[10px] text-outline/80 mt-1" data-testid="linkedin-snapshot-provenance">
+              <p className="font-mono text-xs text-on-surface-variant mt-1" data-testid="linkedin-snapshot-provenance">
                 {linkedInConn?.profileSnapshot
                   ? `Dados oficiais do LinkedIn · obtidos em ${new Date(linkedInConn.snapshotSyncedAt ?? linkedInConn.profileSnapshot.fetchedAt).toLocaleString("pt-PT")}`
                   : isConnected
@@ -719,15 +717,15 @@ export default function SettingsPage() {
 
           <div className="flex items-center gap-6 text-right">
             <div className="flex flex-col text-left md:text-right">
-              <span className="font-mono text-[10px] text-outline uppercase tracking-wider font-semibold">
+              <span className="font-mono text-xs text-on-surface-variant uppercase tracking-wider font-semibold">
                 Última Atualização
               </span>
               <span className="font-mono text-xs text-on-surface font-medium">
                 {linkedInConn?.connectedAt ? new Date(linkedInConn.connectedAt).toLocaleDateString("pt-PT") : "—"}
               </span>
               {linkedInConn?.expiresAt && (
-                <span className={`font-mono text-[10px] mt-0.5 ${
-                  isTokenExpired ? "text-amber-400" : isTokenExpiringSoon ? "text-amber-400/70" : "text-outline/60"
+                <span className={`font-mono text-xs mt-0.5 ${
+                  isTokenExpired || isTokenExpiringSoon ? "text-warning" : "text-on-surface-variant"
                 }`}>
                   {isTokenExpired
                     ? "⚠ Expirado"
@@ -737,24 +735,24 @@ export default function SettingsPage() {
             </div>
             <div className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border font-sans text-xs font-semibold ${
               isConnected
-                ? "bg-surface-container text-tertiary border-tertiary/30"
+                ? "bg-surface-container text-success border-success/30"
                 : needsReconnect
-                ? "bg-amber-500/10 text-amber-400 border-amber-500/30"
-                : "bg-surface-container-high text-outline border-outline-variant/60"
+                ? "bg-warning/10 text-warning border-warning/30"
+                : "bg-surface-container-high text-on-surface-variant border-outline-variant"
             }`}>
               {isConnected ? (
                 <>
-                  <BadgeCheck className="h-4 w-4 text-tertiary" />
+                  <BadgeCheck className="h-4 w-4 text-success" />
                   Sessão Ativa
                 </>
               ) : needsReconnect ? (
                 <>
-                  <AlertTriangle className="h-4 w-4 text-amber-400" />
+                  <AlertTriangle className="h-4 w-4 text-warning" />
                   Requer Reautenticação
                 </>
               ) : (
                 <>
-                  <Lock className="h-4 w-4 text-outline" />
+                  <Lock className="h-4 w-4 text-on-surface-variant" />
                   Não Ligado
                 </>
               )}
@@ -764,43 +762,43 @@ export default function SettingsPage() {
 
         {/* Webhook Permissions Grid */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5 pt-1">
-          <div className="p-3.5 rounded-xl bg-surface-container-low border border-outline-variant/30 flex items-center justify-between">
+          <div className="p-3.5 rounded-xl bg-surface-container-low border border-outline-variant flex items-center justify-between">
             <div className="flex items-center gap-2.5">
-              <div className={`w-8 h-8 rounded-lg flex items-center justify-center ${isConnected ? "bg-tertiary/10 text-tertiary" : "bg-surface-container text-outline/50"}`}>
+              <div className={`w-8 h-8 rounded-lg flex items-center justify-center ${isConnected ? "bg-success/10 text-success" : "bg-surface-container text-on-surface-variant"}`}>
                 <KeyRound className="h-4 w-4" />
               </div>
               <div>
                 <span className="font-sans text-xs font-semibold text-on-surface block">Read Profile &amp; Bio</span>
-                <span className="font-mono text-[10px] text-outline">openid, profile</span>
+                <span className="font-mono text-xs text-on-surface-variant">openid, profile</span>
               </div>
             </div>
-            <CheckCircle2 className={`h-4 w-4 ${isConnected ? "text-tertiary" : "text-outline/30"}`} />
+            <CheckCircle2 className={`h-4 w-4 ${isConnected ? "text-success" : "text-outline-variant"}`} />
           </div>
 
-          <div className="p-3.5 rounded-xl bg-surface-container-low border border-outline-variant/30 flex items-center justify-between">
+          <div className="p-3.5 rounded-xl bg-surface-container-low border border-outline-variant flex items-center justify-between">
             <div className="flex items-center gap-2.5">
-              <div className={`w-8 h-8 rounded-lg flex items-center justify-center ${isConnected ? "bg-tertiary/10 text-tertiary" : "bg-surface-container text-outline/50"}`}>
+              <div className={`w-8 h-8 rounded-lg flex items-center justify-center ${isConnected ? "bg-success/10 text-success" : "bg-surface-container text-on-surface-variant"}`}>
                 <FileText className="h-4 w-4" />
               </div>
               <div>
                 <span className="font-sans text-xs font-semibold text-on-surface block">Post Articles &amp; Shares</span>
-                <span className="font-mono text-[10px] text-outline">w_member_social</span>
+                <span className="font-mono text-xs text-on-surface-variant">w_member_social</span>
               </div>
             </div>
-            <CheckCircle2 className={`h-4 w-4 ${isConnected ? "text-tertiary" : "text-outline/30"}`} />
+            <CheckCircle2 className={`h-4 w-4 ${isConnected ? "text-success" : "text-outline-variant"}`} />
           </div>
 
-          <div className="p-3.5 rounded-xl bg-surface-container-low border border-outline-variant/30 flex items-center justify-between">
+          <div className="p-3.5 rounded-xl bg-surface-container-low border border-outline-variant flex items-center justify-between">
             <div className="flex items-center gap-2.5">
-              <div className={`w-8 h-8 rounded-lg flex items-center justify-center ${isConnected ? "bg-tertiary/10 text-tertiary" : "bg-surface-container text-outline/50"}`}>
+              <div className={`w-8 h-8 rounded-lg flex items-center justify-center ${isConnected ? "bg-success/10 text-success" : "bg-surface-container text-on-surface-variant"}`}>
                 <Sparkles className="h-4 w-4" />
               </div>
               <div>
                 <span className="font-sans text-xs font-semibold text-on-surface block">Member Email</span>
-                <span className="font-mono text-[10px] text-outline">email</span>
+                <span className="font-mono text-xs text-on-surface-variant">email</span>
               </div>
             </div>
-            <CheckCircle2 className={`h-4 w-4 ${isConnected ? "text-tertiary" : "text-outline/30"}`} />
+            <CheckCircle2 className={`h-4 w-4 ${isConnected ? "text-success" : "text-outline-variant"}`} />
           </div>
         </div>
       </section>
@@ -815,7 +813,7 @@ export default function SettingsPage() {
       />
 
       {/* ================= SECTION 2: REGRAS DE PROTEÇÃO DE DADOS & NDA ================= */}
-      <section className="bg-surface-container rounded-2xl border border-outline-variant/60 p-6 flex flex-col gap-6 shadow-sm">
+      <section className="bg-surface-container rounded-2xl border border-outline-variant p-6 flex flex-col gap-6">
         <div className="flex items-start justify-between flex-wrap gap-4">
           <div>
             <div className="flex items-center gap-2">
@@ -829,32 +827,32 @@ export default function SettingsPage() {
             </p>
           </div>
 
-          <span className="px-3 py-1 rounded-full bg-secondary-container/30 border border-primary/20 text-primary font-mono text-xs font-medium">
+          <span className="px-3 py-1 rounded-full bg-primary/10 border border-primary/20 text-primary font-mono text-xs font-medium">
             {activeRulesCount} Regras Ativas no Parser
           </span>
         </div>
 
         {/* Tabela de Sanitização */}
-        <div className="overflow-x-auto rounded-xl border border-outline-variant/40 bg-surface-container-low">
+        <div className="overflow-x-auto rounded-xl border border-outline-variant bg-surface-container-low">
           <table className="w-full min-w-[500px] border-collapse">
             <thead>
-              <tr className="border-b border-outline-variant/30 text-left bg-surface-container">
-                <th className="py-3 px-4 font-mono text-[11px] uppercase tracking-wider text-outline">
+              <tr className="border-b border-outline-variant text-left bg-surface-container">
+                <th className="py-3 px-4 font-mono text-xs uppercase tracking-wider text-on-surface-variant">
                   Termo Proibido (Input)
                 </th>
-                <th className="py-3 px-4 font-mono text-[11px] uppercase tracking-wider text-outline">
+                <th className="py-3 px-4 font-mono text-xs uppercase tracking-wider text-on-surface-variant">
                   Substituto Seguro (Output IA)
                 </th>
-                <th className="py-3 px-4 font-mono text-[11px] uppercase tracking-wider text-outline text-right">
+                <th className="py-3 px-4 font-mono text-xs uppercase tracking-wider text-on-surface-variant text-right">
                   Estado
                 </th>
                 <th className="py-3 px-4 text-right"></th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-outline-variant/20">
+            <tbody className="divide-y divide-outline-variant/40">
               {rules.length === 0 ? (
                 <tr>
-                  <td colSpan={4} className="py-6 text-center text-xs font-sans text-outline">
+                  <td colSpan={4} className="py-6 text-center text-xs font-sans text-on-surface-variant">
                     Ainda não tens regras de confidencialidade. Adiciona uma abaixo para proteger nomes de clientes, números e marcas.
                   </td>
                 </tr>
@@ -885,7 +883,7 @@ export default function SettingsPage() {
                             className="w-full bg-surface border border-outline-variant rounded-lg px-2.5 py-1 text-xs text-on-surface"
                           />
                         ) : (
-                          <span className="inline-block px-2.5 py-1 rounded-md bg-surface-container-low border border-outline-variant/60 font-sans text-xs text-tertiary font-medium">
+                          <span className="inline-block px-2.5 py-1 rounded-md bg-surface-container-low border border-outline-variant font-sans text-xs text-success font-medium">
                             {rule.substituteTerm}
                           </span>
                         )}
@@ -896,7 +894,7 @@ export default function SettingsPage() {
                           type="button"
                           onClick={() => void toggleRule(rule)}
                           className={`relative inline-flex h-5 w-9 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                            rule.isActive ? "bg-primary-container" : "bg-surface-container-highest"
+                            rule.isActive ? "bg-primary" : "bg-surface-container-highest"
                           }`}
                           title={rule.isActive ? "Desativar regra" : "Ativar regra"}
                         >
@@ -915,14 +913,14 @@ export default function SettingsPage() {
                             <>
                               <button
                                 onClick={() => void saveEditRule(rule)}
-                                className="p-1 text-tertiary hover:bg-surface-container rounded"
+                                className="p-1 text-success hover:bg-surface-container rounded"
                                 title="Gravar"
                               >
                                 <Check className="h-4 w-4" />
                               </button>
                               <button
                                 onClick={() => setEditingRuleId(null)}
-                                className="p-1 text-outline hover:bg-surface-container rounded"
+                                className="p-1 text-on-surface-variant hover:bg-surface-container rounded"
                                 title="Cancelar"
                               >
                                 ✕
@@ -932,7 +930,7 @@ export default function SettingsPage() {
                             <>
                               <button
                                 onClick={() => startEditRule(rule)}
-                                className="p-1 text-outline hover:text-on-surface hover:bg-surface-container rounded transition-colors"
+                                className="p-1 text-on-surface-variant hover:text-on-surface hover:bg-surface-container rounded transition-colors"
                                 title="Editar"
                               >
                                 <Pencil className="h-3.5 w-3.5" />
@@ -945,7 +943,7 @@ export default function SettingsPage() {
                                     onConfirm: () => void removeRule(rule.id),
                                   })
                                 }
-                                className="p-1 text-outline hover:text-error hover:bg-surface-container rounded transition-colors"
+                                className="p-1 text-on-surface-variant hover:text-error hover:bg-surface-container rounded transition-colors"
                                 title="Remover"
                               >
                                 <Trash2 className="h-3.5 w-3.5" />
@@ -965,33 +963,33 @@ export default function SettingsPage() {
         {/* Formulário Inline de Adição Rápida */}
         <div className="pt-2 flex flex-col md:flex-row items-end gap-3">
           <div className="flex-1 w-full">
-            <label className="block font-mono text-[10px] uppercase tracking-wider text-outline mb-1.5 font-semibold">
+            <label className="block font-mono text-xs uppercase tracking-wider text-on-surface-variant mb-1.5 font-semibold">
               Termo Proibido (ex: Nome do cliente)
             </label>
             <input
               value={ruleForbidden}
               onChange={(e) => setRuleForbidden(e.target.value)}
               placeholder="ex: ACME Corp ou 250k€"
-              className="w-full bg-surface-container-low border border-outline-variant/60 rounded-xl px-3.5 py-2 text-on-surface placeholder:text-outline/50 focus:border-primary focus:ring-1 focus:ring-primary font-sans text-xs"
+              className="w-full bg-surface-container-low border border-outline-variant rounded-xl px-3.5 py-2 text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:ring-1 focus:ring-primary font-sans text-xs"
             />
           </div>
 
           <div className="flex-1 w-full">
-            <label className="block font-mono text-[10px] uppercase tracking-wider text-outline mb-1.5 font-semibold">
+            <label className="block font-mono text-xs uppercase tracking-wider text-on-surface-variant mb-1.5 font-semibold">
               Substituto Seguro (ex: Fintech B2B)
             </label>
             <input
               value={ruleSubstitute}
               onChange={(e) => setRuleSubstitute(e.target.value)}
               placeholder="ex: Unicórnio ibérico de pagamentos"
-              className="w-full bg-surface-container-low border border-outline-variant/60 rounded-xl px-3.5 py-2 text-on-surface placeholder:text-outline/50 focus:border-primary focus:ring-1 focus:ring-primary font-sans text-xs"
+              className="w-full bg-surface-container-low border border-outline-variant rounded-xl px-3.5 py-2 text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:ring-1 focus:ring-primary font-sans text-xs"
             />
           </div>
 
           <button
             onClick={() => void addRule()}
             disabled={!ruleForbidden.trim() || !ruleSubstitute.trim()}
-            className="w-full md:w-auto px-4 py-2 rounded-xl bg-primary-container text-on-primary font-sans text-xs font-semibold hover:bg-primary transition-all flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40 shrink-0"
+            className="w-full md:w-auto px-4 py-2 rounded-xl bg-primary text-primary-foreground font-sans text-xs font-semibold hover:bg-primary-active transition-colors flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40 shrink-0"
           >
             <Plus className="h-4 w-4" />
             Adicionar Regra
@@ -1000,10 +998,10 @@ export default function SettingsPage() {
       </section>
 
       {/* ================= SECTION 3: RECALIBRAÇÃO DO CICLO EDITORIAL ================= */}
-      <section className="rounded-2xl border border-primary/30 bg-gradient-to-b from-surface-container-high to-surface-container p-6 flex flex-col md:flex-row items-start md:items-center justify-between gap-6 shadow-sm">
+      <section className="rounded-2xl border border-outline-variant bg-surface-container p-6 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
         <div className="space-y-3 max-w-2xl">
           <div className="flex items-center gap-2.5">
-            <Sparkles className="h-5 w-5 fill-primary text-primary" />
+            <Sparkles className="h-5 w-5 text-primary" />
             <h2 className="font-serif text-xl font-medium text-on-surface">
               Recalibrar Onboarding &amp; Persona Editorial
             </h2>
@@ -1012,13 +1010,13 @@ export default function SettingsPage() {
             Mudaste de tese profissional, mercado-alvo ou pretendes afinar o teu tom de voz e história âncora? Executa a recalibração guiada sem perder o histórico do Banco de Histórias.
           </p>
           <div className="flex items-center flex-wrap gap-2 pt-1">
-            <span className="px-2.5 py-1 rounded-md bg-surface-container-low border border-outline-variant/40 font-mono text-xs text-on-surface">
+            <span className="px-2.5 py-1 rounded-md bg-surface-container-low border border-outline-variant font-mono text-xs text-on-surface">
               Persona: <strong className="text-primary font-medium">{ws.persona}</strong>
             </span>
-            <span className="px-2.5 py-1 rounded-md bg-surface-container-low border border-outline-variant/40 font-mono text-xs text-on-surface">
-              Tom: <strong className="text-tertiary font-medium">{ws.voice.tone || "Afirmativo & Confiante"}</strong>
+            <span className="px-2.5 py-1 rounded-md bg-surface-container-low border border-outline-variant font-mono text-xs text-on-surface">
+              Tom: <strong className="text-success font-medium">{ws.voice.tone || "Afirmativo & Confiante"}</strong>
             </span>
-            <span className="px-2.5 py-1 rounded-md bg-surface-container-low border border-outline-variant/40 font-mono text-xs text-outline">
+            <span className="px-2.5 py-1 rounded-md bg-surface-container-low border border-outline-variant font-mono text-xs text-on-surface-variant">
               Audiência: <strong className="text-on-surface">{ws.voice.audience || "Executivos & Founders"}</strong>
             </span>
           </div>
@@ -1026,7 +1024,7 @@ export default function SettingsPage() {
 
         <button
           onClick={handleRecalibrateOnboarding}
-          className="px-5 py-3 rounded-xl bg-secondary-container/40 border border-primary/40 text-primary font-sans text-xs font-semibold hover:bg-primary-container hover:text-on-primary transition-all flex items-center gap-2 shrink-0 cursor-pointer shadow-md"
+          className="px-5 py-3 rounded-xl bg-surface-container-high border border-primary/40 text-primary font-sans text-xs font-semibold hover:bg-primary hover:text-primary-foreground transition-colors flex items-center gap-2 shrink-0 cursor-pointer"
         >
           <SlidersHorizontal className="h-4 w-4" />
           <span>Recalibrar Onboarding &amp; Persona →</span>
@@ -1034,7 +1032,7 @@ export default function SettingsPage() {
       </section>
 
       {/* ================= SECTION 4: MOTOR DE IA & PROVEDORES DE INFERÊNCIA ================= */}
-      <section className="bg-surface-container rounded-2xl border border-outline-variant/60 p-6 flex flex-col gap-6 shadow-sm">
+      <section className="bg-surface-container rounded-2xl border border-outline-variant p-6 flex flex-col gap-6">
         <div>
           <div className="flex items-center gap-2">
             <Cpu className="h-5 w-5 text-primary" />
@@ -1049,10 +1047,10 @@ export default function SettingsPage() {
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           {/* Coluna A: Quota & Consumo Mensal */}
-          <div className="p-5 rounded-xl bg-surface-container-low border border-outline-variant/40 flex flex-col justify-between gap-4">
+          <div className="p-5 rounded-xl bg-surface-container-low border border-outline-variant flex flex-col justify-between gap-4">
             <div>
               <div className="flex items-center justify-between mb-2">
-                <span className="font-mono text-[11px] uppercase tracking-wider text-outline font-semibold">
+                <span className="font-mono text-xs uppercase tracking-wider text-on-surface-variant font-semibold">
                   Quota Mensal de Tokens
                 </span>
                 <span className="px-2 py-0.5 rounded bg-surface-container-high text-xs font-mono text-primary font-medium">
@@ -1060,10 +1058,10 @@ export default function SettingsPage() {
                 </span>
               </div>
               <div className="flex items-baseline gap-2">
-                <span className="font-serif text-3xl text-on-surface font-semibold">
+                <span className="font-serif text-3xl text-on-surface font-semibold tabular-nums">
                   {(ws.aiQuotaUsedTokens ?? 0).toLocaleString()}
                 </span>
-                <span className="font-sans text-xs text-outline">
+                <span className="font-sans text-xs text-on-surface-variant">
                   / {(ws.aiQuotaMonthlyTokens ?? 100000).toLocaleString()} tokens
                 </span>
               </div>
@@ -1071,7 +1069,7 @@ export default function SettingsPage() {
               {/* Barra de Progresso */}
               <div className="w-full bg-surface-container-highest h-2 rounded-full mt-3 overflow-hidden">
                 <div
-                  className="bg-primary-container h-full rounded-full transition-all duration-500"
+                  className="bg-primary h-full rounded-full transition-all duration-500"
                   style={{
                     width: `${Math.min(100, Math.round(((ws.aiQuotaUsedTokens ?? 0) / (ws.aiQuotaMonthlyTokens ?? 100000)) * 100))}%`,
                   }}
@@ -1079,14 +1077,14 @@ export default function SettingsPage() {
               </div>
             </div>
 
-            <div className="space-y-3 pt-3 border-t border-outline-variant/30">
-              <div className="flex items-center justify-between text-xs font-mono text-outline">
+            <div className="space-y-3 pt-3 border-t border-outline-variant">
+              <div className="flex items-center justify-between text-xs font-mono text-on-surface-variant tabular-nums">
                 <span>Resta: {Math.max(0, (ws.aiQuotaMonthlyTokens ?? 100000) - (ws.aiQuotaUsedTokens ?? 0)).toLocaleString()} tokens</span>
                 <span>Saldo: <strong className="text-primary">{creditBalance} créditos</strong></span>
               </div>
               <button
                 onClick={() => appState.setPage("billing")}
-                className="font-sans text-xs font-semibold text-primary hover:text-primary-fixed flex items-center gap-1.5 transition-colors cursor-pointer"
+                className="font-sans text-xs font-semibold text-primary hover:text-primary-active flex items-center gap-1.5 transition-colors cursor-pointer"
               >
                 Gerir Subscrição &amp; Faturação
                 <ArrowRight className="h-3.5 w-3.5" />
@@ -1099,15 +1097,15 @@ export default function SettingsPage() {
             {/* Opção A: Anthropic Claude */}
             <div
               onClick={() => setSelectedModel("anthropic")}
-              className={`p-4 rounded-xl border-2 transition-all cursor-pointer ${
+              className={`p-4 rounded-xl border-2 transition-colors cursor-pointer ${
                 selectedModel === "anthropic"
-                  ? "bg-surface-container-low border-primary shadow-sm"
-                  : "bg-surface-container-low/60 border-outline-variant/40 hover:border-outline-variant"
+                  ? "bg-surface-container-low border-primary"
+                  : "bg-surface-container-low/60 border-outline-variant hover:border-outline"
               }`}
             >
               <div className="flex items-start justify-between">
                 <div className="flex items-center gap-2">
-                  <Sparkles className="h-4 w-4 text-primary fill-primary" />
+                  <Sparkles className="h-4 w-4 text-primary" />
                   <span className="font-sans text-xs font-semibold text-on-surface">
                     Claude 3.7 Sonnet (Anthropic Enterprise)
                   </span>
@@ -1122,23 +1120,23 @@ export default function SettingsPage() {
                 AI Gateway dedicada com zero-data retention, ultra-baixa latência e raciocínio avançado para hooks executivos de alto impacto.
               </p>
               <div className="flex items-center gap-3 mt-3">
-                <span className="font-mono text-[10px] text-tertiary font-semibold">Latência: ~480ms</span>
-                <span className="font-mono text-[10px] text-outline">Zero Training Clause: Ativa</span>
+                <span className="font-mono text-xs text-success font-semibold">Latência: ~480ms</span>
+                <span className="font-mono text-xs text-on-surface-variant">Zero Training Clause: Ativa</span>
               </div>
             </div>
 
             {/* Opção B: Motor Local */}
             <div
               onClick={() => setSelectedModel("local")}
-              className={`p-4 rounded-xl border transition-all cursor-pointer ${
+              className={`p-4 rounded-xl border transition-colors cursor-pointer ${
                 selectedModel === "local"
-                  ? "bg-surface-container-low border-primary shadow-sm"
-                  : "bg-surface-container-low/40 border-outline-variant/40 hover:border-outline-variant opacity-75 hover:opacity-100"
+                  ? "bg-surface-container-low border-primary"
+                  : "bg-surface-container-low/40 border-outline-variant hover:border-outline opacity-80 hover:opacity-100"
               }`}
             >
               <div className="flex items-start justify-between">
                 <div className="flex items-center gap-2">
-                  <Cpu className="h-4 w-4 text-outline" />
+                  <Cpu className="h-4 w-4 text-on-surface-variant" />
                   <span className="font-sans text-xs font-semibold text-on-surface">
                     Motor Local Offline (Determinístico P2)
                   </span>
@@ -1149,7 +1147,7 @@ export default function SettingsPage() {
                   <div className="w-4 h-4 rounded-full border border-outline" />
                 )}
               </div>
-              <p className="font-sans text-xs text-outline mt-1.5 leading-relaxed">
+              <p className="font-sans text-xs text-on-surface-variant mt-1.5 leading-relaxed">
                 Motor de reserva: escreve sem IA e sem enviar nada para fora, quando preferes trabalhar offline.
               </p>
             </div>
@@ -1157,9 +1155,9 @@ export default function SettingsPage() {
         </div>
 
         {/* Disclaimer Footer */}
-        <div className="p-3.5 rounded-xl bg-surface-container-lowest border border-outline-variant/40 flex items-center gap-3">
-          <Lock className="h-4 w-4 text-tertiary shrink-0" />
-          <p className="font-mono text-[11px] text-outline leading-relaxed">
+        <div className="p-3.5 rounded-xl bg-surface-container-lowest border border-outline-variant flex items-center gap-3">
+          <Lock className="h-4 w-4 text-success shrink-0" />
+          <p className="font-mono text-xs text-on-surface-variant leading-relaxed">
             Tudo o que envias para a IA viaja encriptado e passa pelas tuas regras de confidencialidade antes de sair. Nada do teu conteúdo é usado para treinar modelos.
           </p>
         </div>
@@ -1168,52 +1166,52 @@ export default function SettingsPage() {
       {/* ================= SECTION 5: KEYWORDS DE SEO & BIBLIOTECA DE REFERÊNCIA ================= */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         {/* Keywords de Posicionamento */}
-        <section className="bg-surface-container rounded-2xl border border-outline-variant/60 p-6 flex flex-col justify-between gap-4 shadow-sm">
+        <section className="bg-surface-container rounded-2xl border border-outline-variant p-6 flex flex-col justify-between gap-4">
           <div>
             <div className="flex items-center gap-2 mb-1">
               <KeyRound className="h-4 w-4 text-primary" />
               <h3 className="font-serif text-lg font-medium text-on-surface">Keywords de Posicionamento</h3>
             </div>
-            <p className="font-sans text-xs text-outline leading-relaxed">
+            <p className="font-sans text-xs text-on-surface-variant leading-relaxed">
               Termos monitorizados para reforçar a tua autoridade nos posts e usados nos critérios do gate editorial.
             </p>
 
             <div className="space-y-3 mt-4">
               <div>
-                <label className="block font-mono text-[10px] uppercase text-outline mb-1 font-semibold">
+                <label className="block font-mono text-xs uppercase text-on-surface-variant mb-1 font-semibold">
                   Keywords Prioritárias (separadas por vírgula)
                 </label>
                 <input
                   value={priorityKeywords}
                   onChange={(e) => setPriorityKeywords(e.target.value)}
                   placeholder="liderança, engenharia, inovação"
-                  className="w-full bg-surface-container-low border border-outline-variant/60 rounded-xl px-3 py-2 text-xs text-on-surface focus:border-primary focus:ring-1 focus:ring-primary"
+                  className="w-full bg-surface-container-low border border-outline-variant rounded-xl px-3 py-2 text-xs text-on-surface focus:border-primary focus:ring-1 focus:ring-primary"
                 />
               </div>
 
               <div>
-                <label className="block font-mono text-[10px] uppercase text-outline mb-1 font-semibold">
+                <label className="block font-mono text-xs uppercase text-on-surface-variant mb-1 font-semibold">
                   Keywords de Diferenciação
                 </label>
                 <input
                   value={differentiationKeywords}
                   onChange={(e) => setDifferentiationKeywords(e.target.value)}
                   placeholder="scale-up, finops, dívida técnica"
-                  className="w-full bg-surface-container-low border border-outline-variant/60 rounded-xl px-3 py-2 text-xs text-on-surface focus:border-primary focus:ring-1 focus:ring-primary"
+                  className="w-full bg-surface-container-low border border-outline-variant rounded-xl px-3 py-2 text-xs text-on-surface focus:border-primary focus:ring-1 focus:ring-primary"
                 />
               </div>
             </div>
           </div>
 
-          <div className="pt-2 flex items-center justify-between border-t border-outline-variant/30">
+          <div className="pt-2 flex items-center justify-between border-t border-outline-variant">
             {savedKeywords && (
-              <span className="font-mono text-xs text-tertiary flex items-center gap-1">
+              <span className="font-mono text-xs text-success flex items-center gap-1">
                 <Check className="h-3.5 w-3.5" /> Guardado
               </span>
             )}
             <button
               onClick={() => void saveKeywords()}
-              className="ml-auto px-4 py-2 rounded-xl bg-surface-container-high border border-outline-variant text-on-surface hover:border-primary/40 font-sans text-xs font-semibold transition-all cursor-pointer"
+              className="ml-auto px-4 py-2 rounded-xl bg-surface-container-high border border-outline-variant text-on-surface hover:border-primary/40 font-sans text-xs font-semibold transition-colors cursor-pointer"
             >
               Guardar Keywords
             </button>
@@ -1221,29 +1219,29 @@ export default function SettingsPage() {
         </section>
 
         {/* Biblioteca de Referência */}
-        <section className="bg-surface-container rounded-2xl border border-outline-variant/60 p-6 flex flex-col justify-between gap-4 shadow-sm">
+        <section className="bg-surface-container rounded-2xl border border-outline-variant p-6 flex flex-col justify-between gap-4">
           <div>
             <div className="flex items-center gap-2 mb-1">
               <BookOpen className="h-4 w-4 text-primary" />
               <h3 className="font-serif text-lg font-medium text-on-surface">Biblioteca de Referência</h3>
             </div>
-            <p className="font-sans text-xs text-outline leading-relaxed">
+            <p className="font-sans text-xs text-on-surface-variant leading-relaxed">
               Guias de tom de voz e manuais anexados para grounding dos rascunhos.
             </p>
 
             {/* Lista de Docs */}
             <div className="space-y-2 mt-4 max-h-36 overflow-y-auto pr-1">
               {docs.length === 0 ? (
-                <p className="text-xs text-outline italic">Nenhum documento de referência anexado.</p>
+                <p className="text-xs text-on-surface-variant italic">Nenhum documento de referência anexado.</p>
               ) : (
                 docs.map((d) => (
                   <div
                     key={d.id}
-                    className="flex items-center justify-between p-2.5 rounded-lg bg-surface-container-low border border-outline-variant/30 text-xs"
+                    className="flex items-center justify-between p-2.5 rounded-lg bg-surface-container-low border border-outline-variant text-xs"
                   >
                     <div className="truncate mr-2">
                       <span className="font-medium text-on-surface block truncate">{d.title}</span>
-                      <span className="font-mono text-[10px] text-outline uppercase">{d.contentType}</span>
+                      <span className="font-mono text-xs text-on-surface-variant uppercase">{d.contentType}</span>
                     </div>
                     <button
                       onClick={() =>
@@ -1253,7 +1251,7 @@ export default function SettingsPage() {
                           onConfirm: () => void removeDoc(d.id),
                         })
                       }
-                      className="text-outline hover:text-error transition-colors p-1"
+                      className="text-on-surface-variant hover:text-error transition-colors p-1"
                       title="Remover"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
@@ -1264,18 +1262,18 @@ export default function SettingsPage() {
             </div>
 
             {/* Input Adicionar Doc */}
-            <div className="grid grid-cols-2 gap-2 mt-3 pt-3 border-t border-outline-variant/30">
+            <div className="grid grid-cols-2 gap-2 mt-3 pt-3 border-t border-outline-variant">
               <input
                 value={docTitle}
                 onChange={(e) => setDocTitle(e.target.value)}
                 placeholder="Título do guia"
-                className="bg-surface-container-low border border-outline-variant/60 rounded-lg px-2.5 py-1.5 text-xs text-on-surface placeholder:text-outline/50"
+                className="bg-surface-container-low border border-outline-variant rounded-lg px-2.5 py-1.5 text-xs text-on-surface placeholder:text-on-surface-variant"
               />
               <input
                 value={docUrl}
                 onChange={(e) => setDocUrl(e.target.value)}
                 placeholder="URL de referência"
-                className="bg-surface-container-low border border-outline-variant/60 rounded-lg px-2.5 py-1.5 text-xs text-on-surface placeholder:text-outline/50"
+                className="bg-surface-container-low border border-outline-variant rounded-lg px-2.5 py-1.5 text-xs text-on-surface placeholder:text-on-surface-variant"
               />
             </div>
           </div>
@@ -1284,7 +1282,7 @@ export default function SettingsPage() {
             <button
               onClick={() => void addDoc()}
               disabled={!docTitle.trim() || !docUrl.trim()}
-              className="px-4 py-2 rounded-xl bg-surface-container-high border border-outline-variant text-on-surface hover:border-primary/40 font-sans text-xs font-semibold transition-all cursor-pointer disabled:opacity-40"
+              className="px-4 py-2 rounded-xl bg-surface-container-high border border-outline-variant text-on-surface hover:border-primary/40 font-sans text-xs font-semibold transition-colors cursor-pointer disabled:opacity-40"
             >
               Adicionar Documento
             </button>
@@ -1293,31 +1291,31 @@ export default function SettingsPage() {
       </div>
 
       {/* ================= SECTION 6: GESTÃO DE MEMBROS DO WORKSPACE ================= */}
-      <section className="bg-surface-container rounded-2xl border border-outline-variant/60 p-6 flex flex-col gap-6 shadow-sm">
+      <section className="bg-surface-container rounded-2xl border border-outline-variant p-6 flex flex-col gap-6">
         <div>
           <div className="flex items-center gap-2 mb-1">
             <Shield className="h-5 w-5 text-primary" />
             <h2 className="font-serif text-xl font-medium text-on-surface">Gestão de Membros do Workspace</h2>
           </div>
-          <p className="font-sans text-xs text-outline leading-relaxed">
+          <p className="font-sans text-xs text-on-surface-variant leading-relaxed">
             Invita colaboradores, altera funções e gere permissões de acesso ao workspace.
           </p>
         </div>
 
-        <div className="overflow-x-auto rounded-xl border border-outline-variant/40 bg-surface-container-low">
+        <div className="overflow-x-auto rounded-xl border border-outline-variant bg-surface-container-low">
           <table className="w-full min-w-[600px] border-collapse">
             <thead>
-              <tr className="border-b border-outline-variant/30 text-left bg-surface-container">
-                <th className="py-3 px-4 font-mono text-[11px] uppercase tracking-wider text-outline">Utilizador</th>
-                <th className="py-3 px-4 font-mono text-[11px] uppercase tracking-wider text-outline">Função</th>
-                <th className="py-3 px-4 font-mono text-[11px] uppercase tracking-wider text-outline">Ações</th>
+              <tr className="border-b border-outline-variant text-left bg-surface-container">
+                <th className="py-3 px-4 font-mono text-xs uppercase tracking-wider text-on-surface-variant">Utilizador</th>
+                <th className="py-3 px-4 font-mono text-xs uppercase tracking-wider text-on-surface-variant">Função</th>
+                <th className="py-3 px-4 font-mono text-xs uppercase tracking-wider text-on-surface-variant">Ações</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-outline-variant/20">
+            <tbody className="divide-y divide-outline-variant/40">
               {loadingMembers ? (
                 <tr>
                   <td colSpan={3} className="py-6 text-center">
-                    <div className="flex items-center justify-center gap-2 text-outline text-sm">
+                    <div className="flex items-center justify-center gap-2 text-on-surface-variant text-sm">
                       <RefreshCw className="h-4 w-4 animate-spin" />
                       <span>A carregar membros...</span>
                     </div>
@@ -1325,7 +1323,7 @@ export default function SettingsPage() {
                 </tr>
               ) : members.length === 0 ? (
                 <tr>
-                  <td colSpan={3} className="py-6 text-center text-xs font-sans text-outline">
+                  <td colSpan={3} className="py-6 text-center text-xs font-sans text-on-surface-variant">
                     Nenhum membro registado neste workspace.
                   </td>
                 </tr>
@@ -1336,22 +1334,22 @@ export default function SettingsPage() {
                       <div>
                         <span className="font-medium text-on-surface text-sm">{member.name}</span>
                         {member.email && (
-                          <div className="font-mono text-[10px] text-outline mt-0.5">{member.email}</div>
+                          <div className="font-mono text-xs text-on-surface-variant mt-0.5">{member.email}</div>
                         )}
                       </div>
                     </td>
                     <td className="py-3 px-4">
-                      <span className={`px-2 py-0.5 rounded-full text-xs font-mono font-medium border ${
+                      <span className={`px-2 py-0.5 rounded text-xs font-mono font-medium border ${
                         member.role === "owner"
-                          ? "bg-tertiary/15 text-tertiary border-tertiary/30"
-                          : "bg-surface-container-high text-outline border-outline-variant/60"
+                          ? "bg-success/10 text-success border-success/30"
+                          : "bg-surface-container-high text-on-surface-variant border-outline-variant"
                       }`}>
                         {member.role === "owner" ? "Proprietário" : "Membro"}
                       </span>
                     </td>
                     <td className="py-3 px-4">
                       {member.role === "owner" ? (
-                        <span className="text-xs text-outline">Não aplicável</span>
+                        <span className="text-xs text-on-surface-variant">Não aplicável</span>
                       ) : (
                         <button
                           onClick={() =>
@@ -1361,7 +1359,7 @@ export default function SettingsPage() {
                               onConfirm: () => void handleRemoveMember(member),
                             })
                           }
-                          className="text-outline hover:text-error transition-colors text-sm"
+                          className="text-on-surface-variant hover:text-error transition-colors text-sm"
                           title="Remover membro"
                         >
                           Remover
@@ -1377,21 +1375,21 @@ export default function SettingsPage() {
 
         <div className="pt-2 flex flex-col md:flex-row items-end gap-3">
           <div className="flex-1 w-full">
-            <label className="block font-mono text-[10px] uppercase tracking-wider text-outline mb-1.5 font-semibold">
+            <label className="block font-mono text-xs uppercase tracking-wider text-on-surface-variant mb-1.5 font-semibold">
               Email do Novo Membro
             </label>
             <input
               value={newMemberEmail}
               onChange={(e) => setNewMemberEmail(e.target.value)}
               placeholder="email@exemplo.com"
-              className="w-full bg-surface-container-low border border-outline-variant/60 rounded-xl px-3.5 py-2 text-on-surface placeholder:text-outline/50 focus:border-primary focus:ring-1 focus:ring-primary font-sans text-xs"
+              className="w-full bg-surface-container-low border border-outline-variant rounded-xl px-3.5 py-2 text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:ring-1 focus:ring-primary font-sans text-xs"
             />
           </div>
 
           <button
             onClick={() => void handleInviteMember()}
             disabled={!newMemberEmail.trim()}
-            className="w-full md:w-auto px-4 py-2 rounded-xl bg-primary-container text-on-primary font-sans text-xs font-semibold hover:bg-primary transition-all flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40 shrink-0"
+            className="w-full md:w-auto px-4 py-2 rounded-xl bg-primary text-primary-foreground font-sans text-xs font-semibold hover:bg-primary-active transition-colors flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40 shrink-0"
           >
             <Plus className="h-4 w-4" />
             Convidar
@@ -1399,7 +1397,7 @@ export default function SettingsPage() {
         </div>
 
         {inviteError && (
-          <div className="border border-amber-500/40 bg-amber-500/10 rounded-xl p-3.5 flex items-center gap-2 text-amber-400 text-xs">
+          <div className="border border-warning/30 bg-warning/10 rounded-xl p-3.5 flex items-center gap-2 text-warning text-xs">
             <AlertTriangle className="h-4 w-4 shrink-0" />
             <span>{inviteError}</span>
           </div>
@@ -1407,21 +1405,21 @@ export default function SettingsPage() {
       </section>
 
       {/* ================= BARRA INFERIOR FIXA DE GOVERNANÇA ================= */}
-      <div className="pt-4 pb-12 flex flex-wrap items-center justify-between gap-4 border-t border-outline-variant/40">
+      <div className="pt-4 pb-12 flex flex-wrap items-center justify-between gap-4 border-t border-outline-variant">
         <button
           onClick={() => {
             setName(ws.name);
             setTone(ws.voice.tone);
             setAudience(ws.voice.audience);
           }}
-          className="font-sans text-xs text-outline hover:text-on-surface transition-colors cursor-pointer"
+          className="font-sans text-xs text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer"
         >
           Restaurar Parâmetros Iniciais
         </button>
 
         <div className="flex items-center gap-3">
           {globalSaved && (
-            <span className="font-mono text-xs text-tertiary flex items-center gap-1">
+            <span className="font-mono text-xs text-success flex items-center gap-1">
               <CheckCircle2 className="h-4 w-4" /> Alterações Gravadas com Sucesso!
             </span>
           )}
@@ -1431,7 +1429,7 @@ export default function SettingsPage() {
               setName(ws.name);
               setPersona(ws.persona);
             }}
-            className="px-4 py-2 rounded-xl bg-surface-container-high border border-outline-variant/80 text-on-surface hover:bg-surface-container-highest font-sans text-xs font-semibold transition-colors cursor-pointer"
+            className="px-4 py-2 rounded-xl bg-surface-container-high border border-outline-variant text-on-surface hover:bg-surface-container-highest font-sans text-xs font-semibold transition-colors cursor-pointer"
           >
             Descartar
           </button>
@@ -1439,7 +1437,7 @@ export default function SettingsPage() {
           <button
             onClick={() => void saveAllSettings()}
             disabled={savingSettings}
-            className="px-5 py-2.5 rounded-xl bg-primary-container text-on-primary font-sans text-xs font-semibold hover:bg-primary transition-all flex items-center gap-2 shadow-[0_0_16px_rgba(204,120,92,0.2)] cursor-pointer disabled:opacity-50"
+            className="px-5 py-2.5 rounded-xl bg-primary text-primary-foreground font-sans text-xs font-semibold hover:bg-primary-active transition-colors flex items-center gap-2 shadow-sm cursor-pointer disabled:opacity-50"
           >
             <RefreshCw className={`h-4 w-4 ${savingSettings ? "animate-spin" : ""}`} />
             {savingSettings ? "A guardar..." : "Guardar Alterações de Governança"}
@@ -1453,10 +1451,10 @@ export default function SettingsPage() {
           role="dialog"
           aria-modal="true"
           aria-labelledby="cancel-title"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-on-surface/40 p-4"
         >
-          <div className="w-full max-w-md border border-outline-variant/60 rounded-2xl bg-surface-container p-6 space-y-4 shadow-2xl">
-            <div className="flex items-center gap-2.5 text-[#e8a55a]">
+          <div className="w-full max-w-md border border-outline-variant rounded-2xl bg-surface-container p-6 space-y-4 shadow-lg">
+            <div className="flex items-center gap-2.5 text-warning">
               <AlertTriangle className="h-6 w-6" />
               <h3 id="cancel-title" className="font-serif text-lg font-semibold text-on-surface">
                 Confirmar Cancelamento
@@ -1466,7 +1464,7 @@ export default function SettingsPage() {
               Tens a certeza de que desejas cancelar a tua subscrição? O teu acesso continuará ativo até ao final do ciclo corrente e voltarás ao plano standard gratuito.
             </p>
             {cancellationDone && (
-              <p className="font-mono text-xs text-tertiary font-medium">
+              <p className="font-mono text-xs text-success font-medium">
                 Subscrição cancelada com sucesso. A conta regressou ao plano standard.
               </p>
             )}
@@ -1489,7 +1487,7 @@ export default function SettingsPage() {
                       setCancellationDone(false);
                     }, 2000);
                   }}
-                  className="px-4 py-1.5 rounded-lg bg-error-container text-error font-sans text-xs font-semibold hover:bg-error/30 transition-colors"
+                  className="px-4 py-1.5 rounded-lg bg-error text-primary-foreground font-sans text-xs font-semibold hover:bg-error/90 transition-colors"
                 >
                   Sim, Cancelar Subscrição
                 </button>
