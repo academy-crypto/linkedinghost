@@ -8,6 +8,8 @@ import { ToastProvider } from "./components/ToastProvider";
 import { useAppStore } from "./lib/appState";
 import * as aiBridge from "./lib/aiBridge";
 import * as authService from "./lib/authService";
+import { CHECKPOINT_KEY_PREFIX, getMediaUploadFingerprint } from "./lib/r2MediaUpload";
+import * as videoProbe from "./lib/videoProbe";
 import { MemoryStore } from "./lib/store";
 
 const WS_ID = "11111111-1111-4111-8111-111111111111";
@@ -85,6 +87,7 @@ describe("ComposerPage", () => {
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
+    vi.unstubAllEnvs();
   });
 
   it("permite trocar de separadores de plataforma e mostra contagens LinkedIn (3000) vs X (280)", async () => {
@@ -449,6 +452,201 @@ describe("ComposerPage", () => {
       ]);
       const statuses = screen.getAllByRole("status").map((el) => el.textContent ?? "");
       expect(statuses.some((text) => text.includes("1 alvo(s) criado(s)") && text.includes("X"))).toBe(true);
+    });
+  });
+
+  it("mostra metadados de MP4, permite Pausar, Retomar e deteta checkpoint pendente ao re-anexar", async () => {
+    vi.stubEnv("VITE_DELIVERY_WORKER_URL", "https://worker.ghost.example");
+    useAppStore.setState({
+      user: {
+        id: USER_ID,
+        email: "editor@teste.pt",
+        name: "Ana Silva",
+        demo: false,
+        accessToken: "jwt-real",
+      },
+    });
+
+    vi.spyOn(videoProbe, "probeMp4Video").mockResolvedValue({
+      durationSeconds: 45,
+      width: 1920,
+      height: 1080,
+      codec: "avc",
+      hasAudio: true,
+      fastStart: true,
+    });
+
+    // Cria um MP4 válido (box ftyp no início)
+    const mp4Header = new Uint8Array(120);
+    mp4Header.set([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d], 0);
+    const videoFile = new File([mp4Header], "apresentacao.mp4", {
+      type: "video/mp4",
+      lastModified: 1700000500000,
+    });
+    const fp = getMediaUploadFingerprint(WS_ID, videoFile);
+
+    // Simula checkpoint pendente pré-existente para testar deteção imediata ao re-anexar
+    localStorage.setItem(
+      `${CHECKPOINT_KEY_PREFIX}${fp}`,
+      JSON.stringify({
+        fingerprint: fp,
+        workspaceId: WS_ID,
+        filename: "apresentacao.mp4",
+        mime: "video/mp4",
+        sizeBytes: videoFile.size,
+        lastModified: videoFile.lastModified,
+        token: "tok-checkpoint-1",
+        uploadId: "up-checkpoint-1",
+        key: `workspaces/${WS_ID}/media/apresentacao.mp4`,
+        partBytes: 60,
+        partCount: 2,
+        completedParts: [{ partNumber: 1, etag: "etag-1" }],
+        updatedAt: Date.now(),
+      }),
+    );
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.includes("/api/media/multipart/status")) {
+        return new Response(
+          JSON.stringify({
+            key: `workspaces/${WS_ID}/media/apresentacao.mp4`,
+            uploadId: "up-checkpoint-1",
+            mime: "video/mp4",
+            sizeBytes: videoFile.size,
+            partBytes: 60,
+            partCount: 2,
+            exp: Date.now() + 60_000,
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes("/api/media/multipart/part")) {
+        return new Response(JSON.stringify({ partNumber: 2, etag: "etag-2" }), { status: 200 });
+      }
+      if (url.includes("/api/media/multipart/complete")) {
+        return new Response(
+          JSON.stringify({
+            storageProvider: "r2",
+            storageKey: `workspaces/${WS_ID}/media/apresentacao.mp4`,
+            url: "https://worker.ghost.example/media/public/apresentacao.mp4",
+            coverStorageKey: null,
+            mime: "video/mp4",
+            sizeBytes: videoFile.size,
+            width: 1920,
+            height: 1080,
+            durationSeconds: 45,
+          }),
+          { status: 200 },
+        );
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await renderComposer();
+
+    const fileInput = screen.getByLabelText("Selecionar ficheiros de media locais") as HTMLInputElement;
+    fireEvent.change(fileInput, { target: { files: [videoFile] } });
+
+    await waitFor(() => {
+      expect(screen.getByText(/1920×1080 · 0:45 · AVC/i)).toBeTruthy();
+      expect(screen.getByText(/Upload anterior pendente \(50%\)/i)).toBeTruthy();
+    });
+
+    const resumeBtn = screen.getByRole("button", { name: /Retomar upload de apresentacao\.mp4/i });
+    fireEvent.click(resumeBtn);
+
+    await waitFor(() => {
+      expect(screen.getByText("Armazenado em R2")).toBeTruthy();
+    });
+
+    // Verifica que apenas a parte 2 foi enviada (parte 1 saltada pelo checkpoint)
+    const partCalls = fetchMock.mock.calls.filter(([u]) => String(u).includes("/api/media/multipart/part"));
+    expect(partCalls).toHaveLength(1);
+    expect(String(partCalls[0]?.[0])).toContain("partNumber=2");
+  });
+
+  it("permite Pausar um upload em curso e Cancelar via /api/media/multipart/abort", async () => {
+    vi.stubEnv("VITE_DELIVERY_WORKER_URL", "https://worker.ghost.example");
+    useAppStore.setState({
+      user: {
+        id: USER_ID,
+        email: "editor@teste.pt",
+        name: "Ana Silva",
+        demo: false,
+        accessToken: "jwt-real",
+      },
+    });
+
+    vi.spyOn(videoProbe, "probeMp4Video").mockResolvedValue({
+      durationSeconds: 10,
+      width: 1280,
+      height: 720,
+      codec: "avc",
+      hasAudio: false,
+      fastStart: true,
+    });
+
+    const mp4Header = new Uint8Array(120);
+    mp4Header.set([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d], 0);
+    const videoFile = new File([mp4Header], "em-curso.mp4", {
+      type: "video/mp4",
+      lastModified: 1700000600000,
+    });
+
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.includes("/api/media/multipart/start")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              token: "tok-live-1",
+              uploadId: "up-live-1",
+              key: `workspaces/${WS_ID}/media/em-curso.mp4`,
+              partBytes: 60,
+              partCount: 2,
+            }),
+            { status: 200 },
+          ),
+        );
+      }
+      if (url.includes("/api/media/multipart/part")) {
+        // Fica pendente até o AbortController disparar ao clicar em Pausar
+        return new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => {
+            reject(new DOMException("Aborted", "AbortError"));
+          });
+        });
+      }
+      if (url.includes("/api/media/multipart/abort")) {
+        return Promise.resolve(new Response(JSON.stringify({ ok: true }), { status: 200 }));
+      }
+      return Promise.reject(new Error(`Unexpected fetch: ${url}`));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await renderComposer();
+
+    const fileInput = screen.getByLabelText("Selecionar ficheiros de media locais") as HTMLInputElement;
+    fireEvent.change(fileInput, { target: { files: [videoFile] } });
+
+    const pauseBtn = await screen.findByRole("button", { name: /Pausar upload de em-curso\.mp4/i });
+    fireEvent.click(pauseBtn);
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /Retomar upload de em-curso\.mp4/i })).toBeTruthy();
+      expect(screen.getByText(/Upload anterior pendente|Upload pausado/i)).toBeTruthy();
+    });
+
+    const cancelBtn = screen.getByRole("button", { name: /Cancelar upload de em-curso\.mp4/i });
+    fireEvent.click(cancelBtn);
+
+    await waitFor(() => {
+      expect(screen.queryByText("em-curso.mp4")).toBeNull();
+      expect(
+        fetchMock.mock.calls.some(([u]) => String(u).includes("/api/media/multipart/abort")),
+      ).toBe(true);
     });
   });
 });

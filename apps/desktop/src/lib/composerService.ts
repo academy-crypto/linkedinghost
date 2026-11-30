@@ -4,6 +4,7 @@ import {
   splitTextIntoSegments,
   type PlatformId,
 } from "@ghost/publishers";
+import type { ComposerMediaItem } from "../components/composer/types";
 import { generateWithAiBridge } from "./aiBridge";
 import { useAppStore } from "./appState";
 import { getSupabaseClient } from "./authService";
@@ -61,6 +62,11 @@ export interface CreatePublishTargetsResult {
   created: number;
   missingPlatforms: PlatformId[];
   mode: "cloud" | "local";
+}
+
+export interface PersistPostMediaResult {
+  persisted: "cloud" | "local";
+  count: number;
 }
 
 function safeGetSupabaseClient() {
@@ -348,5 +354,105 @@ export async function createPublishTargetsForDraft(
     created: rows.length,
     missingPlatforms,
     mode: "cloud",
+  };
+}
+
+/**
+ * Persiste metadados de anexos em `public.media_items` e `public.post_media`
+ * (incluindo colunas R2 `storage_provider`, `storage_key`, `cover_storage_key`,
+ * `alt_text`, `segment_index`, `video_meta_json`).
+ */
+export async function persistPostMedia(
+  workspaceId: string,
+  postId: string,
+  items: ComposerMediaItem[],
+): Promise<PersistPostMediaResult> {
+  if (items.length === 0) {
+    return { persisted: "local", count: 0 };
+  }
+
+  const supabase = safeGetSupabaseClient();
+  const cloudActive = Boolean(supabase) && !isDemoMode();
+
+  if (!supabase || !cloudActive) {
+    return { persisted: "local", count: items.length };
+  }
+
+  const now = new Date().toISOString();
+  const mediaItemRows = items.map((item) => ({
+    id: item.id,
+    workspace_id: workspaceId,
+    kind: item.kind === "image" ? "post_image" : "other",
+    mime: item.mime.slice(0, 100),
+    original_name: item.name.slice(0, 300),
+    size: Math.max(0, Math.round(item.size)),
+    local_path: `pending:${item.id}`,
+    remote_url: (item.storageKey ?? item.url ?? null)?.slice(0, 1000) ?? null,
+    updated_at: now,
+  }));
+
+  const { error: mediaError } = await supabase
+    .from("media_items")
+    .upsert(mediaItemRows, { onConflict: "id" });
+
+  if (mediaError) {
+    throw new Error(`Erro ao guardar registos de media: ${mediaError.message}`);
+  }
+
+  const postMediaTable = supabase.from("post_media") as unknown as {
+    delete?: () => {
+      eq: (col: string, val: string) => Promise<{ error: { message: string } | null }>;
+    };
+    upsert: (
+      rows: unknown[],
+      opts?: { onConflict?: string },
+    ) => Promise<{ error: { message: string } | null }>;
+  };
+
+  if (typeof postMediaTable.delete === "function") {
+    const { error: delError } = await postMediaTable.delete().eq("post_id", postId);
+    if (delError) {
+      throw new Error(`Erro ao atualizar anexos do post: ${delError.message}`);
+    }
+  }
+
+  const postMediaRows = items.map((item, index) => ({
+    workspace_id: workspaceId,
+    post_id: postId,
+    media_id: item.id,
+    position: index,
+    segment_index: Math.max(0, item.segmentIndex ?? 0),
+    alt_text: item.altText.trim() ? item.altText.trim().slice(0, 4086) : null,
+    width: item.width && item.width > 0 ? Math.round(item.width) : null,
+    height: item.height && item.height > 0 ? Math.round(item.height) : null,
+    storage_provider: item.storageProvider === "r2" ? "r2" : "supabase",
+    storage_key: item.storageKey ?? null,
+    cover_storage_key: item.coverStorageKey ?? null,
+    video_meta_json:
+      item.kind === "video"
+        ? {
+            durationMs:
+              typeof item.durationSeconds === "number" && item.durationSeconds > 0
+                ? Math.round(item.durationSeconds * 1000)
+                : null,
+            videoCodec: item.codec ?? null,
+            audioCodec: item.hasAudio ? "aac" : null,
+            faststart: item.fastStart ?? null,
+          }
+        : null,
+    updated_at: now,
+  }));
+
+  const { error: pmError } = await postMediaTable.upsert(postMediaRows, {
+    onConflict: "post_id,media_id",
+  });
+
+  if (pmError) {
+    throw new Error(`Erro ao associar media ao post: ${pmError.message}`);
+  }
+
+  return {
+    persisted: "cloud",
+    count: postMediaRows.length,
   };
 }

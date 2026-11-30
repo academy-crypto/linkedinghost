@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   mediaSizeProblem,
   validateImageUpload,
@@ -6,14 +6,37 @@ import {
   videoMixProblem,
   type PlatformId,
 } from "@ghost/publishers";
-import { AlertCircle, Film, ImagePlus, Trash2 } from "lucide-react";
+import {
+  AlertCircle,
+  CheckCircle2,
+  Film,
+  ImagePlus,
+  Pause,
+  Play,
+  RotateCcw,
+  Trash2,
+  X,
+} from "lucide-react";
 import Icon from "../Icon";
+import {
+  abortComposerMediaUpload,
+  getMediaUploadFingerprint,
+  hasPendingUploadCheckpoint,
+  isR2UploadConfigured,
+  isUploadPausedError,
+  readUploadCheckpoint,
+  resolveUploadAccessToken,
+  uploadComposerMediaFile,
+} from "../../lib/r2MediaUpload";
+import { probeMp4Video, type VideoProbeResult } from "../../lib/videoProbe";
 import { PLATFORM_SPECS, formatBytes, type ComposerMediaItem } from "./types";
 
 interface MediaAttachmentBarProps {
   items: ComposerMediaItem[];
   onChange: (items: ComposerMediaItem[]) => void;
   validationError: string | null;
+  workspaceId?: string;
+  accessToken?: string;
 }
 
 export function computeMediaValidationError(
@@ -39,19 +62,172 @@ export function computeMediaValidationError(
   return mediaSizeProblem(enabledPlatforms, items);
 }
 
+function formatVideoDuration(seconds: number | null | undefined): string | null {
+  if (typeof seconds !== "number" || !Number.isFinite(seconds) || seconds <= 0) return null;
+  const total = Math.round(seconds);
+  const mins = Math.floor(total / 60);
+  const secs = total % 60;
+  return `${mins}:${String(secs).padStart(2, "0")}`;
+}
+
+function formatVideoMetaSummary(item: ComposerMediaItem): string | null {
+  if (item.kind !== "video") return null;
+  const parts: string[] = [];
+  if (item.width && item.height) {
+    parts.push(`${item.width}×${item.height}`);
+  }
+  const dur = formatVideoDuration(item.durationSeconds);
+  if (dur) {
+    parts.push(dur);
+  }
+  if (item.codec) {
+    parts.push(item.codec.toUpperCase());
+  }
+  return parts.length > 0 ? parts.join(" · ") : null;
+}
+
 export function MediaAttachmentBar({
   items,
   onChange,
   validationError,
+  workspaceId = "local",
+  accessToken,
 }: MediaAttachmentBarProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const filesRef = useRef<Map<string, File>>(new Map());
+  const probesRef = useRef<Map<string, VideoProbeResult>>(new Map());
+  const controllersRef = useRef<Map<string, AbortController>>(new Map());
+  const itemsRef = useRef<ComposerMediaItem[]>(items);
+  itemsRef.current = items;
+
   const [uploadNotice, setUploadNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    const controllers = controllersRef.current;
+    return () => {
+      for (const controller of controllers.values()) {
+        controller.abort();
+      }
+      controllers.clear();
+    };
+  }, []);
+
+  const commitItems = (next: ComposerMediaItem[]) => {
+    itemsRef.current = next;
+    onChange(next);
+  };
+
+  const patchItem = (id: string, patch: Partial<ComposerMediaItem>) => {
+    if (!itemsRef.current.some((item) => item.id === id)) return;
+    const next = itemsRef.current.map((item) => (item.id === id ? { ...item, ...patch } : item));
+    commitItems(next);
+  };
+
+  const runItemUpload = async (
+    id: string,
+    file: File,
+    kind: "image" | "video",
+    probe: VideoProbeResult | null,
+    altText: string,
+  ) => {
+    const existingController = controllersRef.current.get(id);
+    if (existingController) {
+      existingController.abort();
+    }
+    const controller = new AbortController();
+    controllersRef.current.set(id, controller);
+
+    const cp = readUploadCheckpoint(getMediaUploadFingerprint(workspaceId, file));
+    const initialPercent =
+      cp && cp.partCount > 0
+        ? Math.min(98, Math.round((cp.completedParts.length / cp.partCount) * 100))
+        : 0;
+
+    patchItem(id, {
+      uploadStatus: "uploading",
+      uploadProgress: initialPercent,
+      uploadError: undefined,
+      hasPendingCheckpoint: Boolean(cp),
+    });
+
+    try {
+      const result = await uploadComposerMediaFile({
+        workspaceId,
+        file,
+        kind,
+        altText,
+        probe,
+        accessToken,
+        signal: controller.signal,
+        onProgress: (ev) => {
+          patchItem(id, {
+            uploadStatus: "uploading",
+            uploadProgress: ev.percent,
+          });
+        },
+      });
+
+      controllersRef.current.delete(id);
+
+      if (result.mode === "local") {
+        patchItem(id, {
+          storageProvider: "local",
+          uploadStatus: "local",
+          uploadProgress: undefined,
+          hasPendingCheckpoint: false,
+        });
+        return;
+      }
+
+      patchItem(id, {
+        storageProvider: "r2",
+        storageKey: result.storageKey,
+        url: result.url,
+        coverStorageKey: result.coverStorageKey,
+        width: result.width ?? probe?.width ?? null,
+        height: result.height ?? probe?.height ?? null,
+        durationSeconds: result.durationSeconds ?? probe?.durationSeconds ?? null,
+        codec: result.codec ?? probe?.codec ?? null,
+        hasAudio: result.hasAudio ?? probe?.hasAudio,
+        fastStart: result.fastStart ?? probe?.fastStart ?? null,
+        uploadStatus: "uploaded",
+        uploadProgress: 100,
+        uploadError: undefined,
+        hasPendingCheckpoint: false,
+      });
+    } catch (err) {
+      controllersRef.current.delete(id);
+      if (isUploadPausedError(err)) {
+        const pausedCp = readUploadCheckpoint(getMediaUploadFingerprint(workspaceId, file));
+        const pausedPercent =
+          pausedCp && pausedCp.partCount > 0
+            ? Math.min(98, Math.round((pausedCp.completedParts.length / pausedCp.partCount) * 100))
+            : initialPercent;
+        patchItem(id, {
+          uploadStatus: "paused",
+          uploadProgress: pausedPercent,
+          uploadError: undefined,
+          hasPendingCheckpoint: Boolean(pausedCp),
+        });
+        return;
+      }
+
+      const message = err instanceof Error ? err.message : "Erro ao enviar media.";
+      patchItem(id, {
+        uploadStatus: "error",
+        uploadError: message,
+      });
+    }
+  };
 
   const handleFilesSelected = async (fileList: FileList | null) => {
     if (!fileList || fileList.length === 0) return;
     setUploadNotice(null);
 
-    const next = [...items];
+    const workerReady = isR2UploadConfigured() && Boolean(await resolveUploadAccessToken(accessToken));
+    const next = [...itemsRef.current];
+    const pendingTasks: Array<{ id: string; file: File; kind: "image" | "video" }> = [];
+
     for (const file of Array.from(fileList)) {
       const isVideo = file.type.startsWith("video/");
       let bytes: Uint8Array | undefined;
@@ -73,29 +249,141 @@ export function MediaAttachmentBar({
         continue;
       }
 
+      const id = crypto.randomUUID();
+      const kind = isVideo ? "video" : "image";
+      filesRef.current.set(id, file);
+
+      const pendingCheckpoint =
+        isVideo && workerReady && hasPendingUploadCheckpoint(workspaceId, file);
+      const cp = pendingCheckpoint
+        ? readUploadCheckpoint(getMediaUploadFingerprint(workspaceId, file))
+        : null;
+      const checkpointPercent =
+        cp && cp.partCount > 0
+          ? Math.min(98, Math.round((cp.completedParts.length / cp.partCount) * 100))
+          : 0;
+
       next.push({
-        id: crypto.randomUUID(),
+        id,
         name: file.name,
         mime: check.mime,
         size: file.size,
         altText: "",
-        kind: isVideo ? "video" : "image",
+        kind,
+        storageProvider: workerReady ? "r2" : "local",
+        uploadStatus: pendingCheckpoint
+          ? "paused"
+          : isVideo
+            ? "probing"
+            : workerReady
+              ? "uploading"
+              : "local",
+        uploadProgress: pendingCheckpoint ? checkpointPercent : workerReady ? 0 : undefined,
+        hasPendingCheckpoint: pendingCheckpoint,
+        ...(cp
+          ? {
+              width: cp.width ?? null,
+              height: cp.height ?? null,
+              durationSeconds: cp.durationSeconds ?? null,
+              codec: cp.codec ?? null,
+              hasAudio: cp.hasAudio,
+              fastStart: cp.fastStart ?? null,
+            }
+          : {}),
       });
+
+      pendingTasks.push({ id, file, kind });
     }
 
-    onChange(next);
+    commitItems(next);
     if (fileInputRef.current) {
       fileInputRef.current.value = "";
+    }
+
+    for (const task of pendingTasks) {
+      let probe: VideoProbeResult | null = null;
+      if (task.kind === "video") {
+        probe = await probeMp4Video(task.file);
+        probesRef.current.set(task.id, probe);
+        patchItem(task.id, {
+          width: probe.width,
+          height: probe.height,
+          durationSeconds: probe.durationSeconds,
+          codec: probe.codec,
+          hasAudio: probe.hasAudio,
+          fastStart: probe.fastStart,
+        });
+      }
+
+      const currentItem = itemsRef.current.find((it) => it.id === task.id);
+      if (!currentItem) continue;
+
+      if (currentItem.hasPendingCheckpoint) {
+        // Park & resume: keep paused so user explicitly clicks Retomar
+        patchItem(task.id, { uploadStatus: "paused" });
+        continue;
+      }
+
+      if (!workerReady) {
+        patchItem(task.id, {
+          storageProvider: "local",
+          uploadStatus: "local",
+          uploadProgress: undefined,
+        });
+        continue;
+      }
+
+      void runItemUpload(task.id, task.file, task.kind, probe, currentItem.altText);
     }
   };
 
   const handleAltChange = (id: string, altText: string) => {
-    onChange(items.map((item) => (item.id === id ? { ...item, altText } : item)));
+    commitItems(itemsRef.current.map((item) => (item.id === id ? { ...item, altText } : item)));
   };
 
-  const handleRemove = (id: string) => {
+  const handlePause = (id: string) => {
+    const controller = controllersRef.current.get(id);
+    if (controller) {
+      controller.abort();
+    }
+  };
+
+  const handleResume = (item: ComposerMediaItem) => {
+    const file = filesRef.current.get(item.id);
+    if (!file) {
+      setUploadNotice(`Volta a selecionar "${item.name}" para retomar o upload.`);
+      return;
+    }
+    const probe = probesRef.current.get(item.id) ?? null;
+    void runItemUpload(item.id, file, item.kind, probe, item.altText);
+  };
+
+  const handleCancelOrRemove = async (item: ComposerMediaItem) => {
     setUploadNotice(null);
-    onChange(items.filter((item) => item.id !== id));
+    const controller = controllersRef.current.get(item.id);
+    if (controller) {
+      controller.abort();
+      controllersRef.current.delete(item.id);
+    }
+
+    const file = filesRef.current.get(item.id);
+    const isMultipartActive =
+      item.kind === "video" &&
+      (item.uploadStatus === "uploading" ||
+        item.uploadStatus === "paused" ||
+        item.hasPendingCheckpoint);
+
+    if (isMultipartActive && file) {
+      await abortComposerMediaUpload({
+        workspaceId,
+        file,
+        accessToken,
+      });
+    }
+
+    filesRef.current.delete(item.id);
+    probesRef.current.delete(item.id);
+    commitItems(itemsRef.current.filter((entry) => entry.id !== item.id));
   };
 
   const activeError = validationError ?? uploadNotice;
@@ -126,7 +414,7 @@ export function MediaAttachmentBar({
           </span>
         </div>
         <span className="text-xs text-on-surface-variant">
-          PNG, JPEG, WebP, GIF ou MP4 (validação por canal ativo)
+          PNG, JPEG, WebP, GIF (≤ 10 MB) ou MP4 (≤ 300 MB)
         </span>
       </div>
 
@@ -142,46 +430,152 @@ export function MediaAttachmentBar({
 
       {items.length > 0 && (
         <ul className="divide-y divide-outline-variant rounded-sm border border-outline-variant bg-surface-container-low">
-          {items.map((item) => (
-            <li key={item.id} className="flex flex-col gap-2 p-3 sm:flex-row sm:items-center">
-              <div className="flex items-center gap-2 min-w-0 sm:w-48">
-                <Icon
-                  icon={item.kind === "video" ? Film : ImagePlus}
-                  size={15}
-                  className="shrink-0 text-on-surface-variant"
-                />
-                <div className="min-w-0">
-                  <p className="truncate text-xs font-medium text-on-surface" title={item.name}>
-                    {item.name}
-                  </p>
-                  <p className="font-mono text-xs tabular-nums text-outline">
-                    {formatBytes(item.size)}
-                  </p>
+          {items.map((item) => {
+            const videoMeta = formatVideoMetaSummary(item);
+            const progress = Math.max(0, Math.min(100, item.uploadProgress ?? 0));
+            const isUploading = item.uploadStatus === "uploading";
+            const isProbing = item.uploadStatus === "probing";
+            const isPaused = item.uploadStatus === "paused";
+            const isUploaded = item.uploadStatus === "uploaded";
+            const isError = item.uploadStatus === "error";
+            const canCancel = isUploading || isPaused || Boolean(item.hasPendingCheckpoint);
+
+            return (
+              <li key={item.id} className="space-y-2 p-3">
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                  <div className="flex items-center gap-2 min-w-0 sm:w-56">
+                    <Icon
+                      icon={item.kind === "video" ? Film : ImagePlus}
+                      size={15}
+                      className="shrink-0 text-on-surface-variant"
+                    />
+                    <div className="min-w-0">
+                      <p className="truncate text-xs font-medium text-on-surface" title={item.name}>
+                        {item.name}
+                      </p>
+                      <p className="font-mono text-xs tabular-nums text-outline">
+                        {formatBytes(item.size)}
+                        {videoMeta ? ` · ${videoMeta}` : ""}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex-1">
+                    <input
+                      type="text"
+                      value={item.altText}
+                      onChange={(e) => handleAltChange(item.id, e.target.value)}
+                      placeholder="Texto alternativo (altText) para acessibilidade..."
+                      aria-label={`Texto alternativo para ${item.name}`}
+                      className="w-full rounded-sm border border-outline-variant bg-surface px-2.5 py-1.5 text-xs text-on-surface focus:border-primary transition-colors"
+                    />
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
+                    {isUploading && (
+                      <button
+                        type="button"
+                        onClick={() => handlePause(item.id)}
+                        aria-label={`Pausar upload de ${item.name}`}
+                        className="inline-flex items-center gap-1 rounded-sm border border-outline-variant bg-surface px-2.5 py-1.5 text-xs font-medium text-on-surface hover:bg-surface-container-high transition-colors"
+                      >
+                        <Icon icon={Pause} size={13} />
+                        <span>Pausar</span>
+                      </button>
+                    )}
+
+                    {(isPaused || isError) && (
+                      <button
+                        type="button"
+                        onClick={() => handleResume(item)}
+                        aria-label={
+                          isError
+                            ? `Tentar novamente upload de ${item.name}`
+                            : `Retomar upload de ${item.name}`
+                        }
+                        className="inline-flex items-center gap-1 rounded-sm bg-primary px-2.5 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary-active transition-colors"
+                      >
+                        <Icon icon={isError ? RotateCcw : Play} size={13} />
+                        <span>{isError ? "Tentar novamente" : "Retomar"}</span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => void handleCancelOrRemove(item)}
+                      aria-label={
+                        canCancel
+                          ? `Cancelar upload de ${item.name}`
+                          : `Remover ${item.name}`
+                      }
+                      className="inline-flex items-center gap-1 rounded-sm border border-outline-variant bg-surface px-2 py-1.5 text-xs text-on-surface-variant hover:text-error hover:border-error/40 transition-colors"
+                    >
+                      <Icon icon={canCancel ? X : Trash2} size={13} />
+                      <span>{canCancel ? "Cancelar" : "Remover"}</span>
+                    </button>
+                  </div>
                 </div>
-              </div>
 
-              <div className="flex-1">
-                <input
-                  type="text"
-                  value={item.altText}
-                  onChange={(e) => handleAltChange(item.id, e.target.value)}
-                  placeholder="Texto alternativo (altText) para acessibilidade..."
-                  aria-label={`Texto alternativo para ${item.name}`}
-                  className="w-full rounded-sm border border-outline-variant bg-surface px-2.5 py-1.5 text-xs text-on-surface focus:border-primary transition-colors"
-                />
-              </div>
+                {(isProbing || isUploading || isPaused || isUploaded || isError) && (
+                  <div className="space-y-1">
+                    {(isUploading || isPaused) && (
+                      <div className="flex items-center gap-2">
+                        <div
+                          role="progressbar"
+                          aria-valuenow={progress}
+                          aria-valuemin={0}
+                          aria-valuemax={100}
+                          aria-label={`Progresso de upload de ${item.name}`}
+                          className="h-1.5 flex-1 overflow-hidden rounded-xs bg-surface-container-high"
+                        >
+                          <div
+                            className={`h-full transition-all duration-150 ${
+                              isPaused ? "bg-warning" : "bg-primary"
+                            }`}
+                            style={{ width: `${progress}%` }}
+                          />
+                        </div>
+                        <span className="font-mono text-xs tabular-nums text-on-surface-variant">
+                          {progress}%
+                        </span>
+                      </div>
+                    )}
 
-              <button
-                type="button"
-                onClick={() => handleRemove(item.id)}
-                aria-label={`Remover ${item.name}`}
-                className="inline-flex items-center gap-1 self-end rounded-sm border border-outline-variant bg-surface px-2 py-1.5 text-xs text-on-surface-variant hover:text-error hover:border-error/40 sm:self-auto transition-colors"
-              >
-                <Icon icon={Trash2} size={13} />
-                <span>Remover</span>
-              </button>
-            </li>
-          ))}
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      {isProbing && (
+                        <span className="text-on-surface-variant">
+                          A analisar metadados MP4...
+                        </span>
+                      )}
+                      {isUploading && (
+                        <span className="text-on-surface-variant">
+                          A enviar para R2...
+                        </span>
+                      )}
+                      {isPaused && (
+                        <span className="text-warning">
+                          {item.hasPendingCheckpoint
+                            ? `Upload anterior pendente (${progress}%) — clica em Retomar.`
+                            : `Upload pausado (${progress}%).`}
+                        </span>
+                      )}
+                      {isUploaded && (
+                        <span className="inline-flex items-center gap-1 text-success">
+                          <Icon icon={CheckCircle2} size={13} />
+                          <span>Armazenado em R2</span>
+                        </span>
+                      )}
+                      {isError && (
+                        <span className="text-error">
+                          {item.uploadError || "Falha no upload para R2."}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </li>
+            );
+          })}
         </ul>
       )}
     </div>

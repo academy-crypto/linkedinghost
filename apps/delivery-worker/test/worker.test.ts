@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createMcpHandler } from "@ghost/mcp-server";
 import { createWorker, type DeliveryWorkerEnv, type ExecutionContextLike } from "../src/index.js";
 import { memoryMediaStore, signPublicMediaUrl } from "../src/media-store.js";
-import type { SupabaseBridge } from "../src/supabase-bridge.js";
+import type { FullSupabaseBridge } from "../src/supabase-bridge.js";
 
 function makeCtx(): ExecutionContextLike {
   return {
@@ -10,7 +10,7 @@ function makeCtx(): ExecutionContextLike {
   };
 }
 
-function makeMockBridge(): SupabaseBridge {
+function makeMockBridge(): FullSupabaseBridge {
   return {
     async claimDueTargets() {
       return [];
@@ -48,6 +48,55 @@ function makeMockBridge(): SupabaseBridge {
         };
       }
       return null;
+    },
+    async listConnections(workspaceId) {
+      return [
+        {
+          id: "c-1",
+          workspaceId,
+          provider: "linkedin",
+          channel: "linkedin",
+          status: "connected",
+          transport: "direct",
+          handle: "test",
+          displayName: "Test",
+          avatarUrl: null,
+          instanceUrl: null,
+          scopes: [],
+          connectedAt: "2026-11-29T00:00:00.000Z",
+          expiresAt: null,
+          metaJson: {},
+          createdAt: "2026-11-29T00:00:00.000Z",
+          updatedAt: "2026-11-29T00:00:00.000Z",
+        },
+      ];
+    },
+    async upsertChannelConnection(params) {
+      return {
+        id: "c-new",
+        workspaceId: params.workspaceId,
+        provider: params.provider,
+        channel: params.provider,
+        status: params.status ?? "connected",
+        transport: params.transport,
+        handle: params.handle ?? null,
+        displayName: params.displayName ?? null,
+        avatarUrl: params.avatarUrl ?? null,
+        instanceUrl: params.instanceUrl ?? null,
+        scopes: params.scopes ?? [],
+        connectedAt: "2026-11-29T00:00:00.000Z",
+        expiresAt: params.expiresAt ?? null,
+        metaJson: params.metaJson ?? {},
+        createdAt: "2026-11-29T00:00:00.000Z",
+        updatedAt: "2026-11-29T00:00:00.000Z",
+      };
+    },
+    async getZernioApiKey() {
+      return null;
+    },
+    async saveZernioApiKey() {},
+    async disconnectConnection() {
+      return true;
     },
     createMcpBackend() {
       const handler = createMcpHandler({
@@ -369,5 +418,67 @@ describe("delivery-worker HTTP, scheduled, and queue handlers", () => {
     expect(claimSpy).toHaveBeenCalledTimes(1);
     expect(ack).toHaveBeenCalledTimes(1);
     expect(retry).not.toHaveBeenCalled();
+  });
+
+  it("handles CORS preflight OPTIONS and routes /api/connections/* and /api/media/* with CORS headers", async () => {
+    const authFetch: typeof fetch = async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url === "https://supabase.test/auth/v1/user") {
+        return Response.json({ id: "user-1" });
+      }
+      if (url.startsWith("https://supabase.test/rest/v1/workspace_members")) {
+        return Response.json([{ workspace_id: "ws-1", role: "owner" }]);
+      }
+      return new Response("Not found", { status: 404 });
+    };
+
+    const worker = createWorker({
+      bridge: makeMockBridge(),
+      store: memoryMediaStore(),
+      fetchImpl: authFetch,
+    });
+    const env: DeliveryWorkerEnv = {
+      ...baseEnv,
+      SUPABASE_URL: "https://supabase.test",
+      SUPABASE_SERVICE_ROLE_KEY: "service-role",
+      CORS_ALLOWED_ORIGINS: "https://app.example",
+    };
+
+    const preflight = await worker.fetch(
+      new Request("https://worker.example/api/connections", {
+        method: "OPTIONS",
+        headers: { Origin: "https://app.example" },
+      }),
+      env,
+      makeCtx(),
+    );
+    expect(preflight.status).toBe(204);
+    expect(preflight.headers.get("Access-Control-Allow-Origin")).toBe("https://app.example");
+
+    const connRes = await worker.fetch(
+      new Request("https://worker.example/api/connections?workspaceId=ws-1", {
+        headers: {
+          Origin: "https://app.example",
+          Authorization: "Bearer user-jwt",
+        },
+      }),
+      env,
+      makeCtx(),
+    );
+    expect(connRes.status).toBe(200);
+    expect(connRes.headers.get("Access-Control-Allow-Origin")).toBe("https://app.example");
+    const connBody = (await connRes.json()) as { connections: Array<{ id: string }> };
+    expect(connBody.connections[0]?.id).toBe("c-1");
+
+    const mediaRes = await worker.fetch(
+      new Request("https://worker.example/api/media/upload", {
+        method: "POST",
+        headers: { Origin: "https://app.example" },
+      }),
+      env,
+      makeCtx(),
+    );
+    expect(mediaRes.status).toBe(401);
+    expect(mediaRes.headers.get("Access-Control-Allow-Origin")).toBe("https://app.example");
   });
 });

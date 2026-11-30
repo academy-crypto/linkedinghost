@@ -10,6 +10,7 @@ import { MemoryStore } from "./lib/store";
 
 const WS_ID = "11111111-1111-4111-8111-111111111111";
 const USER_ID = "aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa";
+const WORKER_URL = "https://delivery.example.workers.dev";
 
 const BASE_WORKSPACE: Workspace = {
   id: WS_ID,
@@ -29,6 +30,13 @@ const BASE_WORKSPACE: Workspace = {
   updatedAt: "2026-01-01T00:00:00Z",
 };
 
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
 function renderSettings() {
   return render(
     <ToastProvider>
@@ -43,6 +51,8 @@ describe("SettingsPage — Multi-Canal & Workspace API Keys", () => {
   beforeEach(() => {
     localStorage.clear();
     resetMultichannelMemoryStore();
+    vi.unstubAllEnvs();
+    window.history.replaceState({}, "", "/settings");
     store = new MemoryStore();
     store.hydrateWorkspace(BASE_WORKSPACE);
     useAppStore.setState({
@@ -57,14 +67,17 @@ describe("SettingsPage — Multi-Canal & Workspace API Keys", () => {
 
   afterEach(() => {
     cleanup();
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
 
-  it("liga e desliga um canal multi-canal com confirmação explícita", async () => {
+  it("liga e desliga um canal multi-canal com confirmação explícita em modo manual/demo", async () => {
     renderSettings();
 
     const xRow = await screen.findByTestId("channel-row-x");
     expect(within(xRow).getByText("Desligado")).toBeTruthy();
+    expect(screen.queryByTestId("zernio-hub-panel")).toBeNull();
 
     fireEvent.click(within(xRow).getByRole("button", { name: /Ligar X/i }));
 
@@ -132,6 +145,211 @@ describe("SettingsPage — Multi-Canal & Workspace API Keys", () => {
 
     await waitFor(() => {
       expect(screen.getByText("Revogada")).toBeTruthy();
+    });
+  });
+
+  describe("Live OAuth & Zernio Hub (VITE_DELIVERY_WORKER_URL + sessão autenticada)", () => {
+    beforeEach(() => {
+      vi.stubEnv("VITE_DELIVERY_WORKER_URL", WORKER_URL);
+      useAppStore.setState({
+        user: {
+          id: USER_ID,
+          email: "owner@teste.pt",
+          name: "Ana Silva",
+          demo: false,
+          accessToken: "jwt-live-token",
+        },
+      });
+    });
+
+    it("liga Bluesky com App Password, inicia OAuth X e Mastodon, e importa contas Zernio", async () => {
+      const assignSpy = vi.fn();
+      vi.stubGlobal("location", {
+        ...window.location,
+        assign: assignSpy,
+      });
+
+      const connectionsState: Array<Record<string, unknown>> = [];
+      let hasZernioKey = false;
+      const zernioAccountsState = [
+        {
+          accountId: "zn-acc-1",
+          channel: "threads",
+          handle: "@ana.threads",
+          displayName: "Ana Threads",
+          alreadyImported: false,
+        },
+      ];
+
+      const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(typeof input === "string" ? input : input.toString());
+        const method = init?.method ?? "GET";
+
+        if (url.pathname === "/api/connections" && method === "GET") {
+          return jsonResponse({ connections: connectionsState });
+        }
+        if (url.pathname === "/api/connections/x/start" && method === "GET") {
+          return jsonResponse({ authorizeUrl: "https://twitter.com/i/oauth2/authorize?state=x1" });
+        }
+        if (url.pathname === "/api/connections/bluesky" && method === "POST") {
+          const body = JSON.parse(String(init?.body ?? "{}"));
+          const conn = {
+            id: "conn-bsky-1",
+            workspaceId: WS_ID,
+            provider: "bluesky",
+            status: "connected",
+            transport: "direct",
+            handle: body.handle,
+            displayName: "Ana Bsky",
+          };
+          connectionsState.push(conn);
+          return jsonResponse({ connection: conn });
+        }
+        if (url.pathname === "/api/connections/mastodon/start" && method === "POST") {
+          return jsonResponse({
+            authorizeUrl: "https://mastodon.social/oauth/authorize?client_id=m1",
+          });
+        }
+        if (url.pathname === "/api/connections/zernio/accounts" && method === "GET") {
+          return jsonResponse({
+            hasKey: hasZernioKey,
+            accounts: hasZernioKey ? zernioAccountsState : [],
+          });
+        }
+        if (url.pathname === "/api/connections/zernio/key" && method === "POST") {
+          hasZernioKey = true;
+          return jsonResponse({ ok: true });
+        }
+        if (url.pathname === "/api/connections/zernio/import" && method === "POST") {
+          const conn = {
+            id: "conn-threads-z1",
+            workspaceId: WS_ID,
+            provider: "threads",
+            status: "connected",
+            transport: "zernio",
+            handle: "@ana.threads",
+            displayName: "Ana Threads",
+          };
+          connectionsState.push(conn);
+          zernioAccountsState[0] = { ...zernioAccountsState[0]!, alreadyImported: true };
+          return jsonResponse({ importedCount: 1, connections: [conn] });
+        }
+        if (url.pathname === "/api/connections/conn-bsky-1" && method === "DELETE") {
+          const idx = connectionsState.findIndex((c) => c.id === "conn-bsky-1");
+          if (idx >= 0) connectionsState.splice(idx, 1);
+          return jsonResponse({ ok: true });
+        }
+        return jsonResponse({ error: `Unhandled ${method} ${url.pathname}` }, 404);
+      });
+      vi.stubGlobal("fetch", fetchMock);
+
+      renderSettings();
+
+      // 1. X tem botão "Conectar via OAuth"
+      const xRow = await screen.findByTestId("channel-row-x");
+      fireEvent.click(within(xRow).getByRole("button", { name: /Conectar via OAuth/i }));
+      await waitFor(() => {
+        expect(assignSpy).toHaveBeenCalledWith("https://twitter.com/i/oauth2/authorize?state=x1");
+      });
+
+      // 2. Bluesky inline form com type="password"
+      const bskyRow = screen.getByTestId("channel-row-bluesky");
+      fireEvent.click(within(bskyRow).getByRole("button", { name: /Ligar Bluesky/i }));
+      const pwInput = screen.getByLabelText("App Password") as HTMLInputElement;
+      expect(pwInput.type).toBe("password");
+
+      fireEvent.change(screen.getByLabelText(/Handle \(@utilizador\.bsky\.social\)/i), {
+        target: { value: "@ana.bsky.social" },
+      });
+      fireEvent.change(pwInput, { target: { value: "abcd-efgh-ijkl-mnop" } });
+      fireEvent.click(screen.getByRole("button", { name: "Conectar Bluesky" }));
+
+      await waitFor(() => {
+        expect(within(bskyRow).getByText("Ligado")).toBeTruthy();
+        expect(within(bskyRow).getByText("@ana.bsky.social")).toBeTruthy();
+      });
+
+      // 3. Mastodon inline form com default https://mastodon.social
+      const mastodonRow = screen.getByTestId("channel-row-mastodon");
+      fireEvent.click(within(mastodonRow).getByRole("button", { name: /Ligar Mastodon/i }));
+      const instanceInput = screen.getByLabelText("Instância") as HTMLInputElement;
+      expect(instanceInput.value).toBe("https://mastodon.social");
+      fireEvent.click(screen.getByRole("button", { name: "Autorizar Mastodon" }));
+      await waitFor(() => {
+        expect(assignSpy).toHaveBeenCalledWith(
+          "https://mastodon.social/oauth/authorize?client_id=m1",
+        );
+      });
+
+      // 4. Hub Zernio: guardar chave API, listar contas e importar selecionadas
+      const zernioPanel = screen.getByTestId("zernio-hub-panel");
+      fireEvent.change(within(zernioPanel).getByLabelText("Chave API Zernio"), {
+        target: { value: "zn_live_test_key" },
+      });
+      fireEvent.click(within(zernioPanel).getByRole("button", { name: "Guardar chave" }));
+
+      const checkbox = await within(zernioPanel).findByRole("checkbox");
+      fireEvent.click(checkbox);
+      fireEvent.click(within(zernioPanel).getByRole("button", { name: "Importar selecionadas" }));
+
+      const threadsRow = screen.getByTestId("channel-row-threads");
+      await waitFor(() => {
+        expect(within(threadsRow).getByText("Ligado")).toBeTruthy();
+        expect(within(threadsRow).getByText("@ana.threads")).toBeTruthy();
+      });
+
+      // 5. Desligar Bluesky via DELETE /api/connections/:id
+      fireEvent.click(within(bskyRow).getByRole("button", { name: /Desligar Bluesky/i }));
+      const dialog = screen.getByRole("dialog");
+      fireEvent.click(within(dialog).getByRole("button", { name: "Sim, desligar" }));
+
+      await waitFor(() => {
+        expect(within(bskyRow).getByText("Desligado")).toBeTruthy();
+      });
+    });
+
+    it("trata ?connected=x e ?oauth_error=... na SettingsPage, atualiza lista e limpa query params", async () => {
+      const fetchMock = vi.fn().mockResolvedValue(
+        jsonResponse({
+          connections: [
+            {
+              id: "conn-x-1",
+              workspaceId: WS_ID,
+              provider: "x",
+              status: "connected",
+              transport: "direct",
+              handle: "@ana_x",
+            },
+          ],
+        }),
+      );
+      vi.stubGlobal("fetch", fetchMock);
+      const replaceSpy = vi.spyOn(window.history, "replaceState");
+
+      window.history.replaceState({}, "", "/settings?connected=x");
+      replaceSpy.mockClear();
+
+      renderSettings();
+
+      const successBanner = await screen.findByTestId("oauth-success-banner");
+      expect(successBanner.textContent).toContain("X (Twitter) ligada com sucesso");
+      expect(replaceSpy).toHaveBeenCalledWith({}, document.title, "/settings");
+
+      const xRow = await screen.findByTestId("channel-row-x");
+      await waitFor(() => {
+        expect(within(xRow).getByText("@ana_x")).toBeTruthy();
+      });
+
+      cleanup();
+      replaceSpy.mockClear();
+      window.history.replaceState({}, "", "/settings?oauth_error=access_denied");
+      replaceSpy.mockClear();
+
+      renderSettings();
+
+      const errorBanner = await screen.findByTestId("oauth-error-banner");
+      expect(errorBanner.textContent).toContain("access_denied");
+      expect(replaceSpy).toHaveBeenCalledWith({}, document.title, "/settings");
     });
   });
 });

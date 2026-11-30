@@ -7,6 +7,7 @@ import {
   adaptPlatformVariant,
   createPublishTargetsForDraft,
   persistContentVariants,
+  persistPostMedia,
 } from "./composerService";
 
 const WS_ID = "11111111-1111-4111-8111-111111111111";
@@ -378,6 +379,112 @@ describe("composerService", () => {
         }),
       ]);
       expect(res).toEqual({ created: 1, missingPlatforms: [], mode: "cloud" });
+    });
+  });
+
+  describe("persistPostMedia", () => {
+    it("devolve persisted local em modo demo ou lista vazia sem tocar no Supabase", async () => {
+      const getClientSpy = vi.spyOn(authService, "getSupabaseClient");
+      const emptyRes = await persistPostMedia(WS_ID, ITEM_ID, []);
+      expect(emptyRes.count).toBe(0);
+      expect(getClientSpy).not.toHaveBeenCalled();
+
+      useAppStore.setState({ user: { id: "user-1", email: "e@t.pt", demo: true } });
+      const demoRes = await persistPostMedia(WS_ID, ITEM_ID, [
+        {
+          id: "55555555-5555-4555-8555-555555555555",
+          name: "video.mp4",
+          mime: "video/mp4",
+          size: 1024,
+          altText: "Demo",
+          kind: "video",
+        },
+      ]);
+      expect(demoRes).toEqual({ persisted: "local", count: 1 });
+    });
+
+    it("persiste metadados R2 completos em media_items e post_media em cloud real", async () => {
+      const upsertMediaMock = vi.fn().mockResolvedValue({ error: null });
+      const eqDeleteMock = vi.fn().mockResolvedValue({ error: null });
+      const deletePostMediaMock = vi.fn().mockReturnValue({ eq: eqDeleteMock });
+      const upsertPostMediaMock = vi.fn().mockResolvedValue({ error: null });
+
+      const fromMock = vi.fn((table: string) => {
+        if (table === "media_items") return { upsert: upsertMediaMock };
+        if (table === "post_media") {
+          return { delete: deletePostMediaMock, upsert: upsertPostMediaMock };
+        }
+        throw new Error(`unexpected table ${table}`);
+      });
+
+      vi.spyOn(authService, "getSupabaseClient").mockReturnValue({
+        from: fromMock,
+      } as unknown as ReturnType<typeof authService.getSupabaseClient>);
+
+      const mediaId = "55555555-5555-4555-8555-555555555555";
+      const res = await persistPostMedia(WS_ID, ITEM_ID, [
+        {
+          id: mediaId,
+          name: "lancamento.mp4",
+          mime: "video/mp4",
+          size: 12_500_000,
+          altText: "Demonstração do produto",
+          kind: "video",
+          segmentIndex: 1,
+          storageProvider: "r2",
+          storageKey: `workspaces/${WS_ID}/media/vid.mp4`,
+          coverStorageKey: `workspaces/${WS_ID}/media/cover.jpg`,
+          width: 1920,
+          height: 1080,
+          durationSeconds: 32.4,
+          codec: "avc",
+          hasAudio: true,
+          fastStart: true,
+          uploadStatus: "uploaded",
+          uploadProgress: 100,
+        },
+      ]);
+
+      expect(res).toEqual({ persisted: "cloud", count: 1 });
+      expect(upsertMediaMock).toHaveBeenCalledWith(
+        [
+          expect.objectContaining({
+            id: mediaId,
+            workspace_id: WS_ID,
+            kind: "other",
+            mime: "video/mp4",
+            original_name: "lancamento.mp4",
+            size: 12_500_000,
+            remote_url: `workspaces/${WS_ID}/media/vid.mp4`,
+          }),
+        ],
+        { onConflict: "id" },
+      );
+      expect(eqDeleteMock).toHaveBeenCalledWith("post_id", ITEM_ID);
+      expect(upsertPostMediaMock).toHaveBeenCalledWith(
+        [
+          expect.objectContaining({
+            workspace_id: WS_ID,
+            post_id: ITEM_ID,
+            media_id: mediaId,
+            position: 0,
+            segment_index: 1,
+            alt_text: "Demonstração do produto",
+            width: 1920,
+            height: 1080,
+            storage_provider: "r2",
+            storage_key: `workspaces/${WS_ID}/media/vid.mp4`,
+            cover_storage_key: `workspaces/${WS_ID}/media/cover.jpg`,
+            video_meta_json: {
+              durationMs: 32400,
+              videoCodec: "avc",
+              audioCodec: "aac",
+              faststart: true,
+            },
+          }),
+        ],
+        { onConflict: "post_id,media_id" },
+      );
     });
   });
 });

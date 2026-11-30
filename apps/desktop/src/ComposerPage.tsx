@@ -39,6 +39,7 @@ import {
   adaptPlatformVariant,
   createPublishTargetsForDraft,
   persistContentVariants,
+  persistPostMedia,
   type ContentVariantDraft,
 } from "./lib/composerService";
 import { estadoGate } from "./lib/copy";
@@ -295,6 +296,19 @@ export default function ComposerPage() {
     [mediaItems, enabledPlatforms],
   );
 
+  const pendingMediaReason = useMemo(() => {
+    if (mediaItems.some((m) => m.uploadStatus === "probing" || m.uploadStatus === "uploading")) {
+      return "Aguarda a conclusão do upload de media.";
+    }
+    if (mediaItems.some((m) => m.uploadStatus === "paused")) {
+      return "Retoma ou cancela o upload de media pausado antes de publicar.";
+    }
+    if (mediaItems.some((m) => m.uploadStatus === "error")) {
+      return "Resolve o erro no upload de media antes de publicar.";
+    }
+    return null;
+  }, [mediaItems]);
+
   const platformMetrics = useMemo(() => {
     return enabledPlatforms.map((platform) => {
       const text = overrides[platform] ?? baseText;
@@ -315,7 +329,8 @@ export default function ComposerPage() {
     enabledPlatforms.length === 0 ||
     hasGateBlock ||
     anyPlatformOverLimit ||
-    mediaError !== null;
+    mediaError !== null ||
+    pendingMediaReason !== null;
 
   const blockReason = useMemo(() => {
     if (!activeText.trim()) return "Escreve conteúdo antes de publicar.";
@@ -327,10 +342,11 @@ export default function ComposerPage() {
         : "Limite de caracteres excedido.";
     }
     if (mediaError) return mediaError;
+    if (pendingMediaReason) return pendingMediaReason;
     if (blockingWritingCount > 0) return `${blockingWritingCount} violação(ões) bloqueante(s) de escrita.`;
     if (gateResult.status !== "approved") return "O Content Gate tem critérios por cumprir.";
     return null;
-  }, [activeText, enabledPlatforms.length, anyPlatformOverLimit, platformMetrics, mediaError, blockingWritingCount, gateResult.status]);
+  }, [activeText, enabledPlatforms.length, anyPlatformOverLimit, platformMetrics, mediaError, pendingMediaReason, blockingWritingCount, gateResult.status]);
 
   const buildPersistedDraft = () => {
     if (!workspace) throw new Error("Workspace não carregado.");
@@ -411,6 +427,7 @@ export default function ComposerPage() {
         buildVariantsPayload(),
         gateResultId,
       );
+      await persistPostMedia(workspace.id, saved.item.id, mediaItems);
       setDraft(saved);
       toast.success(
         variantRes.count > 0
@@ -462,6 +479,7 @@ export default function ComposerPage() {
         buildVariantsPayload(),
         gateResultId,
       );
+      await persistPostMedia(workspace.id, saved.item.id, mediaItems);
 
       const targetsRes = await createPublishTargetsForDraft(workspace.id, {
         contentItemId: saved.item.id,
@@ -630,6 +648,8 @@ export default function ComposerPage() {
             items={mediaItems}
             onChange={setMediaItems}
             validationError={mediaError}
+            workspaceId={workspace.id}
+            accessToken={user?.accessToken}
           />
         </section>
 

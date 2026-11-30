@@ -41,6 +41,15 @@ import type { BillingRequest, IntegrationConnection, KeywordProfile, PersonaType
 
 type ReferenceContentType = "branding" | "seo" | "industry" | "voice";
 
+const OAUTH_CONNECTED_MESSAGES: Record<string, string> = {
+  linkedin: "Conta do LinkedIn ligada com sucesso.",
+  x: "Conta do X (Twitter) ligada com sucesso.",
+  threads: "Conta do Threads ligada com sucesso.",
+  mastodon: "Conta do Mastodon ligada com sucesso.",
+  bluesky: "Conta do Bluesky ligada com sucesso.",
+  zernio: "Ligação Zernio concluída com sucesso.",
+};
+
 export default function SettingsPage() {
   const appState = useAppStore();
   const ws = appState.workspace;
@@ -97,6 +106,8 @@ export default function SettingsPage() {
   const [savingSettings, setSavingSettings] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [oauthSuccessMsg, setOauthSuccessMsg] = useState<string | null>(null);
+  const [oauthErrorMsg, setOauthErrorMsg] = useState<string | null>(null);
+  const [connectionsRefreshKey, setConnectionsRefreshKey] = useState(0);
 
   // Membros do Workspace
   const [members, setMembers] = useState<WorkspaceMember[]>([]);
@@ -117,13 +128,33 @@ export default function SettingsPage() {
   const [profileEditOpen, setProfileEditOpen] = useState(false);
 
   useEffect(() => {
+    if (!ws) return;
     const searchParams = new URLSearchParams(window.location.search);
-    if (searchParams.get("connected") === "linkedin") {
-      setOauthSuccessMsg("Conta do LinkedIn ligada com sucesso.");
+    const connected = searchParams.get("connected")?.trim().toLowerCase() ?? "";
+    const oauthError = searchParams.get("oauth_error")?.trim() ?? "";
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const connectedMsg = connected ? OAUTH_CONNECTED_MESSAGES[connected] : undefined;
+    if (connectedMsg) {
+      setOauthSuccessMsg(connectedMsg);
+      setOauthErrorMsg(null);
+      setConnectionsRefreshKey((k) => k + 1);
+      if (connected === "linkedin") {
+        void appState.store.getLinkedInConnection(ws.id).then(setLinkedInConn);
+      }
       window.history.replaceState({}, document.title, window.location.pathname);
-      setTimeout(() => setOauthSuccessMsg(null), 6000);
+      timer = setTimeout(() => setOauthSuccessMsg(null), 6000);
+    } else if (oauthError) {
+      setOauthErrorMsg(`Falha na autorização OAuth: ${oauthError}`);
+      setOauthSuccessMsg(null);
+      window.history.replaceState({}, document.title, window.location.pathname);
+      timer = setTimeout(() => setOauthErrorMsg(null), 8000);
     }
-  }, []);
+
+    return () => {
+      if (timer) clearTimeout(timer);
+    };
+  }, [ws?.id]);
 
   useEffect(() => {
     if (!ws) return;
@@ -493,9 +524,25 @@ export default function SettingsPage() {
         </div>
       )}
 
+      {/* Alerta de erro pós-OAuth */}
+      {oauthErrorMsg && (
+        <div
+          role="alert"
+          data-testid="oauth-error-banner"
+          className="border border-error/30 bg-error/10 rounded-xl p-4 flex items-center gap-3 text-error text-sm"
+        >
+          <AlertTriangle className="h-5 w-5 shrink-0" />
+          <span>{oauthErrorMsg}</span>
+        </div>
+      )}
+
       {/* Alerta de sucesso pós-OAuth */}
       {oauthSuccessMsg && (
-        <div className="border border-success/30 bg-success/10 rounded-xl p-4 flex items-center gap-3 text-success text-sm">
+        <div
+          role="status"
+          data-testid="oauth-success-banner"
+          className="border border-success/30 bg-success/10 rounded-xl p-4 flex items-center gap-3 text-success text-sm"
+        >
           <CheckCircle2 className="h-5 w-5 shrink-0" />
           <span>{oauthSuccessMsg}</span>
         </div>
@@ -804,7 +851,7 @@ export default function SettingsPage() {
       </section>
 
       {/* ================= SECTION 1B: LIGAÇÕES MULTI-CANAL & CHAVES API / MCP ================= */}
-      <MultiChannelConnectionsPanel workspaceId={ws.id} />
+      <MultiChannelConnectionsPanel workspaceId={ws.id} refreshTrigger={connectionsRefreshKey} />
 
       <WorkspaceApiKeysPanel
         workspaceId={ws.id}

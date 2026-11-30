@@ -86,6 +86,14 @@ export const PLATFORM_SPECS: Record<PlatformId, PlatformSpec> = {
   },
 };
 
+export type ComposerMediaUploadStatus =
+  | "local"
+  | "probing"
+  | "uploading"
+  | "paused"
+  | "uploaded"
+  | "error";
+
 export interface ComposerMediaItem {
   id: string;
   name: string;
@@ -93,6 +101,21 @@ export interface ComposerMediaItem {
   size: number;
   altText: string;
   kind: "image" | "video";
+  segmentIndex?: number;
+  storageProvider?: "r2" | "supabase" | "local";
+  storageKey?: string;
+  url?: string;
+  coverStorageKey?: string | null;
+  width?: number | null;
+  height?: number | null;
+  durationSeconds?: number | null;
+  codec?: string | null;
+  hasAudio?: boolean;
+  fastStart?: boolean | null;
+  uploadStatus?: ComposerMediaUploadStatus;
+  uploadProgress?: number;
+  uploadError?: string;
+  hasPendingCheckpoint?: boolean;
 }
 
 export function countPlatformText(platform: PlatformId, text: string): number {

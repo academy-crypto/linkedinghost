@@ -5,6 +5,8 @@
 
 import { createMcpHandler } from "@ghost/mcp-server";
 import type { MediaStore } from "@ghost/publishers";
+import { handleCorsPreflight, withCors } from "./auth-user.js";
+import { handleConnectionsRoute } from "./connections-routes.js";
 import {
   consumePublishTargetById,
   parseSubrequestLimit,
@@ -21,7 +23,13 @@ import {
   verifyPublicMediaSig,
   type R2BucketLike,
 } from "./media-store.js";
-import { createSupabaseBridge, type SupabaseBridge } from "./supabase-bridge.js";
+import { handleMediaUploadRoute } from "./media-uploads.js";
+import {
+  createSupabaseBridge,
+  type ConnectionsBridge,
+  type FullSupabaseBridge,
+  type SupabaseBridge,
+} from "./supabase-bridge.js";
 
 export interface DeliveryWorkerEnv {
   MEDIA?: R2BucketLike;
@@ -33,6 +41,13 @@ export interface DeliveryWorkerEnv {
   API_KEY_HMAC_SECRET?: string;
   MEDIA_PUBLIC_BASE_URL?: string;
   PUBLIC_BASE_URL?: string;
+  PUBLIC_APP_URL?: string;
+  CORS_ALLOWED_ORIGINS?: string;
+  X_CLIENT_ID?: string;
+  X_CLIENT_SECRET?: string;
+  THREADS_APP_ID?: string;
+  THREADS_APP_SECRET?: string;
+  ZERNIO_API_KEY?: string;
   SUBREQUEST_LIMIT?: string | number;
   WORKER_ID?: string;
 }
@@ -60,7 +75,7 @@ export interface MessageBatchLike<T = unknown> {
 }
 
 export interface WorkerOverrides {
-  bridge?: SupabaseBridge;
+  bridge?: SupabaseBridge & Partial<ConnectionsBridge>;
   store?: MediaStore;
   fetchImpl?: typeof fetch;
   now?: () => Date;
@@ -85,17 +100,63 @@ function isAuthorizedTickToken(req: Request, expectedSecret: string | undefined)
   return timingSafeEqualStrings(token, expectedSecret);
 }
 
-function resolveBridge(env: DeliveryWorkerEnv, overrides?: WorkerOverrides): SupabaseBridge {
-  if (overrides?.bridge) return overrides.bridge;
+function createBridgeFromEnv(
+  env: DeliveryWorkerEnv,
+  overrides?: WorkerOverrides,
+): FullSupabaseBridge {
   if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY) {
     throw new Error("SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY must be configured");
+  }
+  const oauthClientCredentials: Partial<
+    Record<string, { clientId: string; clientSecret: string }>
+  > = {};
+  if (env.X_CLIENT_ID) {
+    oauthClientCredentials.x = {
+      clientId: env.X_CLIENT_ID,
+      clientSecret: env.X_CLIENT_SECRET ?? "",
+    };
+  }
+  if (env.THREADS_APP_ID && env.THREADS_APP_SECRET) {
+    oauthClientCredentials.threads = {
+      clientId: env.THREADS_APP_ID,
+      clientSecret: env.THREADS_APP_SECRET,
+    };
   }
   return createSupabaseBridge({
     supabaseUrl: env.SUPABASE_URL,
     serviceRoleKey: env.SUPABASE_SERVICE_ROLE_KEY,
     apiKeyHmacSecret: env.API_KEY_HMAC_SECRET ?? env.MEDIA_SIGNING_SECRET ?? "",
     fetchImpl: overrides?.fetchImpl,
+    oauthClientCredentials,
   });
+}
+
+function resolveBridge(env: DeliveryWorkerEnv, overrides?: WorkerOverrides): SupabaseBridge {
+  if (overrides?.bridge) return overrides.bridge;
+  return createBridgeFromEnv(env, overrides);
+}
+
+function isConnectionsBridge(
+  bridge: (SupabaseBridge & Partial<ConnectionsBridge>) | undefined,
+): bridge is SupabaseBridge & ConnectionsBridge {
+  return Boolean(
+    bridge &&
+      typeof bridge.listConnections === "function" &&
+      typeof bridge.upsertChannelConnection === "function" &&
+      typeof bridge.getZernioApiKey === "function" &&
+      typeof bridge.saveZernioApiKey === "function" &&
+      typeof bridge.disconnectConnection === "function",
+  );
+}
+
+function resolveConnectionsBridge(
+  env: DeliveryWorkerEnv,
+  overrides?: WorkerOverrides,
+): ConnectionsBridge {
+  if (isConnectionsBridge(overrides?.bridge)) {
+    return overrides.bridge;
+  }
+  return createBridgeFromEnv(env, overrides);
 }
 
 function resolveStore(env: DeliveryWorkerEnv, overrides?: WorkerOverrides): MediaStore {
@@ -116,6 +177,10 @@ export function createWorker(overrides?: WorkerOverrides) {
       const url = new URL(req.url);
       const pathname = url.pathname;
 
+      if (req.method === "OPTIONS") {
+        return handleCorsPreflight(req, env);
+      }
+
       if (pathname === "/health" && req.method === "GET") {
         return Response.json({
           ok: true,
@@ -123,6 +188,38 @@ export function createWorker(overrides?: WorkerOverrides) {
           hasMediaBinding: Boolean(env.MEDIA || overrides?.store),
           hasQueueBinding: Boolean(env.PUBLISH_QUEUE),
         });
+      }
+
+      if (pathname.startsWith("/api/media/")) {
+        const mediaRes = await handleMediaUploadRoute(
+          req,
+          {
+            ...env,
+            fetchImpl: overrides?.fetchImpl,
+            now: overrides?.now ? () => overrides.now!().getTime() : undefined,
+          },
+          url,
+        );
+        if (mediaRes) {
+          return withCors(mediaRes, req, env);
+        }
+      }
+
+      if (pathname === "/api/connections" || pathname.startsWith("/api/connections/")) {
+        const bridge = resolveConnectionsBridge(env, overrides);
+        const connectionsRes = await handleConnectionsRoute(
+          req,
+          {
+            ...env,
+            fetchImpl: overrides?.fetchImpl,
+            now: overrides?.now ? () => overrides.now!().getTime() : undefined,
+          },
+          url,
+          bridge,
+        );
+        if (connectionsRes) {
+          return withCors(connectionsRes, req, env);
+        }
       }
 
       if (pathname === "/internal/tick") {

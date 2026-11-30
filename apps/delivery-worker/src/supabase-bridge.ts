@@ -16,7 +16,8 @@ import {
   type McpTarget,
   type McpVariant,
 } from "@ghost/mcp-server";
-import type { ConnectionCredentials } from "@ghost/publishers";
+import type { ConnectionCredentials, PlatformId } from "@ghost/publishers";
+import { isPlatformId, isZernioConnection } from "@ghost/publishers";
 import { hmacSha256Hex, timingSafeEqualStrings } from "./media-store.js";
 
 export type TargetStatus =
@@ -124,13 +125,70 @@ export interface IntegrationConnectionRow {
   display_name: string | null;
   avatar_url: string | null;
   instance_url: string | null;
+  scopes?: string[];
   meta_json: Record<string, unknown>;
   token_ref: string | null;
   profile_snapshot?: Record<string, unknown> | null;
+  connected_at?: string | null;
   expires_at: string | null;
   created_at: string;
   updated_at: string;
 }
+
+export interface PublicChannelConnection {
+  id: string;
+  workspaceId: string;
+  provider: PlatformId;
+  channel: PlatformId;
+  status: string;
+  transport: "direct" | "zernio";
+  handle: string | null;
+  displayName: string | null;
+  avatarUrl: string | null;
+  instanceUrl: string | null;
+  scopes: string[];
+  connectedAt: string | null;
+  expiresAt: string | null;
+  metaJson: Record<string, unknown>;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface UpsertChannelConnectionParams {
+  workspaceId: string;
+  provider: PlatformId;
+  transport: "direct" | "zernio";
+  status?: "connected" | "revoked" | "expired" | "error" | "pending";
+  handle?: string | null;
+  displayName?: string | null;
+  avatarUrl?: string | null;
+  instanceUrl?: string | null;
+  scopes?: string[];
+  expiresAt?: string | null;
+  metaJson?: Record<string, unknown>;
+  matchBy?: {
+    metaKey?: string;
+    metaValue?: string;
+    instanceUrl?: string | null;
+  };
+  secrets?: {
+    accessToken?: string;
+    refreshToken?: string;
+    appPassword?: string;
+    clientSecret?: string;
+    zernioApiKey?: string;
+  };
+}
+
+export interface ConnectionsBridge {
+  listConnections(workspaceId: string): Promise<PublicChannelConnection[]>;
+  upsertChannelConnection(params: UpsertChannelConnectionParams): Promise<PublicChannelConnection>;
+  getZernioApiKey(workspaceId: string, fallbackEnvKey?: string): Promise<string | null>;
+  saveZernioApiKey(workspaceId: string, apiKey: string): Promise<void>;
+  disconnectConnection(workspaceId: string, connectionId: string): Promise<boolean>;
+}
+
+export type FullSupabaseBridge = SupabaseBridge & ConnectionsBridge;
 
 export interface WorkspaceApiKeyAuth {
   id: string;
@@ -257,7 +315,58 @@ function isDueTarget(row: PublishTargetRow, nowMs: number, staleBeforeMs: number
   return false;
 }
 
-export function createSupabaseBridge(config: SupabaseBridgeConfig): SupabaseBridge {
+const SECRET_META_KEYS = new Set([
+  "zernioApiKey",
+  "clientSecret",
+  "accessToken",
+  "refreshToken",
+  "appPassword",
+  "accessJwt",
+  "refreshJwt",
+  "refreshTokenRef",
+  "appPasswordRef",
+  "clientSecretRef",
+  "zernioApiKeyRef",
+]);
+
+function sanitizeConnectionMeta(meta: Record<string, unknown> | null | undefined): Record<string, unknown> {
+  if (!meta || typeof meta !== "object") return {};
+  const clean: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(meta)) {
+    if (!SECRET_META_KEYS.has(key)) {
+      clean[key] = value;
+    }
+  }
+  return clean;
+}
+
+function serializePublicConnection(row: IntegrationConnectionRow): PublicChannelConnection {
+  const provider: PlatformId = isPlatformId(row.provider) ? row.provider : "linkedin";
+  return {
+    id: row.id,
+    workspaceId: row.workspace_id,
+    provider,
+    channel: provider,
+    status: row.status,
+    transport: row.transport === "zernio" ? "zernio" : "direct",
+    handle: row.handle ?? null,
+    displayName: row.display_name ?? null,
+    avatarUrl: row.avatar_url ?? null,
+    instanceUrl: row.instance_url ?? null,
+    scopes: Array.isArray(row.scopes) ? row.scopes.map(String) : [],
+    connectedAt: row.connected_at ?? null,
+    expiresAt: row.expires_at ?? null,
+    metaJson: sanitizeConnectionMeta(row.meta_json),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function zernioWorkspaceSecretName(workspaceId: string): string {
+  return `zernio_api_key_${workspaceId}`;
+}
+
+export function createSupabaseBridge(config: SupabaseBridgeConfig): FullSupabaseBridge {
   const baseUrl = config.supabaseUrl.replace(/\/+$/, "");
   const fetchImpl = config.fetchImpl ?? fetch;
 
@@ -294,7 +403,7 @@ export function createSupabaseBridge(config: SupabaseBridgeConfig): SupabaseBrid
 
   async function readVaultSecret(name: string): Promise<string | null> {
     try {
-      const value = await rpc<string | null>("get_vault_secret", { p_name: name });
+      const value = await rpc<string | null>("get_vault_secret", { secret_name: name });
       return typeof value === "string" && value ? value : null;
     } catch {
       return null;
@@ -312,12 +421,26 @@ export function createSupabaseBridge(config: SupabaseBridgeConfig): SupabaseBrid
     const meta = conn.meta_json ?? {};
     const provider = conn.provider;
     const tokenKey = conn.token_ref || `${provider}_token_${workspaceId}`;
-    const refreshKey = `${provider}_refresh_token_${workspaceId}`;
+    const refreshKey =
+      typeof meta.refreshTokenRef === "string"
+        ? meta.refreshTokenRef
+        : `${provider}_refresh_token_${workspaceId}`;
+    const appPasswordKey = typeof meta.appPasswordRef === "string" ? meta.appPasswordRef : null;
+    const clientSecretKey = typeof meta.clientSecretRef === "string" ? meta.clientSecretRef : null;
+    const zernioKeyName =
+      typeof meta.zernioApiKeyRef === "string"
+        ? meta.zernioApiKeyRef
+        : conn.transport === "zernio"
+          ? zernioWorkspaceSecretName(workspaceId)
+          : null;
     const oauthDefaults = config.oauthClientCredentials?.[provider];
 
-    const [accessToken, refreshToken] = await Promise.all([
+    const [accessToken, refreshToken, appPassword, clientSecret, zernioApiKey] = await Promise.all([
       readVaultSecret(tokenKey),
       readVaultSecret(refreshKey),
+      appPasswordKey ? readVaultSecret(appPasswordKey) : Promise.resolve(null),
+      clientSecretKey ? readVaultSecret(clientSecretKey) : Promise.resolve(null),
+      zernioKeyName ? readVaultSecret(zernioKeyName) : Promise.resolve(null),
     ]);
 
     const snapshotSub =
@@ -332,12 +455,24 @@ export function createSupabaseBridge(config: SupabaseBridgeConfig): SupabaseBrid
     return {
       accessToken: accessToken ?? undefined,
       refreshToken: refreshToken ?? undefined,
+      ...(provider === "bluesky"
+        ? {
+            accessJwt: accessToken ?? undefined,
+            refreshJwt: refreshToken ?? undefined,
+            appPassword: appPassword ?? undefined,
+          }
+        : {}),
       expiresAt: conn.expires_at ? Date.parse(conn.expires_at) : undefined,
-      scopes: Array.isArray(meta.scopes) ? (meta.scopes as string[]) : undefined,
+      scopes: Array.isArray(conn.scopes)
+        ? conn.scopes
+        : Array.isArray(meta.scopes)
+          ? (meta.scopes as string[])
+          : undefined,
       clientId:
         (typeof meta.clientId === "string" ? meta.clientId : undefined) ??
         oauthDefaults?.clientId,
       clientSecret:
+        clientSecret ??
         (typeof meta.clientSecret === "string" ? meta.clientSecret : undefined) ??
         oauthDefaults?.clientSecret,
       instanceUrl: conn.instance_url ?? undefined,
@@ -350,7 +485,8 @@ export function createSupabaseBridge(config: SupabaseBridgeConfig): SupabaseBrid
       did: typeof meta.did === "string" ? meta.did : undefined,
       pdsHost: typeof meta.pdsHost === "string" ? meta.pdsHost : undefined,
       zernioApiKey:
-        typeof meta.zernioApiKey === "string" ? meta.zernioApiKey : undefined,
+        zernioApiKey ??
+        (typeof meta.zernioApiKey === "string" ? meta.zernioApiKey : undefined),
       zernioAccountId:
         typeof meta.zernioAccountId === "string" ? meta.zernioAccountId : undefined,
     };
@@ -602,8 +738,12 @@ export function createSupabaseBridge(config: SupabaseBridgeConfig): SupabaseBrid
         expectedUpdatedAt: string,
       ): Promise<boolean> => {
         const provider = connection.provider;
+        const meta = connection.meta_json ?? {};
         const tokenKey = connection.token_ref || `${provider}_token_${workspaceId}`;
-        const refreshKey = `${provider}_refresh_token_${workspaceId}`;
+        const refreshKey =
+          typeof meta.refreshTokenRef === "string"
+            ? meta.refreshTokenRef
+            : `${provider}_refresh_token_${workspaceId}`;
         if (nextCreds.accessToken) {
           await upsertVaultSecret(tokenKey, nextCreds.accessToken);
         }
@@ -1217,6 +1357,224 @@ export function createSupabaseBridge(config: SupabaseBridgeConfig): SupabaseBrid
           return { ok: true, scheduledFor: input.runAt };
         },
       };
+    },
+
+    async listConnections(workspaceId) {
+      const rows = await rest<IntegrationConnectionRow[]>(
+        `integration_connections?workspace_id=eq.${encodeURIComponent(
+          workspaceId,
+        )}&select=id,workspace_id,provider,status,transport,handle,display_name,avatar_url,instance_url,scopes,meta_json,connected_at,expires_at,created_at,updated_at&order=created_at.asc`,
+      );
+      return rows.map(serializePublicConnection);
+    },
+
+    async upsertChannelConnection(params) {
+      const { workspaceId, provider, transport } = params;
+      const status = params.status ?? "connected";
+      const handle = params.handle?.trim() || null;
+      const displayName = params.displayName?.trim() || handle;
+      const instanceUrl = params.instanceUrl?.trim() || null;
+      const nowIso = new Date().toISOString();
+
+      const existingRows = await rest<IntegrationConnectionRow[]>(
+        `integration_connections?workspace_id=eq.${encodeURIComponent(
+          workspaceId,
+        )}&provider=eq.${encodeURIComponent(provider)}&order=created_at.asc`,
+      );
+
+      let existing: IntegrationConnectionRow | undefined;
+      if (transport === "zernio") {
+        const zernioAccountId = params.matchBy?.metaValue;
+        existing = existingRows.find(
+          (row) =>
+            (row.transport === "zernio" || isZernioConnection(row.meta_json)) &&
+            (!zernioAccountId || row.meta_json?.zernioAccountId === zernioAccountId),
+        );
+      } else {
+        const directRows = existingRows.filter(
+          (row) => row.transport !== "zernio" && !isZernioConnection(row.meta_json),
+        );
+        if (params.matchBy?.metaKey && params.matchBy.metaValue) {
+          const { metaKey, metaValue } = params.matchBy;
+          existing = directRows.find((row) => row.meta_json?.[metaKey] === metaValue);
+        }
+        if (!existing && provider === "mastodon" && instanceUrl) {
+          const normInst = instanceUrl.toLowerCase();
+          existing = directRows.find(
+            (row) =>
+              (row.instance_url ?? "").toLowerCase() === normInst &&
+              (!handle || !row.handle || row.handle.toLowerCase() === handle.toLowerCase()),
+          );
+        }
+        if (!existing && handle) {
+          const lowerHandle = handle.toLowerCase();
+          existing = directRows.find((row) => row.handle?.toLowerCase() === lowerHandle);
+        }
+      }
+
+      const connectionId = existing?.id ?? crypto.randomUUID();
+      const existingMeta = existing?.meta_json ?? {};
+      const nextMeta: Record<string, unknown> = {
+        ...existingMeta,
+        ...(params.metaJson ?? {}),
+      };
+      if (transport === "zernio") {
+        nextMeta.provider = "zernio";
+      }
+
+      let tokenRef =
+        existing?.token_ref && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(existing.token_ref)
+          ? existing.token_ref
+          : null;
+
+      if (params.secrets?.accessToken) {
+        tokenRef = tokenRef ?? `channel_token_${workspaceId}_${connectionId}`;
+        await upsertVaultSecret(tokenRef, params.secrets.accessToken);
+      }
+      if (params.secrets?.refreshToken) {
+        const refreshRef =
+          typeof existingMeta.refreshTokenRef === "string"
+            ? existingMeta.refreshTokenRef
+            : `channel_refresh_${workspaceId}_${connectionId}`;
+        await upsertVaultSecret(refreshRef, params.secrets.refreshToken);
+        nextMeta.refreshTokenRef = refreshRef;
+      }
+      if (params.secrets?.appPassword) {
+        const appPasswordRef =
+          typeof existingMeta.appPasswordRef === "string"
+            ? existingMeta.appPasswordRef
+            : `channel_app_password_${workspaceId}_${connectionId}`;
+        await upsertVaultSecret(appPasswordRef, params.secrets.appPassword);
+        nextMeta.appPasswordRef = appPasswordRef;
+      }
+      if (params.secrets?.clientSecret) {
+        const clientSecretRef =
+          typeof existingMeta.clientSecretRef === "string"
+            ? existingMeta.clientSecretRef
+            : `channel_client_secret_${workspaceId}_${connectionId}`;
+        await upsertVaultSecret(clientSecretRef, params.secrets.clientSecret);
+        nextMeta.clientSecretRef = clientSecretRef;
+      }
+      if (params.secrets?.zernioApiKey) {
+        const zernioRef = zernioWorkspaceSecretName(workspaceId);
+        await upsertVaultSecret(zernioRef, params.secrets.zernioApiKey);
+        nextMeta.zernioApiKeyRef = zernioRef;
+      } else if (transport === "zernio" && typeof nextMeta.zernioApiKeyRef !== "string") {
+        nextMeta.zernioApiKeyRef = zernioWorkspaceSecretName(workspaceId);
+      }
+
+      // Never persist plaintext secrets inside meta_json.
+      for (const secretKey of SECRET_META_KEYS) {
+        if (
+          secretKey !== "refreshTokenRef" &&
+          secretKey !== "appPasswordRef" &&
+          secretKey !== "clientSecretRef" &&
+          secretKey !== "zernioApiKeyRef"
+        ) {
+          delete nextMeta[secretKey];
+        }
+      }
+
+      const rowPayload = {
+        workspace_id: workspaceId,
+        provider,
+        status,
+        transport,
+        handle,
+        display_name: displayName,
+        avatar_url: params.avatarUrl ?? existing?.avatar_url ?? null,
+        instance_url: instanceUrl,
+        scopes: params.scopes ?? existing?.scopes ?? [],
+        token_ref: tokenRef,
+        connected_at: status === "connected" ? nowIso : (existing?.connected_at ?? null),
+        expires_at: params.expiresAt !== undefined ? params.expiresAt : (existing?.expires_at ?? null),
+        meta_json: nextMeta,
+        updated_at: nowIso,
+      };
+
+      let savedRows: IntegrationConnectionRow[];
+      if (existing) {
+        savedRows = await rest<IntegrationConnectionRow[]>(
+          `integration_connections?id=eq.${encodeURIComponent(
+            existing.id,
+          )}&workspace_id=eq.${encodeURIComponent(workspaceId)}`,
+          {
+            method: "PATCH",
+            prefer: "return=representation",
+            body: JSON.stringify(rowPayload),
+          },
+        );
+      } else {
+        savedRows = await rest<IntegrationConnectionRow[]>("integration_connections", {
+          method: "POST",
+          prefer: "return=representation",
+          body: JSON.stringify({
+            id: connectionId,
+            ...rowPayload,
+            created_at: nowIso,
+          }),
+        });
+      }
+
+      const saved = savedRows[0];
+      if (!saved) {
+        throw new Error("Failed to persist integration connection");
+      }
+      return serializePublicConnection(saved);
+    },
+
+    async getZernioApiKey(workspaceId, fallbackEnvKey) {
+      const stored = await readVaultSecret(zernioWorkspaceSecretName(workspaceId));
+      if (stored) return stored;
+      const envKey = fallbackEnvKey?.trim();
+      return envKey ? envKey : null;
+    },
+
+    async saveZernioApiKey(workspaceId, apiKey) {
+      const trimmed = apiKey.trim();
+      if (!trimmed) {
+        throw new Error("Zernio API key cannot be empty");
+      }
+      await upsertVaultSecret(zernioWorkspaceSecretName(workspaceId), trimmed);
+    },
+
+    async disconnectConnection(workspaceId, connectionId) {
+      const rows = await rest<IntegrationConnectionRow[]>(
+        `integration_connections?id=eq.${encodeURIComponent(
+          connectionId,
+        )}&workspace_id=eq.${encodeURIComponent(workspaceId)}&limit=1`,
+      );
+      const existing = rows[0];
+      if (!existing) return false;
+
+      const meta = existing.meta_json ?? {};
+      const secretRefs = [
+        existing.token_ref,
+        typeof meta.refreshTokenRef === "string" ? meta.refreshTokenRef : null,
+        typeof meta.appPasswordRef === "string" ? meta.appPasswordRef : null,
+        typeof meta.clientSecretRef === "string" ? meta.clientSecretRef : null,
+      ].filter((ref): ref is string => Boolean(ref));
+
+      await Promise.all(
+        secretRefs.map((ref) => upsertVaultSecret(ref, "").catch(() => undefined)),
+      );
+
+      await rest(
+        `integration_connections?id=eq.${encodeURIComponent(
+          connectionId,
+        )}&workspace_id=eq.${encodeURIComponent(workspaceId)}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({
+            status: "revoked",
+            token_ref: null,
+            oauth_state: null,
+            code_verifier: null,
+            updated_at: new Date().toISOString(),
+          }),
+        },
+      );
+      return true;
     },
   };
 }
