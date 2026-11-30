@@ -18,7 +18,7 @@ describe("LandingPage", () => {
     expect(
       screen.getByRole("heading", { level: 1, name: /Escreva no LinkedIn como o profissional que já é/ }),
     ).toBeTruthy();
-    expect(screen.getByRole("heading", { name: /Doze módulos, um fluxo só/ })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: /Catorze módulos, um fluxo só/ })).toBeTruthy();
     expect(screen.getByRole("heading", { name: /O seu perfil está a contar uma versão antiga de si/ })).toBeTruthy();
   });
 
@@ -38,7 +38,7 @@ describe("LandingPage", () => {
     expect(allCtas).toHaveLength(5);
     fireEvent.click(screen.getByText("Começar agora"));
     expect(onStart).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByText("Testar gratuitamente — até 3 posts"));
+    fireEvent.click(screen.getByText("Testar gratuitamente — até 10 posts"));
     expect(onStart).toHaveBeenCalledTimes(2);
     allCtas.forEach((cta) => fireEvent.click(cta));
     expect(onStart).toHaveBeenCalledTimes(7);
@@ -126,14 +126,44 @@ describe("LandingPage", () => {
     });
   });
 
-  it("\"Planos para equipas\" do rodapé aponta para #contacto como as outras ocorrências", () => {
-    // O rodapé tinha `href="#"` (morto); agora alinha com o CTA do hero e da
-    // secção de oferta, que já descem até à secção de contacto (§2.3).
-    render(<LandingPage onStart={() => undefined} />);
-    const planos = screen.getAllByRole("link", { name: "Planos para equipas" });
-    expect(planos).toHaveLength(2);
-    planos.forEach((a) => expect(a.getAttribute("href")).toBe("#contacto"));
-    expect(screen.getByRole("link", { name: "Falar com equipa comercial" }).getAttribute("href")).toBe("#contacto");
+  it("os CTAs comerciais apontam para a secção #planos, que existe e mostra preços em Kz do plano real", () => {
+    // Antes, "Falar com equipa comercial" e "Planos para equipas" saltavam para
+    // o rodapé onde o visitante já estava, e não havia preços em lado nenhum.
+    const { container } = render(<LandingPage onStart={() => undefined} />);
+    const hero = screen.getAllByRole("link", { name: "Ver planos e preços" });
+    expect(hero.length).toBeGreaterThanOrEqual(2);
+    hero.forEach((a) => expect(a.getAttribute("href")).toBe("#planos"));
+    const comPlanos = container.querySelectorAll('a[href="#planos"]');
+    expect(comPlanos.length).toBeGreaterThanOrEqual(3);
+    expect(container.querySelector("section#planos")).toBeTruthy();
+    expect(container.querySelector('[data-testid="landing-plan-free"]')?.textContent).toContain("Grátis");
+    expect(container.querySelector('[data-testid="landing-plan-bronze"]')?.textContent).toMatch(/4\D?900\s*Kz/);
+    expect(container.querySelector('[data-testid="landing-plan-platinum"]')).toBeTruthy();
+  });
+
+  it("a oferta gratuita anunciada coincide com o plano Gratuito (sem promessa de agendamento)", () => {
+    const { container } = render(<LandingPage onStart={() => undefined} />);
+    const text = container.textContent ?? "";
+    expect(text).toContain("até 10 posts");
+    expect(text).not.toMatch(/três posts publicados ou agendados/);
+    expect(text).not.toMatch(/Sem cobranças repetidas/);
+  });
+
+  it("não afirma tempos nem números sem fonte (PRODUCT.md:71,78)", () => {
+    const { container } = render(<LandingPage onStart={() => undefined} />);
+    const text = container.textContent ?? "";
+    expect(text).not.toMatch(/20 e 40 minutos/);
+    expect(text).not.toMatch(/menos de 10 minutos/);
+    expect(text).not.toMatch(/cerca de 30 minutos/);
+  });
+
+  it("cobre as capacidades do produto que faltavam: Evidence Gate, publicação multicanal, MCP e ghostwriters", () => {
+    const { container } = render(<LandingPage onStart={() => undefined} />);
+    const text = container.textContent ?? "";
+    expect(text).toContain("Evidence Gate");
+    expect(text).toContain("Publicação resiliente e media");
+    expect(text).toContain("API e servidor MCP");
+    expect(text).toContain("Ghostwriter ou equipa de comunicação");
   });
 
   it("FAQ abre e fecha com aria-expanded correto", () => {

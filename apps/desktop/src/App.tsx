@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useAppStore, type Page } from "./lib/appState";
 import { listPublishTargets } from "./lib/multichannelService";
 import { suggestNextAction } from "./lib/networkingSuggestions";
@@ -88,6 +88,42 @@ function AppShell() {
   const [sidebarBadges, setSidebarBadges] = useState<Partial<Record<Page, number>>>({});
   const needsWelcome = useAppStore((s) => s.needsWelcome);
   const setNeedsWelcome = useAppStore((s) => s.setNeedsWelcome);
+
+  // Navegação pré-login com histórico do browser: "Voltar" e F5 não podem
+  // expulsar o visitante do site, e cada ecrã novo abre no topo (sem herdar o
+  // scroll do anterior, que escondia o cabeçalho do suporte e do login).
+  const preAuthRef = useRef(preAuthScreen);
+  const preAuthFirst = useRef(true);
+  const preAuthFromPop = useRef(false);
+  useEffect(() => {
+    preAuthRef.current = preAuthScreen;
+    if (preAuthFirst.current) {
+      preAuthFirst.current = false;
+      window.history.replaceState({ preAuth: preAuthScreen }, "");
+      return;
+    }
+    try {
+      window.scrollTo(0, 0);
+    } catch {
+      /* ambientes sem scroll (testes) */
+    }
+    if (preAuthFromPop.current) {
+      preAuthFromPop.current = false;
+      return;
+    }
+    window.history.pushState({ preAuth: preAuthScreen }, "");
+  }, [preAuthScreen]);
+  useEffect(() => {
+    const valid = ["landing", "login", "privacy", "terms", "data-processing", "support"];
+    const onPop = (e: PopStateEvent) => {
+      const target = (e.state as { preAuth?: string } | null)?.preAuth;
+      if (!target || !valid.includes(target) || target === preAuthRef.current) return;
+      preAuthFromPop.current = true;
+      setPreAuthScreen(target as typeof preAuthScreen);
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
 
   useEffect(() => {
     if (!workspace) {

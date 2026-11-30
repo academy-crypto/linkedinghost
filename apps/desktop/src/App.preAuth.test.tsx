@@ -140,6 +140,19 @@ describe("AppShell: landing → login → landing sem sessão", () => {
     unmount();
   });
 
+  it("o botão Voltar do browser regressa ao ecrã anterior em vez de sair do site", async () => {
+    const { container, getByText, unmount } = await bootFreshApp();
+    await abrirLogin(container, getByText);
+    expect(landingVisivel(container)).toBe(false);
+
+    await act(async () => {
+      window.history.back();
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    await waitFor(() => expect(landingVisivel(container)).toBe(true));
+    unmount();
+  });
+
   it("CTA 'Começar agora' na landing abre o LoginPage no modo signup quando cloud está configurada", async () => {
     const { container, getByText, unmount } = await bootFreshApp();
     await abrirLogin(container, getByText);

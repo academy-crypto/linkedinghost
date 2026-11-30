@@ -10,6 +10,11 @@ import "@fontsource/source-serif-4/latin-500.css";
 import "@fontsource/jetbrains-mono/latin-400.css";
 import "@fontsource/jetbrains-mono/latin-500.css";
 import "./landing.css";
+import { PLAN_LIST, PLANS, PAYMENT_METHODS, formatKz } from "@ghost/domain";
+
+/** Fonte única: o que a landing promete na oferta gratuita vem do plano Gratuito. */
+const FREE_POSTS = PLANS.free.limits.maxPosts;
+const PAYMENT_METHODS_TEXT = Object.values(PAYMENT_METHODS).join(", ").replace(/, ([^,]*)$/, " e $1");
 
 /**
  * Landing pública do Ghost Profile — primeiro ecrã da plataforma para
@@ -225,8 +230,8 @@ export default function LandingPage({
                 Cada rascunho passa pelo Content Gate antes de chegar a si, e nenhum sai da aplicação sem a sua aprovação.
               </p>
               <div className="acoes reveal" style={cssVars({ "--d": ".15s" })}>
-                <button className="btn" data-testid="landing-start" {...startCta()}>Testar gratuitamente — até 3 posts</button>
-                <a className="btn btn2" href="#contacto">Falar com equipa comercial</a>
+                <button className="btn" data-testid="landing-start" {...startCta()}>{`Testar gratuitamente — até ${FREE_POSTS} posts`}</button>
+                <a className="btn btn2" href="#planos">Ver planos e preços</a>
               </div>
               <p className="nota reveal" style={cssVars({ "--d": ".2s" })}>
                 Sem cartão. Sem publicação automática. Ligação oficial ao LinkedIn.
@@ -362,7 +367,7 @@ export default function LandingPage({
         <section className="sec sec-b" id="para-quem">
           <div className="wrap">
             <p className="et reveal">03 · destinatários</p>
-            <h2 className="reveal">Cinco perfis, cinco níveis de exposição</h2>
+            <h2 className="reveal">Cinco perfis de exposição, e quem escreve por eles</h2>
             <ul className="lista">
               {PERFIS.map((p, i) => (
                 <li className="reveal" style={cssVars({ "--d": `${i * 0.05}s` })} key={p.chave}>
@@ -400,7 +405,7 @@ export default function LandingPage({
         <section className="sec sec-b" id="modulos">
           <div className="wrap">
             <p className="et reveal">05 · inventário</p>
-            <h2 className="reveal">Doze módulos, um fluxo só</h2>
+            <h2 className="reveal">Catorze módulos, um fluxo só</h2>
             <div className="cards tres">
               {MODULOS.map((m, i) => (
                 <article className="card card-mod reveal" style={cssVars({ "--d": `${i * 0.03}s` })} key={m.titulo}>
@@ -482,15 +487,78 @@ export default function LandingPage({
           </div>
         </section>
 
+        {/* --------------------------------------------------------- planos */}
+        <section className="sec" id="planos">
+          <div className="wrap">
+            <p className="et reveal">07 · planos</p>
+            <h2 className="reveal">Preços em Kwanzas, sem letra pequena.</h2>
+            <p className="lede reveal">
+              Comece grátis e passe a um plano pago quando precisar de agendamento, analytics ou mais volume.
+              Pagamento por {PAYMENT_METHODS_TEXT.toLowerCase()}.
+            </p>
+            <div className="planos">
+              {PLAN_LIST.map((plano, i) => {
+                const gratis = plano.priceKz.monthly === 0;
+                const enterprise = plano.tier === "platinum";
+                return (
+                  <article
+                    className={`plano${plano.popular ? " plano-dest" : ""} reveal`}
+                    style={cssVars({ "--d": `${i * 0.05}s` })}
+                    key={plano.tier}
+                    data-testid={`landing-plan-${plano.tier}`}
+                  >
+                    {plano.popular && <p className="plano-sel">recomendado</p>}
+                    <h3>{plano.label}</h3>
+                    <p className="plano-desc">{plano.description}</p>
+                    <p className="preco">
+                      {formatKz(plano.priceKz.monthly)}
+                      {!gratis && <small> /mês</small>}
+                    </p>
+                    {!gratis && (
+                      <p className="preco-anual">No plano anual: {formatKz(plano.priceKz.annual)}/mês</p>
+                    )}
+                    <ul>
+                      {plano.features.slice(0, 4).map((f) => (
+                        <li key={f}>{f}</li>
+                      ))}
+                    </ul>
+                    {enterprise ? (
+                      <a className="btn btn2" {...publicLinkProps("support", "#suporte")} data-testid="landing-plan-cta-platinum">
+                        Falar com vendas
+                      </a>
+                    ) : (
+                      <button
+                        className={`btn${gratis ? "" : " btn2"}`}
+                        data-testid={`landing-plan-cta-${plano.tier}`}
+                        {...startCta()}
+                      >
+                        {gratis ? "Testar gratuitamente" : `Começar com ${plano.label}`}
+                      </button>
+                    )}
+                  </article>
+                );
+              })}
+            </div>
+            <p className="nota reveal">
+              O agendamento de posts começa no plano Bronze e o acesso por API no Silver. Equipas, agências e
+              ghostwriters com vários perfis:{" "}
+              <a className="link-entrar" {...publicLinkProps("support", "#suporte")}>
+                marque uma demonstração
+              </a>
+              .
+            </p>
+          </div>
+        </section>
+
         {/* ----------------------------------------------------- cta/teste */}
         <section className="sec sec-cta" id="teste">
           <div className="wrap dois alinha">
             <div>
-              <p className="et reveal">07 · oferta</p>
-              <h2 className="reveal">Experimente até 3 posts, sem compromisso.</h2>
+              <p className="et reveal">08 · oferta</p>
+              <h2 className="reveal">{`Experimente até ${FREE_POSTS} posts, sem compromisso.`}</h2>
               <p className="lede reveal">
-                A conta gratuita cobre a auditoria de perfil, o onboarding de voz e três posts publicados ou
-                agendados. Se ao terceiro não vir diferença no que escreve, não paga nada.
+                {`A conta gratuita inclui análise básica do perfil, o onboarding de voz e até ${FREE_POSTS} posts por mês. `}
+                O agendamento começa no plano Bronze. Se não vir diferença no que escreve, não paga nada.
               </p>
             </div>
             <div className="cta-lado reveal">
@@ -502,7 +570,7 @@ export default function LandingPage({
               </svg>
               <div className="acoes">
                 <button className="btn btn-cta" data-testid="landing-start-offer" {...startCta()}>Começar agora</button>
-                <a className="btn btn-cta2" href="#contacto">Planos para equipas</a>
+                <a className="btn btn-cta2" href="#planos">Ver planos e preços</a>
               </div>
             </div>
           </div>
@@ -512,7 +580,7 @@ export default function LandingPage({
         <section className="sec" id="faq">
           <div className="wrap dois">
             <div>
-              <p className="et reveal">08 · esclarecimentos</p>
+              <p className="et reveal">09 · esclarecimentos</p>
               <h2 className="reveal">Perguntas que aparecem sempre</h2>
               <p className="lede reveal">Se a sua não está aqui, escreva. Respondemos sem funil de vendas pelo meio.</p>
             </div>
@@ -565,13 +633,13 @@ export default function LandingPage({
               <ul>
                 <li><a href="mailto:comercial@ghostprofile.app">comercial@ghostprofile.app</a></li>
                 <li><a {...publicLinkProps("support", "#suporte")}>Marcar demonstração</a></li>
-                <li><a href="#contacto">Planos para equipas</a></li>
+                <li><a href="#planos">Planos e preços</a></li>
                 <li><a {...publicLinkProps("support", "#suporte")}>Suporte</a></li>
               </ul>
             </nav>
             <div>
               <h2>Comece pelo teste</h2>
-              <p className="mini">Auditoria de perfil e três posts, sem cartão.</p>
+              <p className="mini">{`Análise básica de perfil e até ${FREE_POSTS} posts por mês, sem cartão.`}</p>
               <button className="btn" data-testid="landing-start-footer" {...startCta()}>Testar gratuitamente</button>
               <p className="mini mini-entrar">
                 Já tem conta?{" "}
@@ -695,6 +763,11 @@ const PERFIS = [
     titulo: "Porta-voz institucional",
     texto: "Publica em nome próprio com responsabilidade corporativa atrás: sanitização de dados e vários níveis de validação antes do agendamento.",
   },
+  {
+    chave: "GW",
+    titulo: "Ghostwriter ou equipa de comunicação",
+    texto: "Vários perfis executivos em workspaces isolados, cada um com voz, evidências e agenda próprias, sem mistura de contexto entre clientes.",
+  },
 ] as const;
 
 const FLUXO = [
@@ -765,8 +838,8 @@ const MODULOS: ReadonlyArray<{ titulo: string; texto: string; ico: ReactNode }> 
     ),
   },
   {
-    titulo: "Content Gate",
-    texto: "Validação em tempo real de clichés, densidade, CTA, keywords e redação.",
+    titulo: "Content Gate e Evidence Gate",
+    texto: "Validação em tempo real de clichés, CTA, keywords e redação. Um número só passa se estiver ancorado nas evidências do seu workspace.",
     ico: (
       <svg className="ico" viewBox="0 0 24 24" fill="none" aria-hidden="true">
         <path d="M12 3l7 3v6c0 4-3 7.2-7 9-4-1.8-7-5-7-9V6z" />
@@ -836,8 +909,8 @@ const MODULOS: ReadonlyArray<{ titulo: string; texto: string; ico: ReactNode }> 
     ),
   },
   {
-    titulo: "Billing por créditos",
-    texto: "Paga o que usa, em créditos. Sem cobranças repetidas e sem surpresas na fatura.",
+    titulo: "Planos e créditos",
+    texto: "Planos mensais ou anuais em Kwanzas e créditos de IA por operação, com consumo transparente e sem surpresas na fatura.",
     ico: (
       <svg className="ico" viewBox="0 0 24 24" fill="none" aria-hidden="true">
         <rect x="3" y="6" width="18" height="12" />
@@ -852,6 +925,29 @@ const MODULOS: ReadonlyArray<{ titulo: string; texto: string; ico: ReactNode }> 
       <svg className="ico" viewBox="0 0 24 24" fill="none" aria-hidden="true">
         <rect x="4" y="10" width="16" height="10" />
         <path d="M8 10V7.2a4 4 0 118 0V10" />
+      </svg>
+    ),
+  },
+  {
+    titulo: "Publicação resiliente e media",
+    texto: "Agendamento no servidor com retentativas automáticas e registo de cada tentativa. Imagens com texto alternativo e vídeo. LinkedIn hoje; X, Threads, Bluesky e Mastodon em preparação.",
+    ico: (
+      <svg className="ico" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <path d="M4 12a8 8 0 0113.7-5.6L20 8.7" />
+        <path d="M20 4v4.7h-4.7" />
+        <path d="M20 12a8 8 0 01-13.7 5.6L4 15.3" />
+        <path d="M4 20v-4.7h4.7" />
+      </svg>
+    ),
+  },
+  {
+    titulo: "API e servidor MCP",
+    texto: "Chaves de API pessoais e servidor MCP para agentes como Claude Code e Codex, com as mesmas regras de validação e a mesma aprovação humana antes de publicar. A partir do plano Silver.",
+    ico: (
+      <svg className="ico" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <path d="M8 7l-5 5 5 5" />
+        <path d="M16 7l5 5-5 5" />
+        <path d="M13.5 5l-3 14" />
       </svg>
     ),
   },
@@ -903,7 +999,7 @@ const ARQUITETURA = [
 const FAQ = [
   {
     q: "Quanto tempo preciso de dar a isto por semana?",
-    a: "Entre 20 e 40 minutos no uso normal: rever rascunhos, ajustar uma frase, aprovar. No Modo Concierge a revisão em bloco leva menos de 10 minutos. O onboarding inicial demora cerca de 30 minutos e faz-se uma vez.",
+    a: "O tempo de rever os rascunhos, ajustar uma frase e aprovar. No Modo Concierge a revisão faz-se em bloco, numa só passagem. O onboarding inicial é uma sessão guiada, feita uma vez.",
   },
   {
     q: "Quem publica de facto, eu ou o sistema?",

@@ -95,6 +95,21 @@ html:has(.landing) { scroll-behavior: smooth; color-scheme: light; }
 .landing footer .link-entrar { color: var(--claro); }
 .landing footer .link-entrar:hover { color: #e0a184; }
 
+/* --- planos ----------------------------------------------------------------- */
+.landing .planos { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 18px; margin-top: 34px; }
+.landing .plano { display: flex; flex-direction: column; gap: 10px; padding: 24px 22px; background: var(--card); border: 1px solid var(--fio); border-radius: 12px; }
+.landing .plano-dest { border-color: var(--acento); }
+.landing .plano h3 { margin: 0; }
+.landing .plano-sel { font-family: 'JetBrains Mono', monospace; font-size: 12px; color: var(--acento); }
+.landing .plano-desc { font-size: 15px; color: var(--fraco); }
+.landing .preco { font-family: 'Source Serif 4', serif; font-size: 26px; line-height: 1.2; color: var(--tinta); margin-top: 6px; }
+.landing .preco small { font-family: 'Schibsted Grotesk', sans-serif; font-size: 14px; color: var(--fraco); }
+.landing .preco-anual { font-size: 14px; color: var(--fraco); min-height: 1.5em; }
+.landing .plano ul { list-style: none; margin: 8px 0 14px; padding: 0; display: grid; gap: 6px; font-size: 15px; }
+.landing .plano li { padding-left: 16px; position: relative; }
+.landing .plano li::before { content: ""; position: absolute; left: 0; top: .7em; width: 6px; height: 1px; background: var(--acento); }
+.landing .plano .btn { margin-top: auto; width: 100%; }
+
 /* --- hero ------------------------------------------------------------------- */
 .landing .hero { display: grid; gap: clamp(36px, 5vw, 56px); }
 .landing .hero-art { position: relative; }
