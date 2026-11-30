@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ContentGateResult, ContentItem, Workspace } from "@ghost/domain";
 import DashboardPage from "./DashboardPage";
+import ProfileBusinessCard from "./components/ProfileBusinessCard";
 import { ToastProvider } from "./components/ToastProvider";
 import { useAppStore } from "./lib/appState";
 import { MemoryStore } from "./lib/store";
@@ -236,5 +237,108 @@ describe("DashboardPage — RF-05, Gate e PublishDialog", () => {
     expect(screen.getByLabelText(/Comentários de Alinhamento de engenharia/i)).toBeTruthy();
     expect(screen.getByRole("button", { name: /Conta Executiva/i })).toBeTruthy();
     expect(screen.queryByText("Status do Sistema")).toBeNull();
+  });
+
+  it("permite cancelar edição inline sem guardar e descarta alterações com Escape", async () => {
+    const draftId = crypto.randomUUID();
+    const item = makeDraftItem(draftId);
+    const saveDraftSpy = vi.spyOn(store, "saveDraft");
+
+    useAppStore.setState({ draft: { item, gate: makeGate(draftId, "approved") } });
+
+    render(
+      <ToastProvider>
+        <DashboardPage />
+      </ToastProvider>,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "Editar" }));
+    const textarea = await screen.findByLabelText("Editar Rascunho Executivo");
+    fireEvent.change(textarea, { target: { value: "Alteração temporária descartável" } });
+    fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+
+    expect(saveDraftSpy).not.toHaveBeenCalled();
+    expect(screen.queryByLabelText("Editar Rascunho Executivo")).toBeNull();
+    expect(useAppStore.getState().draft?.item.body).toBe(VALID_BODY);
+  });
+
+  it("exibe apenas falhas em destaque e critérios aprovados colapsados no Gate", async () => {
+    const draftId = crypto.randomUUID();
+    const shortItem = makeDraftItem(draftId, "Texto curto sem estrutura nem pergunta.");
+    await store.saveDraft({
+      item: shortItem,
+      gateResult: makeGate(draftId, "failed"),
+      correctionIterations: 0,
+    });
+
+    // Sem draft em memória (simula pós-F5): painel deve avaliar runGate automaticamente
+    render(
+      <ToastProvider>
+        <DashboardPage />
+      </ToastProvider>,
+    );
+
+    expect(await screen.findByText(/critério\(s\) a corrigir antes de publicar/i)).toBeTruthy();
+    const toggleBtn = screen.getByRole("button", { name: /critério\(s\) cumprido\(s\)/i });
+    expect(toggleBtn.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(toggleBtn);
+    expect(toggleBtn.getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("filtra itens 'approved' na aba Aprovados e abre popover real do Workspace Switcher", async () => {
+    const secondWs: Workspace = {
+      ...BASE_WORKSPACE,
+      id: "22222222-2222-4222-8222-222222222222",
+      name: "Cliente Secundário",
+    };
+    store.hydrateWorkspace(secondWs);
+
+    const approvedId = crypto.randomUUID();
+    const item = makeDraftItem(approvedId);
+    await store.saveDraft({ item, gateResult: makeGate(approvedId, "approved"), correctionIterations: 0 });
+    await store.updateContentStatus(approvedId, "approved");
+
+    render(
+      <ToastProvider>
+        <DashboardPage />
+      </ToastProvider>,
+    );
+
+    const approvedTab = await screen.findByRole("tab", { name: /Aprovados \(1\)/i });
+    fireEvent.click(approvedTab);
+    expect(approvedTab.getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByText("Aprovado (RF-05)")).toBeTruthy();
+
+    // Workspace Switcher abre menu e troca workspace diretamente
+    fireEvent.click(screen.getByRole("button", { name: /Conta Executiva/i }));
+    const itemWs2 = await screen.findByRole("menuitem", { name: /Cliente Secundário/i });
+    fireEvent.click(itemWs2);
+    expect(useAppStore.getState().workspace?.id).toBe(secondWs.id);
+  });
+
+  it("ProfileBusinessCard faz fallback para user.avatarUrl e mostra iniciais quando imagem falha", async () => {
+    await store.saveProfile({
+      id: crypto.randomUUID(),
+      workspaceId: WS_ID,
+      fullName: "Luciano Amós",
+      headline: "Security Operations Manager",
+      summary: "Liderança operacional",
+      experience: [],
+      skills: ["Segurança"],
+      languages: ["Português"],
+      photoUrl: "https://broken.invalid/avatar.jpg",
+      createdAt: "2026-01-01T00:00:00Z",
+      updatedAt: "2026-01-01T00:00:00Z",
+    });
+
+    render(
+      <ToastProvider>
+        <ProfileBusinessCard />
+      </ToastProvider>,
+    );
+
+    const img = await screen.findByAltText("Luciano Amós");
+    fireEvent.error(img);
+    expect(await screen.findByText("LA")).toBeTruthy();
   });
 });

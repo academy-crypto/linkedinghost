@@ -1,5 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from "react";
-import { useAppStore } from "./lib/appState";
+import { useAppStore, type Page } from "./lib/appState";
+import { listPublishTargets } from "./lib/multichannelService";
+import { suggestNextAction } from "./lib/networkingSuggestions";
 import {
   signOut,
   restoreSession,
@@ -82,22 +84,51 @@ function AppShell() {
   // Sem ela, um F5 com sessão válida pintaria a landing antes do dashboard.
   const [sessaoVerificada, setSessaoVerificada] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [sidebarBadges, setSidebarBadges] = useState<Partial<Record<Page, number>>>({});
   const needsWelcome = useAppStore((s) => s.needsWelcome);
   const setNeedsWelcome = useAppStore((s) => s.setNeedsWelcome);
 
   useEffect(() => {
     if (!workspace) {
       setUserSsi(null);
+      setSidebarBadges({});
       return;
     }
     let active = true;
-    void store.getMaturityPrefs(workspace.id).then((p) => {
-      if (active) setUserSsi(p.selfReportedSSI);
+    const nowIso = new Date().toISOString();
+    void Promise.allSettled([
+      store.getMaturityPrefs(workspace.id),
+      listPublishTargets(workspace.id),
+      store.entriesDue(workspace.id, nowIso),
+      store.listContacts(workspace.id),
+    ]).then(([prefsRes, targetsRes, dueRes, contactsRes]) => {
+      if (!active) return;
+      if (prefsRes.status === "fulfilled") {
+        setUserSsi(prefsRes.value.selfReportedSSI);
+      }
+      const queueIssues =
+        targetsRes.status === "fulfilled"
+          ? targetsRes.value.filter((t) => t.status === "failed" || t.status === "ambiguous").length
+          : 0;
+      const dueCount = dueRes.status === "fulfilled" ? dueRes.value.length : 0;
+      const readyContacts =
+        contactsRes.status === "fulfilled"
+          ? contactsRes.value.filter(
+            (c) =>
+              (c.connectionPhase === "commenting" || c.connectionPhase === "observing") &&
+              suggestNextAction(c, nowIso).allowed,
+          ).length
+          : 0;
+      setSidebarBadges({
+        ...(queueIssues > 0 ? { queue: queueIssues } : {}),
+        ...(dueCount > 0 ? { calendar: dueCount } : {}),
+        ...(readyContacts > 0 ? { contacts: readyContacts } : {}),
+      });
     });
     return () => {
       active = false;
     };
-  }, [workspace, store]);
+  }, [workspace?.id, page, store]);
 
   // Guarda de rota: utilizadores sem acesso à plataforma não podem aceder à consola admin.
   // Não basta ser owner do workspace — é necessário ser platform admin.
@@ -422,20 +453,20 @@ function AppShell() {
   };
 
   const PAGE_TITLES: Record<string, string> = {
-    dashboard: "Dashboard Editorial",
+    dashboard: "Centro de Ações",
     composer: "Compositor Multi-Canal",
     queue: "Fila & Entregas",
     calendar: "Calendário Editorial",
     stories: "Banco de Histórias",
-    contacts: "Contactos",
-    leads: "Rede & CRM Social",
-    analytics: "Analytics",
-    architect: "The Architect",
+    contacts: "Contactos & Rede",
+    leads: "Leads & CRM Social",
+    analytics: "Analítica",
+    architect: "Arquiteto Editorial",
     billing: "Planos & Upgrade",
-    admin: "Admin Console",
-    media: "Media Library",
-    concierge: "Concierge",
-    progress: "Progresso",
+    admin: "Administração",
+    media: "Biblioteca de Media",
+    concierge: "Modo Concierge",
+    progress: "Progresso & SSI",
     settings: "Definições",
     termos: "Termos de Uso",
     privacidade: "Política de Privacidade",
@@ -504,6 +535,7 @@ function AppShell() {
         userAvatar={user.avatarUrl}
         userProvider={user.provider}
         ssi={userSsi}
+        badges={sidebarBadges}
         onSignOut={handleSignOut}
         mobileOpen={mobileSidebarOpen}
         onCloseMobile={() => setMobileSidebarOpen(false)}

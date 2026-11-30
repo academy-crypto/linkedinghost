@@ -119,6 +119,8 @@ export interface AppStore {
    * `workspace_id → nome` na lista de pedidos de billing cross-workspace.
    */
   listAllWorkspaces(): Promise<Workspace[]>;
+  /** Lista workspaces hidratados no store local (para troca rápida offline/demo ou multi-conta). */
+  listLocalWorkspaces(): Workspace[];
 
   // Banco de evidências (Fase 2)
   /**
@@ -819,6 +821,10 @@ export class MemoryStore implements AppStore {
     if (error || !data) return [];
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     return data.map((row: any) => mapWorkspaceRowToDomain(row));
+  }
+
+  listLocalWorkspaces(): Workspace[] {
+    return [...this.workspaces.values()];
   }
 
     hydrateWorkspace(ws: Workspace): void {

@@ -57,8 +57,8 @@ export const NAV: NavCategory[] = [
     id: "overview",
     title: "Visão Geral",
     items: [
-      { key: "dashboard", label: "Dashboard", icon: LayoutDashboard },
-      { key: "progress", label: "Progresso", icon: TrendingUp },
+      { key: "dashboard", label: "Centro de Ações", icon: LayoutDashboard },
+      { key: "progress", label: "Progresso & SSI", icon: TrendingUp },
     ],
   },
   {
@@ -67,12 +67,12 @@ export const NAV: NavCategory[] = [
     items: [
       { key: "composer", label: "Compositor Multi-Canal", icon: PenSquare },
       { key: "queue", label: "Fila & Entregas", icon: ListChecks },
-      { key: "calendar", label: "Calendário editorial", icon: CalendarDays },
+      { key: "calendar", label: "Calendário Editorial", icon: CalendarDays },
       { key: "stories", label: "Banco de Histórias", icon: Library },
-      { key: "architect", label: "The Architect", icon: HardHat, usesAi: true },
+      { key: "architect", label: "Arquiteto Editorial", icon: HardHat, usesAi: true },
       {
         key: "concierge",
-        label: "Editorial Concierge",
+        label: "Modo Concierge",
         icon: Sparkles,
       },
       { key: "media", label: "Biblioteca de Media", icon: Image },
@@ -80,11 +80,11 @@ export const NAV: NavCategory[] = [
   },
   {
     id: "network",
-    title: "Rede & Growth",
+    title: "Rede & Crescimento",
     items: [
       { key: "contacts", label: "Contactos & Rede", icon: Users },
       { key: "leads", label: "Leads & CRM Social", icon: UserPlus },
-      { key: "analytics", label: "Analytics", icon: BarChart3 },
+      { key: "analytics", label: "Analítica", icon: BarChart3 },
     ],
   },
 ];
@@ -114,9 +114,17 @@ interface SidebarProps {
   userAvatar?: string;
   userProvider?: "email" | "linkedin";
   ssi?: number | null;
+  badges?: Partial<Record<Page, number>>;
   onSignOut: () => void;
   mobileOpen?: boolean;
   onCloseMobile?: () => void;
+}
+
+function initialsOf(value: string): string {
+  const parts = value.trim().split(/\s+/).filter(Boolean);
+  const first = parts[0]?.charAt(0) ?? "";
+  const last = parts.length > 1 ? (parts[parts.length - 1]?.charAt(0) ?? "") : "";
+  return (first + last).toUpperCase() || value.slice(0, 2).toUpperCase() || "?";
 }
 
 export default function Sidebar({
@@ -128,6 +136,7 @@ export default function Sidebar({
   userAvatar,
   userProvider,
   ssi,
+  badges,
   onSignOut,
   mobileOpen = false,
   onCloseMobile,
@@ -135,7 +144,12 @@ export default function Sidebar({
   const isPlatformAdmin = useAppStore((s) => s.isPlatformAdmin);
 
   const [collapsed, setCollapsed] = useState(false);
+  const [avatarError, setAvatarError] = useState(false);
   const [themePref, setThemePref] = useState<ThemePreference>(() => getStoredTheme());
+
+  useEffect(() => {
+    setAvatarError(false);
+  }, [userAvatar]);
   const [open, setOpen] = useState<Record<string, boolean>>(() =>
     Object.fromEntries(NAV.map((cat) => [cat.id, true])),
   );
@@ -235,7 +249,7 @@ export default function Sidebar({
                     Ghost Profile
                   </span>
                   <span className="font-mono text-outline uppercase tracking-wider text-xs">
-                    Executive OS
+                    Sistema Editorial
                   </span>
                 </button>
               )}
@@ -275,7 +289,7 @@ export default function Sidebar({
                       onClick={() => toggleCategory(cat.id)}
                       aria-expanded={isOpen}
                       aria-controls={`sidebar-group-${cat.id}`}
-                      className="flex min-h-[28px] w-full items-center justify-between px-2 py-1 text-outline cursor-pointer hover:text-on-surface transition-colors"
+                      className="flex min-h-[36px] w-full items-center justify-between px-2 py-1 text-outline cursor-pointer hover:text-on-surface transition-colors"
                     >
                       <span className="font-mono text-xs uppercase tracking-wider text-outline">
                         {cat.title}
@@ -329,16 +343,22 @@ export default function Sidebar({
                                     if (item.key === "analytics" && ssi) {
                                       badgeText = `SSI ${ssi}`;
                                       badgeColor = "accent";
+                                    } else {
+                                      const liveCount = badges?.[item.key] ?? 0;
+                                      if (liveCount > 0) {
+                                        badgeText = String(liveCount);
+                                        badgeColor = item.key === "queue" ? "primary" : "outline";
+                                      }
                                     }
 
                                     if (!badgeText) return null;
                                     return (
                                       <span
                                         className={`px-1.5 py-0.5 rounded font-mono text-xs uppercase tracking-wider font-semibold ${badgeColor === "primary"
-                                            ? "bg-surface-container-high text-primary border border-primary/30"
-                                            : badgeColor === "accent"
-                                              ? "bg-accent/15 text-accent border border-accent/30"
-                                              : "bg-surface-container-high text-outline border border-outline-variant/50"
+                                          ? "bg-surface-container-high text-primary border border-primary/30"
+                                          : badgeColor === "accent"
+                                            ? "bg-accent/15 text-accent border border-accent/30"
+                                            : "bg-surface-container-high text-outline border border-outline-variant/50"
                                           }`}
                                       >
                                         {badgeText}
@@ -381,8 +401,8 @@ export default function Sidebar({
                     role="menuitem"
                     onClick={() => handleProfileNavigate(menuItem.key)}
                     className={`w-full flex items-center gap-2.5 px-3 py-2.5 text-xs font-sans transition-colors duration-100 ${page === menuItem.key
-                        ? "bg-surface-container-high text-primary font-medium"
-                        : "text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface"
+                      ? "bg-surface-container-high text-primary font-medium"
+                      : "text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface"
                       }`}
                   >
                     <Icon icon={menuItem.icon} size={15} className="shrink-0 text-outline" />
@@ -412,21 +432,22 @@ export default function Sidebar({
                 aria-expanded={profileMenuOpen}
                 aria-haspopup="menu"
                 className={`w-full p-2.5 rounded-md border transition-colors duration-150 flex items-center justify-between ${profileMenuOpen
-                    ? "bg-surface-container border-primary/40"
-                    : "bg-surface-container-low border-outline-variant hover:border-outline hover:bg-surface-container"
+                  ? "bg-surface-container border-primary/40"
+                  : "bg-surface-container-low border-outline-variant hover:border-outline hover:bg-surface-container"
                   }`}
               >
                 <div className="flex items-center gap-2.5 min-w-0">
                   <div className="relative shrink-0">
-                    {userAvatar ? (
+                    {userAvatar && !avatarError ? (
                       <img
                         src={userAvatar}
                         alt={userName ?? userEmail}
+                        onError={() => setAvatarError(true)}
                         className="w-8 h-8 rounded-full object-cover border border-outline-variant"
                       />
                     ) : (
                       <div className="w-8 h-8 rounded-full bg-surface-container-high border border-outline-variant flex items-center justify-center text-primary font-serif font-bold text-xs">
-                        {(userName || userEmail).slice(0, 2).toUpperCase()}
+                        {initialsOf(userName || userEmail)}
                       </div>
                     )}
                     <span
@@ -469,15 +490,16 @@ export default function Sidebar({
                 aria-haspopup="menu"
                 className="mx-auto flex items-center justify-center w-10 h-10 rounded-full border border-outline-variant hover:border-primary/40 transition-colors"
               >
-                {userAvatar ? (
+                {userAvatar && !avatarError ? (
                   <img
                     src={userAvatar}
                     alt={userName ?? userEmail}
+                    onError={() => setAvatarError(true)}
                     className="w-8 h-8 rounded-full object-cover"
                   />
                 ) : (
                   <div className="w-8 h-8 rounded-full bg-surface-container-high flex items-center justify-center text-primary font-serif font-bold text-xs">
-                    {(userName || userEmail).slice(0, 2).toUpperCase()}
+                    {initialsOf(userName || userEmail)}
                   </div>
                 )}
               </button>
@@ -492,7 +514,7 @@ export default function Sidebar({
                 onClick={handleCycleTheme}
                 aria-label={`Alterar tema (atual: ${themePref === "light" ? "Claro" : themePref === "dark" ? "Escuro" : "Sistema"})`}
                 title={`Tema: ${themePref === "light" ? "Claro" : themePref === "dark" ? "Escuro" : "Sistema"}`}
-                className="p-2 rounded-md border border-outline-variant bg-surface-container-low text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors"
+                className="min-h-[36px] min-w-[36px] flex items-center justify-center p-2 rounded-md border border-outline-variant bg-surface-container-low text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors"
               >
                 <Icon icon={themePref === "light" ? Sun : themePref === "dark" ? Moon : Monitor} size={15} />
               </button>
@@ -534,9 +556,9 @@ export default function Sidebar({
                       onClick={() => handleSelectTheme(opt.value)}
                       aria-pressed={selected}
                       title={`Tema ${opt.label}`}
-                      className={`flex items-center justify-center gap-1 min-w-0 px-1 py-1 rounded-xs text-xs font-medium transition-colors truncate ${selected
-                          ? "bg-surface-container text-on-surface border border-outline-variant"
-                          : "text-on-surface-variant hover:text-on-surface border border-transparent"
+                      className={`flex min-h-[32px] items-center justify-center gap-1 min-w-0 px-1 py-1 rounded-xs text-xs font-medium transition-colors truncate ${selected
+                        ? "bg-surface-container text-on-surface border border-outline-variant"
+                        : "text-on-surface-variant hover:text-on-surface border border-transparent"
                         }`}
                     >
                       <Icon icon={opt.icon} size={12} className="shrink-0" />
