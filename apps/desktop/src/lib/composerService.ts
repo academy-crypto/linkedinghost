@@ -8,6 +8,13 @@ import type { ComposerMediaItem } from "../components/composer/types";
 import { generateWithAiBridge } from "./aiBridge";
 import { useAppStore } from "./appState";
 import { getSupabaseClient } from "./authService";
+import { isDeliveryWorkerConfigured, listLiveConnections } from "./channelOAuthService";
+import { registerSessionResetHook } from "./store";
+import {
+  listChannelConnections,
+  seedMemoryPublishTargets,
+  type PublishTargetRecord,
+} from "./multichannelService";
 
 export interface AdaptPlatformVariantInput {
   workspaceId: string;
@@ -67,6 +74,27 @@ export interface CreatePublishTargetsResult {
 export interface PersistPostMediaResult {
   persisted: "cloud" | "local";
   count: number;
+}
+
+const localVariantsStore = new Map<string, ContentVariantDraft[]>();
+const localMediaStore = new Map<string, ComposerMediaItem[]>();
+
+function localDraftKey(workspaceId: string, contentItemId: string): string {
+  return `${workspaceId}:${contentItemId}`;
+}
+
+export function resetComposerMemoryStore(): void {
+  localVariantsStore.clear();
+  localMediaStore.clear();
+}
+
+registerSessionResetHook(resetComposerMemoryStore);
+
+function isConnectionNotExpired(expiresAt: unknown): boolean {
+  if (typeof expiresAt !== "string" || !expiresAt.trim()) return true;
+  const ts = new Date(expiresAt).getTime();
+  if (Number.isNaN(ts)) return true;
+  return ts > Date.now();
 }
 
 function safeGetSupabaseClient() {
@@ -215,6 +243,10 @@ export async function persistContentVariants(
   }
 
   if (!supabase || !cloudActive) {
+    localVariantsStore.set(
+      localDraftKey(workspaceId, contentItemId),
+      variants.map((v) => ({ ...v })),
+    );
     return { persisted: "local", count: variants.length };
   }
 
@@ -293,6 +325,43 @@ export async function createPublishTargetsForDraft(
   }
 
   if (!supabase || !cloudActive) {
+    const store = useAppStore.getState().store;
+    const contentList = await store.listContent(workspaceId).catch(() => []);
+    const matchedItem = contentList.find((c) => c.id === input.contentItemId);
+    const now = new Date().toISOString();
+    const status = input.scheduledFor ? "scheduled" : "pending";
+    const localVariants = localVariantsStore.get(localDraftKey(workspaceId, input.contentItemId)) ?? [];
+
+    const memoryTargets: PublishTargetRecord[] = platforms.map((platform) => {
+      const variant = localVariants.find((v) => v.platform === platform);
+      return {
+        id: `${input.contentItemId}:${platform}`,
+        workspaceId,
+        contentItemId: input.contentItemId,
+        calendarEntryId: input.calendarEntryId ?? null,
+        connectionId: `local-${platform}`,
+        variantId: input.variantIds?.[platform] ?? null,
+        platform,
+        transport: "direct",
+        handle: null,
+        displayName: platform,
+        contentTopic: matchedItem?.topic ?? null,
+        contentBody: variant?.body ?? matchedItem?.body ?? null,
+        status,
+        scheduledFor: input.scheduledFor ?? null,
+        nextRetryAt: null,
+        attemptCount: 0,
+        remotePostId: null,
+        remoteUrl: null,
+        errorCode: null,
+        errorMessage: null,
+        createdAt: now,
+        updatedAt: now,
+      };
+    });
+
+    seedMemoryPublishTargets(memoryTargets);
+
     return {
       created: platforms.length,
       missingPlatforms: [],
@@ -302,7 +371,7 @@ export async function createPublishTargetsForDraft(
 
   const { data: connections, error: connError } = await supabase
     .from("integration_connections")
-    .select("id, provider, status")
+    .select("id, provider, status, expires_at")
     .eq("workspace_id", workspaceId)
     .eq("status", "connected")
     .in("provider", platforms);
@@ -315,6 +384,7 @@ export async function createPublishTargetsForDraft(
   for (const conn of connections ?? []) {
     const provider = conn.provider as PlatformId;
     if (!platforms.includes(provider) || typeof conn.id !== "string") continue;
+    if (!isConnectionNotExpired((conn as { expires_at?: unknown }).expires_at)) continue;
     const list = connectedByPlatform.get(provider) ?? [];
     list.push(conn.id);
     connectedByPlatform.set(provider, list);
@@ -375,6 +445,29 @@ export async function persistPostMedia(
   const cloudActive = Boolean(supabase) && !isDemoMode();
 
   if (!supabase || !cloudActive) {
+    localMediaStore.set(
+      localDraftKey(workspaceId, postId),
+      items.map((item) => ({ ...item })),
+    );
+    const store = useAppStore.getState().store;
+    try {
+      const createdIds: string[] = [];
+      for (const item of items) {
+        const media = await store.createMediaItem({
+          workspaceId,
+          kind: item.kind === "image" ? "post_image" : "other",
+          mime: item.mime.slice(0, 100),
+          originalName: item.name.slice(0, 300),
+          size: Math.max(0, Math.round(item.size)),
+        });
+        createdIds.push(media.id);
+      }
+      if (createdIds.length > 0) {
+        await store.setPostMedia(workspaceId, postId, createdIds);
+      }
+    } catch {
+      // Em testes unitários sem workspace hidratada na store, localMediaStore preserva os anexos.
+    }
     return { persisted: "local", count: items.length };
   }
 
@@ -455,4 +548,168 @@ export async function persistPostMedia(
     persisted: "cloud",
     count: postMediaRows.length,
   };
+}
+
+/**
+ * Carrega variantes guardadas (cloud ou local) para restaurar rascunho ao abrir o Compositor.
+ */
+export async function loadContentVariants(
+  workspaceId: string,
+  contentItemId: string,
+): Promise<ContentVariantDraft[]> {
+  const supabase = safeGetSupabaseClient();
+  const cloudActive = Boolean(supabase) && !isDemoMode();
+
+  if (!supabase || !cloudActive) {
+    return (localVariantsStore.get(localDraftKey(workspaceId, contentItemId)) ?? []).map((v) => ({
+      ...v,
+    }));
+  }
+
+  try {
+    const { data, error } = await supabase
+      .from("content_variants")
+      .select("platform, body, options_json")
+      .eq("workspace_id", workspaceId)
+      .eq("content_item_id", contentItemId);
+    if (error || !Array.isArray(data)) {
+      return localVariantsStore.get(localDraftKey(workspaceId, contentItemId)) ?? [];
+    }
+    return data.map((row) => ({
+      platform: row.platform as PlatformId,
+      body: typeof row.body === "string" ? row.body : "",
+      optionsJson:
+        row.options_json && typeof row.options_json === "object"
+          ? (row.options_json as Record<string, unknown>)
+          : undefined,
+    }));
+  } catch {
+    return localVariantsStore.get(localDraftKey(workspaceId, contentItemId)) ?? [];
+  }
+}
+
+/**
+ * Carrega anexos de media guardados (cloud ou local) para um rascunho existente.
+ */
+export async function loadPostMediaForComposer(
+  workspaceId: string,
+  postId: string,
+): Promise<ComposerMediaItem[]> {
+  const supabase = safeGetSupabaseClient();
+  const cloudActive = Boolean(supabase) && !isDemoMode();
+
+  if (!supabase || !cloudActive) {
+    return (localMediaStore.get(localDraftKey(workspaceId, postId)) ?? []).map((m) => ({ ...m }));
+  }
+
+  try {
+    const { data: pmRows, error } = await supabase
+      .from("post_media")
+      .select("media_id, position, segment_index, alt_text, width, height, storage_provider, storage_key, cover_storage_key, video_meta_json")
+      .eq("workspace_id", workspaceId)
+      .eq("post_id", postId)
+      .order("position", { ascending: true });
+
+    if (error || !Array.isArray(pmRows) || pmRows.length === 0) {
+      return localMediaStore.get(localDraftKey(workspaceId, postId)) ?? [];
+    }
+
+    const mediaIds = pmRows.map((r) => String(r.media_id));
+    const { data: mediaRows } = await supabase
+      .from("media_items")
+      .select("id, mime, original_name, size, remote_url")
+      .in("id", mediaIds);
+    const byId = new Map((mediaRows ?? []).map((m) => [String(m.id), m]));
+
+    return pmRows.map((pm) => {
+      const m = byId.get(String(pm.media_id));
+      const mime = typeof m?.mime === "string" ? m.mime : "image/png";
+      const isVideo = mime.startsWith("video/");
+      const videoMeta =
+        pm.video_meta_json && typeof pm.video_meta_json === "object"
+          ? (pm.video_meta_json as Record<string, unknown>)
+          : null;
+      return {
+        id: String(pm.media_id),
+        name: typeof m?.original_name === "string" ? m.original_name : "Anexo",
+        mime,
+        size: typeof m?.size === "number" ? m.size : 0,
+        altText: typeof pm.alt_text === "string" ? pm.alt_text : "",
+        kind: isVideo ? "video" : "image",
+        segmentIndex: typeof pm.segment_index === "number" ? pm.segment_index : 0,
+        storageProvider: pm.storage_provider === "r2" ? "r2" : "supabase",
+        storageKey: typeof pm.storage_key === "string" ? pm.storage_key : undefined,
+        coverStorageKey: typeof pm.cover_storage_key === "string" ? pm.cover_storage_key : undefined,
+        url: typeof m?.remote_url === "string" ? m.remote_url : undefined,
+        width: typeof pm.width === "number" ? pm.width : undefined,
+        height: typeof pm.height === "number" ? pm.height : undefined,
+        durationSeconds:
+          typeof videoMeta?.durationMs === "number" ? videoMeta.durationMs / 1000 : undefined,
+        uploadStatus: pm.storage_key ? "uploaded" : undefined,
+        uploadProgress: pm.storage_key ? 100 : undefined,
+      };
+    });
+  } catch {
+    return localMediaStore.get(localDraftKey(workspaceId, postId)) ?? [];
+  }
+}
+
+/**
+ * Devolve os canais com conta OAuth válida (sem expiração) em modo cloud;
+ * em modo demo devolve `null` para não bloquear simulação local.
+ */
+export async function listActiveConnectedPlatforms(
+  workspaceId: string,
+  accessToken?: string,
+): Promise<PlatformId[] | null> {
+  const supabase = safeGetSupabaseClient();
+  const cloudActive = Boolean(supabase) && !isDemoMode();
+  if (!supabase || !cloudActive) {
+    return null;
+  }
+
+  const active = new Set<PlatformId>();
+
+  if (isDeliveryWorkerConfigured()) {
+    try {
+      const live = await listLiveConnections(workspaceId, accessToken ? { accessToken } : undefined);
+      for (const c of live) {
+        if (c.status === "connected" && isConnectionNotExpired(c.expiresAt)) {
+          active.add(c.provider);
+        }
+      }
+    } catch {
+      // fallback abaixo
+    }
+  }
+
+  try {
+    const channelConns = await listChannelConnections(workspaceId);
+    for (const c of channelConns) {
+      if (c.status === "connected" && isConnectionNotExpired(c.expiresAt)) {
+        active.add(c.provider);
+      }
+    }
+  } catch {
+    // ignore
+  }
+
+  try {
+    const { data } = await supabase
+      .from("integration_connections")
+      .select("provider, status, expires_at")
+      .eq("workspace_id", workspaceId)
+      .eq("status", "connected");
+    if (Array.isArray(data)) {
+      for (const row of data) {
+        if (isConnectionNotExpired((row as { expires_at?: unknown }).expires_at)) {
+          active.add(row.provider as PlatformId);
+        }
+      }
+    }
+  } catch {
+    // ignore
+  }
+
+  return Array.from(active);
 }

@@ -69,7 +69,7 @@ describe("coachMaturityWithAI", () => {
     const out = await coachMaturityWithAI(store, ws, result(["voice_configured"]), factory);
     expect(out.source).toBe("ai");
     expect(out.recommendations).toEqual([
-      { criterionKey: "voice_configured", action: "Define a voz e o público agora.", ctaHref: undefined },
+      { criterionKey: "voice_configured", action: "Define a voz e o público agora.", ctaHref: "/settings" },
     ]);
     expect(completeSpy).toHaveBeenCalledOnce();
   });

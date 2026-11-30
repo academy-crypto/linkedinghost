@@ -15,6 +15,13 @@ interface ThreadPreviewProps {
   media: ComposerMediaItem[];
 }
 
+function initialsOf(value: string): string {
+  const parts = value.trim().split(/\s+/).filter(Boolean);
+  const first = parts[0]?.charAt(0) ?? "";
+  const last = parts.length > 1 ? (parts[parts.length - 1]?.charAt(0) ?? "") : "";
+  return (first + last).toUpperCase() || value.slice(0, 2).toUpperCase() || "GP";
+}
+
 export function ThreadPreview({
   platform,
   text,
@@ -23,7 +30,7 @@ export function ThreadPreview({
   media,
 }: ThreadPreviewProps) {
   const spec = PLATFORM_SPECS[platform];
-  const initials = authorName.slice(0, 2).toUpperCase() || "GP";
+  const initials = initialsOf(authorName);
 
   if (!spec.supportsThreads) {
     const flattened = flattenThreadBody(text);

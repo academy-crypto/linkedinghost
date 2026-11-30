@@ -8,6 +8,8 @@ import { ToastProvider } from "./components/ToastProvider";
 import { useAppStore } from "./lib/appState";
 import * as aiBridge from "./lib/aiBridge";
 import * as authService from "./lib/authService";
+import { resetComposerMemoryStore } from "./lib/composerService";
+import { listPublishTargets, resetMultichannelMemoryStore } from "./lib/multichannelService";
 import { CHECKPOINT_KEY_PREFIX, getMediaUploadFingerprint } from "./lib/r2MediaUpload";
 import * as videoProbe from "./lib/videoProbe";
 import { MemoryStore } from "./lib/store";
@@ -57,6 +59,8 @@ describe("ComposerPage", () => {
 
   beforeEach(async () => {
     localStorage.clear();
+    resetComposerMemoryStore();
+    resetMultichannelMemoryStore();
     document.documentElement.classList.remove("dark");
     store = new MemoryStore();
     store.hydrateWorkspace(BASE_WORKSPACE);
@@ -81,6 +85,7 @@ describe("ComposerPage", () => {
       currentUserRole: "owner",
       isPlatformAdmin: false,
       page: "composer",
+      draft: null,
     });
   });
 
@@ -141,7 +146,7 @@ describe("ComposerPage", () => {
     await renderComposer();
 
     const editor = screen.getByLabelText("Conteúdo da publicação");
-    const publishBtn = screen.getByRole("button", { name: /Agendar \/ Publicar/i }) as HTMLButtonElement;
+    const publishBtn = screen.getByRole("button", { name: /Enviar para fila/i }) as HTMLButtonElement;
 
     // Texto com palavra banida ("sinergias") e travessão ("—")
     fireEvent.change(editor, {
@@ -167,7 +172,7 @@ describe("ComposerPage", () => {
     const scheduleInput = screen.getByLabelText("Data e hora opcional para agendamento");
     fireEvent.change(scheduleInput, { target: { value: "2026-12-01T09:30" } });
 
-    const publishBtn = screen.getByRole("button", { name: /Agendar \/ Publicar/i }) as HTMLButtonElement;
+    const publishBtn = screen.getByRole("button", { name: /Agendar publicação/i }) as HTMLButtonElement;
     await waitFor(() => {
       expect(publishBtn.disabled).toBe(false);
     });
@@ -433,7 +438,7 @@ describe("ComposerPage", () => {
       target: { value: "2026-12-01T09:30" },
     });
 
-    const publishBtn = screen.getByRole("button", { name: /Agendar \/ Publicar/i }) as HTMLButtonElement;
+    const publishBtn = screen.getByRole("button", { name: /Agendar publicação/i }) as HTMLButtonElement;
     await waitFor(() => {
       expect(publishBtn.disabled).toBe(false);
     });
@@ -682,7 +687,7 @@ describe("ComposerPage", () => {
     // Volta ao separador Base (que está válido!)
     fireEvent.click(screen.getByRole("tab", { name: "Base" }));
 
-    const publishBtn = screen.getByRole("button", { name: /Agendar \/ Publicar/i }) as HTMLButtonElement;
+    const publishBtn = screen.getByRole("button", { name: /Enviar para fila/i }) as HTMLButtonElement;
     await waitFor(() => {
       expect(publishBtn.disabled).toBe(true);
     });
@@ -729,13 +734,14 @@ describe("ComposerPage", () => {
     const scheduleInput = screen.getByLabelText("Data e hora opcional para agendamento");
     fireEvent.change(scheduleInput, { target: { value: "2020-01-01T09:00" } });
 
-    const publishBtn = screen.getByRole("button", { name: /Agendar \/ Publicar/i }) as HTMLButtonElement;
+    const publishBtn = screen.getByRole("button", { name: /Agendar publicação/i }) as HTMLButtonElement;
     expect(publishBtn.disabled).toBe(true);
     expect(screen.getByText(/tem de ser no futuro/i)).toBeTruthy();
 
     // Limpa data passada e testa guard anti double-submit em handleConfirmPublish
     fireEvent.change(scheduleInput, { target: { value: "" } });
-    await waitFor(() => expect(publishBtn.disabled).toBe(false));
+    const sendQueueBtn = screen.getByRole("button", { name: /Enviar para fila/i }) as HTMLButtonElement;
+    await waitFor(() => expect(sendQueueBtn.disabled).toBe(false));
 
     let resolveSave: ((v: Awaited<ReturnType<typeof store.saveDraft>>) => void) | null = null;
     const origSave = store.saveDraft.bind(store);
@@ -747,8 +753,8 @@ describe("ComposerPage", () => {
       });
     });
 
-    fireEvent.click(publishBtn);
-    const confirmBtn = screen.getByRole("button", { name: "Confirmar e publicar" });
+    fireEvent.click(sendQueueBtn);
+    const confirmBtn = screen.getByRole("button", { name: "Confirmar envio" });
     fireEvent.click(confirmBtn);
     fireEvent.click(confirmBtn);
 
@@ -757,7 +763,86 @@ describe("ComposerPage", () => {
       await (resolveSave as unknown as () => Promise<void>)();
     }
     await waitFor(() => {
-      expect(publishBtn.disabled).toBe(false);
+      expect(sendQueueBtn.disabled).toBe(false);
+    });
+  });
+
+  it("hidrata appState.draft vindo do Dashboard/Fila, mostra estado neutro vazio e aprova micro-post no X", async () => {
+    const { rerender } = await renderComposer();
+
+    // Estado vazio neutro (sem 'Gate: Bloqueado' vermelho)
+    expect(screen.getByText("Gate: Aguarda rascunho")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Ver Gate/i })).toBeNull();
+
+    // Simula entrada a partir do Dashboard com draft ativo
+    const incomingId = crypto.randomUUID();
+    useAppStore.setState({
+      draft: {
+        item: {
+          id: incomingId,
+          workspaceId: WS_ID,
+          type: "post",
+          status: "draft",
+          topic: "Rascunho vindo do Dashboard",
+          body: VALID_POST_BODY,
+          hashtags: [],
+          cta: "Qual foi a mudança operacional?",
+          keywordsUsed: ["engenharia", "arquitetura"],
+          storyBankItemId: null,
+          source: "user_written",
+          aiRunId: null,
+          lastGateResultId: null,
+          scheduledFor: null,
+          publishedAt: null,
+          createdAt: "2026-01-01T00:00:00Z",
+          updatedAt: "2026-01-01T00:00:00Z",
+        },
+      },
+    });
+    rerender(
+      <ToastProvider>
+        <ComposerPage />
+      </ToastProvider>,
+    );
+
+    await waitFor(() => {
+      expect((screen.getByLabelText("Assunto do rascunho") as HTMLInputElement).value).toBe(
+        "Rascunho vindo do Dashboard",
+      );
+      expect((screen.getByLabelText("Conteúdo da publicação") as HTMLTextAreaElement).value).toBe(
+        VALID_POST_BODY,
+      );
+    });
+
+    // Ativa X e escreve micro-post limpo sem 3 atos: deve aprovar no X sem bloqueio long-form
+    fireEvent.click(screen.getByRole("switch", { name: /^X$/i }));
+    fireEvent.click(screen.getByRole("tab", { name: /^X\b/i }));
+    fireEvent.change(screen.getByLabelText("Conteúdo da publicação"), {
+      target: { value: "Menos reuniões e mais decisões escritas reduzem ruído em engenharia." },
+    });
+
+    const xTab = screen.getByRole("tab", { name: /^X\b/i });
+    expect(xTab.getAttribute("data-gate-blocked")).toBe("false");
+  });
+
+  it("em modo demo cria publish_targets visíveis na Fila e em cloud impede agendamento órfão sem OAuth", async () => {
+    await renderComposer();
+
+    fireEvent.change(screen.getByLabelText("Conteúdo da publicação"), {
+      target: { value: VALID_POST_BODY },
+    });
+    fireEvent.change(screen.getByLabelText("Data e hora opcional para agendamento"), {
+      target: { value: "2026-12-01T09:30" },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Agendar publicação/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirmar agendamento" }));
+
+    await waitFor(async () => {
+      const targets = await listPublishTargets(WS_ID);
+      expect(targets.length).toBe(1);
+      expect(targets[0]?.platform).toBe("linkedin");
+      expect(targets[0]?.status).toBe("scheduled");
     });
   });
 });

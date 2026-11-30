@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import {
+  PERSONA_PRESETS,
   runGate,
   validateWriting,
   type ContentGateResult,
@@ -18,7 +19,6 @@ import {
 import {
   AlertTriangle,
   BookOpen,
-  Check,
   Layers,
   Plus,
   RotateCcw,
@@ -36,6 +36,7 @@ import {
   MediaAttachmentBar,
   computeMediaValidationError,
 } from "./components/composer/MediaAttachmentBar";
+import { PlatformTabs } from "./components/composer/PlatformTabs";
 import { ThreadPreview } from "./components/composer/ThreadPreview";
 import {
   COMPOSER_PLATFORMS,
@@ -49,6 +50,8 @@ import { getSupabaseClient } from "./lib/authService";
 import {
   adaptPlatformVariant,
   createPublishTargetsForDraft,
+  loadContentVariants,
+  loadPostMediaForComposer,
   persistContentVariants,
   persistPostMedia,
   type ContentVariantDraft,
@@ -58,6 +61,19 @@ import { formatWeekKey } from "./lib/dates";
 import { runSync } from "./lib/syncService";
 
 type RightPanelTab = "preview" | "gate" | "stories";
+const RIGHT_TABS: RightPanelTab[] = ["preview", "gate", "stories"];
+
+/**
+ * Regras estruturais long-form do LinkedIn que não bloqueiam adaptações curtas
+ * de microblogging (X, Threads, Bluesky, Mastodon). Regras de segurança
+ * (redação, empregador, clichês, evidências) mantêm-se sempre bloqueantes.
+ */
+const SHORT_CHANNEL_LONGFORM_KEYS = new Set<string>([
+  "three_acts",
+  "min_keywords",
+  "cta_specific",
+  "hook_present",
+]);
 
 function extractCtaAndHashtags(body: string): { cta?: string; hashtags: string[] } {
   const hashtags = Array.from(new Set(body.match(/#[\p{L}\p{N}_]+/gu) ?? []));
@@ -79,13 +95,24 @@ function parseValidFutureSchedule(raw: string): Date | null {
   return d;
 }
 
+function toDateTimeLocalInput(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 export default function ComposerPage() {
   const workspace = useAppStore((s) => s.workspace);
   const user = useAppStore((s) => s.user);
   const store = useAppStore((s) => s.store);
+  const appDraft = useAppStore((s) => s.draft);
   const setDraft = useAppStore((s) => s.setDraft);
+  const setPage = useAppStore((s) => s.setPage);
   const toast = useToast();
   const publishInFlightRef = useRef(false);
+  const hydratedDraftKeyRef = useRef<string | null>(null);
 
   const [activeTab, setActiveTab] = useState<ComposerTab>("base");
   const [rightTab, setRightTab] = useState<RightPanelTab>("preview");
@@ -111,7 +138,9 @@ export default function ComposerPage() {
   } | null>(null);
   const [lastSavedId, setLastSavedId] = useState<string | null>(null);
 
+  // Carrega dados de contexto do workspace
   useEffect(() => {
+    hydratedDraftKeyRef.current = null;
     setActiveTab("base");
     setTopic("");
     setBaseText("");
@@ -119,6 +148,7 @@ export default function ComposerPage() {
     setMediaItems([]);
     setScheduleAt("");
     setSelectedStoryId(null);
+    setEnabledPlatforms(["linkedin"]);
     setStories([]);
     setKeywordProfile(null);
     setRedactionRules([]);
@@ -154,6 +184,68 @@ export default function ComposerPage() {
       cancelled = true;
     };
   }, [workspace?.id, store]);
+
+  // P0: Hidrata rascunho ativo de appState.draft (vindo do Dashboard / Fila) + variantes e media
+  useEffect(() => {
+    if (!workspace || !appDraft?.item) return;
+    if (appDraft.item.workspaceId !== workspace.id) return;
+
+    const key = `${workspace.id}:${appDraft.item.id}`;
+    if (hydratedDraftKeyRef.current === key) return;
+    hydratedDraftKeyRef.current = key;
+
+    const item = appDraft.item;
+    setTopic(item.topic || "");
+    setBaseText(item.body || "");
+    setLastSavedId(item.id);
+    setSelectedStoryId(item.storyBankItemId ?? null);
+    setScheduleAt(toDateTimeLocalInput(item.scheduledFor));
+
+    let cancelled = false;
+    void Promise.all([
+      loadContentVariants(workspace.id, item.id),
+      loadPostMediaForComposer(workspace.id, item.id),
+    ]).then(([loadedVariants, loadedMedia]) => {
+      if (cancelled) return;
+      if (loadedVariants.length > 0) {
+        const nextOverrides: Partial<Record<PlatformId, string>> = {};
+        const nextPlatforms: PlatformId[] = [];
+        for (const v of loadedVariants) {
+          nextPlatforms.push(v.platform);
+          const adapted = Boolean(v.optionsJson?.adapted);
+          if (adapted || v.body !== item.body) {
+            nextOverrides[v.platform] = v.body;
+          }
+        }
+        if (nextPlatforms.length > 0) {
+          setEnabledPlatforms(Array.from(new Set(nextPlatforms)));
+        }
+        setOverrides(nextOverrides);
+      }
+      if (loadedMedia.length > 0) {
+        setMediaItems(loadedMedia);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [workspace?.id, appDraft?.item]);
+
+  const handleResetNewDraft = () => {
+    hydratedDraftKeyRef.current = null;
+    useAppStore.setState({ draft: null });
+    setActiveTab("base");
+    setTopic("");
+    setBaseText("");
+    setOverrides({});
+    setMediaItems([]);
+    setScheduleAt("");
+    setSelectedStoryId(null);
+    setAdaptationNotice(null);
+    setLastSavedId(null);
+    toast.info("Novo rascunho iniciado.");
+  };
 
   const activeText = activeTab === "base" ? baseText : (overrides[activeTab] ?? baseText);
   const previewPlatform: PlatformId =
@@ -312,17 +404,40 @@ export default function ComposerPage() {
   );
 
   const evaluateTextWithGate = useCallback(
-    (bodyText: string, itemId = lastSavedId ?? "00000000-0000-4000-8000-000000000001") => {
+    (
+      bodyText: string,
+      itemId = lastSavedId ?? "00000000-0000-4000-8000-000000000001",
+      targetPlatform?: PlatformId,
+    ) => {
       const item = buildCandidateItem(bodyText, itemId);
       const writingViolations = validateWriting(bodyText, "post");
       const blockingWritingCount = writingViolations.filter((v) => v.blocking).length;
-      const gate: ContentGateResult = runGate({
+      const rawGate: ContentGateResult = runGate({
         content: item,
         keywordProfile: { priorityKeywords: keywordProfile?.priorityKeywords ?? [] },
         redactionRules,
         language: workspace?.voice.language ?? "pt-PT",
         evidence,
       });
+
+      const isShortMicroblog = Boolean(targetPlatform && targetPlatform !== "linkedin");
+      const gate: ContentGateResult = isShortMicroblog
+        ? (() => {
+            const checks = rawGate.checks.map((chk) =>
+              SHORT_CHANNEL_LONGFORM_KEYS.has(chk.key) && bodyText.trim().length > 0
+                ? { ...chk, passed: true, blocking: false, message: "Dispensado para formato curto." }
+                : chk,
+            );
+            const failed = checks.filter((c) => !c.passed && c.blocking !== false);
+            return {
+              ...rawGate,
+              checks,
+              failedReasons: failed.map((c) => c.message),
+              status: failed.length === 0 ? "approved" : "failed",
+            };
+          })()
+        : rawGate;
+
       const blocked = !bodyText.trim() || gate.status !== "approved" || blockingWritingCount > 0;
       return { item, gate, writingViolations, blockingWritingCount, blocked };
     },
@@ -337,7 +452,7 @@ export default function ComposerPage() {
   const platformValidations = useMemo(() => {
     const map = {} as Record<PlatformId, ReturnType<typeof evaluateTextWithGate>>;
     for (const platform of COMPOSER_PLATFORMS) {
-      map[platform] = evaluateTextWithGate(overrides[platform] ?? baseText);
+      map[platform] = evaluateTextWithGate(overrides[platform] ?? baseText, undefined, platform);
     }
     return map;
   }, [evaluateTextWithGate, overrides, baseText]);
@@ -394,10 +509,11 @@ export default function ComposerPage() {
     return null;
   }, [scheduleAt]);
 
-  const hasGateBlock = baseValidation.blocked || blockedEnabledPlatforms.length > 0;
+  const hasText = baseText.trim().length > 0;
+  const hasGateBlock = hasText && (baseValidation.blocked || blockedEnabledPlatforms.length > 0);
   const isPublishBlocked =
     !workspace ||
-    !baseText.trim() ||
+    !hasText ||
     enabledPlatforms.length === 0 ||
     hasGateBlock ||
     anyPlatformOverLimit ||
@@ -406,7 +522,7 @@ export default function ComposerPage() {
     scheduleError !== null;
 
   const blockReason = useMemo(() => {
-    if (!baseText.trim()) return "Escreve o rascunho base antes de publicar.";
+    if (!hasText) return "Escreve o rascunho base antes de agendar ou enviar.";
     if (enabledPlatforms.length === 0) return "Seleciona pelo menos um canal de destino.";
     if (scheduleError) return scheduleError;
     if (anyPlatformOverLimit) {
@@ -429,7 +545,7 @@ export default function ComposerPage() {
     }
     return null;
   }, [
-    baseText,
+    hasText,
     enabledPlatforms.length,
     scheduleError,
     anyPlatformOverLimit,
@@ -484,6 +600,7 @@ export default function ComposerPage() {
     setSaving(true);
     try {
       const saved = await store.saveDraft(buildPersistedDraft());
+      hydratedDraftKeyRef.current = `${workspace.id}:${saved.item.id}`;
       setLastSavedId(saved.item.id);
       await flushCloudOutboxIfNeeded();
       const gateResultId = saved.gate.status === "approved" ? saved.gate.id : null;
@@ -507,11 +624,24 @@ export default function ComposerPage() {
     }
   };
 
+  // Atalho Ctrl/Cmd+S para guardar rascunho
+  useEffect(() => {
+    const onKeyDown = (e: globalThis.KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        if (!saving && activeText.trim()) {
+          void handleSaveDraft();
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  });
+
   const handleConfirmPublish = async () => {
     if (!workspace || publishInFlightRef.current) return;
     publishInFlightRef.current = true;
     try {
-      // Validação estrita de scheduleAt (P2-7) no momento da confirmação
       let targetScheduleDate: Date | null = null;
       if (scheduleAt.trim()) {
         const parsed = new Date(scheduleAt);
@@ -523,11 +653,10 @@ export default function ComposerPage() {
         targetScheduleDate = parsed;
       }
 
-      // Revalidação estrita (runGate + validateWriting) sobre baseText e TODAS as variantes efetivas antes de qualquer escrita/promoção.
       const baseCheck = evaluateTextWithGate(baseText);
       const variantChecks = enabledPlatforms.map((platform) => ({
         platform,
-        ...evaluateTextWithGate(overrides[platform] ?? baseText),
+        ...evaluateTextWithGate(overrides[platform] ?? baseText, undefined, platform),
       }));
       const blockedVariantLabels = variantChecks
         .filter((v) => v.blocked)
@@ -555,27 +684,12 @@ export default function ComposerPage() {
       setConfirmOpen(false);
       setSaving(true);
       const saved = await store.saveDraft(buildPersistedDraft());
+      hydratedDraftKeyRef.current = `${workspace.id}:${saved.item.id}`;
       setLastSavedId(saved.item.id);
       let finalItem = await store.updateContentStatus(saved.item.id, "approved");
 
-      let calendarEntryId: string | null = null;
-      let scheduledIso: string | null = null;
-      if (targetScheduleDate) {
-        scheduledIso = targetScheduleDate.toISOString();
-        finalItem = await store.updateContentStatus(saved.item.id, "scheduled");
-        const calendarEntry = await store.upsertCalendarEntry({
-          id: crypto.randomUUID(),
-          workspaceId: workspace.id,
-          scheduledFor: scheduledIso,
-          weekKey: formatWeekKey(targetScheduleDate),
-          topic: saved.item.topic,
-          status: "scheduled",
-          contentItemId: saved.item.id,
-          publishedAt: null,
-          publishError: null,
-        });
-        calendarEntryId = calendarEntry.id;
-      }
+      const calendarEntryId = targetScheduleDate ? crypto.randomUUID() : null;
+      const scheduledIso = targetScheduleDate ? targetScheduleDate.toISOString() : null;
 
       await flushCloudOutboxIfNeeded();
 
@@ -600,6 +714,33 @@ export default function ComposerPage() {
         variantIds: variantRes.variantIds,
       });
 
+      // Evita criar entradas órfãs no Calendário quando nenhuma conta OAuth está ligada em cloud
+      if (targetsRes.mode === "cloud" && targetsRes.created === 0 && targetsRes.missingPlatforms.length > 0) {
+        const missingLabels = targetsRes.missingPlatforms
+          .map((p) => PLATFORM_SPECS[p].label)
+          .join(", ");
+        setDraft({ item: finalItem, gate: saved.gate });
+        toast.warning(
+          `Nenhuma conta ligada para ${missingLabels}. O rascunho foi guardado — liga uma conta nas Definições antes de agendar.`,
+        );
+        return;
+      }
+
+      if (targetScheduleDate && calendarEntryId && scheduledIso) {
+        finalItem = await store.updateContentStatus(saved.item.id, "scheduled");
+        await store.upsertCalendarEntry({
+          id: calendarEntryId,
+          workspaceId: workspace.id,
+          scheduledFor: scheduledIso,
+          weekKey: formatWeekKey(targetScheduleDate),
+          topic: saved.item.topic,
+          status: "scheduled",
+          contentItemId: saved.item.id,
+          publishedAt: null,
+          publishError: null,
+        });
+      }
+
       if (selectedStoryId) {
         await store.registerStoryUse(selectedStoryId);
       }
@@ -608,7 +749,7 @@ export default function ComposerPage() {
       const channelNames = enabledPlatforms.map((p) => PLATFORM_SPECS[p].label).join(", ");
       const baseMsg = targetScheduleDate
         ? `Agendado com confirmação para ${channelNames} (${targetsRes.created} alvo(s) criado(s)).`
-        : `Publicação aprovada e preparada para ${channelNames} (${targetsRes.created} alvo(s) criado(s)).`;
+        : `Aprovado e enviado para a Fila de Entregas (${channelNames} · ${targetsRes.created} alvo(s) criado(s)).`;
 
       if (targetsRes.missingPlatforms.length > 0) {
         const missingLabels = targetsRes.missingPlatforms
@@ -639,154 +780,104 @@ export default function ComposerPage() {
   }
 
   const authorName = user?.name || workspace.name;
-  const authorSubtitle = `${workspace.persona} · ${workspace.name}`;
+  const personaLabel = PERSONA_PRESETS[workspace.persona]?.label ?? workspace.persona;
+  const authorSubtitle =
+    workspace.name.trim().toLowerCase() === authorName.trim().toLowerCase()
+      ? personaLabel
+      : `${personaLabel} · ${workspace.name}`;
   const selectedChannelNames = enabledPlatforms.map((p) => PLATFORM_SPECS[p].label).join(", ");
+  const hasScheduleInput = scheduleAt.trim().length > 0;
+
+  const platformGateBlockedMap: Partial<Record<PlatformId, boolean>> = {};
+  for (const platform of COMPOSER_PLATFORMS) {
+    const text = overrides[platform] ?? baseText;
+    const isTarget = enabledPlatforms.includes(platform);
+    const hasOverride = overrides[platform] !== undefined;
+    platformGateBlockedMap[platform] =
+      text.trim().length > 0 && (isTarget || hasOverride) && platformValidations[platform].blocked;
+  }
+
+  const handleRightTabKeyDown = (e: KeyboardEvent<HTMLButtonElement>, current: RightPanelTab) => {
+    const idx = RIGHT_TABS.indexOf(current);
+    if (idx === -1) return;
+    let nextIdx: number | null = null;
+    if (e.key === "ArrowRight") nextIdx = (idx + 1) % RIGHT_TABS.length;
+    else if (e.key === "ArrowLeft") nextIdx = (idx - 1 + RIGHT_TABS.length) % RIGHT_TABS.length;
+    else if (e.key === "Home") nextIdx = 0;
+    else if (e.key === "End") nextIdx = RIGHT_TABS.length - 1;
+    if (nextIdx !== null) {
+      e.preventDefault();
+      const target = RIGHT_TABS[nextIdx]!;
+      setRightTab(target);
+      document.getElementById(`composer-right-tab-${target}`)?.focus();
+    }
+  };
 
   return (
     <div className="flex flex-col gap-6 pb-4">
       <PageHeader
         title="Compositor Multi-Canal"
         subtitle="Redige o rascunho base, adapta por plataforma e valida o Content Gate antes da confirmação."
+        action={
+          (hasText || topic.trim().length > 0 || lastSavedId) ? (
+            <button
+              type="button"
+              onClick={handleResetNewDraft}
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-outline-variant bg-surface-container px-3 py-1.5 font-sans text-xs font-semibold text-on-surface transition-colors hover:bg-surface-container-low"
+            >
+              <Icon icon={Plus} size={14} />
+              <span>Novo rascunho</span>
+            </button>
+          ) : undefined
+        }
       />
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:items-start">
         <section
           aria-label="Área de edição"
-          className="rounded-md border border-outline-variant bg-surface-container p-5 space-y-4"
+          className="space-y-4 rounded-xl border border-outline-variant bg-surface-container p-5"
         >
-          <div className="space-y-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs font-medium text-on-surface-variant">Destinos ativos:</span>
-              {COMPOSER_PLATFORMS.map((platform) => {
-                const checked = enabledPlatforms.includes(platform);
-                const spec = PLATFORM_SPECS[platform];
-                return (
-                  <button
-                    key={platform}
-                    type="button"
-                    role="switch"
-                    aria-checked={checked}
-                    onClick={() => togglePlatform(platform)}
-                    className={`inline-flex items-center gap-1.5 rounded-sm border px-2.5 py-1 text-xs font-medium transition-colors ${checked
-                        ? "border-primary bg-primary/10 text-primary"
-                        : "border-outline-variant bg-surface-container text-on-surface-variant hover:text-on-surface"
-                      }`}
-                  >
-                    <span
-                      className={`flex h-3.5 w-3.5 items-center justify-center rounded-xs border ${checked
-                          ? "border-primary bg-primary text-primary-foreground"
-                          : "border-outline-variant bg-surface"
-                        }`}
-                      aria-hidden="true"
-                    >
-                      {checked && <Icon icon={Check} size={10} />}
-                    </span>
-                    <span>{spec.label}</span>
-                  </button>
-                );
-              })}
+          <PlatformTabs
+            activeTab={activeTab}
+            onSelectTab={setActiveTab}
+            enabledPlatforms={enabledPlatforms}
+            onTogglePlatform={togglePlatform}
+            baseText={baseText}
+            overrides={overrides}
+            baseGateBlocked={hasText && baseValidation.blocked}
+            platformGateBlocked={platformGateBlockedMap}
+          />
+
+          <div
+            id="composer-editor-tabpanel"
+            role="tabpanel"
+            aria-labelledby={`composer-tab-${activeTab}`}
+            className="space-y-3"
+          >
+            <div>
+              <label htmlFor="composer-topic" className="sr-only">
+                Assunto do rascunho
+              </label>
+              <input
+                id="composer-topic"
+                type="text"
+                value={topic}
+                onChange={(e) => setTopic(e.target.value)}
+                placeholder="Assunto ou tese principal do rascunho"
+                aria-label="Assunto do rascunho"
+                className="min-h-[36px] w-full rounded-lg border border-outline-variant bg-surface px-3 py-2 text-sm text-on-surface transition-colors focus:border-primary"
+              />
             </div>
 
-            <div
-              role="tablist"
-              aria-label="Separadores de edição por plataforma"
-              className="flex flex-wrap items-center gap-1 border-b border-outline-variant pb-2"
-            >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === "base"}
-                data-gate-blocked={baseText.trim().length > 0 && baseValidation.blocked ? "true" : "false"}
-                onClick={() => setActiveTab("base")}
-                className={`inline-flex items-center gap-1.5 rounded-sm border px-3 py-1.5 text-xs font-medium transition-colors ${activeTab === "base"
-                    ? "border-primary bg-surface-container text-primary"
-                    : baseText.trim().length > 0 && baseValidation.blocked
-                      ? "border-error/40 bg-error/5 text-error"
-                      : "border-transparent text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface"
-                  }`}
+            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-outline-variant/70 bg-surface-container-low px-2.5 py-2">
+              <Button
+                variant="outline"
+                size="sm"
+                className="min-h-[36px]"
+                onClick={handleAutoSplit}
+                disabled={!activeText.trim()}
+                aria-describedby={!activeText.trim() ? "composer-block-reason" : undefined}
               >
-                <span>Base</span>
-                {baseText.trim().length > 0 && baseValidation.blocked && (
-                  <span
-                    aria-hidden="true"
-                    title="Rascunho base bloqueado pelo Gate"
-                    className="inline-flex items-center gap-1 rounded-xs border border-error/30 bg-error/10 px-1.5 py-0.5 font-mono text-xs text-error"
-                  >
-                    <Icon icon={AlertTriangle} size={10} />
-                    <span>Gate</span>
-                  </span>
-                )}
-              </button>
-
-              {COMPOSER_PLATFORMS.map((platform) => {
-                const spec = PLATFORM_SPECS[platform];
-                const text = overrides[platform] ?? baseText;
-                const hasOverride = overrides[platform] !== undefined;
-                const metrics = measurePlatformLength(platform, text);
-                const isSelected = activeTab === platform;
-                const isTarget = enabledPlatforms.includes(platform);
-                const isGateBlocked =
-                  text.trim().length > 0 && (isTarget || hasOverride) && platformValidations[platform].blocked;
-
-                return (
-                  <button
-                    key={platform}
-                    type="button"
-                    role="tab"
-                    aria-selected={isSelected}
-                    data-gate-blocked={isGateBlocked ? "true" : "false"}
-                    aria-label={`${spec.label} (${metrics.current}/${metrics.max})${isGateBlocked ? " · Gate bloqueado" : ""
-                      }`}
-                    onClick={() => setActiveTab(platform)}
-                    className={`inline-flex items-center gap-2 rounded-sm border px-3 py-1.5 text-xs font-medium transition-colors ${isSelected
-                        ? isGateBlocked
-                          ? "border-error bg-surface-container text-error"
-                          : "border-primary bg-surface-container text-primary"
-                        : isGateBlocked
-                          ? "border-error/40 bg-error/5 text-error hover:bg-error/10"
-                          : "border-transparent text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface"
-                      } ${!isTarget && !isSelected ? "opacity-75" : ""}`}
-                  >
-                    <span>{spec.label}</span>
-                    <span
-                      className={`font-mono text-xs tabular-nums ${metrics.overLimit ? "text-error font-semibold" : "text-outline"
-                        }`}
-                    >
-                      {metrics.current}/{metrics.max}
-                    </span>
-                    {hasOverride && (
-                      <span className="rounded-xs bg-surface-container-low px-1.5 py-0.5 text-xs text-on-surface-variant">
-                        Adaptado
-                      </span>
-                    )}
-                    {isGateBlocked && (
-                      <span
-                        title={`Gate bloqueado em ${spec.label}`}
-                        className="inline-flex items-center gap-1 rounded-xs border border-error/30 bg-error/10 px-1.5 py-0.5 font-mono text-xs text-error"
-                      >
-                        <Icon icon={AlertTriangle} size={10} />
-                        <span>Bloqueado</span>
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="space-y-3">
-            <input
-              id="composer-topic"
-              type="text"
-              value={topic}
-              onChange={(e) => setTopic(e.target.value)}
-              placeholder="Assunto ou tese principal do rascunho"
-              aria-label="Assunto do rascunho"
-              className="w-full rounded-sm border border-outline-variant bg-surface px-3 py-2 text-sm text-on-surface focus:border-primary transition-colors"
-            />
-
-            <div className="flex flex-wrap items-center gap-2 rounded-sm border border-outline-variant/60 bg-surface-container-low px-2.5 py-1.5">
-              <Button variant="outline" size="sm" onClick={handleAutoSplit} disabled={!activeText.trim()}>
                 <span className="inline-flex items-center gap-1.5">
                   <Icon icon={Scissors} size={13} />
                   <span>Auto-dividir em thread</span>
@@ -795,8 +886,10 @@ export default function ComposerPage() {
               <Button
                 variant="outline"
                 size="sm"
+                className="min-h-[36px]"
                 onClick={() => void handlePrepareAdaptation()}
                 disabled={adapting || !baseText.trim()}
+                aria-describedby={!baseText.trim() ? "composer-block-reason" : undefined}
               >
                 <span className="inline-flex items-center gap-1.5">
                   <Icon icon={Wand2} size={13} />
@@ -807,6 +900,7 @@ export default function ComposerPage() {
                 <Button
                   variant="ghost"
                   size="sm"
+                  className="min-h-[36px]"
                   onClick={() =>
                     setOverrides((prev) => {
                       const next = { ...prev };
@@ -822,61 +916,67 @@ export default function ComposerPage() {
                 </Button>
               )}
             </div>
-          </div>
 
-          {adaptationNotice && (
-            <div
-              data-testid="composer-adaptation-notice"
-              role="status"
-              aria-live="polite"
-              className={`rounded-sm border px-3 py-2 text-xs ${adaptationNotice.kind === "warning"
-                  ? "border-error/30 bg-error/5 text-error"
-                  : adaptationNotice.kind === "ai"
-                    ? "border-success/30 bg-success/5 text-success"
-                    : "border-outline-variant bg-surface text-on-surface-variant"
+            {adaptationNotice && (
+              <div
+                data-testid="composer-adaptation-notice"
+                role="status"
+                aria-live="polite"
+                className={`rounded-lg border px-3 py-2 text-xs ${
+                  adaptationNotice.kind === "warning"
+                    ? "border-error/30 bg-error/5 text-error"
+                    : adaptationNotice.kind === "ai"
+                      ? "border-success/30 bg-success/5 text-success"
+                      : "border-outline-variant bg-surface text-on-surface-variant"
                 }`}
-            >
-              {adaptationNotice.message}
-            </div>
-          )}
+              >
+                {adaptationNotice.message}
+              </div>
+            )}
 
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between text-xs text-on-surface-variant">
-              <label htmlFor="composer-body" className="font-medium text-on-surface">
-                {activeTab === "base"
-                  ? "Rascunho base"
-                  : `Adaptação para ${PLATFORM_SPECS[activeTab].label}`}
-              </label>
-              <span className="font-mono text-xs tabular-nums text-outline">
-                {activeTab === "base"
-                  ? `${countGraphemes(activeText)} caracteres`
-                  : `${activeMetrics.current} / ${activeMetrics.max} (${activeMetrics.segmentsCount} seg.)`}
-              </span>
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-xs text-on-surface-variant">
+                <label htmlFor="composer-body" className="font-medium text-on-surface">
+                  {activeTab === "base"
+                    ? "Rascunho base"
+                    : `Adaptação para ${PLATFORM_SPECS[activeTab].label}`}
+                </label>
+                <span className="font-mono text-xs tabular-nums text-on-surface-variant">
+                  {activeTab === "base"
+                    ? `${countGraphemes(activeText)} caracteres`
+                    : `${activeMetrics.current} / ${activeMetrics.max} (${activeMetrics.segmentsCount} seg.)`}
+                </span>
+              </div>
+
+              <textarea
+                id="composer-body"
+                rows={12}
+                value={activeText}
+                onChange={(e) => setActiveText(e.target.value)}
+                placeholder="Escreve a narrativa em três atos: abertura direta, caso concreto e pergunta específica no fecho. Usa --- numa linha isolada para criar segmentos."
+                aria-label="Conteúdo da publicação"
+                aria-description={
+                  activeTab === "base"
+                    ? "Rascunho base"
+                    : `Adaptação para ${PLATFORM_SPECS[activeTab].label}`
+                }
+                className="w-full rounded-lg border border-outline-variant bg-surface px-3.5 py-3 text-sm leading-relaxed text-on-surface transition-colors focus:border-primary"
+              />
             </div>
 
-            <textarea
-              id="composer-body"
-              rows={12}
-              value={activeText}
-              onChange={(e) => setActiveText(e.target.value)}
-              placeholder="Escreve a narrativa em três atos: abertura direta, caso concreto e pergunta específica no fecho. Usa --- numa linha isolada para criar segmentos."
-              aria-label="Conteúdo da publicação"
-              className="w-full rounded-sm border border-outline-variant bg-surface px-3.5 py-3 text-sm leading-relaxed text-on-surface focus:border-primary transition-colors"
+            <MediaAttachmentBar
+              items={mediaItems}
+              onChange={setMediaItems}
+              validationError={mediaError}
+              workspaceId={workspace.id}
+              accessToken={user?.accessToken}
             />
           </div>
-
-          <MediaAttachmentBar
-            items={mediaItems}
-            onChange={setMediaItems}
-            validationError={mediaError}
-            workspaceId={workspace.id}
-            accessToken={user?.accessToken}
-          />
         </section>
 
         <aside
           aria-label="Preview, Gate e Histórias"
-          className="rounded-md border border-outline-variant bg-surface-container overflow-hidden"
+          className="overflow-hidden rounded-xl border border-outline-variant bg-surface-container"
         >
           <div
             role="tablist"
@@ -893,15 +993,20 @@ export default function ComposerPage() {
               const selected = rightTab === tab.key;
               return (
                 <button
+                  id={`composer-right-tab-${tab.key}`}
                   key={tab.key}
                   type="button"
                   role="tab"
                   aria-selected={selected}
+                  aria-controls="composer-right-tabpanel"
+                  tabIndex={selected ? 0 : -1}
                   onClick={() => setRightTab(tab.key)}
-                  className={`flex items-center justify-center gap-1.5 border-b-2 px-3 py-2.5 text-xs font-medium transition-colors ${selected
+                  onKeyDown={(e) => handleRightTabKeyDown(e, tab.key)}
+                  className={`flex min-h-[40px] items-center justify-center gap-1.5 border-b-2 px-3 py-2 text-xs font-medium transition-colors ${
+                    selected
                       ? "border-primary bg-surface-container text-primary"
                       : "border-transparent text-on-surface-variant hover:text-on-surface"
-                    }`}
+                  }`}
                 >
                   <Icon icon={tab.icon} size={14} />
                   <span className="truncate">{tab.label}</span>
@@ -910,15 +1015,38 @@ export default function ComposerPage() {
             })}
           </div>
 
-          <div className="p-4">
+          <div
+            id="composer-right-tabpanel"
+            role="tabpanel"
+            aria-labelledby={`composer-right-tab-${rightTab}`}
+            className="space-y-4 p-4"
+          >
             {rightTab === "preview" && (
-              <ThreadPreview
-                platform={previewPlatform}
-                text={overrides[previewPlatform] ?? activeText}
-                authorName={authorName}
-                authorSubtitle={authorSubtitle}
-                media={mediaItems}
-              />
+              <>
+                <ThreadPreview
+                  platform={previewPlatform}
+                  text={overrides[previewPlatform] ?? activeText}
+                  authorName={authorName}
+                  authorSubtitle={authorSubtitle}
+                  media={mediaItems}
+                />
+
+                {hasGateBlock && (
+                  <div className="flex items-center justify-between gap-3 rounded-lg border border-error/30 bg-error/5 px-3 py-2.5 text-xs">
+                    <div className="flex items-center gap-2 text-error">
+                      <Icon icon={AlertTriangle} size={14} className="shrink-0" />
+                      <span className="font-medium">Existem critérios do Gate por cumprir.</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setRightTab("gate")}
+                      className="min-h-[36px] shrink-0 rounded-lg border border-error/30 bg-surface-container px-2.5 py-1 font-sans text-xs font-semibold text-error hover:bg-error/10"
+                    >
+                      Rever e corrigir
+                    </button>
+                  </div>
+                )}
+              </>
             )}
 
             {rightTab === "gate" && (
@@ -934,17 +1062,26 @@ export default function ComposerPage() {
               <div className="space-y-3">
                 <div className="flex items-center justify-between text-xs text-on-surface-variant">
                   <span>Banco de Histórias</span>
-                  <span className="font-mono tabular-nums text-outline">
+                  <span className="font-mono tabular-nums text-on-surface-variant">
                     {stories.length} disponível(eis)
                   </span>
                 </div>
 
                 {stories.length === 0 ? (
-                  <EmptyState message="Sem histórias registadas no Story Bank." />
+                  <div className="space-y-3">
+                    <EmptyState message="Sem histórias registadas no Banco de Histórias." />
+                    <button
+                      type="button"
+                      onClick={() => setPage("stories")}
+                      className="min-h-[36px] w-full rounded-lg border border-outline-variant bg-surface-container-low px-3 py-1.5 text-xs font-semibold text-primary hover:bg-surface-container-high"
+                    >
+                      Abrir Banco de Histórias
+                    </button>
+                  </div>
                 ) : (
-                  <ul className="divide-y divide-outline-variant rounded-sm border border-outline-variant bg-surface">
+                  <ul className="divide-y divide-outline-variant rounded-lg border border-outline-variant bg-surface">
                     {stories.map((story) => (
-                      <li key={story.id} className="p-3 space-y-2">
+                      <li key={story.id} className="space-y-2 p-3">
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
                             <div className="flex flex-wrap items-center gap-1.5">
@@ -952,13 +1089,13 @@ export default function ComposerPage() {
                               {story.sensitive && (
                                 <span
                                   title="História marcada como sensível / NDA — revê confidencialidade antes de publicar"
-                                  className="inline-flex items-center rounded-xs border border-warning/30 bg-warning/10 px-1.5 py-0.5 font-mono text-xs font-medium text-warning"
+                                  className="inline-flex items-center rounded border border-warning/40 bg-warning/10 px-1.5 py-0.5 font-mono text-xs font-semibold text-on-surface"
                                 >
                                   NDA
                                 </span>
                               )}
                             </div>
-                            <p className="font-mono text-xs text-outline">
+                            <p className="font-mono text-xs text-on-surface-variant">
                               {story.categories.join(", ")}
                               {story.number ? ` · ${story.number}` : ""}
                             </p>
@@ -966,6 +1103,7 @@ export default function ComposerPage() {
                           <Button
                             variant="outline"
                             size="sm"
+                            className="min-h-[36px]"
                             onClick={() => handleInsertStory(story)}
                           >
                             <span className="inline-flex items-center gap-1">
@@ -989,27 +1127,33 @@ export default function ComposerPage() {
 
       <footer
         aria-label="Barra de estado e publicação"
-        className="sticky bottom-0 z-20 -mx-3 border-t border-outline-variant bg-surface-container px-4 py-3 sm:-mx-6 sm:px-6"
+        className="sticky bottom-0 z-20 rounded-xl border border-outline-variant bg-surface-container px-4 py-3 shadow-sm"
       >
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-3 min-w-0">
+          <div className="flex min-w-0 flex-wrap items-center gap-3">
             <span
               role="status"
               aria-live="polite"
-              className={`inline-flex items-center rounded-xs border px-2 py-1 font-mono text-xs ${hasGateBlock
-                  ? "border-error/30 bg-error/5 text-error"
-                  : "border-success/30 bg-success/5 text-success"
-                }`}
+              className={`inline-flex items-center rounded-lg border px-2.5 py-1 font-mono text-xs ${
+                !hasText
+                  ? "border-outline-variant bg-surface-container-low text-on-surface-variant"
+                  : hasGateBlock
+                    ? "border-error/30 bg-error/5 text-error"
+                    : "border-success/30 bg-success/5 text-success"
+              }`}
             >
-              Gate: {hasGateBlock ? "Bloqueado" : estadoGate(gateResult.status)}
+              {!hasText
+                ? "Gate: Aguarda rascunho"
+                : `Gate: ${hasGateBlock ? "Bloqueado" : estadoGate(gateResult.status)}`}
             </span>
 
             <span
               data-testid="composer-char-counter"
-              className={`font-mono text-xs tabular-nums ${activeMetrics.overLimit || anyPlatformOverLimit
-                  ? "text-error font-semibold"
+              className={`font-mono text-xs tabular-nums ${
+                activeMetrics.overLimit || anyPlatformOverLimit
+                  ? "font-semibold text-error"
                   : "text-on-surface-variant"
-                }`}
+              }`}
             >
               {activeMetrics.current} / {activeMetrics.max} · {PLATFORM_SPECS[previewPlatform].label}
             </span>
@@ -1018,31 +1162,42 @@ export default function ComposerPage() {
               <button
                 type="button"
                 onClick={() => setRightTab("gate")}
-                className="inline-flex items-center gap-1 rounded-xs border border-error/30 bg-error/5 px-2.5 py-1 text-xs font-medium text-error transition-colors hover:bg-error/10"
+                className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-error/30 bg-error/5 px-3 py-1 text-xs font-medium text-error transition-colors hover:bg-error/10"
               >
-                <Icon icon={ShieldCheck} size={12} />
+                <Icon icon={ShieldCheck} size={13} />
                 <span>Ver Gate</span>
               </button>
             )}
 
             {blockReason && (
-              <span className="truncate text-xs text-on-surface-variant">{blockReason}</span>
+              <span id="composer-block-reason" className="text-xs text-on-surface-variant">
+                {blockReason}
+              </span>
             )}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <input
-              type="datetime-local"
-              value={scheduleAt}
-              onChange={(e) => setScheduleAt(e.target.value)}
-              aria-label="Data e hora opcional para agendamento"
-              aria-invalid={scheduleError ? "true" : "false"}
-              className={`h-9 rounded-sm border bg-surface px-2.5 font-mono text-xs tabular-nums text-on-surface focus:border-primary transition-colors ${scheduleError ? "border-error" : "border-outline-variant"
+            <div>
+              <label htmlFor="composer-schedule-at" className="sr-only">
+                Data e hora opcional para agendamento
+              </label>
+              <input
+                id="composer-schedule-at"
+                type="datetime-local"
+                value={scheduleAt}
+                onChange={(e) => setScheduleAt(e.target.value)}
+                aria-label="Data e hora opcional para agendamento"
+                aria-invalid={scheduleError ? "true" : "false"}
+                aria-describedby={scheduleError ? "composer-block-reason" : undefined}
+                className={`min-h-[36px] rounded-lg border bg-surface px-2.5 font-mono text-xs tabular-nums text-on-surface transition-colors focus:border-primary ${
+                  scheduleError ? "border-error" : "border-outline-variant"
                 }`}
-            />
+              />
+            </div>
             <Button
               variant="outline"
               size="md"
+              className="min-h-[36px]"
               onClick={() => void handleSaveDraft()}
               disabled={saving || !activeText.trim()}
             >
@@ -1051,12 +1206,14 @@ export default function ComposerPage() {
             <Button
               variant="primary"
               size="md"
+              className="min-h-[36px]"
               onClick={() => setConfirmOpen(true)}
               disabled={saving || isPublishBlocked}
+              aria-describedby={blockReason ? "composer-block-reason" : undefined}
             >
               <span className="inline-flex items-center gap-1.5">
                 <Icon icon={Send} size={14} />
-                <span>Agendar / Publicar</span>
+                <span>{hasScheduleInput ? "Agendar publicação" : "Enviar para fila"}</span>
               </span>
             </Button>
           </div>
@@ -1065,15 +1222,15 @@ export default function ComposerPage() {
 
       <ConfirmDialog
         open={confirmOpen}
-        title={scheduleAt ? "Confirmar agendamento multi-canal?" : "Confirmar publicação multi-canal?"}
+        title={hasScheduleInput ? "Confirmar agendamento multi-canal?" : "Confirmar envio para a Fila de Entregas?"}
         description={(() => {
           const validDate = parseValidFutureSchedule(scheduleAt);
           return validDate
             ? `Vais agendar esta publicação para ${validDate.toLocaleString("pt-PT")} nos canais: ${selectedChannelNames || "nenhum"}.`
-            : `Vais aprovar e preparar esta publicação imediata nos canais: ${selectedChannelNames || "nenhum"}.`;
+            : `Vais aprovar e colocar esta publicação na Fila de Entregas para processamento imediato nos canais: ${selectedChannelNames || "nenhum"}.`;
         })()}
         variant="warning"
-        confirmLabel={scheduleAt ? "Confirmar agendamento" : "Confirmar e publicar"}
+        confirmLabel={hasScheduleInput ? "Confirmar agendamento" : "Confirmar envio"}
         cancelLabel="Rever"
         onConfirm={() => void handleConfirmPublish()}
         onCancel={() => setConfirmOpen(false)}

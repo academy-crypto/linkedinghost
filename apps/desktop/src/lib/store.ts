@@ -350,7 +350,7 @@ export interface AppStore {
   /** Calcula o nível de maturidade atual a partir dos dados da conta. */
   computeMaturity(
     workspaceId: string,
-    opts?: { selfReportedSSI?: number | null; selfNominationSubmitted?: boolean; now?: string },
+    opts?: { selfReportedSSI?: number | null; selfNominationSubmitted?: boolean; now?: string; persistSnapshot?: boolean },
   ): Promise<MaturityResult>;
   /** Histórico de snapshots (ordenado do mais recente para o mais antigo). */
   listMaturitySnapshots(workspaceId: string): Promise<MaturitySnapshot[]>;
@@ -2192,12 +2192,13 @@ export class MemoryStore implements AppStore {
 
   async computeMaturity(
     workspaceId: string,
-    opts?: { selfReportedSSI?: number | null; selfNominationSubmitted?: boolean; now?: string },
+    opts?: { selfReportedSSI?: number | null; selfNominationSubmitted?: boolean; now?: string; persistSnapshot?: boolean },
   ): Promise<MaturityResult> {
     const ws = this.workspaces.get(workspaceId);
     if (!ws) throw new Error(`workspace não encontrado: ${workspaceId}`);
 
     const now = opts?.now ?? new Date().toISOString();
+    const persistSnapshot = opts?.persistSnapshot ?? true;
 
     // Auditorias: mais recente + últimas 90 dias (reauditoria ≥85).
     const audits = [...this.audits.values()]
@@ -2239,12 +2240,13 @@ export class MemoryStore implements AppStore {
       )
       .map((c) => ({ priority: c.priority, lastInteractionAt: c.lastInteractionAt }));
 
+    const lastSnap = this.lastMaturitySnapshot(workspaceId);
     const prefs = this.maturityPrefs.get(workspaceId) ?? {
-      selfReportedSSI: null,
-      selfNominationSubmitted: false,
+      selfReportedSSI: lastSnap?.selfReportedSSI ?? null,
+      selfNominationSubmitted: lastSnap?.selfNominationSubmitted ?? false,
     };
-    const selfReportedSSI = opts?.selfReportedSSI ?? prefs.selfReportedSSI;
-    const selfNominationSubmitted = opts?.selfNominationSubmitted ?? prefs.selfNominationSubmitted;
+    const selfReportedSSI = opts?.selfReportedSSI !== undefined ? opts.selfReportedSSI : prefs.selfReportedSSI;
+    const selfNominationSubmitted = opts?.selfNominationSubmitted !== undefined ? opts.selfNominationSubmitted : prefs.selfNominationSubmitted;
 
     const input: MaturityInput = {
       workspace: { persona: ws.persona, voice: ws.voice },
@@ -2263,11 +2265,15 @@ export class MemoryStore implements AppStore {
     const result = computeMaturity(input);
     this.maturityPrefs.set(workspaceId, { selfReportedSSI, selfNominationSubmitted });
 
-    // Política de snapshot: grava só quando o nível muda ou passam 30 dias
-    // desde o último snapshot (spec v0.2, não a cada view).
-    const lastSnap = this.lastMaturitySnapshot(workspaceId);
+    // Política de snapshot: grava quando o nível muda, passam 30 dias,
+    // ou quando o utilizador altera SSI / auto-nomeação (para não perder pós-F5).
     const stale = !lastSnap || !withinDays(lastSnap.computedAt, 30, now);
-    if (stale || (lastSnap && lastSnap.level !== result.level)) {
+    const prefsChanged = Boolean(
+      lastSnap &&
+      (lastSnap.selfReportedSSI !== selfReportedSSI ||
+        lastSnap.selfNominationSubmitted !== selfNominationSubmitted),
+    );
+    if (persistSnapshot && (stale || (lastSnap && lastSnap.level !== result.level) || prefsChanged)) {
       const snap: MaturitySnapshot = {
         id: crypto.randomUUID(),
         workspaceId,
@@ -2302,7 +2308,18 @@ export class MemoryStore implements AppStore {
   }
 
   async getMaturityPrefs(workspaceId: string): Promise<{ selfReportedSSI: number | null; selfNominationSubmitted: boolean }> {
-    return this.maturityPrefs.get(workspaceId) ?? { selfReportedSSI: null, selfNominationSubmitted: false };
+    const cached = this.maturityPrefs.get(workspaceId);
+    if (cached) return cached;
+    const lastSnap = this.lastMaturitySnapshot(workspaceId);
+    if (lastSnap) {
+      const recovered = {
+        selfReportedSSI: lastSnap.selfReportedSSI,
+        selfNominationSubmitted: lastSnap.selfNominationSubmitted,
+      };
+      this.maturityPrefs.set(workspaceId, recovered);
+      return recovered;
+    }
+    return { selfReportedSSI: null, selfNominationSubmitted: false };
   }
 
   async getLinkedInConnection(workspaceId: string): Promise<IntegrationConnection | null> {
@@ -2458,7 +2475,21 @@ export class MemoryStore implements AppStore {
   }
 
   hydrateMaturitySnapshots(items: MaturitySnapshot[]): void {
-    for (const item of items) this.maturitySnapshots.set(item.id, item);
+    const touchedWorkspaces = new Set<string>();
+    for (const item of items) {
+      this.maturitySnapshots.set(item.id, item);
+      touchedWorkspaces.add(item.workspaceId);
+    }
+    // Repor maturityPrefs a partir do snapshot mais recente para preservar SSI e auto-nomeação após F5
+    for (const wsId of touchedWorkspaces) {
+      const latest = this.lastMaturitySnapshot(wsId);
+      if (latest) {
+        this.maturityPrefs.set(wsId, {
+          selfReportedSSI: latest.selfReportedSSI,
+          selfNominationSubmitted: latest.selfNominationSubmitted,
+        });
+      }
+    }
   }
 
   hydrateContacts(items: Contact[]): void {

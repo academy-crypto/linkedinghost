@@ -14,6 +14,19 @@ import type { AppStore } from "./store";
  * cai de forma determinística e transparente para `deriveRecommendations(result)`.
  */
 
+const CRITERION_CTA_HREF: Record<MaturityCriterionKey, string> = {
+  workspace_configured: "/onboarding",
+  voice_configured: "/settings",
+  audit_completeness_70: "/dashboard",
+  cadence_met_6_weeks: "/calendar",
+  hook_diversity_3_of_4: "/calendar",
+  format_diversity_2_types: "/calendar",
+  stories_used_recently: "/stories",
+  high_priority_contact_active: "/contacts",
+  audit_reaudit_85_90d: "/dashboard",
+  self_nomination_submitted: "/progress",
+};
+
 /** Parseia a resposta do LLM no formato "<key>| <ação>" — uma por linha. */
 export function parseCoachingText(text: string): Array<{ key: MaturityCriterionKey; action: string }> {
   const out: Array<{ key: MaturityCriterionKey; action: string }> = [];
@@ -72,7 +85,7 @@ export async function coachMaturityWithAI(
           recommendations: parsed.map((p) => ({
             criterionKey: p.key,
             action: p.action,
-            ctaHref: undefined,
+            ctaHref: CRITERION_CTA_HREF[p.key],
           })),
           source: "ai",
         };
@@ -106,7 +119,7 @@ export async function coachMaturityWithAI(
       recommendations: parsed.map((p) => ({
         criterionKey: p.key,
         action: p.action,
-        ctaHref: undefined,
+        ctaHref: CRITERION_CTA_HREF[p.key],
       })),
       source: "ai",
     };

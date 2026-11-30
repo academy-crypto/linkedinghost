@@ -404,12 +404,12 @@ export function MediaAttachmentBar({
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            className="inline-flex items-center gap-1.5 rounded-sm border border-outline-variant bg-surface-container px-3 py-1.5 text-xs font-medium text-on-surface hover:bg-surface-container-low transition-colors"
+            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-outline-variant bg-surface-container px-3 py-1.5 text-xs font-medium text-on-surface transition-colors hover:bg-surface-container-low"
           >
             <Icon icon={ImagePlus} size={14} />
             <span>Anexar media</span>
           </button>
-          <span className="font-mono text-xs tabular-nums text-outline">
+          <span className="font-mono text-xs tabular-nums text-on-surface-variant">
             {items.length} anexo(s)
           </span>
         </div>
@@ -465,19 +465,19 @@ export function MediaAttachmentBar({
                       type="text"
                       value={item.altText}
                       onChange={(e) => handleAltChange(item.id, e.target.value)}
-                      placeholder="Texto alternativo (altText) para acessibilidade..."
+                      placeholder="Descrição alternativa para acessibilidade..."
                       aria-label={`Texto alternativo para ${item.name}`}
-                      className="w-full rounded-sm border border-outline-variant bg-surface px-2.5 py-1.5 text-xs text-on-surface focus:border-primary transition-colors"
+                      className="min-h-[36px] w-full rounded-lg border border-outline-variant bg-surface px-2.5 py-1.5 text-xs text-on-surface transition-colors focus:border-primary"
                     />
                   </div>
 
-                  <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
+                  <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
                     {isUploading && (
                       <button
                         type="button"
                         onClick={() => handlePause(item.id)}
                         aria-label={`Pausar upload de ${item.name}`}
-                        className="inline-flex items-center gap-1 rounded-sm border border-outline-variant bg-surface px-2.5 py-1.5 text-xs font-medium text-on-surface hover:bg-surface-container-high transition-colors"
+                        className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-outline-variant bg-surface px-2.5 py-1.5 text-xs font-medium text-on-surface transition-colors hover:bg-surface-container-high"
                       >
                         <Icon icon={Pause} size={13} />
                         <span>Pausar</span>
@@ -493,7 +493,7 @@ export function MediaAttachmentBar({
                             ? `Tentar novamente upload de ${item.name}`
                             : `Retomar upload de ${item.name}`
                         }
-                        className="inline-flex items-center gap-1 rounded-sm bg-primary px-2.5 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary-active transition-colors"
+                        className="inline-flex min-h-[36px] items-center gap-1 rounded-lg bg-primary px-2.5 py-1.5 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary-active"
                       >
                         <Icon icon={isError ? RotateCcw : Play} size={13} />
                         <span>{isError ? "Tentar novamente" : "Retomar"}</span>
@@ -508,7 +508,7 @@ export function MediaAttachmentBar({
                           ? `Cancelar upload de ${item.name}`
                           : `Remover ${item.name}`
                       }
-                      className="inline-flex items-center gap-1 rounded-sm border border-outline-variant bg-surface px-2 py-1.5 text-xs text-on-surface-variant hover:text-error hover:border-error/40 transition-colors"
+                      className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-outline-variant bg-surface px-2.5 py-1.5 text-xs text-on-surface-variant transition-colors hover:border-error/40 hover:text-error"
                     >
                       <Icon icon={canCancel ? X : Trash2} size={13} />
                       <span>{canCancel ? "Cancelar" : "Remover"}</span>
@@ -553,7 +553,7 @@ export function MediaAttachmentBar({
                         </span>
                       )}
                       {isPaused && (
-                        <span className="text-warning">
+                        <span className="font-medium text-on-surface">
                           {item.hasPendingCheckpoint
                             ? `Upload anterior pendente (${progress}%) — clica em Retomar.`
                             : `Upload pausado (${progress}%).`}
