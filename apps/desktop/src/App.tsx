@@ -80,6 +80,7 @@ function AppShell() {
   // entrar nesta visita) — a landing volta a ser a porta num boot novo.
   const [preAuthScreen, setPreAuthScreen] = useState<"landing" | "login" | PublicLandingPage>("landing");
   const [preAuthReturn, setPreAuthReturn] = useState<"landing" | "login">("landing");
+  const [loginInitialMode, setLoginInitialMode] = useState<"signin" | "signup">("signin");
   // Primeira verificação assíncrona de sessão terminada (OAuth/restore).
   // Sem ela, um F5 com sessão válida pintaria a landing antes do dashboard.
   const [sessaoVerificada, setSessaoVerificada] = useState(false);
@@ -331,10 +332,16 @@ function AppShell() {
       setPreAuthScreen(target);
     };
 
+    const openLogin = (mode: "signin" | "signup") => {
+      setLoginInitialMode(mode);
+      setPreAuthScreen("login");
+    };
+
     if (preAuthScreen === "landing") {
       return (
         <LandingPage
-          onStart={() => setPreAuthScreen("login")}
+          onStart={() => openLogin("signup")}
+          onSignIn={() => openLogin("signin")}
           onNavigatePublic={(target) => openPublicPage("landing", target)}
         />
       );
@@ -363,7 +370,7 @@ function AppShell() {
                 type="button"
                 variant="primary"
                 size="sm"
-                onClick={() => setPreAuthScreen("login")}
+                onClick={() => openLogin("signin")}
               >
                 Entrar
               </Button>
@@ -374,7 +381,7 @@ function AppShell() {
             {preAuthScreen === "terms" && <TermsPage />}
             {preAuthScreen === "data-processing" && <DataProcessingPage />}
             {preAuthScreen === "support" && (
-              <SupportPage onGoToLogin={() => setPreAuthScreen("login")} />
+              <SupportPage onGoToLogin={() => openLogin("signin")} />
             )}
           </main>
         </div>
@@ -384,7 +391,10 @@ function AppShell() {
     return (
       <div className="min-h-dvh bg-surface text-on-surface flex flex-col">
         <div className="flex-1">
-          <LoginPage onBackToLanding={() => setPreAuthScreen("landing")} />
+          <LoginPage
+            initialMode={loginInitialMode}
+            onBackToLanding={() => setPreAuthScreen("landing")}
+          />
         </div>
         <footer className="border-t border-outline-variant bg-surface-container-lowest py-3 px-4">
           <nav

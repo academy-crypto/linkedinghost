@@ -22,9 +22,11 @@ export type PublicLandingPage = "privacy" | "terms" | "data-processing" | "suppo
 
 export default function LandingPage({
   onStart,
+  onSignIn,
   onNavigatePublic,
 }: {
   onStart: () => void;
+  onSignIn?: () => void;
   onNavigatePublic?: (page: PublicLandingPage) => void;
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
@@ -135,6 +137,11 @@ export default function LandingPage({
     onClick: onStart,
   });
 
+  const signInCta = (): Pick<ButtonHTMLAttributes<HTMLButtonElement>, "type" | "onClick"> => ({
+    type: "button",
+    onClick: onSignIn ?? onStart,
+  });
+
   const publicLinkProps = (target: PublicLandingPage, hash: string) => ({
     href: hash,
     onClick: (e: MouseEvent<HTMLAnchorElement>) => {
@@ -165,19 +172,25 @@ export default function LandingPage({
             <a href="#modulos">Módulos</a>
             <a href="#confianca">Tecnologia</a>
             <a href="#faq">FAQ</a>
-            <button className="btn btn-sm" data-testid="landing-start-nav" {...startCta()}>Testar grátis</button>
+            <div className="nav-acoes">
+              <button className="btn btn-sm btn2" data-testid="landing-login-nav" {...signInCta()}>Entrar</button>
+              <button className="btn btn-sm" data-testid="landing-start-nav" {...startCta()}>Testar grátis</button>
+            </div>
           </nav>
-          <button
-            className="hamb"
-            aria-expanded={menuOpen}
-            aria-controls="menu"
-            aria-label={menuOpen ? "Fechar menu" : "Abrir menu"}
-            onClick={() => setMenuOpen((v) => !v)}
-          >
-            <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
-              <path d="M2 5h14M2 9h14M2 13h14" />
-            </svg>
-          </button>
+          <div className="nav-mobile-acoes">
+            <button className="btn btn-sm btn2" data-testid="landing-login-bar" {...signInCta()}>Entrar</button>
+            <button
+              className="hamb"
+              aria-expanded={menuOpen}
+              aria-controls="menu"
+              aria-label={menuOpen ? "Fechar menu" : "Abrir menu"}
+              onClick={() => setMenuOpen((v) => !v)}
+            >
+              <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+                <path d="M2 5h14M2 9h14M2 13h14" />
+              </svg>
+            </button>
+          </div>
         </div>
         <div
           id="menu"
@@ -194,6 +207,7 @@ export default function LandingPage({
             <a href="#faq">FAQ</a>
             <div className="menu-cta">
               <button className="btn" data-testid="landing-start-mobile" {...startCta()}>Testar grátis</button>
+              <button className="btn btn2" data-testid="landing-login-mobile" {...signInCta()}>Entrar</button>
             </div>
           </div>
         </div>
@@ -216,6 +230,12 @@ export default function LandingPage({
               </div>
               <p className="nota reveal" style={cssVars({ "--d": ".2s" })}>
                 Sem cartão. Sem publicação automática. Ligação oficial ao LinkedIn.
+              </p>
+              <p className="nota nota-entrar reveal" style={cssVars({ "--d": ".22s" })}>
+                Já tem conta?{" "}
+                <button className="link-entrar" data-testid="landing-login-hero" {...signInCta()}>
+                  Entrar agora
+                </button>
               </p>
             </div>
             <div className="hero-art reveal" style={cssVars({ "--d": ".15s" })}>
@@ -553,6 +573,12 @@ export default function LandingPage({
               <h2>Comece pelo teste</h2>
               <p className="mini">Auditoria de perfil e três posts, sem cartão.</p>
               <button className="btn" data-testid="landing-start-footer" {...startCta()}>Testar gratuitamente</button>
+              <p className="mini mini-entrar">
+                Já tem conta?{" "}
+                <button className="link-entrar" data-testid="landing-login-footer" {...signInCta()}>
+                  Entrar agora
+                </button>
+              </p>
             </div>
           </div>
           <div className="fim">

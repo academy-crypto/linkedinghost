@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ArrowLeft, ArrowRight, CheckCircle2 } from "lucide-react";
 import { useAppStore, type SessionUser } from "./lib/appState";
 import { mensagemDeErro } from "./lib/copy";
@@ -22,8 +22,16 @@ import Icon from "./components/Icon";
  * `onBackToLanding` devolve o visitante à landing pública (chegou pelo CTA
  * "Começar agora" e pode querer voltar sem perder o contexto).
  */
-export default function LoginPage({ onBackToLanding }: { onBackToLanding?: () => void }) {
-  const [mode, setMode] = useState<"signin" | "signup">("signin");
+export default function LoginPage({
+  onBackToLanding,
+  initialMode = "signin",
+}: {
+  onBackToLanding?: () => void;
+  initialMode?: "signin" | "signup";
+}) {
+  const cloud = hasSupabaseConfig();
+  const effectiveInitialMode: "signin" | "signup" = cloud ? initialMode : "signin";
+  const [mode, setMode] = useState<"signin" | "signup">(effectiveInitialMode);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -31,7 +39,10 @@ export default function LoginPage({ onBackToLanding }: { onBackToLanding?: () =>
   const [loading, setLoading] = useState(false);
   const [recovering, setRecovering] = useState(false);
   const [linkedinRedirecting, setLinkedinRedirecting] = useState(false);
-  const cloud = hasSupabaseConfig();
+
+  useEffect(() => {
+    setMode(effectiveInitialMode);
+  }, [effectiveInitialMode]);
 
   const handleRecoverPassword = async () => {
     setError(null);
@@ -204,6 +215,8 @@ export default function LoginPage({ onBackToLanding }: { onBackToLanding?: () =>
             <button
               type="button"
               onClick={() => { setMode("signin"); setError(null); setSuccessMessage(null); }}
+              data-testid="login-tab-signin"
+              aria-pressed={mode === "signin"}
               className={`flex-1 min-h-[44px] flex items-center justify-center rounded-lg py-2 text-xs font-semibold tracking-wider transition-all ${
                 mode === "signin"
                   ? "bg-surface-container-high text-on-surface shadow-sm"
@@ -215,6 +228,8 @@ export default function LoginPage({ onBackToLanding }: { onBackToLanding?: () =>
             <button
               type="button"
               onClick={() => { setMode("signup"); setError(null); setSuccessMessage(null); }}
+              data-testid="login-tab-signup"
+              aria-pressed={mode === "signup"}
               className={`flex-1 min-h-[44px] flex items-center justify-center rounded-lg py-2 text-xs font-semibold tracking-wider transition-all ${
                 mode === "signup"
                   ? "bg-primary text-primary-foreground shadow-sm"

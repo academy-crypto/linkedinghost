@@ -157,4 +157,28 @@ describe("LandingPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Fechar menu" }));
     expect(document.getElementById("menu")?.classList.contains("aberto")).toBe(false);
   });
+
+  it("todos os controlos 'Entrar' / 'Entrar agora' chamam onSignIn sem chamar onStart e fazem fallback para onStart", () => {
+    const onStart = vi.fn();
+    const onSignIn = vi.fn();
+    render(<LandingPage onStart={onStart} onSignIn={onSignIn} />);
+
+    const signInControls = [
+      screen.getByTestId("landing-login-nav"),
+      screen.getByTestId("landing-login-bar"),
+      screen.getByTestId("landing-login-mobile"),
+      screen.getByTestId("landing-login-hero"),
+      screen.getByTestId("landing-login-footer"),
+    ];
+    expect(signInControls).toHaveLength(5);
+    signInControls.forEach((btn) => fireEvent.click(btn));
+    expect(onSignIn).toHaveBeenCalledTimes(5);
+    expect(onStart).not.toHaveBeenCalled();
+
+    cleanup();
+    const onStartOnly = vi.fn();
+    render(<LandingPage onStart={onStartOnly} />);
+    fireEvent.click(screen.getByTestId("landing-login-hero"));
+    expect(onStartOnly).toHaveBeenCalledTimes(1);
+  });
 });

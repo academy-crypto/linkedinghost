@@ -49,15 +49,19 @@ html:has(.landing) { scroll-behavior: smooth; color-scheme: light; }
 .landing .marca { display: flex; align-items: center; gap: 10px; text-decoration: none; font-size: 19px; }
 .landing .marca i { width: 27px; height: 27px; display: grid; place-items: center; font-size: 12px; font-style: normal; }
 .landing .nav nav { display: none; align-items: center; gap: clamp(16px, 2vw, 26px); font-size: 15px; }
-.landing .nav nav a { text-decoration: none; position: relative; padding-bottom: 3px; }
+.landing .nav nav a { text-decoration: none; position: relative; padding-bottom: 3px; white-space: nowrap; }
 .landing .nav nav a:not(.btn)::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; transform: scaleX(0); transform-origin: left; transition: transform .22s ease; }
 .landing .nav nav a:not(.btn):hover::after { transform: scaleX(1); }
+.landing .nav-acoes { display: flex; align-items: center; gap: 10px; }
+.landing .nav-mobile-acoes { display: flex; align-items: center; gap: 8px; }
+.landing .nav .btn-sm { white-space: nowrap; }
 .landing img, .landing svg { max-width: 100%; }
 .landing .hamb { min-width: 44px; min-height: 44px; width: 44px; height: 44px; display: grid; place-items: center; cursor: pointer; background: none; }
 .landing #menu { display: none; }
 .landing #menu.aberto { display: block; }
 .landing #menu a { min-height: 44px; display: flex; align-items: center; padding: 10px 0; text-decoration: none; }
-.landing #menu .menu-cta { padding: 16px 0; }
+.landing #menu .menu-cta { padding: 16px 0; display: flex; flex-wrap: wrap; gap: 10px; }
+.landing #menu .menu-cta .btn { flex: 1 1 140px; }
 
 /* --- botões ---------------------------------------------------------------- */
 .landing .btn { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 10px 22px; text-decoration: none; font-family: inherit; font-size: 15px; font-weight: 500; cursor: pointer; text-align: center; transition: background-color .2s ease, color .2s ease, border-color .2s ease, transform .2s ease; }
@@ -68,6 +72,28 @@ html:has(.landing) { scroll-behavior: smooth; color-scheme: light; }
 @media (max-width: 639px) {
   .landing .acoes .btn { width: 100%; flex: 1 1 100%; }
 }
+
+.landing .nota-entrar { margin-top: 10px; }
+.landing .mini-entrar { margin-top: 12px; }
+.landing .link-entrar {
+  display: inline-flex;
+  align-items: center;
+  background: none;
+  border: 0;
+  padding: 4px 2px;
+  margin: -4px -2px;
+  font-family: inherit;
+  font-size: inherit;
+  font-weight: 500;
+  color: var(--tinta);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+  transition: color .2s ease;
+}
+.landing .link-entrar:hover { color: var(--acento); }
+.landing footer .link-entrar { color: var(--claro); }
+.landing footer .link-entrar:hover { color: #e0a184; }
 
 /* --- hero ------------------------------------------------------------------- */
 .landing .hero { display: grid; gap: clamp(36px, 5vw, 56px); }
@@ -223,7 +249,7 @@ html:has(.landing) { scroll-behavior: smooth; color-scheme: light; }
 }
 @media (min-width: 1024px) {
   .landing .nav nav { display: flex; }
-  .landing .hamb { display: none; }
+  .landing .hamb, .landing .nav-mobile-acoes { display: none; }
   .landing #menu { display: none !important; }
   .landing .hero { grid-template-columns: 1.08fr .92fr; align-items: start; }
   .landing .dois { display: grid; grid-template-columns: 5fr 7fr; gap: 58px; }

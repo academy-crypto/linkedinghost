@@ -122,4 +122,33 @@ describe("AppShell: landing → login → landing sem sessão", () => {
     await waitFor(() => expect(container.querySelector('[data-testid="login-email"]')).toBeTruthy());
     unmount();
   });
+
+  it("botão 'Entrar' na landing abre o LoginPage no modo signin", async () => {
+    const { container, unmount } = await bootFreshApp();
+    await waitFor(() => expect(landingVisivel(container)).toBe(true));
+
+    const loginNav = container.querySelector('[data-testid="landing-login-nav"]') as HTMLElement;
+    expect(loginNav).toBeTruthy();
+    fireEvent.click(loginNav);
+
+    await waitFor(() => expect(container.querySelector('[data-testid="login-email"]')).toBeTruthy());
+    const tabSignIn = container.querySelector('[data-testid="login-tab-signin"]');
+    const tabSignUp = container.querySelector('[data-testid="login-tab-signup"]');
+    expect(tabSignIn?.getAttribute("aria-pressed")).toBe("true");
+    expect(tabSignUp?.getAttribute("aria-pressed")).toBe("false");
+    expect(container.querySelector('button[type="submit"]')?.textContent).toContain("Entrar");
+    unmount();
+  });
+
+  it("CTA 'Começar agora' na landing abre o LoginPage no modo signup quando cloud está configurada", async () => {
+    const { container, getByText, unmount } = await bootFreshApp();
+    await abrirLogin(container, getByText);
+
+    const tabSignIn = container.querySelector('[data-testid="login-tab-signin"]');
+    const tabSignUp = container.querySelector('[data-testid="login-tab-signup"]');
+    expect(tabSignIn?.getAttribute("aria-pressed")).toBe("false");
+    expect(tabSignUp?.getAttribute("aria-pressed")).toBe("true");
+    expect(container.querySelector('button[type="submit"]')?.textContent).toContain("Criar Minha Conta");
+    unmount();
+  });
 });
