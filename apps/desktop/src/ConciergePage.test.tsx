@@ -20,6 +20,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import ConciergePage from "./ConciergePage";
 import { ToastProvider } from "./components/ToastProvider";
 import { useAppStore } from "./lib/appState";
+import { listPublishTargets } from "./lib/multichannelService";
 import { formatWeekKey } from "./lib/dates";
 import type { Profile } from "@ghost/domain";
 
@@ -267,7 +268,7 @@ describe("ConciergePage — ações do chat (Blocos 3 e 4)", () => {
     await seedWorkspace();
     renderPage();
 
-    fireEvent.click(screen.getByText("Ideação")); // dispara resposta canned
+    fireEvent.click(screen.getByText("Refinamento")); // dispara resposta de ghostwriting com cartão
     const hookBtn = await screen.findByText("Variação de Hook", undefined, { timeout: 4000 });
 
     fireEvent.click(hookBtn);
@@ -352,7 +353,7 @@ describe("ConciergePage — P0-6 reset por workspace e P0-8 pacote expansível",
 
     await waitFor(() => {
       expect(screen.queryByText(/Rascunho privado de Conta Ana/)).toBeNull();
-      expect(screen.getByText("História exclusiva da Conta B")).toBeTruthy();
+      expect(screen.getAllByText("História exclusiva da Conta B").length).toBeGreaterThan(0);
     });
     const select = document.getElementById("concierge-story-select") as HTMLSelectElement;
     expect(select.value).toBe(sB.id);
@@ -368,8 +369,16 @@ describe("ConciergePage — P1-5, P1-9, P2-1, P2-7, P2-8 resiliência e a11y", (
     fireEvent.change(composer, { target: { value: "Mensagem antes do reset" } });
     fireEvent.click(screen.getByLabelText("Enviar mensagem"));
 
-    // Reset imediato enquanto a resposta está pendente
+    // Reset exige confirmação; cancelar preserva e confirmar descarta respostas assíncronas pendentes
     fireEvent.click(screen.getByRole("button", { name: /Limpar conversa e iniciar nova sessão/i }));
+    const resetDialog = await screen.findByRole("dialog");
+    expect(resetDialog.textContent).toContain("Limpar conversa atual?");
+    fireEvent.click(screen.getByRole("button", { name: "Manter conversa" }));
+    expect(screen.getByText("Mensagem antes do reset")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: /Limpar conversa e iniciar nova sessão/i }));
+    await screen.findByRole("dialog");
+    fireEvent.click(screen.getByRole("button", { name: "Limpar conversa" }));
     expect(await screen.findByText(/Ainda não há conversa/)).toBeTruthy();
 
     // Mesmo após o tempo da resposta simulada, nenhuma mensagem antiga deve reaparecer
@@ -451,5 +460,146 @@ describe("ConciergePage — P1-5, P1-9, P2-1, P2-7, P2-8 resiliência e a11y", (
     localStorage.setItem(`ghost_concierge_chat_${ws.id}`, JSON.stringify([{ id: "1" }]));
     store.purgeOnLogout();
     expect(localStorage.getItem(`ghost_concierge_chat_${ws.id}`)).toBeNull();
+  }, 15000);
+});
+
+describe("ConciergePage — P0–P2 closures, modo strategy, compositor e pacote semanal", () => {
+  it("traduz categorias de história para PT-PT, limpa labels do dropdown e envia a 2.ª história sem bug de closure", async () => {
+    const { store, ws, s2 } = await seedWorkspace();
+    const sLearning = await store.createStory({
+      workspaceId: ws.id,
+      title: "Curto",
+      context: "Contexto curto",
+      fact: "Facto curto",
+      categories: ["learning"],
+    });
+    expect(sLearning).toBeTruthy();
+
+    renderPage();
+
+    // Categorias PT-PT nos cards (win -> Resultado, decision -> Decisão)
+    expect(await screen.findByText("Resultado")).toBeTruthy();
+    expect(screen.getByText("Decisão")).toBeTruthy();
+    expect(screen.queryByText(/^LEARNING$/i)).toBeNull();
+
+    // Dropdown não coloca "#" em opções nem "…" em títulos curtos; títulos longos truncam apenas aos >36 chars
+    const optionS2 = screen.getByRole("option", { name: /A decisão de liderança que duplicou/i }) as HTMLOptionElement;
+    expect(optionS2.textContent).not.toContain("#");
+    const optionShort = await screen.findByRole("option", { name: "Curto" }) as HTMLOptionElement;
+    expect(optionShort.textContent).toBe("Curto");
+
+    // Clica em "Destilar →" na 2.ª história mesmo tendo a 1.ª selecionada inicialmente
+    const secondStoryBtn = await screen.findByRole("button", {
+      name: /A decisão de liderança que duplicou a velocidade de entrega/i,
+    });
+    fireEvent.click(secondStoryBtn);
+
+    expect(
+      await screen.findByText(/História anexada ao contexto: "A decisão de liderança que duplicou a velocidade de entrega"/, undefined, { timeout: 4000 }),
+    ).toBeTruthy();
+  }, 15000);
+
+  it("cartões Ideação e Auditoria ativam o respetivo modo; saudação demo não mente sobre ai-gateway", async () => {
+    await seedWorkspace();
+    renderPage();
+
+    // 1. Saudação offline diz explicitamente modo demonstração local
+    const composer = screen.getByLabelText("Mensagem para o Concierge");
+    fireEvent.change(composer, { target: { value: "Olá" } });
+    fireEvent.click(screen.getByLabelText("Enviar mensagem"));
+
+    expect(await screen.findByText(/Modo demonstração local/, undefined, { timeout: 4000 })).toBeTruthy();
+    expect(screen.queryByText(/ai-gateway ativo/)).toBeNull();
+
+    // 2. Cartão Ideação muda modo para strategy e gera ângulos acionáveis sem cartão de post pronto
+    fireEvent.click(screen.getByRole("button", { name: /Ideação/i }));
+    expect(await screen.findByText(/Redigir ângulo 1: A Dor Operacional/, undefined, { timeout: 4000 })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Estratégia & Teses/i }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.queryByText(/Rascunho Editorial #1/)).toBeNull();
+
+    // 3. Cartão Auditoria muda modo para audit
+    fireEvent.click(screen.getByRole("button", { name: /Avaliar o gancho de abertura/i }));
+    await screen.findByText(/Auditoria & Refinamento de Gancho/, undefined, { timeout: 4000 });
+    expect(screen.getByRole("button", { name: /Auditoria de Hook/i }).getAttribute("aria-pressed")).toBe("true");
+  }, 15000);
+
+  it("botão Abrir no Compositor hidrata appState.draft e navega para composer", async () => {
+    await seedWorkspace();
+    renderPage();
+
+    fireEvent.click(screen.getByText("Refinamento"));
+    const openComposerBtn = await screen.findByRole("button", { name: /Abrir no Compositor/i }, { timeout: 4000 });
+    fireEvent.click(openComposerBtn);
+
+    await waitFor(() => {
+      expect(useAppStore.getState().page).toBe("composer");
+      expect(useAppStore.getState().draft?.item.body).toContain("equipas seniores");
+      expect(useAppStore.getState().draft?.gate).toBeTruthy();
+    });
+  }, 15000);
+
+  it("Pacote Editorial Semanal valida créditos pelas histórias reais, permite desmarcar, cria PublishTarget e sincroniza auditoria", async () => {
+    const { store, ws } = await seedWorkspace();
+    // Regista evidências reais para os números das 2 histórias (assim ambas passam no Gate)
+    await store.createEvidence({
+      workspaceId: ws.id,
+      claim: "Reduzimos o onboarding de 3 semanas para 5 dias",
+      number: "5 dias",
+      source: "Registo interno de engenharia",
+      date: "2026-10-01",
+    });
+    await store.createEvidence({
+      workspaceId: ws.id,
+      claim: "Tempo anterior de onboarding",
+      number: "3 semanas",
+      source: "Registo interno de engenharia",
+      date: "2026-10-01",
+    });
+    await store.createEvidence({
+      workspaceId: ws.id,
+      claim: "Velocidade de entrega duplicada",
+      number: "2x",
+      source: "Métricas de sprint",
+      date: "2026-10-15",
+    });
+    // 2 histórias no seed -> 2 créditos devem bastar (antes exigia 5 e bloqueava)
+    vi.spyOn(store, "getCreditBalance").mockResolvedValue(2);
+
+    renderPage();
+    fireEvent.click(await screen.findByRole("tab", { name: /Gerar semana em bloco/i }));
+
+    expect(await screen.findByText("Pacote Editorial Semanal")).toBeTruthy();
+    await screen.findByText(/Rascunhos Gerados em Bloco \(2\)/, undefined, { timeout: 10000 });
+
+    // Custo inicial = 2
+    expect(screen.getByTestId("package-credit-cost").textContent).toBe("2");
+
+    // Auditoria sincronizada no store (para Dashboard/Progresso)
+    await waitFor(async () => {
+      const latestAudit = await store.getLatestAudit(ws.id);
+      expect(latestAudit).not.toBeNull();
+    });
+
+    // Desmarca 1 dos 2 rascunhos -> custo cai para 1
+    const checkboxes = screen.getAllByRole("checkbox") as HTMLInputElement[];
+    expect(checkboxes.length).toBe(2);
+    fireEvent.click(checkboxes[0]!);
+    expect(screen.getByTestId("package-credit-cost").textContent).toBe("1");
+
+    // Aprova lote -> guarda só 1 conteúdo e cria PublishTarget na Fila & Entregas
+    fireEvent.click(screen.getByRole("button", { name: /Aprovar pacote em bloco \(1\)/i }));
+    await screen.findByRole("dialog");
+    fireEvent.click(screen.getByRole("button", { name: "Confirmar e agendar lote" }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/1 rascunhos guardados como aprovados/)).toBeTruthy();
+    });
+
+    const contents = await store.listContent(ws.id);
+    expect(contents.length).toBe(1);
+
+    const targets = await listPublishTargets(ws.id);
+    expect(targets.length).toBe(1);
+    expect(targets[0]!.contentItemId).toBe(contents[0]!.id);
   }, 15000);
 });

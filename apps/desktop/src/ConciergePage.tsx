@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useAppStore } from "./lib/appState";
+import { useAppStore, type Page } from "./lib/appState";
 import { registerSessionResetHook } from "./lib/store";
 import ConfirmDialog from "./components/ConfirmDialog";
 import { useToast } from "./components/ToastProvider";
@@ -12,7 +12,8 @@ import { runGate, type StoryBankItem, type ContentItem } from "@ghost/domain";
 import { isConciergeAiConnected } from "./lib/conciergeEngine";
 import { generateWithAiBridge } from "./lib/aiBridge";
 import { refreshWorkspaceQuota } from "./lib/authService";
-import { estadoGate, mensagemDeErro, rotuloGate } from "./lib/copy";
+import { createPublishTargetsForDraft } from "./lib/composerService";
+import { mensagemDeErro } from "./lib/copy";
 import {
   artifactToContentItem,
   hookVariationArtifacts,
@@ -21,6 +22,16 @@ import {
   type DraftProvenance,
 } from "./lib/conciergeFlow";
 import { computeScheduledSlot, formatDate, formatWeekKey } from "./lib/dates";
+import ConciergePackageView, {
+  type PackageApprovalSummary,
+  type PackageErrorReason,
+} from "./components/concierge/ConciergePackageView";
+import CrmTraceModal from "./components/concierge/CrmTraceModal";
+import {
+  formatStoryOptionLabel,
+  getStoryCategoryMeta,
+  type ConciergeMode,
+} from "./components/concierge/conciergeMeta";
 import {
   Sparkles,
   Brain,
@@ -30,15 +41,12 @@ import {
   Copy,
   Check,
   CheckCircle2,
-  AlertTriangle,
   ChevronDown,
   ChevronRight,
   Lightbulb,
   PenTool,
   BarChart3,
   Layers,
-  FileText,
-  RefreshCw,
   ArrowUp,
   ArrowRight,
   Bookmark,
@@ -47,8 +55,17 @@ import {
   ShieldCheck,
   Zap,
   Users,
-  X,
+  MessageSquare,
 } from "lucide-react";
+
+type QuickActionIcon = "write" | "comment" | "audit" | "calendar" | "spark";
+
+interface QuickActionItem {
+  label: string;
+  actionText: string;
+  modeOverride?: ConciergeMode;
+  icon?: QuickActionIcon;
+}
 
 interface ChatMessage {
   id: string;
@@ -59,8 +76,14 @@ interface ChatMessage {
   draft?: DraftArtifact;
   /** Mais do que um cartão de artefacto (ex: variações de hook). */
   drafts?: DraftArtifact[];
-  /** Ações rápidas clicáveis sugeridas pelo Concierge para liberdade do utilizador. */
-  quickActions?: { label: string; actionText: string }[];
+  /** Ações rápidas clicáveis sugeridas pelo Concierge. */
+  quickActions?: QuickActionItem[];
+}
+
+interface SendMessageOptions {
+  modeOverride?: ConciergeMode;
+  storyIdOverride?: string | null;
+  extraContext?: string;
 }
 
 /** Identifica cumprimentos ou aberturas conversacionais gerais para acolher o utilizador. */
@@ -93,7 +116,7 @@ const isGreetingMessage = (text: string): boolean => {
     "ajuda",
   ];
   return greetings.some(
-    (g) => clean === g || clean.startsWith(g + " ") || clean.endsWith(" " + g)
+    (g) => clean === g || clean.startsWith(g + " ") || clean.endsWith(" " + g),
   );
 };
 
@@ -105,12 +128,6 @@ const initialsOf = (value: string): string => {
   return (first + last).toUpperCase();
 };
 
-/**
- * Mensagem curta de erro para toasts.
- *
- * Auditoria 2026-09-18: isto devolvia `e.message` em cru, o que punha texto do
- * Supabase/PostgREST no ecrã do utilizador. Passa agora pelo glossário comum.
- */
 const errMsg = (e: unknown) => mensagemDeErro(e, "algo correu mal");
 
 const CONCIERGE_CHAT_PREFIX = "ghost_concierge_chat_";
@@ -139,6 +156,63 @@ export function clearConciergeChatStorage(): void {
 
 registerSessionResetHook(clearConciergeChatStorage);
 
+function buildStrategyQuickActions(rawText: string, topic: string): QuickActionItem[] {
+  const numbered = rawText
+    .split(/\n+/)
+    .map((line) => line.trim())
+    .filter((line) => /^\d+[.)]\s+/.test(line))
+    .slice(0, 3);
+
+  if (numbered.length > 0) {
+    return numbered.map((angle, idx) => {
+      const clean = angle.replace(/^\d+[.)]\s+/, "").replace(/\*\*/g, "").trim();
+      const shortLabel = clean.length > 42 ? `${clean.slice(0, 40).trimEnd()}…` : clean;
+      return {
+        label: `Redigir ângulo ${idx + 1}: ${shortLabel}`,
+        actionText: `Transforma este ângulo num post completo para LinkedIn: "${clean}"`,
+        modeOverride: "ghostwriting",
+        icon: "write",
+      };
+    });
+  }
+
+  return [
+    {
+      label: "Redigir ângulo 1 em post",
+      actionText: `Transforma o primeiro ângulo sobre "${topic}" num post completo para LinkedIn`,
+      modeOverride: "ghostwriting",
+      icon: "write",
+    },
+    {
+      label: "Redigir ângulo 2 em post",
+      actionText: `Transforma o segundo ângulo sobre "${topic}" num post completo para LinkedIn`,
+      modeOverride: "ghostwriting",
+      icon: "write",
+    },
+    {
+      label: "Auditar gancho deste tema",
+      actionText: `Audita um gancho de abertura direto sobre "${topic}"`,
+      modeOverride: "audit",
+      icon: "audit",
+    },
+  ];
+}
+
+function renderQuickActionIcon(icon?: QuickActionIcon) {
+  switch (icon) {
+    case "write":
+      return <PenTool className="h-3.5 w-3.5 text-primary shrink-0" />;
+    case "comment":
+      return <MessageSquare className="h-3.5 w-3.5 text-primary shrink-0" />;
+    case "audit":
+      return <BarChart3 className="h-3.5 w-3.5 text-primary shrink-0" />;
+    case "calendar":
+      return <CalendarPlus className="h-3.5 w-3.5 text-primary shrink-0" />;
+    default:
+      return <Sparkles className="h-3.5 w-3.5 text-primary shrink-0" />;
+  }
+}
+
 export default function ConciergePage() {
   const store = useAppStore((s) => s.store);
   const ws = useAppStore((s) => s.workspace);
@@ -149,11 +223,11 @@ export default function ConciergePage() {
   const toast = useToast();
   const isEngineConnected = isConciergeAiConnected(user);
 
-  // Visualização ativa: Chat Conversacional vs Pacote Mensal em Bloco
+  // Visualização ativa: Chat Conversacional vs Pacote Semanal em Bloco
   const [activeTab, setActiveTab] = useState<"chat" | "package">("chat");
 
   // Modo de operação do copiloto
-  const [mode, setMode] = useState<"ghostwriting" | "strategy" | "audit">("ghostwriting");
+  const [mode, setMode] = useState<ConciergeMode>("ghostwriting");
 
   // Histórias disponíveis no banco
   const [stories, setStories] = useState<StoryBankItem[]>([]);
@@ -166,15 +240,15 @@ export default function ConciergePage() {
   const [isGenerating, setIsGenerating] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [scheduledId, setScheduledId] = useState<string | null>(null);
+  const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
   const chatBottomRef = useRef<HTMLDivElement>(null);
 
-  // Época da sessão do chat: incrementada em handleResetSession, troca de workspace
-  // e unmount para descartar respostas assíncronas antigas (P1-9).
+  // Época da sessão do chat: incrementada em reset, troca de workspace e unmount (P1-9).
   const sessionEpochRef = useRef(0);
   // Guards síncronos anti double-submit nos cards e ações (P2-7).
   const sendingRef = useRef(false);
   const insertingCalendarRef = useRef<Set<string>>(new Set());
-  const openingArchitectRef = useRef(false);
+  const openingRouteRef = useRef(false);
   const approvingRef = useRef(false);
 
   // Rastro Automático (Fase 3) — modal de registo no CRM
@@ -182,20 +256,23 @@ export default function ConciergePage() {
     draftHook: string;
     draftTitle: string;
   } | null>(null);
-  // Timer da resposta simulada (demo): guardado para poder ser cancelado em
-  // "Nova Sessão" e no unmount — sem isto, uma resposta pendente sobrescrevia
-  // a sessão limpa e o contador da closure ficava obsoleto (code-review).
+
   const replyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const scheduleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   useEffect(
     () => () => {
       sessionEpochRef.current += 1;
       sendingRef.current = false;
       if (replyTimerRef.current) clearTimeout(replyTimerRef.current);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      if (scheduleTimerRef.current) clearTimeout(scheduleTimerRef.current);
     },
     [],
   );
 
-  // Persistência de chat por workspace no localStorage (não se perde no F5 / refresh)
+  // Persistência de chat por workspace no localStorage
   const storageKey = ws?.id ? `${CONCIERGE_CHAT_PREFIX}${ws.id}` : null;
 
   const [messages, setMessages] = useState<ChatMessage[]>(() => {
@@ -214,7 +291,6 @@ export default function ConciergePage() {
     return [];
   });
 
-  // Salva no localStorage quando messages muda
   useEffect(() => {
     if (!storageKey) return;
     try {
@@ -228,7 +304,6 @@ export default function ConciergePage() {
     }
   }, [messages, storageKey]);
 
-  // Se o workspace mudar, restaura o chat respetivo
   useEffect(() => {
     if (!storageKey) {
       setMessages([]);
@@ -249,29 +324,25 @@ export default function ConciergePage() {
     setMessages([]);
   }, [storageKey]);
 
-  // Estado do Pacote Mensal em Bloco
+  // Estado do Pacote Semanal em Bloco
   const [pkg, setPkg] = useState<ConciergePackage | null>(null);
   const [pkgWorkspaceId, setPkgWorkspaceId] = useState<string | null>(null);
   const [pkgLoading, setPkgLoading] = useState(false);
-  /**
-   * CONC-05: progresso multi-etapa em vez do spinner binário.
-   * "idle" → só exibido quando pkgLoading=false; as outras etapas mostram
-   * texto contextual enquanto pkgLoading=true.
-   */
+  const [pkgErrorReason, setPkgErrorReason] = useState<PackageErrorReason>(null);
   const [pkgStep, setPkgStep] = useState<
     "idle" | "checking" | "auditing" | "calendar" | "drafting" | "gating" | "done"
   >("idle");
+  const [selectedPackageDraftIds, setSelectedPackageDraftIds] = useState<Record<string, boolean>>({});
   const [approving, setApproving] = useState(false);
   const [approveConfirmOpen, setApproveConfirmOpen] = useState(false);
-  const [expandedPackageDrafts, setExpandedPackageDrafts] = useState<Record<string, boolean>>({});
-  const [pkgApproval, setPkgApproval] = useState<{ draftsSaved: number; calendarLinked: number } | null>(null);
+  const [pkgApproval, setPkgApproval] = useState<PackageApprovalSummary | null>(null);
 
-  // P0-6: reseta todo o estado específico de workspace sempre que ws?.id mudar.
+  // P0-6: reseta estado específico do workspace sempre que ws?.id mudar.
   useEffect(() => {
     sessionEpochRef.current += 1;
     sendingRef.current = false;
     insertingCalendarRef.current.clear();
-    openingArchitectRef.current = false;
+    openingRouteRef.current = false;
     approvingRef.current = false;
     if (replyTimerRef.current) {
       clearTimeout(replyTimerRef.current);
@@ -280,7 +351,9 @@ export default function ConciergePage() {
     setIsGenerating(false);
     setPkg(null);
     setPkgWorkspaceId(null);
+    setPkgErrorReason(null);
     setPkgApproval(null);
+    setSelectedPackageDraftIds({});
     setPkgStep("idle");
     setPkgLoading(false);
     setStories([]);
@@ -288,18 +361,17 @@ export default function ConciergePage() {
     setCrmTraceModal(null);
     setPausedDraft(null);
     setApproveConfirmOpen(false);
-    setExpandedPackageDrafts({});
+    setResetConfirmOpen(false);
   }, [ws?.id]);
 
   const nowLabel = () =>
     `Hoje às ${new Date().toLocaleTimeString("pt-PT", { hour: "2-digit", minute: "2-digit" })}`;
 
-  // Identidade real da sessão (corrige o "Luciano"/"LA" hardcoded, Bloco 1)
   const displayName = user?.name?.trim() || ws?.name?.trim() || "";
   const userInitials =
     initialsOf(user?.name ?? "") ||
     initialsOf(user?.email ?? "") ||
-    "·"; // neutro quando a sessão não tem nome nem email
+    "·";
 
   // Carrega histórias reais do workspace
   useEffect(() => {
@@ -318,8 +390,6 @@ export default function ConciergePage() {
         }
       } catch (e) {
         if (cancelled) return;
-        // Bloco 6: nada de catch silencioso — o utilizador precisa de saber
-        // que o contexto real falhou, senão o chat corre sem histórias.
         toast.error(`Não foi possível carregar o Banco de Histórias: ${errMsg(e)}`);
       }
     })();
@@ -359,42 +429,59 @@ export default function ConciergePage() {
     };
   }, [ws?.id, draft, store]);
 
-  // Semana corrente — cálculo partilhado com a vista Semana do Calendário
-  // (dates.ts; corrige a duplicação local auditoria 09/15, Bloco 4).
   const weekKey = formatWeekKey(new Date());
 
-  // Gerar pacote mensal
+  // Gerar pacote semanal em bloco
   const generatePackage = async () => {
     if (!ws) return;
     const targetWorkspaceId = ws.id;
     setPkgLoading(true);
+    setPkgErrorReason(null);
     setPkgStep("checking");
     try {
-      // CONC-02 / P1-5: verificação de créditos ANTES da geração (fail-closed:
-      // erro ao consultar saldo bloqueia a geração em vez de devolver Infinity).
-      const draftCount = 5; // padrão do motor (ConciergePackageInput.draftCount ?? 5)
-      const balance = await store.getCreditBalance(targetWorkspaceId);
+      const profile = await store.getProfile(targetWorkspaceId);
+      const keywordProfile = await store.getKeywordProfile(targetWorkspaceId);
+      const currentStories = await store.listStories(targetWorkspaceId);
       if (useAppStore.getState().workspace?.id !== targetWorkspaceId) return;
-      if (balance < draftCount) {
+
+      if (!profile || !keywordProfile || currentStories.length === 0) {
+        setPkg(null);
+        setPkgWorkspaceId(null);
+        setPkgErrorReason("missing_setup");
+        return;
+      }
+
+      // Exigir créditos apenas pelo número real de rascunhos que o lote pode gerar (até 5)
+      const expectedDraftCount = Math.min(5, currentStories.length);
+      let balance: number;
+      try {
+        balance = await store.getCreditBalance(targetWorkspaceId);
+      } catch (balanceErr) {
+        if (useAppStore.getState().workspace?.id !== targetWorkspaceId) return;
+        setPkg(null);
+        setPkgWorkspaceId(null);
+        setPkgErrorReason("load_error");
+        toast.error(`Não foi possível consultar os créditos: ${errMsg(balanceErr)}`);
+        return;
+      }
+      if (useAppStore.getState().workspace?.id !== targetWorkspaceId) return;
+
+      if (balance < expectedDraftCount) {
         toast.error(
-          `Não tens créditos suficientes para este pacote (precisas de ${draftCount}, tens ${balance}). ` +
-          "Abre Planos & Upgrade, no menu lateral, para recarregar.",
+          `Não tens créditos suficientes para este pacote (precisas de ${expectedDraftCount}, tens ${balance}). Abre Planos & Upgrade para recarregar.`,
         );
         setPkg(null);
         setPkgWorkspaceId(null);
+        setPkgErrorReason("insufficient_credits");
         return;
       }
 
       setPkgStep("auditing");
-      const profile = await store.getProfile(targetWorkspaceId);
-      const keywordProfile = await store.getKeywordProfile(targetWorkspaceId);
+      // Sincroniza auditoria com Dashboard e Progresso para evitar divergência de score
+      void store.auditProfile(profile).catch(() => {});
 
       setPkgStep("calendar");
-      const currentStories = await store.listStories(targetWorkspaceId);
       const redactionRules = await store.listRedactionRules(targetWorkspaceId);
-      // Fase 2: o gate de números do pacote corre com o mesmo banco que o
-      // servidor usa. Uma leitura falhada degrada para [] (decisão explícita
-      // "sem evidências") em vez de desligar o check por omissão.
       const evidence = await store
         .listEvidence(targetWorkspaceId)
         .then((rows) => rows.map((e) => ({ claim: e.claim, number: e.number, source: e.source, date: e.date })))
@@ -402,17 +489,9 @@ export default function ConciergePage() {
           console.warn("[ConciergePage] banco de evidências indisponível no pacote:", err);
           return [];
         });
-
       if (useAppStore.getState().workspace?.id !== targetWorkspaceId) return;
-      if (!profile || !keywordProfile || currentStories.length === 0) {
-        setPkg(null);
-        setPkgWorkspaceId(null);
-        return;
-      }
 
       setPkgStep("drafting");
-      // Pequena pausa assíncrona para que o React renderize o passo "drafting"
-      // antes do motor síncrono bloquear o event loop durante a geração.
       await new Promise<void>((r) => setTimeout(r, 0));
       if (useAppStore.getState().workspace?.id !== targetWorkspaceId) return;
 
@@ -440,24 +519,26 @@ export default function ConciergePage() {
       });
 
       setPkgStep("gating");
-      // O gate já foi corrido síncronamente dentro de generateConciergePackage;
-      // este passo é visual para dar feedback ao utilizador do resultado.
       await new Promise<void>((r) => setTimeout(r, 80));
       if (useAppStore.getState().workspace?.id !== targetWorkspaceId) return;
 
+      const initialSelection: Record<string, boolean> = {};
+      for (const d of result.drafts) {
+        initialSelection[d.item.id] = d.gateResult.status === "approved";
+      }
+
       setPkg(result);
       setPkgWorkspaceId(targetWorkspaceId);
+      setSelectedPackageDraftIds(initialSelection);
       setPkgApproval(null);
-      setExpandedPackageDrafts({});
+      setPkgErrorReason(null);
       setPkgStep("done");
-      // NOTA RF-06: abrir o separador/regenerar NÃO regista uso — o momento
-      // canónico é a aprovação única do pacote (handleApprovePackage).
     } catch (e) {
       if (useAppStore.getState().workspace?.id !== targetWorkspaceId) return;
-      // Bloco 6: a geração deixa de falhar em silêncio.
       setPkg(null);
       setPkgWorkspaceId(null);
       setPkgStep("idle");
+      setPkgErrorReason("load_error");
       toast.error(`Não foi possível gerar o pacote: ${errMsg(e)}`);
     } finally {
       if (useAppStore.getState().workspace?.id === targetWorkspaceId) {
@@ -481,24 +562,32 @@ export default function ConciergePage() {
     }));
   }, [pkg]);
 
-  // Rolar suavemente para a última mensagem
+  const selectedApprovedDrafts = useMemo(() => {
+    if (!pkg) return [];
+    return pkg.drafts.filter(
+      (d) => d.gateResult.status === "approved" && Boolean(selectedPackageDraftIds[d.item.id]),
+    );
+  }, [pkg, selectedPackageDraftIds]);
+
+  const selectedApprovedCount = selectedApprovedDrafts.length;
+
   useEffect(() => {
     chatBottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, isGenerating]);
 
-  // Copiar rascunho
   const handleCopyDraft = (text: string, id: string) => {
-    void navigator.clipboard.writeText(text);
-    setCopiedId(id);
-    setTimeout(() => setCopiedId(null), 2500);
+    void Promise.resolve(navigator.clipboard?.writeText(text))
+      .then(() => {
+        setCopiedId(id);
+        toast.success("Texto copiado para a área de transferência.");
+        if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = setTimeout(() => setCopiedId(null), 2500);
+      })
+      .catch(() => {
+        toast.error("Não foi possível copiar o texto automaticamente.");
+      });
   };
 
-  /**
-   * Constrói o ContentItem do rascunho e corre o gate EFETIVO (runGate), sem
-   * persistir. Base partilhada: "Inserir no Calendário" guarda o resultado
-   * (saveDraft); "Abrir no Architect" usa-o só como rascunho de trabalho
-   * (Blocos 3) — persistir em cada clique duplicava conteúdo no Dashboard.
-   */
   const buildDraftWithGate = async (draftArtifact: DraftArtifact) => {
     if (!ws) throw new Error("sem workspace ativo");
     const item = artifactToContentItem(draftArtifact, ws.id);
@@ -515,10 +604,6 @@ export default function ConciergePage() {
       keywordProfile: { priorityKeywords: kw?.priorityKeywords ?? [] },
       redactionRules: rules,
       language: ws.voice.language ?? "pt-PT",
-      // `runGate` só corre o check de números quando `evidence` é definido.
-      // Omiti-lo aqui (e era o que acontecia) significava que o rascunho
-      // aprovado no chat COM verificação era persistido SEM ela — duas
-      // verdades sobre o mesmo texto, e a persistência era a permissiva.
       evidence: rawEvidence.map((e) => ({
         claim: e.claim,
         number: e.number,
@@ -534,9 +619,6 @@ export default function ConciergePage() {
     return store.saveDraft({ item, gateResult, correctionIterations: 0 });
   };
 
-  // Inserir rascunho no Calendário Editorial — persiste o CONTEÚDO (novo
-  // ContentItem ligado via contentItemId) e deriva o weekKey do scheduledFor
-  // com o helper partilhado (Blocos 3+4; auditoria 09/15 pontos 4 e 10).
   const handleInsertInCalendar = async (draftArtifact: DraftArtifact, id: string) => {
     if (!ws || insertingCalendarRef.current.has(id)) return;
     insertingCalendarRef.current.add(id);
@@ -550,10 +632,6 @@ export default function ConciergePage() {
         scheduledFor: slot.scheduledFor,
         weekKey: slot.weekKey,
         topic: saved.item.topic,
-        // O domínio define "scheduled" = "conteúdo APROVADO e agendado"
-        // (entities/calendar.ts). O rascunho do chat está em draft e RF-05
-        // proíve aprovação implícita — a entrada nasce "draft" (posição
-        // marcada, publicação bloqueada até aprovação no Dashboard).
         status: "draft",
         contentItemId: saved.item.id,
         publishedAt: null,
@@ -561,44 +639,48 @@ export default function ConciergePage() {
       });
 
       setScheduledId(id);
-      setTimeout(() => setScheduledId(null), 3000);
+      if (scheduleTimerRef.current) clearTimeout(scheduleTimerRef.current);
+      scheduleTimerRef.current = setTimeout(() => setScheduledId(null), 3000);
       toast.success(
         "Rascunho completo guardado no Calendário (em 2 dias, 09:30). Aprova-o para libertar a publicação.",
       );
     } catch (e) {
-      // Bloco 6: feedback visível; nunca mostrar "Agendado" sobre falha.
       toast.error(`Falha ao agendar no Calendário: ${errMsg(e)}`);
     } finally {
       insertingCalendarRef.current.delete(id);
     }
   };
 
-  // "Abrir no Architect" — salva no rascunho de trabalho e navega, conforme
-  // implementation_plan_corcierg.md (Bloco 3; deixou de ser copy para o
-  // clipboard sem navegação). Não persiste ContentItem: o Architect trabalha
-  // sobre draft e é lá que o conteúdo é guardado/aprovado.
-  const handleOpenInArchitect = async (draftArtifact: DraftArtifact) => {
-    if (!ws || openingArchitectRef.current) return;
-    openingArchitectRef.current = true;
+  const handleOpenInRoute = async (draftArtifact: DraftArtifact, destination: "composer" | "architect") => {
+    if (!ws || openingRouteRef.current) return;
+    openingRouteRef.current = true;
     try {
       const built = await buildDraftWithGate(draftArtifact);
       setDraft({ item: built.item, gate: built.gateResult });
-      toast.success("Rascunho aberto no The Architect (rascunho de trabalho).");
-      setPage("architect");
+      toast.success(
+        destination === "composer"
+          ? "Rascunho aberto no Compositor Multi-Canal."
+          : "Rascunho aberto no The Architect (rascunho de trabalho).",
+      );
+      setPage(destination);
     } catch (e) {
-      toast.error(`Não foi possível abrir no The Architect: ${errMsg(e)}`);
+      toast.error(`Não foi possível abrir o rascunho: ${errMsg(e)}`);
     } finally {
-      openingArchitectRef.current = false;
+      openingRouteRef.current = false;
     }
   };
 
-  /**
-   * "Variação de Hook" — gera variações REAIS com o motor local
-   * (content-engine, estruturas de hook distintas), a partir da história
-   * anexada ou, sem história, do próprio texto em ecrã. O ideal (IA real via
-   * ai-gateway) fica para CONC-01; isto já não devolve canned repetido
-   * (Bloco 3, auditoria 09/15 ponto 6).
-   */
+  const handleOpenPackageDraft = (draftPkg: PackageDraft, destination: "composer" | "architect") => {
+    if (!ws) return;
+    setDraft({ item: draftPkg.item, gate: draftPkg.gateResult });
+    toast.success(
+      destination === "composer"
+        ? "Rascunho do pacote aberto no Compositor Multi-Canal."
+        : "Rascunho do pacote aberto no The Architect.",
+    );
+    setPage(destination);
+  };
+
   const handleHookVariations = async (source: DraftArtifact) => {
     if (!ws || isGenerating || sendingRef.current) return;
     sendingRef.current = true;
@@ -635,12 +717,12 @@ export default function ConciergePage() {
         workspaceId: ws.id,
         story: attached
           ? {
-            title: attached.title,
-            context: attached.context,
-            fact: attached.fact,
-            number: attached.number,
-            categories: attached.categories,
-          }
+              title: attached.title,
+              context: attached.context,
+              fact: attached.fact,
+              number: attached.number,
+              categories: attached.categories,
+            }
           : storyFromArtifact(source),
         keywords: keywords.length ? keywords : ["liderança", "estratégia"],
         voice: ws.voice,
@@ -660,7 +742,7 @@ export default function ConciergePage() {
             attached
               ? `História anexada: "${attached.title}".`
               : "Sem história anexada: usei o texto do próprio rascunho como matéria-prima.",
-            "Motor: content-engine offline (template_offline) — IA real pendente (CONC-01).",
+            "Motor: content-engine local (template_offline).",
             `Gate editorial aplicado a cada variação: ${approvedCount}/3 aprovadas — o estado real está assinalado em cada cartão.`,
           ],
           drafts: variations,
@@ -677,14 +759,18 @@ export default function ConciergePage() {
     }
   };
 
-  // Enviar nova mensagem para o Concierge:
-  // - Com motor IA ligado (isEngineConnected && accessToken): chama o ai-gateway via generateWithAiBridge
-  // - Modo demo / sem token / offline: fallback gracioso para o catálogo determinístico local
-  const handleSendMessage = (textToSend?: string) => {
+  const handleSendMessage = (textToSend?: string, options?: SendMessageOptions) => {
     const text = (textToSend ?? inputMessage).trim();
     if (!text || isGenerating || sendingRef.current) return;
     sendingRef.current = true;
     const requestEpoch = sessionEpochRef.current;
+
+    const effectiveMode = options?.modeOverride ?? mode;
+    const effectiveStoryId = options?.storyIdOverride !== undefined ? options.storyIdOverride : selectedStoryId;
+    const recentHistory = messages
+      .slice(-2)
+      .map((m) => `${m.role === "user" ? "Utilizador" : "Concierge"}: ${m.content.slice(0, 180)}`)
+      .join(" | ");
 
     const userMsg: ChatMessage = {
       id: `msg-${Date.now()}`,
@@ -693,11 +779,11 @@ export default function ConciergePage() {
       content: text,
     };
 
+    const draftNumber = messages.filter((m) => m.draft).length + 1;
     setMessages((prev) => [...prev, userMsg]);
     setInputMessage("");
     setIsGenerating(true);
 
-    // Abordagem conversacional acolhedora quando o utilizador envia uma saudação
     if (isGreetingMessage(text)) {
       if (replyTimerRef.current) clearTimeout(replyTimerRef.current);
       replyTimerRef.current = setTimeout(() => {
@@ -715,17 +801,39 @@ export default function ConciergePage() {
           id: `msg-${Date.now() + 1}`,
           role: "concierge",
           timestamp: nowLabel(),
-          content: `${greetingWord}${firstName ? `, ${firstName}` : ""}! É um prazer falar contigo.\n\nComo posso ajudar na tua presença e autoridade no LinkedIn hoje?\n\nTens total liberdade para escolher como queres avançar:`,
+          content: `${greetingWord}${firstName ? `, ${firstName}` : ""}! Estou pronto para trabalhar contigo na tua presença e autoridade editorial.\n\nEscolhe como queres avançar:`,
           thoughtItems: [
             `Identidade: ${displayName || "utilizador autenticado"}.`,
             `Contexto do workspace: ${stories.length} história(s) carregada(s) no banco.`,
-            "Motor IA: ai-gateway ativo (NVIDIA Nemotron).",
+            isEngineConnected
+              ? "Motor IA: ai-gateway ativo."
+              : "Modo demonstração local (sem ligação ativa ao ai-gateway).",
           ],
           quickActions: [
-            { label: "✍️ Criar novo post", actionText: "Quero criar um novo post de alto impacto para a minha rede" },
-            { label: "💬 Comentários estratégicos", actionText: "Quero preparar comentários estratégicos para interagir no feed" },
-            { label: "🔍 Auditar gancho", actionText: "Auditar a força do meu hook para founders e CTOs qualificados" },
-            { label: "📅 Planear semana", actionText: "Sugerir 3 ângulos editoriais para a próxima semana com base no banco" },
+            {
+              label: "Criar novo post",
+              actionText: "Quero criar um novo post de alto impacto para a minha rede",
+              modeOverride: "ghostwriting",
+              icon: "write",
+            },
+            {
+              label: "Comentários estratégicos",
+              actionText: "Quero preparar comentários estratégicos para interagir no feed",
+              modeOverride: "ghostwriting",
+              icon: "comment",
+            },
+            {
+              label: "Auditar gancho",
+              actionText: "Auditar a força do meu hook para founders e CTOs qualificados",
+              modeOverride: "audit",
+              icon: "audit",
+            },
+            {
+              label: "Planear semana",
+              actionText: "Sugerir 3 ângulos editoriais para a próxima semana com base no banco",
+              modeOverride: "strategy",
+              icon: "calendar",
+            },
           ],
         };
 
@@ -736,11 +844,7 @@ export default function ConciergePage() {
       return;
     }
 
-    // Contextualização baseada no banco e no modo
-    const attachedStory = stories.find((s) => s.id === selectedStoryId);
-    // Número do rascunho calculado AGORA, síncrono — dentro do setTimeout,
-    // `messages` seria o snapshot obsoleto do momento do envio (code-review).
-    const draftNumber = messages.filter((m) => m.draft).length + 1;
+    const attachedStory = stories.find((s) => s.id === effectiveStoryId);
 
     const runCannedFallback = () => {
       if (sessionEpochRef.current !== requestEpoch) return;
@@ -750,13 +854,15 @@ export default function ConciergePage() {
         if (sessionEpochRef.current !== requestEpoch) return;
         let responseContent = "";
         let draftCard: DraftArtifact | undefined;
+        let strategyActions: QuickActionItem[] | undefined;
         const thoughts: string[] = [];
 
-        if (mode === "audit") {
-          thoughts.push("Modo Auditoria de Hook — resposta de exemplo; sem motor ligado não há análise real do teu gancho (pendente CONC-01).");
-          thoughts.push("O gate editorial corre quando guardares este rascunho no Calendário ou no Editor, não nesta pré-visualização.");
+        if (effectiveMode === "audit") {
+          thoughts.push("Modo Auditoria de Hook — resposta de exemplo (sem motor de IA ligado).");
+          thoughts.push("O gate editorial completo corre quando guardares este rascunho no Calendário ou Editor.");
 
-          responseContent = `Auditei a estrutura de abertura proposta. O gancho tem boa carga emocional e cria curiosidade imediata, mas podemos maximizar o impacto removendo preliminares e indo direto ao conflito de decisão.\n\nAqui está a versão reestruturada de exemplo:`;
+          responseContent =
+            "Auditei a estrutura de abertura proposta. O gancho cria curiosidade inicial, mas ganha mais força ao eliminar preliminares e ir direto ao conflito de decisão.\n\nAqui está a versão reestruturada de exemplo:";
 
           const hook = "O erro mais comum ao escalar: confundir faturação bruta com direção estratégica.";
           const body = [
@@ -769,26 +875,59 @@ export default function ConciergePage() {
           draftCard = {
             title: "Auditoria & Refinamento de Gancho",
             format: "Gancho Editorial de Alto Dwell Time",
-            viralScore: null, // FIXTURE-01: sem motor, sem número
+            viralScore: null,
             hook,
             body,
             cta,
             tags,
             rawText: [hook, ...body, cta, tags.join(" ")].join("\n\n"),
           };
-        } else if (mode === "strategy") {
-          thoughts.push("Modo Estratégia & Teses — os três ângulos abaixo são texto fixo de demonstração, não análise do teu histórico de engajamento (CONC-01).");
+        } else if (effectiveMode === "strategy") {
+          thoughts.push("Modo Estratégia & Teses — proposta offline baseada na estrutura do workspace.");
           thoughts.push(`Banco de Histórias real deste workspace: ${stories.length} história(s) carregada(s).`);
 
-          responseContent = `Três ângulos editoriais de exemplo para uma semana (texto de demonstração, ainda sem motor de IA):\n\n1. **A Dor Operacional**: O custo invisível de não padronizar processos antes da primeira ronda.\n2. **A Lição Contrária**: Por que métricas de vaidade adiam decisões cruciais de produto.\n3. **O Bastidor Real**: O framework exato que usámos para acelerar a entrega sem horas extras.`;
-        } else {
-          // Ghostwriting
-          thoughts.push(attachedStory
-            ? `História anexada ao contexto: "${attachedStory.title}" — define o tema de trabalho; a prosa abaixo é o exemplo do catálogo offline até CONC-01.`
-            : "Sem história anexada — resposta do catálogo de exemplos offline.");
-          thoughts.push("Estrutura em três atos; o gate editorial corre quando guardares o rascunho, não nesta pré-visualização.");
+          responseContent =
+            `Três ângulos editoriais para explorar "${attachedStory ? attachedStory.title : text}":\n\n` +
+            `1. **A Dor Operacional**: O custo invisível de adiar decisões estruturais na operação diária.\n` +
+            `2. **A Lição Contrária**: Por que métricas de vaidade atrasam o crescimento real da equipa.\n` +
+            `3. **O Bastidor Real**: O critério prático que aplicámos para transformar um bloqueio em resultado.\n\n` +
+            `Escolhe um ângulo abaixo para eu o redigir como rascunho pronto:`;
 
-          responseContent = `Aqui está um rascunho de exemplo, na estrutura em três atos que o Concierge usa:`;
+          strategyActions = [
+            {
+              label: "Redigir ângulo 1: A Dor Operacional",
+              actionText: `Transforma o ângulo "A Dor Operacional" (${attachedStory ? attachedStory.title : text}) num post em três atos`,
+              modeOverride: "ghostwriting",
+              icon: "write",
+            },
+            {
+              label: "Redigir ângulo 2: A Lição Contrária",
+              actionText: `Transforma o ângulo "A Lição Contrária" (${attachedStory ? attachedStory.title : text}) num post em três atos`,
+              modeOverride: "ghostwriting",
+              icon: "write",
+            },
+            {
+              label: "Redigir ângulo 3: O Bastidor Real",
+              actionText: `Transforma o ângulo "O Bastidor Real" (${attachedStory ? attachedStory.title : text}) num post em três atos`,
+              modeOverride: "ghostwriting",
+              icon: "write",
+            },
+          ];
+        } else {
+          thoughts.push(
+            attachedStory
+              ? `História anexada ao contexto: "${attachedStory.title}".`
+              : "Sem história anexada — resposta do catálogo de exemplos offline.",
+          );
+          if (options?.extraContext) {
+            thoughts.push("Contexto incluído: texto do rascunho em pausa do workspace.");
+          }
+          thoughts.push("Estrutura em três atos; o gate editorial corre ao guardar ou abrir no Compositor/Architect.");
+
+          responseContent =
+            attachedStory
+              ? `Aqui está um rascunho estruturado com referência à história "${attachedStory.title}" (exemplo offline):`
+              : "Aqui está um rascunho de exemplo, na estrutura em três atos que o Concierge usa:";
 
           const hook = "A maior mentira que contam aos líderes técnicos é que equipas seniores precisam de menos contexto.";
           const body = [
@@ -801,12 +940,19 @@ export default function ConciergePage() {
           draftCard = {
             title: `Rascunho Editorial #${draftNumber}`,
             format: "LinkedIn Post",
-            viralScore: null, // FIXTURE-01: sem motor, sem número
+            viralScore: null,
             hook,
             body,
             cta,
             tags,
             rawText: [hook, ...body, cta, tags.join(" ")].join("\n\n"),
+            provenance: attachedStory
+              ? {
+                  source: "template_offline",
+                  aiRunId: null,
+                  storyBankItemId: attachedStory.id,
+                }
+              : undefined,
           };
         }
 
@@ -817,6 +963,7 @@ export default function ConciergePage() {
           content: responseContent,
           thoughtItems: thoughts,
           draft: draftCard,
+          quickActions: strategyActions,
         };
 
         setMessages((prev) => [...prev, conciergeMsg]);
@@ -845,20 +992,29 @@ export default function ConciergePage() {
             .map((r) => `${r.forbiddenTerm} → ${r.substituteTerm}`)
             .join("; ");
 
-          const storyText = attachedStory
+          const baseStoryText = attachedStory
             ? `${attachedStory.title}\nContexto: ${attachedStory.context}\nFacto: ${attachedStory.fact}`
             : text;
 
+          const contextParts = [baseStoryText];
+          if (options?.extraContext) {
+            contextParts.push(`Rascunho atual:\n${options.extraContext}`);
+          }
+          if (recentHistory) {
+            contextParts.push(`Contexto recente da conversa: ${recentHistory}`);
+          }
+          const storyText = contextParts.join("\n\n");
+
           let promptTopic = text;
-          if (mode === "audit") {
+          if (effectiveMode === "audit") {
             promptTopic = `Audita e refina este gancho/ideia editorial para máximo impacto no LinkedIn: "${text}"`;
-          } else if (mode === "strategy") {
+          } else if (effectiveMode === "strategy") {
             promptTopic = `Propõe 3 ângulos editoriais estratégicos e estruturados para o tema: "${text}"`;
           }
 
-          // Se o banco não tem evidências numéricas, orientar o modelo a não inventar métricas (previne 422 Evidence Gate)
           if (rawEvidence.length === 0) {
-            promptTopic += " [Nota editorial: sem evidências numéricas registadas no banco; foca o desenvolvimento em reflexão e conceitos práticos, sem citar estatísticas ou números inventados]";
+            promptTopic +=
+              " [Nota editorial: sem evidências numéricas registadas no banco; foca o desenvolvimento em reflexão e conceitos práticos, sem citar estatísticas ou números inventados]";
           }
 
           const bridgeRes = await generateWithAiBridge({
@@ -876,6 +1032,31 @@ export default function ConciergePage() {
 
           if (bridgeRes.status === "ok") {
             const rawText = bridgeRes.text.trim();
+
+            if (effectiveMode === "strategy") {
+              const thoughts: string[] = [
+                `Motor IA: ai-gateway ativo (${bridgeRes.model || "NVIDIA Nemotron"}; runId: ${bridgeRes.runId.slice(0, 8)}…).`,
+                attachedStory
+                  ? `História contextualizada: "${attachedStory.title}".`
+                  : "Análise estratégica calibrada para a tua voz e posicionamento.",
+              ];
+
+              const conciergeMsg: ChatMessage = {
+                id: `msg-${Date.now() + 1}`,
+                role: "concierge",
+                timestamp: nowLabel(),
+                content: rawText,
+                thoughtItems: thoughts,
+                quickActions: buildStrategyQuickActions(rawText, attachedStory?.title ?? text),
+              };
+
+              void refreshWorkspaceQuota(targetWs.id);
+              setMessages((prev) => [...prev, conciergeMsg]);
+              sendingRef.current = false;
+              setIsGenerating(false);
+              return;
+            }
+
             const paragraphs = rawText.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
             const hook = paragraphs[0] ?? text;
             const body = paragraphs.slice(1, -1).length > 0 ? paragraphs.slice(1, -1) : paragraphs.slice(1);
@@ -884,9 +1065,6 @@ export default function ConciergePage() {
             const cta = isCtaOrTags ? lastParagraph : "Qual é a tua perspetiva sobre isto?";
             const tags = rawText.match(/#[a-zA-Z0-9_\u00C0-\u00FF]+/g) || ["#lideranca", "#estrategia"];
 
-            // Proveniência REAL: este texto veio do ai-gateway e traz runId.
-            // Gravá-lo como `template_offline` (o que acontecia) apagava a
-            // trilha de auditoria de tudo o que a IA escreveu.
             const provenance: DraftProvenance = {
               source: "ai_generated",
               aiRunId: bridgeRes.runId,
@@ -896,7 +1074,7 @@ export default function ConciergePage() {
 
             const candidateItem = artifactToContentItem(
               {
-                title: mode === "audit" ? "Auditoria & Refinamento de Gancho" : `Rascunho Editorial #${draftNumber}`,
+                title: effectiveMode === "audit" ? "Auditoria & Refinamento de Gancho" : `Rascunho Editorial #${draftNumber}`,
                 format: "LinkedIn Post (ai-gateway)",
                 viralScore: 85,
                 hook,
@@ -936,11 +1114,10 @@ export default function ConciergePage() {
               `Gate editorial: ${gateResult.status === "approved" ? "Aprovado ✓" : "Com observações"} (${passedChecks}/${totalChecks} critérios cumpridos).`,
             ];
 
-            const responseContent = mode === "audit"
-              ? `Auditei a estrutura proposta com o motor de IA real. Aqui está a versão reestruturada com base na voz e diretrizes editoriais:`
-              : mode === "strategy"
-                ? `Aqui estão os ângulos editoriais formulados em tempo real pelo motor de IA para o teu tema:`
-                : `Aqui está o rascunho gerado em tempo real pelo motor de IA (ai-gateway), calibrado para o teu perfil e audiência:`;
+            const responseContent =
+              effectiveMode === "audit"
+                ? "Auditei a estrutura proposta com o motor de IA real. Aqui está a versão reestruturada com base na voz e diretrizes editoriais:"
+                : "Aqui está o rascunho gerado em tempo real pelo motor de IA (ai-gateway), calibrado para o teu perfil e audiência:";
 
             const conciergeMsg: ChatMessage = {
               id: `msg-${Date.now() + 1}`,
@@ -949,7 +1126,7 @@ export default function ConciergePage() {
               content: responseContent,
               thoughtItems: thoughts,
               draft: {
-                title: mode === "audit" ? "Auditoria & Refinamento de Gancho" : `Rascunho Editorial #${draftNumber}`,
+                title: effectiveMode === "audit" ? "Auditoria & Refinamento de Gancho" : `Rascunho Editorial #${draftNumber}`,
                 format: "LinkedIn Post (ai-gateway)",
                 viralScore: calculatedScore,
                 gateStatus: gateResult.status,
@@ -971,7 +1148,9 @@ export default function ConciergePage() {
             if (bridgeRes.status === "error") {
               if (bridgeRes.code === "unsupported_evidence") {
                 const numbers = bridgeRes.unsupportedNumbers?.join(", ") || "métricas não verificadas";
-                toast.info(`Proteção editorial ativa: o modelo tentou citar ${numbers} sem evidência registada. A gerar rascunho seguro.`);
+                toast.info(
+                  `Proteção editorial ativa: o modelo tentou citar ${numbers} sem evidência registada. A gerar rascunho seguro.`,
+                );
               } else {
                 toast.error(`ai-gateway: ${bridgeRes.message}`);
               }
@@ -992,7 +1171,6 @@ export default function ConciergePage() {
     runCannedFallback();
   };
 
-
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
@@ -1000,7 +1178,7 @@ export default function ConciergePage() {
     }
   };
 
-  const handleResetSession = () => {
+  const executeResetSession = () => {
     sessionEpochRef.current += 1;
     sendingRef.current = false;
     if (replyTimerRef.current) {
@@ -1015,64 +1193,64 @@ export default function ConciergePage() {
         console.warn("[ConciergePage] falha ao limpar o chat guardado:", e);
       }
     }
+    setResetConfirmOpen(false);
     setIsGenerating(false);
   };
 
-  /**
-   * Jornada 3 (PRD §7): "aprovação única libera o pacote para agendamento".
-   * Guarda os rascunhos com gate aprovado como conteúdo `approved` e envia os
-   * temas sugeridos para o Calendário real, ligando cada entrada ao rascunho
-   * da mesma história (metadata storyId ↔ storyBankItemId). Bloco 2 da
-   * auditoria 09/15 — regressão CO1/R4 encerrada.
-   *
-   * CONC-N1 / P1-5: deduz créditos no ledger ANTES de persistir/aprovar.
-   * Idempotência: chave = `pkg.metadata.generatedAt + ws.id` — re-aprovação
-   * do mesmo pacote não gera dupla dedução. Se a dedução falhar, a aprovação
-   * é bloqueada.
-   */
+  const handleRequestResetSession = () => {
+    if (messages.length > 0) {
+      setResetConfirmOpen(true);
+      return;
+    }
+    executeResetSession();
+  };
+
   const handleApprovePackage = async () => {
-    if (!ws || !pkg || approvingRef.current) return;
+    if (!ws || !pkg || approvingRef.current || selectedApprovedDrafts.length === 0) return;
     approvingRef.current = true;
     setApproving(true);
     try {
-      const approvedDrafts = pkg.drafts.filter((d: PackageDraft) => d.gateResult.status === "approved");
-
-      // P1-5: dedução obrigatória ANTES de guardar/aprovar rascunhos.
-      // Se falhar (ex: saldo insuficiente ou erro no servidor), bloqueia a aprovação.
-      if (approvedDrafts.length > 0) {
-        const opId = `concierge_pkg_${ws.id}_${pkg.metadata.generatedAt}`;
-        await store.deductCredits(
-          ws.id,
-          approvedDrafts.length,
-          `concierge_package (${approvedDrafts.length} rascunhos aprovados)`,
-          user?.id,
-          opId,
-        );
-      }
+      const opId = `concierge_pkg_${ws.id}_${pkg.metadata.generatedAt}`;
+      await store.deductCredits(
+        ws.id,
+        selectedApprovedDrafts.length,
+        `concierge_package (${selectedApprovedDrafts.length} rascunhos aprovados)`,
+        user?.id,
+        opId,
+      );
 
       const contentIdByStory = new Map<string, string>();
-      for (const d of approvedDrafts) {
+      const scheduledByStory = new Map<string, string>();
+      const usedStoryIds: string[] = [];
+
+      for (const d of selectedApprovedDrafts) {
         const saved = await store.saveDraft({
           item: d.item,
           gateResult: d.gateResult,
           correctionIterations: d.correctionIterations,
         });
-        // RF-05: aprovação explícita do utilizador, depois do gate RF-03.
         await store.updateContentStatus(saved.item.id, "approved");
         if (d.item.storyBankItemId) {
           contentIdByStory.set(d.item.storyBankItemId, saved.item.id);
+          usedStoryIds.push(d.item.storyBankItemId);
         }
       }
 
       let linked = 0;
+      let targetsCreated = 0;
       const slotsToSchedule =
         packageScheduledSlots.length === pkg.calendar.length
           ? packageScheduledSlots
           : pkg.calendar.map((entry, idx) => ({
-            entry,
-            slot: computeScheduledSlot(new Date(), idx + 1),
-          }));
+              entry,
+              slot: computeScheduledSlot(new Date(), idx + 1),
+            }));
+
       for (const { entry, slot } of slotsToSchedule) {
+        // Se o tema pertence a uma história de um rascunho explicitamente desmarcado, não agenda
+        const belongsToExcludedStory = Boolean(entry.storyId) && !contentIdByStory.has(entry.storyId!);
+        if (belongsToExcludedStory) continue;
+
         const contentItemId = entry.storyId ? contentIdByStory.get(entry.storyId) ?? null : null;
         await store.upsertCalendarEntry({
           id: entry.id,
@@ -1085,24 +1263,61 @@ export default function ConciergePage() {
           publishedAt: null,
           publishError: null,
         });
-        if (contentItemId) linked += 1;
+
+        if (contentItemId) {
+          linked += 1;
+          scheduledByStory.set(entry.storyId!, slot.scheduledFor);
+          try {
+            const res = await createPublishTargetsForDraft(ws.id, {
+              contentItemId,
+              calendarEntryId: entry.id,
+              platforms: ["linkedin"],
+              scheduledFor: slot.scheduledFor,
+              gatePassed: true,
+            });
+            targetsCreated += res.created;
+          } catch (targetErr) {
+            console.warn("[ConciergePage] falha ao criar PublishTarget do lote:", targetErr);
+          }
+        }
       }
 
-      // RF-06 no momento canónico: o uso conta quando a aprovação ÚNICA liberta
-      // o pacote para agendamento — abrir o separador ou regenerar não pode
-      // inflacionar a rotação de histórias (code-review spec c4).
+      // Garante fila também para rascunhos selecionados que não tinham tema correspondente no top-3 do calendário
+      for (const d of selectedApprovedDrafts) {
+        if (!d.item.storyBankItemId) continue;
+        if (scheduledByStory.has(d.item.storyBankItemId)) continue;
+        const contentItemId = contentIdByStory.get(d.item.storyBankItemId);
+        if (!contentItemId) continue;
+        try {
+          const res = await createPublishTargetsForDraft(ws.id, {
+            contentItemId,
+            platforms: ["linkedin"],
+            gatePassed: true,
+          });
+          targetsCreated += res.created;
+        } catch (targetErr) {
+          console.warn("[ConciergePage] falha ao criar PublishTarget pendente do lote:", targetErr);
+        }
+      }
+
       try {
-        for (const storyId of pkg.metadata.usedStoryIds) {
+        for (const storyId of usedStoryIds) {
           await store.registerStoryUse(storyId);
         }
         setStories(await store.listStories(ws.id));
       } catch {
-        toast.error("Pacote aprovado, mas não foi possível registar o uso das histórias. Confere o Banco de Histórias.");
+        toast.error(
+          "Pacote aprovado, mas não foi possível registar o uso das histórias. Confere o Banco de Histórias.",
+        );
       }
 
-      setPkgApproval({ draftsSaved: approvedDrafts.length, calendarLinked: linked });
+      setPkgApproval({
+        draftsSaved: selectedApprovedDrafts.length,
+        calendarLinked: linked,
+        targetsCreated,
+      });
       toast.success(
-        `Pacote aprovado: ${approvedDrafts.length} rascunhos guardados e ${pkg.calendar.length} temas no Calendário Editorial.`,
+        `Pacote aprovado: ${selectedApprovedDrafts.length} rascunhos guardados e ${linked} tema(s) agendados no Calendário.`,
       );
     } catch (e) {
       toast.error(`Falha ao aprovar o pacote: ${errMsg(e)}`);
@@ -1117,48 +1332,48 @@ export default function ConciergePage() {
       ...(msg.draft ? [[msg.id, msg.draft] as const] : []),
       ...(msg.drafts ?? []).map((d, i) => [`${msg.id}-${i + 1}`, d] as const),
     ];
-    return cards.map(([cardId, draft]) => (
-      <div key={cardId} className="rounded-xl border border-outline-variant bg-surface-container shadow-sm overflow-hidden">
-        {/* Top Header do Artefato */}
+    return cards.map(([cardId, cardDraft]) => (
+      <div
+        key={cardId}
+        className="rounded-xl border border-outline-variant bg-surface-container shadow-sm overflow-hidden"
+      >
         <div className="px-5 py-3 border-b border-outline-variant/60 bg-surface-container flex items-center justify-between flex-wrap gap-2">
           <div className="flex items-center gap-2">
             <span className="w-2 h-2 rounded-full bg-primary" />
             <span className="font-mono text-xs uppercase tracking-wider text-on-surface font-semibold">
-              {draft.title}
+              {cardDraft.title}
             </span>
-            <span className="text-on-surface-variant text-xs font-mono">· {draft.format}</span>
+            <span className="text-on-surface-variant text-xs font-mono">· {cardDraft.format}</span>
           </div>
           <div className="flex items-center gap-3 text-xs font-mono text-on-surface-variant">
-            <span>{draft.rawText.trim().split(/\s+/).length} palavras</span>
+            <span>{cardDraft.rawText.trim().split(/\s+/).length} palavras</span>
             <span className="inline-flex items-center gap-1 text-on-surface-variant font-medium">
               <Zap className="h-3.5 w-3.5 text-on-surface-variant" />
-              Score Viral: {draft.viralScore === null ? "indisponível" : `${draft.viralScore}/100`}
+              Score Viral: {cardDraft.viralScore === null ? "indisponível" : `${cardDraft.viralScore}/100`}
             </span>
-            {draft.gateStatus && (
+            {cardDraft.gateStatus && (
               <span
-                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border font-semibold ${draft.gateStatus === "approved"
+                className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border font-semibold ${
+                  cardDraft.gateStatus === "approved"
                     ? "bg-success/15 text-success border-success/30"
-                    : "bg-warning/15 text-warning border-warning/30"
-                  }`}
+                    : "bg-warning/15 text-on-surface border-warning/40"
+                }`}
               >
-                Gate editorial: {draft.gateStatus === "approved" ? "aprovado" : "por rever"}
+                Gate editorial: {cardDraft.gateStatus === "approved" ? "aprovado" : "por rever"}
               </span>
             )}
           </div>
         </div>
 
-        {/* Conteúdo do Post com Tipografia Editorial Serif */}
         <div className="p-6 font-serif text-base leading-relaxed text-on-surface space-y-3.5 select-text border-l border-primary/40 ml-4 my-2">
-          <p className="font-semibold text-on-surface text-lg leading-snug">
-            {draft.hook}
-          </p>
-          {draft.body.map((paragraph, pIdx) => (
+          <p className="font-semibold text-on-surface text-lg leading-snug">{cardDraft.hook}</p>
+          {cardDraft.body.map((paragraph, pIdx) => (
             <p key={pIdx}>{paragraph}</p>
           ))}
-          <p className="text-primary font-medium">{draft.cta}</p>
+          <p className="text-primary font-medium">{cardDraft.cta}</p>
 
           <div className="pt-2 text-xs font-mono text-on-surface-variant tracking-wider flex flex-wrap gap-2">
-            {draft.tags.map((tag) => (
+            {cardDraft.tags.map((tag) => (
               <span key={tag} className="text-on-surface-variant hover:text-primary transition-colors">
                 {tag}
               </span>
@@ -1166,13 +1381,13 @@ export default function ConciergePage() {
           </div>
         </div>
 
-        {/* Barra de Ações Rápidas do Rascunho */}
-        <div className="px-5 py-3 bg-surface-container/70 border-t border-outline-variant/60 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
+        <div className="px-5 py-3 bg-surface-container-low/70 border-t border-outline-variant/60 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
             <button
-              onClick={() => void handleInsertInCalendar(draft, cardId)}
+              type="button"
+              onClick={() => void handleInsertInCalendar(cardDraft, cardId)}
               disabled={scheduledId === cardId}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-primary text-primary-foreground font-sans font-semibold text-xs hover:bg-primary-active transition-colors"
+              className="min-h-[36px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-primary text-primary-foreground font-sans font-semibold text-xs hover:bg-primary-active transition-colors cursor-pointer disabled:opacity-60"
             >
               {scheduledId === cardId ? (
                 <>
@@ -1188,8 +1403,18 @@ export default function ConciergePage() {
             </button>
 
             <button
-              onClick={() => void handleOpenInArchitect(draft)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-surface-container border border-outline-variant text-on-surface hover:bg-surface-container-high transition-colors font-sans text-xs"
+              type="button"
+              onClick={() => void handleOpenInRoute(cardDraft, "composer")}
+              className="min-h-[36px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-surface-container border border-outline-variant text-on-surface hover:border-primary hover:bg-surface-container-high transition-colors font-sans text-xs font-medium cursor-pointer"
+            >
+              <PenTool className="h-3.5 w-3.5 text-primary" />
+              <span>Abrir no Compositor</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void handleOpenInRoute(cardDraft, "architect")}
+              className="min-h-[36px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-surface-container border border-outline-variant text-on-surface hover:bg-surface-container-high transition-colors font-sans text-xs cursor-pointer"
             >
               <Compass className="h-3.5 w-3.5" />
               <span>Abrir no Architect</span>
@@ -1198,35 +1423,31 @@ export default function ConciergePage() {
 
           <div className="flex items-center gap-2">
             <button
-              onClick={() => void handleHookVariations(draft)}
-              className="inline-flex items-center gap-1 text-outline hover:text-on-surface text-xs font-sans px-2.5 py-1 rounded transition-colors"
+              type="button"
+              onClick={() => void handleHookVariations(cardDraft)}
+              className="min-h-[36px] inline-flex items-center gap-1 text-on-surface-variant hover:text-on-surface text-xs font-sans px-2.5 py-1.5 rounded-lg hover:bg-surface-container transition-colors cursor-pointer"
             >
-              <Sparkles className="h-3 w-3" />
+              <Sparkles className="h-3.5 w-3.5 text-primary" />
               <span>Variação de Hook</span>
             </button>
 
             <button
-              onClick={() => handleCopyDraft(draft.rawText, cardId)}
-              className="text-outline hover:text-on-surface p-1.5 rounded transition-colors"
+              type="button"
+              onClick={() => handleCopyDraft(cardDraft.rawText, cardId)}
+              className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center text-on-surface-variant hover:text-on-surface p-1.5 rounded-lg hover:bg-surface-container transition-colors cursor-pointer"
               title="Copiar texto completo"
               aria-label="Copiar texto completo do rascunho"
             >
-              {copiedId === cardId ? (
-                <Check className="h-4 w-4 text-success" />
-              ) : (
-                <Copy className="h-4 w-4" />
-              )}
+              {copiedId === cardId ? <Check className="h-4 w-4 text-success" /> : <Copy className="h-4 w-4" />}
             </button>
 
-            {/* Rastro Automático — registar interacção no CRM */}
             <button
-              onClick={() =>
-                setCrmTraceModal({ draftHook: draft.hook, draftTitle: draft.title })
-              }
-              className="inline-flex items-center gap-1 text-on-surface-variant hover:text-primary text-xs font-sans px-2.5 py-1 rounded transition-colors"
+              type="button"
+              onClick={() => setCrmTraceModal({ draftHook: cardDraft.hook, draftTitle: cardDraft.title })}
+              className="min-h-[36px] inline-flex items-center gap-1 text-on-surface-variant hover:text-primary text-xs font-sans px-2.5 py-1.5 rounded-lg hover:bg-surface-container transition-colors cursor-pointer"
               title="Registar no CRM"
             >
-              <Users className="h-3 w-3" />
+              <Users className="h-3.5 w-3.5" />
               <span>CRM</span>
             </button>
           </div>
@@ -1236,43 +1457,55 @@ export default function ConciergePage() {
   };
 
   return (
-    <div className="flex flex-col h-[calc(100vh-5rem)] overflow-hidden bg-surface text-on-surface -mx-6 -my-6">
-      {/* Top Context Bar */}
-      <header className="h-16 shrink-0 border-b border-outline-variant px-6 flex items-center justify-between bg-surface z-20">
-        <div className="flex items-center gap-3">
-          <h1 className="font-serif text-xl md:text-2xl text-on-surface font-normal">
+    <div className="flex flex-col gap-5 min-h-[calc(100dvh-7rem)] lg:min-h-[calc(100dvh-3.5rem)] bg-surface text-on-surface">
+      {/* Cabeçalho alinhado ao shell principal (sem scroll duplo nem recorte superior) */}
+      <header className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-outline-variant/60">
+        <div className="flex flex-wrap items-center gap-3 min-w-0">
+          <h1 className="font-serif text-2xl font-bold text-on-surface tracking-tight">
             Editorial Concierge
           </h1>
-          <div className="h-4 w-px bg-outline-variant" />
-          <span className="px-2.5 py-1 rounded-full bg-surface-container text-on-surface-variant text-xs font-mono font-medium border border-outline-variant/60">
+          <span className="px-2.5 py-0.5 rounded-full bg-surface-container text-on-surface-variant text-xs font-mono font-medium border border-outline-variant/60">
             Ghostwriter
           </span>
-          <span className="hidden xl:inline-block text-xs text-on-surface-variant font-sans">
+          <p className="text-xs sm:text-sm text-on-surface-variant font-sans w-full sm:w-auto">
             Copiloto de estratégia e ghostwriting executivo para LinkedIn
-          </span>
+          </p>
         </div>
 
-        {/* Right Hand Controls */}
-        <div className="flex items-center gap-3">
-          <div className="flex items-center bg-surface-container-lowest p-1 rounded-lg border border-outline-variant">
+        <div className="flex items-center gap-2.5 flex-wrap">
+          <div
+            role="tablist"
+            aria-label="Modos do Editorial Concierge"
+            className="flex items-center bg-surface-container-lowest p-1 rounded-xl border border-outline-variant gap-1"
+          >
             <button
+              id="concierge-tab-chat"
               type="button"
+              role="tab"
+              aria-selected={activeTab === "chat"}
+              aria-controls="concierge-panel-chat"
               onClick={() => setActiveTab("chat")}
-              className={`px-3 py-1.5 rounded-md text-xs font-medium flex items-center gap-1.5 transition-all cursor-pointer ${activeTab === "chat"
+              className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 transition-all cursor-pointer ${
+                activeTab === "chat"
                   ? "bg-surface-container-high text-on-surface shadow-sm"
                   : "text-on-surface-variant hover:text-on-surface hover:bg-surface-container"
-                }`}
+              }`}
             >
               <Sparkles className={`h-3.5 w-3.5 ${activeTab === "chat" ? "text-primary fill-primary" : "text-primary"}`} />
               <span>Chat Copiloto</span>
             </button>
             <button
+              id="concierge-tab-package"
               type="button"
+              role="tab"
+              aria-selected={activeTab === "package"}
+              aria-controls="concierge-panel-package"
               onClick={() => setActiveTab("package")}
-              className={`px-3 py-1.5 rounded-md text-xs font-medium flex items-center gap-1.5 transition-all cursor-pointer ${activeTab === "package"
+              className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 transition-all cursor-pointer ${
+                activeTab === "package"
                   ? "bg-surface-container-high text-on-surface shadow-sm"
                   : "text-on-surface-variant hover:text-on-surface hover:bg-surface-container"
-                }`}
+              }`}
             >
               <Layers className="h-3.5 w-3.5" />
               <span className="sr-only">Pacote em Bloco</span>
@@ -1280,396 +1513,421 @@ export default function ConciergePage() {
             </button>
           </div>
 
-          <button
-            type="button"
-            onClick={handleResetSession}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-outline-variant bg-surface-container text-on-surface-variant hover:text-on-surface hover:border-outline transition-all text-xs font-medium cursor-pointer"
-            title="Limpar conversa e iniciar nova sessão"
-            aria-label="Limpar conversa e iniciar nova sessão"
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Nova Sessão</span>
-          </button>
+          {activeTab === "chat" && (
+            <button
+              type="button"
+              onClick={handleRequestResetSession}
+              className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-outline-variant bg-surface-container text-on-surface hover:border-outline transition-all text-xs font-medium cursor-pointer"
+              title="Limpar conversa e iniciar nova sessão"
+              aria-label="Limpar conversa e iniciar nova sessão"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Nova Sessão</span>
+            </button>
+          )}
         </div>
       </header>
 
-      {/* CONTEÚDO PRINCIPAL: MODO CHAT OU MODO PACOTE EM BLOCO */}
       {activeTab === "chat" ? (
-        <div className="flex-1 flex flex-col h-full overflow-hidden relative">
-          {/* Conversational Chat Stream Area */}
-          <div className="flex-1 overflow-y-auto px-4 md:px-8 py-6 space-y-6 scroll-smooth pb-44">
-            <div className="max-w-4xl mx-auto flex flex-col gap-6">
-              {/* FIXTURE-01 / CONC-01: aviso enquanto o concierge não tem
-                  motor de IA ligado. Quando ligado, o banner de demonstração
-                  não é exibido. */}
-              {!isEngineConnected && (
-                <div
-                  role="status"
-                  className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 font-mono text-xs text-warning"
-                >
-                  Modo demonstração: as respostas abaixo são texto de exemplo —
-                  não análise dos teus dados. A ligação ao motor de IA (ai-gateway) está pendente.
+        <div
+          id="concierge-panel-chat"
+          role="tabpanel"
+          aria-labelledby="concierge-tab-chat"
+          className="flex-1 flex flex-col justify-between gap-6"
+        >
+          <div className="max-w-4xl w-full mx-auto flex flex-col gap-6">
+            {!isEngineConnected && (
+              <div
+                role="status"
+                className="rounded-xl border border-warning/40 bg-warning/10 px-4 py-2.5 font-mono text-xs text-on-surface"
+              >
+                <strong className="font-semibold">Modo demonstração:</strong> as respostas abaixo são texto de
+                exemplo — não análise dos teus dados. A ligação ao motor de IA (ai-gateway) está pendente.
+              </div>
+            )}
+
+            {/* Boas-vindas & pontos de partida */}
+            <div className="bg-surface-container border border-outline-variant rounded-2xl p-6">
+              <div className="flex items-start gap-4 mb-6">
+                <div className="w-10 h-10 rounded-xl bg-primary/10 border border-primary/30 flex items-center justify-center text-primary shrink-0">
+                  <Sparkles className="h-5 w-5 fill-primary text-primary" />
                 </div>
-              )}
-
-              {/* WELCOME & ORIENTATION HERO CARD */}
-              <div className="bg-surface-container border border-outline-variant rounded-2xl p-6 relative overflow-hidden">
-                <div className="flex items-start gap-4 mb-6 relative">
-                  <div className="w-10 h-10 rounded-xl bg-primary/10 border border-primary/30 flex items-center justify-center text-primary shrink-0">
-                    <Sparkles className="h-5 w-5 fill-primary text-primary" />
-                  </div>
-                  <div>
-                    <h2 className="font-serif text-xl md:text-2xl text-on-surface font-normal leading-tight">
-                      Olá{displayName ? `, ${displayName}` : ""}. Qual é a tese ou história que queres explorar hoje?
-                    </h2>
-                    <p className="mt-1.5 text-xs md:text-sm text-on-surface-variant leading-relaxed font-sans">
-                      Conectado às tuas histórias registadas e calibrado para o teu tom de voz executivo. Pronto para destilar ideias em posts com autoridade.
-                    </p>
-                  </div>
-                </div>
-
-                {/* REFINED STARTER INVITATION CARDS (3-Column Grid) */}
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5 relative">
-                  {/* Card 1: Ideação */}
-                  <button
-                    type="button"
-                    onClick={() =>
-                      handleSendMessage("Explorar 3 ângulos editoriais para esta semana com base nas tuas experiências recentes")
-                    }
-                    className="group text-left p-4 rounded-xl bg-surface-container-high border border-outline-variant hover:border-accent transition-colors duration-150 flex flex-col justify-between cursor-pointer"
-                  >
-                    <div>
-                      <div className="flex items-center gap-1.5 text-accent font-mono text-xs uppercase tracking-wider mb-2 font-semibold">
-                        <Lightbulb className="h-4 w-4" />
-                        <span>Ideação</span>
-                      </div>
-                      <p className="text-xs text-on-surface leading-snug font-sans">
-                        Explorar 3 ângulos editoriais para esta semana com base nas tuas experiências recentes
-                      </p>
-                    </div>
-                    <div className="mt-4 flex items-center gap-1 text-xs text-on-surface-variant group-hover:text-accent transition-colors font-sans">
-                      <span>Destilar ângulos</span>
-                      <ArrowRight className="h-3.5 w-3.5 group-hover:translate-x-0.5 transition-transform" />
-                    </div>
-                  </button>
-
-                  {/* Card 2: Refinamento */}
-                  <button
-                    type="button"
-                    onClick={() =>
-                      handleSendMessage("Reescrever um rascunho com tom assertivo, provocador e sem lugares-comuns")
-                    }
-                    className="group text-left p-4 rounded-xl bg-surface-container-high border border-outline-variant hover:border-primary transition-colors duration-150 flex flex-col justify-between cursor-pointer"
-                  >
-                    <div>
-                      <div className="flex items-center gap-1.5 text-primary font-mono text-xs uppercase tracking-wider mb-2 font-semibold">
-                        <PenTool className="h-4 w-4" />
-                        <span>Refinamento</span>
-                      </div>
-                      <p className="text-xs text-on-surface leading-snug font-sans">
-                        Reescrever um rascunho com tom assertivo, provocador e sem lugares-comuns
-                        <span className="sr-only"> — Reescrever o rascunho com tom mais afirmativo</span>
-                      </p>
-                    </div>
-                    <div className="mt-4 flex items-center gap-1 text-xs text-on-surface-variant group-hover:text-primary transition-colors font-sans">
-                      <span>Aperfeiçoar tom</span>
-                      <ArrowRight className="h-3.5 w-3.5 group-hover:translate-x-0.5 transition-transform" />
-                    </div>
-                  </button>
-
-                  {/* Card 3: Auditoria */}
-                  <button
-                    type="button"
-                    onClick={() =>
-                      handleSendMessage("Avaliar o gancho de abertura para captar a atenção de founders e C-levels")
-                    }
-                    className="group text-left p-4 rounded-xl bg-surface-container-high border border-outline-variant hover:border-secondary transition-colors duration-150 flex flex-col justify-between cursor-pointer"
-                  >
-                    <div>
-                      <div className="flex items-center gap-1.5 text-secondary font-mono text-xs uppercase tracking-wider mb-2 font-semibold">
-                        <BarChart3 className="h-4 w-4" />
-                        <span>Auditoria</span>
-                      </div>
-                      <p className="text-xs text-on-surface leading-snug font-sans">
-                        Avaliar o gancho de abertura para captar a atenção de founders e C-levels
-                      </p>
-                    </div>
-                    <div className="mt-4 flex items-center gap-1 text-xs text-on-surface-variant group-hover:text-secondary transition-colors font-sans">
-                      <span>Auditar gancho</span>
-                      <ArrowRight className="h-3.5 w-3.5 group-hover:translate-x-0.5 transition-transform" />
-                    </div>
-                  </button>
+                <div>
+                  <h2 className="font-serif text-xl md:text-2xl text-on-surface font-normal leading-tight">
+                    Olá{displayName ? `, ${displayName}` : ""}. Qual é a tese ou história que queres explorar hoje?
+                  </h2>
+                  <p className="mt-1.5 text-xs md:text-sm text-on-surface-variant leading-relaxed font-sans">
+                    Conectado às tuas histórias registadas e calibrado para o teu tom de voz executivo. Pronto para
+                    destilar ideias em posts com autoridade.
+                  </p>
                 </div>
               </div>
 
-              {/* MID-SCREEN DIALOGUE CONTEXT STATE (quando conversa vazia) */}
-              {messages.length === 0 && !isGenerating && (
-                <div className="flex flex-col items-center justify-center py-2 space-y-4">
-                  {/* Cartão de rascunho em pausa — só renderiza se existir de facto no workspace */}
-                  {pausedDraft && (
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode("strategy");
+                    handleSendMessage(
+                      "Explorar 3 ângulos editoriais para esta semana com base nas tuas experiências recentes",
+                      { modeOverride: "strategy" },
+                    );
+                  }}
+                  className="group min-h-[36px] text-left p-4 rounded-xl bg-surface-container-high border border-outline-variant hover:border-primary transition-colors duration-150 flex flex-col justify-between cursor-pointer"
+                >
+                  <div>
+                    <div className="flex items-center gap-1.5 text-secondary font-mono text-xs uppercase tracking-wider mb-2 font-semibold">
+                      <Lightbulb className="h-4 w-4" />
+                      <span>Ideação</span>
+                    </div>
+                    <p className="text-xs text-on-surface leading-snug font-sans">
+                      Explorar 3 ângulos editoriais para esta semana com base nas tuas experiências recentes
+                    </p>
+                  </div>
+                  <div className="mt-4 flex items-center gap-1 text-xs text-on-surface-variant group-hover:text-primary transition-colors font-sans">
+                    <span>Destilar ângulos</span>
+                    <ArrowRight className="h-3.5 w-3.5 group-hover:translate-x-0.5 transition-transform" />
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    const targetMode = mode === "audit" ? "audit" : "ghostwriting";
+                    setMode(targetMode);
+                    handleSendMessage(
+                      "Reescrever um rascunho com tom assertivo, provocador e sem lugares-comuns",
+                      { modeOverride: targetMode },
+                    );
+                  }}
+                  className="group min-h-[36px] text-left p-4 rounded-xl bg-surface-container-high border border-outline-variant hover:border-primary transition-colors duration-150 flex flex-col justify-between cursor-pointer"
+                >
+                  <div>
+                    <div className="flex items-center gap-1.5 text-primary font-mono text-xs uppercase tracking-wider mb-2 font-semibold">
+                      <PenTool className="h-4 w-4" />
+                      <span>Refinamento</span>
+                    </div>
+                    <p className="text-xs text-on-surface leading-snug font-sans">
+                      Reescrever um rascunho com tom assertivo, provocador e sem lugares-comuns
+                      <span className="sr-only"> — Reescrever o rascunho com tom mais afirmativo</span>
+                    </p>
+                  </div>
+                  <div className="mt-4 flex items-center gap-1 text-xs text-on-surface-variant group-hover:text-primary transition-colors font-sans">
+                    <span>Aperfeiçoar tom</span>
+                    <ArrowRight className="h-3.5 w-3.5 group-hover:translate-x-0.5 transition-transform" />
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMode("audit");
+                    handleSendMessage(
+                      "Avaliar o gancho de abertura para captar a atenção de founders e C-levels",
+                      { modeOverride: "audit" },
+                    );
+                  }}
+                  className="group min-h-[36px] text-left p-4 rounded-xl bg-surface-container-high border border-outline-variant hover:border-primary transition-colors duration-150 flex flex-col justify-between cursor-pointer"
+                >
+                  <div>
+                    <div className="flex items-center gap-1.5 text-secondary font-mono text-xs uppercase tracking-wider mb-2 font-semibold">
+                      <BarChart3 className="h-4 w-4" />
+                      <span>Auditoria</span>
+                    </div>
+                    <p className="text-xs text-on-surface leading-snug font-sans">
+                      Avaliar o gancho de abertura para captar a atenção de founders e C-levels
+                    </p>
+                  </div>
+                  <div className="mt-4 flex items-center gap-1 text-xs text-on-surface-variant group-hover:text-primary transition-colors font-sans">
+                    <span>Auditar gancho</span>
+                    <ArrowRight className="h-3.5 w-3.5 group-hover:translate-x-0.5 transition-transform" />
+                  </div>
+                </button>
+              </div>
+            </div>
+
+            {messages.length === 0 && !isGenerating && (
+              <div className="flex flex-col items-center justify-center py-1 space-y-4">
+                {pausedDraft && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMode("ghostwriting");
+                      handleSendMessage(
+                        `Ajuda-me a continuar e aperfeiçoar o meu rascunho em pausa: "${pausedDraft.topic || pausedDraft.structure?.hook || "Rascunho recente"}"`,
+                        {
+                          modeOverride: "ghostwriting",
+                          extraContext: pausedDraft.body.slice(0, 2500),
+                        },
+                      );
+                    }}
+                    className="min-h-[36px] inline-flex items-center gap-2 max-w-full px-4 py-1.5 rounded-full bg-surface-container border border-outline-variant text-on-surface-variant hover:border-primary transition-colors cursor-pointer group text-left"
+                  >
+                    <Bookmark className="h-4 w-4 text-primary shrink-0" />
+                    <span className="text-xs text-on-surface-variant font-sans shrink-0">
+                      Continuar rascunho em pausa:
+                    </span>
+                    <span className="text-xs text-on-surface font-medium group-hover:text-primary transition-colors italic truncate max-w-[200px] sm:max-w-xs md:max-w-md">
+                      &quot;
+                      {pausedDraft.topic ||
+                        pausedDraft.structure?.hook ||
+                        pausedDraft.body.slice(0, 50) ||
+                        "Rascunho recente"}
+                      &quot;
+                    </span>
+                    <ChevronRight className="h-3.5 w-3.5 text-on-surface-variant group-hover:translate-x-0.5 transition-transform shrink-0" />
+                  </button>
+                )}
+
+                <div className="w-full bg-surface-container border border-outline-variant rounded-xl p-4 text-left">
+                  <div className="flex items-center justify-between pb-3 mb-3 border-b border-outline-variant/60">
+                    <div className="flex items-center gap-2 text-xs text-on-surface font-sans">
+                      <Library className="h-4 w-4 text-primary shrink-0" />
+                      <span className="font-medium">
+                        Do teu Banco de Histórias — prontas para destilar em post
+                      </span>
+                    </div>
                     <button
                       type="button"
-                      onClick={() =>
-                        handleSendMessage(
-                          `Ajuda-me a continuar e aperfeiçoar o meu rascunho em pausa: "${pausedDraft.topic || pausedDraft.structure?.hook || "Rascunho recente"}"`,
-                        )
-                      }
-                      className="inline-flex items-center gap-2 max-w-full px-3.5 py-1.5 rounded-full bg-surface-container border border-outline-variant text-on-surface-variant hover:border-outline transition-colors cursor-pointer group text-left"
+                      onClick={() => setPage("stories")}
+                      className="min-h-[36px] px-2 text-xs text-on-surface-variant hover:text-on-surface cursor-pointer transition-colors font-sans whitespace-nowrap ml-2 rounded-lg"
                     >
-                      <Bookmark className="h-4 w-4 text-primary shrink-0" />
-                      <span className="text-xs text-on-surface-variant font-sans shrink-0">
-                        Continuar rascunho em pausa:
-                      </span>
-                      <span className="text-xs text-on-surface font-medium group-hover:text-primary transition-colors italic truncate max-w-[200px] sm:max-w-xs md:max-w-md">
-                        &quot;{pausedDraft.topic || pausedDraft.structure?.hook || pausedDraft.body.slice(0, 50) || "Rascunho recente"}&quot;
-                      </span>
-                      <ChevronRight className="h-3.5 w-3.5 text-outline group-hover:translate-x-0.5 transition-transform shrink-0" />
+                      Ver todas ({stories.length}) →
                     </button>
-                  )}
+                  </div>
 
-                  {/* Secção de prévia do Banco de Histórias */}
-                  <div className="w-full bg-surface-container border border-outline-variant rounded-xl p-4 text-left transition-all">
-                    <div className="flex items-center justify-between pb-3 mb-3 border-b border-outline-variant">
-                      <div className="flex items-center gap-2 text-xs text-on-surface-variant font-sans">
-                        <Library className="h-4 w-4 text-accent shrink-0" />
-                        <span className="font-medium text-on-surface">
-                          Do teu Banco de Histórias — prontas para destilar em post
-                        </span>
-                      </div>
+                  {stories.length === 0 ? (
+                    <div className="py-3 text-center space-y-2.5">
+                      <p className="text-xs text-on-surface-variant font-sans">
+                        Ainda não tens histórias registadas no teu banco. Adiciona experiências para criar posts
+                        autênticos.
+                      </p>
                       <button
                         type="button"
                         onClick={() => setPage("stories")}
-                        className="text-xs text-on-surface-variant hover:text-on-surface cursor-pointer transition-colors font-sans whitespace-nowrap ml-2"
+                        className="min-h-[36px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-surface-container-high border border-outline-variant hover:border-primary text-primary text-xs font-medium transition-colors cursor-pointer"
                       >
-                        Ver todas ({stories.length}) →
+                        <span>Adicionar histórias ao banco</span>
+                        <ArrowRight className="h-3.5 w-3.5" />
                       </button>
                     </div>
-
-                    {stories.length === 0 ? (
-                      <div className="py-3 text-center space-y-2">
-                        <p className="text-xs text-on-surface-variant font-sans">
-                          Ainda não tens histórias registadas no teu banco. Adiciona experiências para criar posts autênticos.
-                        </p>
-                        <button
-                          type="button"
-                          onClick={() => setPage("stories")}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-container-high border border-outline-variant hover:border-primary text-primary text-xs font-medium transition-colors cursor-pointer"
-                        >
-                          <span>Adicionar histórias ao banco</span>
-                          <ArrowRight className="h-3 w-3" />
-                        </button>
-                      </div>
-                    ) : (
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                        {stories.slice(0, 2).map((story, idx) => {
-                          const category =
-                            story.categories && story.categories[0]
-                              ? story.categories[0].toUpperCase()
-                              : "HISTÓRIA";
-                          const isFirst = idx === 0;
-
-                          return (
-                            <button
-                              key={story.id}
-                              type="button"
-                              disabled={isGenerating}
-                              onClick={() => {
-                                setSelectedStoryId(story.id);
-                                handleSendMessage(
-                                  `Destilar a história "${story.title}" num post executivo de alto impacto`,
-                                );
-                              }}
-                              className="w-full text-left p-3 rounded-lg bg-surface-container-high border border-outline-variant hover:border-primary cursor-pointer transition-all duration-200 group min-w-0 disabled:opacity-50"
-                            >
-                              <div className="flex items-center justify-between gap-2 mb-1.5 min-w-0">
-                                <span
-                                  className={`text-xs font-mono font-medium uppercase tracking-wider px-1.5 py-0.5 rounded border whitespace-nowrap shrink-0 ${isFirst
-                                      ? "text-accent bg-accent/10 border-accent/20"
-                                      : "text-secondary bg-secondary/10 border-secondary/20"
-                                    }`}
-                                >
-                                  {category}
-                                </span>
-                                <span className="text-xs text-on-surface-variant group-hover:text-primary flex items-center gap-0.5 font-medium whitespace-nowrap shrink-0 transition-colors">
-                                  Destilar{" "}
-                                  <ArrowRight className="h-3 w-3 group-hover:translate-x-0.5 transition-transform" />
-                                </span>
-                              </div>
-                              <p className="text-xs text-on-surface font-normal leading-snug line-clamp-2">
-                                {story.title}
-                              </p>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Mensagem de estado inicial para acessibilidade / testes */}
-                  <div className="rounded-xl border border-dashed border-outline-variant/60 bg-surface-container-low/40 px-4 py-3 text-center w-full">
-                    <p className="font-sans text-xs text-on-surface-variant">
-                      Ainda não há conversa. Começa com um dos pontos de partida acima — ou escreve no campo em baixo.
-                    </p>
-                  </div>
-                </div>
-              )}
-              {messages.map((msg) => {
-                if (msg.role === "user") {
-                  return (
-                    <div key={msg.id} className="flex justify-end gap-3 max-w-2xl ml-auto">
-                      <div className="flex flex-col items-end">
-                        <div className="bg-surface-container-high border border-outline-variant text-on-surface p-4 rounded-2xl rounded-tr-sm shadow-sm">
-                          <p className="font-sans text-sm md:text-[15px] leading-relaxed">{msg.content}</p>
-                        </div>
-                        <span className="font-mono text-on-surface-variant text-xs mt-1.5 mr-1">{msg.timestamp}</span>
-                      </div>
-                      <div className="w-8 h-8 rounded-full bg-surface-container-high border border-outline-variant flex items-center justify-center shrink-0 text-xs font-semibold text-primary">
-                        {userInitials}
-                      </div>
-                    </div>
-                  );
-                }
-
-                // Resposta do Concierge
-                return (
-                  <div key={msg.id} className="flex gap-4 items-start">
-                    <div className="w-8 h-8 rounded-xl bg-primary/10 border border-primary/30 flex items-center justify-center text-primary shrink-0 mt-1">
-                      <Sparkles className="h-4 w-4 fill-primary text-primary" />
-                    </div>
-
-                    <div className="flex-1 space-y-4">
-                      {/* Bloco Retrátil de Pensamento do Concierge */}
-                      {msg.thoughtItems && msg.thoughtItems.length > 0 && (
-                        <details className="group bg-surface-container-lowest/80 rounded-xl border border-outline-variant/40 overflow-hidden" open>
-                          <summary className="flex items-center justify-between px-3.5 py-2.5 cursor-pointer text-xs font-mono text-accent select-none hover:bg-surface-container/40 transition-colors">
-                            <div className="flex items-center gap-2">
-                              <Brain className="h-4 w-4 text-accent" />
-                              <span className="font-semibold">Raciocínio Concierge &amp; Contexto Recuperado</span>
+                  ) : (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      {stories.slice(0, 2).map((story) => {
+                        const catMeta = getStoryCategoryMeta(story.categories?.[0]);
+                        return (
+                          <button
+                            key={story.id}
+                            type="button"
+                            disabled={isGenerating}
+                            onClick={() => {
+                              setSelectedStoryId(story.id);
+                              setMode("ghostwriting");
+                              handleSendMessage(
+                                `Destilar a história "${story.title}" num post executivo de alto impacto`,
+                                { modeOverride: "ghostwriting", storyIdOverride: story.id },
+                              );
+                            }}
+                            className="w-full min-h-[36px] text-left p-3.5 rounded-xl bg-surface-container-high border border-outline-variant hover:border-primary cursor-pointer transition-colors group min-w-0 disabled:opacity-50"
+                          >
+                            <div className="flex items-center justify-between gap-2 mb-1.5 min-w-0">
+                              <span
+                                className={`text-xs font-mono font-medium uppercase tracking-wider px-2 py-0.5 rounded border whitespace-nowrap shrink-0 ${catMeta.badgeClass}`}
+                              >
+                                {catMeta.label}
+                              </span>
+                              <span className="text-xs text-on-surface-variant group-hover:text-primary flex items-center gap-0.5 font-medium whitespace-nowrap shrink-0 transition-colors">
+                                Destilar{" "}
+                                <ArrowRight className="h-3 w-3 group-hover:translate-x-0.5 transition-transform" />
+                              </span>
                             </div>
-                            <ChevronDown className="h-4 w-4 text-outline transition-transform group-open:rotate-180" />
-                          </summary>
-                          <div className="px-3.5 pb-3 pt-1 text-xs text-outline font-sans border-t border-outline-variant/20 space-y-1.5 bg-surface/60">
-                            {msg.thoughtItems.map((item, idx) => (
-                              <div key={idx} className="flex items-start gap-2">
-                                <CheckCircle2 className="h-3.5 w-3.5 text-accent shrink-0 mt-0.5" />
-                                <span>{item}</span>
-                              </div>
-                            ))}
-                          </div>
-                        </details>
-                      )}
+                            <p className="text-xs text-on-surface font-normal leading-snug line-clamp-2">
+                              {story.title}
+                            </p>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
 
-                      {/* Prosa Editorial de Resposta */}
-                      <div className="font-sans text-sm md:text-[15px] text-on-surface space-y-3 leading-relaxed whitespace-pre-line">
-                        {msg.content}
+                <div className="rounded-xl border border-dashed border-outline-variant bg-surface-container-low px-4 py-3 text-center w-full">
+                  <p className="font-sans text-xs text-on-surface-variant">
+                    Ainda não há conversa. Começa com um dos pontos de partida acima — ou escreve no campo em baixo.
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {messages.map((msg) => {
+              if (msg.role === "user") {
+                return (
+                  <div key={msg.id} className="flex justify-end gap-3 max-w-2xl ml-auto">
+                    <div className="flex flex-col items-end">
+                      <div className="bg-surface-container-high border border-outline-variant text-on-surface p-4 rounded-2xl rounded-tr-sm shadow-sm">
+                        <p className="font-sans text-sm md:text-[15px] leading-relaxed">{msg.content}</p>
                       </div>
-
-                      {/* Ações Rápidas / Sugestões Interativas */}
-                      {msg.quickActions && msg.quickActions.length > 0 && (
-                        <div className="flex flex-wrap gap-2 pt-1">
-                          {msg.quickActions.map((qa, i) => (
-                            <button
-                              key={i}
-                              type="button"
-                              onClick={() => handleSendMessage(qa.actionText)}
-                              className="text-xs px-3.5 py-2 rounded-xl bg-surface-container border border-outline-variant/60 hover:border-primary/50 hover:bg-surface-container-high text-on-surface hover:text-primary transition-all font-medium flex items-center gap-1.5 shadow-sm active:scale-95 cursor-pointer"
-                            >
-                              <span>{qa.label}</span>
-                            </button>
-                          ))}
-                        </div>
-                      )}
-
-                      {/* Post Draft Artifact Card(s) (Editorial Preview) */}
-                      <div className="space-y-4">{draftCards(msg)}</div>
+                      <span className="font-mono text-on-surface-variant text-xs mt-1.5 mr-1">{msg.timestamp}</span>
+                    </div>
+                    <div className="w-8 h-8 rounded-full bg-surface-container-high border border-outline-variant flex items-center justify-center shrink-0 text-xs font-semibold text-primary">
+                      {userInitials}
                     </div>
                   </div>
                 );
-              })}
+              }
 
-              {/* Indicador de Digitação / Pensamento */}
-              {isGenerating && (
-                <div className="flex gap-4 items-start">
-                  <div className="w-8 h-8 rounded-xl bg-primary/10 border border-primary/30 flex items-center justify-center text-primary shrink-0">
+              return (
+                <div key={msg.id} className="flex gap-4 items-start">
+                  <div className="w-8 h-8 rounded-xl bg-primary/10 border border-primary/30 flex items-center justify-center text-primary shrink-0 mt-1">
                     <Sparkles className="h-4 w-4 fill-primary text-primary" />
                   </div>
-                  <div className="flex-1 space-y-2">
-                    <div className="h-4 w-1/3 bg-surface-container-high rounded" />
-                    <div className="h-4 w-2/3 bg-surface-container rounded" />
+
+                  <div className="flex-1 space-y-4 min-w-0">
+                    {msg.thoughtItems && msg.thoughtItems.length > 0 && (
+                      <details className="group bg-surface-container-lowest rounded-xl border border-outline-variant/60 overflow-hidden">
+                        <summary className="min-h-[36px] flex items-center justify-between px-3.5 py-2 cursor-pointer text-xs font-mono text-on-surface select-none hover:bg-surface-container/60 transition-colors">
+                          <div className="flex items-center gap-2">
+                            <Brain className="h-4 w-4 text-primary" />
+                            <span className="font-semibold">Raciocínio Concierge &amp; Contexto Recuperado</span>
+                          </div>
+                          <ChevronDown className="h-4 w-4 text-on-surface-variant transition-transform group-open:rotate-180" />
+                        </summary>
+                        <div className="px-3.5 pb-3 pt-2 text-xs text-on-surface-variant font-sans border-t border-outline-variant/40 space-y-1.5 bg-surface">
+                          {msg.thoughtItems.map((item, idx) => (
+                            <div key={idx} className="flex items-start gap-2">
+                              <CheckCircle2 className="h-3.5 w-3.5 text-primary shrink-0 mt-0.5" />
+                              <span>{item}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </details>
+                    )}
+
+                    <div className="font-sans text-sm md:text-[15px] text-on-surface space-y-3 leading-relaxed whitespace-pre-line">
+                      {msg.content}
+                    </div>
+
+                    {msg.quickActions && msg.quickActions.length > 0 && (
+                      <div className="flex flex-wrap gap-2 pt-1">
+                        {msg.quickActions.map((qa, i) => (
+                          <button
+                            key={i}
+                            type="button"
+                            onClick={() => {
+                              if (qa.modeOverride) setMode(qa.modeOverride);
+                              handleSendMessage(qa.actionText, { modeOverride: qa.modeOverride });
+                            }}
+                            className="min-h-[36px] text-xs px-3.5 py-2 rounded-xl bg-surface-container border border-outline-variant hover:border-primary hover:bg-surface-container-high text-on-surface hover:text-primary transition-all font-medium inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
+                          >
+                            {renderQuickActionIcon(qa.icon)}
+                            <span>{qa.label}</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="space-y-4">{draftCards(msg)}</div>
                   </div>
                 </div>
-              )}
+              );
+            })}
 
-              <div ref={chatBottomRef} />
-            </div>
+            {isGenerating && (
+              <div className="flex gap-4 items-start" aria-live="polite" aria-label="A pensar na resposta">
+                <div className="w-8 h-8 rounded-xl bg-primary/10 border border-primary/30 flex items-center justify-center text-primary shrink-0">
+                  <Sparkles className="h-4 w-4 fill-primary text-primary" />
+                </div>
+                <div className="flex-1 space-y-2">
+                  <div className="h-4 w-1/3 bg-surface-container-high rounded" />
+                  <div className="h-4 w-2/3 bg-surface-container rounded" />
+                </div>
+              </div>
+            )}
+
+            <div ref={chatBottomRef} />
           </div>
 
-          {/* Docked Bottom Floating Prompt Composer */}
-          <div className="absolute bottom-0 left-0 right-0 p-4 md:p-6 bg-surface/95 border-t border-outline-variant/40 pointer-events-none z-30">
-            <div className="max-w-4xl mx-auto pointer-events-auto">
-              <div className="bg-surface-container border border-outline-variant rounded-2xl p-4 shadow-sm transition-all duration-200">
-                {/* Mode Selector Header Bar inside Dock */}
+          {/* Sticky Composer com fundo 100% opaco (sem vazamento de texto por trás) */}
+          <div className="sticky bottom-0 z-20 bg-surface pt-3 pb-1 border-t border-outline-variant/60">
+            <div className="max-w-4xl mx-auto">
+              <div className="bg-surface-container border border-outline-variant rounded-2xl p-4 shadow-sm">
                 <div className="flex items-center justify-between pb-3 border-b border-outline-variant/60 text-xs flex-wrap gap-2">
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
                     <button
                       type="button"
+                      aria-pressed={mode === "ghostwriting"}
                       onClick={() => setMode("ghostwriting")}
-                      className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium transition-all cursor-pointer ${mode === "ghostwriting"
+                      className={`min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium transition-all cursor-pointer ${
+                        mode === "ghostwriting"
                           ? "bg-primary text-primary-foreground shadow-sm"
                           : "border border-outline-variant bg-surface-container-low text-on-surface-variant hover:text-on-surface hover:border-outline"
-                        }`}
+                      }`}
                     >
-                      <span className={`w-1.5 h-1.5 rounded-full ${mode === "ghostwriting" ? "bg-primary-foreground" : "bg-outline"}`} />
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full ${
+                          mode === "ghostwriting" ? "bg-primary-foreground" : "bg-outline"
+                        }`}
+                      />
                       <span>Ghostwriting</span>
                     </button>
                     <button
                       type="button"
+                      aria-pressed={mode === "strategy"}
                       onClick={() => setMode("strategy")}
-                      className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium transition-all cursor-pointer ${mode === "strategy"
+                      className={`min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium transition-all cursor-pointer ${
+                        mode === "strategy"
                           ? "bg-primary text-primary-foreground shadow-sm"
                           : "border border-outline-variant bg-surface-container-low text-on-surface-variant hover:text-on-surface hover:border-outline"
-                        }`}
+                      }`}
                     >
-                      <span className={`w-1.5 h-1.5 rounded-full ${mode === "strategy" ? "bg-primary-foreground" : "bg-outline"}`} />
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full ${
+                          mode === "strategy" ? "bg-primary-foreground" : "bg-outline"
+                        }`}
+                      />
                       <span>Estratégia &amp; Teses</span>
                     </button>
                     <button
                       type="button"
+                      aria-pressed={mode === "audit"}
                       onClick={() => setMode("audit")}
-                      className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium transition-all cursor-pointer ${mode === "audit"
+                      className={`min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium transition-all cursor-pointer ${
+                        mode === "audit"
                           ? "bg-primary text-primary-foreground shadow-sm"
                           : "border border-outline-variant bg-surface-container-low text-on-surface-variant hover:text-on-surface hover:border-outline"
-                        }`}
+                      }`}
                     >
-                      <span className={`w-1.5 h-1.5 rounded-full ${mode === "audit" ? "bg-primary-foreground" : "bg-outline"}`} />
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full ${
+                          mode === "audit" ? "bg-primary-foreground" : "bg-outline"
+                        }`}
+                      />
                       <span>Auditoria de Hook</span>
                     </button>
                   </div>
 
-                  {/* Seletor Dropdown de História Anexada */}
                   <div className="relative flex items-center">
-                    <BookmarkCheck className="h-3.5 w-3.5 text-accent absolute left-2.5 pointer-events-none" />
+                    <BookmarkCheck className="h-3.5 w-3.5 text-primary absolute left-2.5 pointer-events-none" />
                     <select
                       id="concierge-story-select"
                       aria-label="História anexada ao contexto"
                       value={selectedStoryId}
                       onChange={(e) => setSelectedStoryId(e.target.value)}
-                      className="pl-8 pr-7 py-1 rounded-lg bg-surface-container-lowest border border-outline-variant text-on-surface-variant hover:text-on-surface text-xs transition-colors appearance-none cursor-pointer focus:ring-0 focus:border-outline"
+                      className="min-h-[36px] pl-8 pr-7 py-1.5 rounded-lg bg-surface-container-lowest border border-outline-variant text-on-surface text-xs transition-colors appearance-none cursor-pointer focus:ring-0 focus:border-primary"
                     >
                       <option value="" className="bg-surface-container text-on-surface">
                         Tema ou História do Banco...
                       </option>
                       {stories.map((s) => (
                         <option key={s.id} value={s.id} className="bg-surface-container text-on-surface">
-                          #{s.title.slice(0, 30)}…
+                          {formatStoryOptionLabel(s.title)}
                         </option>
                       ))}
                     </select>
-                    <ChevronDown className="h-3.5 w-3.5 text-outline absolute right-2 pointer-events-none" />
+                    <ChevronDown className="h-3.5 w-3.5 text-on-surface-variant absolute right-2 pointer-events-none" />
                   </div>
                 </div>
 
-                {/* Main Input Field Area */}
                 <div className="relative mt-3">
                   <textarea
                     id="concierge-composer"
@@ -1677,12 +1935,11 @@ export default function ConciergePage() {
                     value={inputMessage}
                     onChange={(e) => setInputMessage(e.target.value)}
                     onKeyDown={handleKeyDown}
-                    className="w-full bg-transparent border-0 resize-none text-on-surface placeholder:text-outline/70 focus:ring-0 text-sm font-sans p-1 pr-14 leading-relaxed max-h-36"
+                    className="w-full bg-transparent border-0 resize-none text-on-surface placeholder:text-on-surface-variant/80 focus:ring-0 text-sm font-sans p-1 pr-14 leading-relaxed max-h-36"
                     placeholder="Conversa com o teu estrategista editorial (ex: 'Ajuda-me a transformar a conversa com o nosso cliente de ontem numa tese de liderança')..."
                     rows={3}
                   />
 
-                  {/* Send Floating Trigger */}
                   <button
                     type="button"
                     aria-label="Enviar mensagem"
@@ -1694,8 +1951,7 @@ export default function ConciergePage() {
                   </button>
                 </div>
 
-                {/* Dock Micro-Footer Metadata */}
-                <div className="flex items-center justify-between pt-2 mt-1 border-t border-outline-variant/30 text-xs">
+                <div className="flex items-center justify-between pt-2 mt-1 border-t border-outline-variant/40 text-xs">
                   <div className="flex items-center gap-1.5 text-on-surface-variant">
                     <ShieldCheck className="h-3.5 w-3.5 text-primary shrink-0" />
                     <span>Calibrado com o teu tom de voz e evidências do workspace</span>
@@ -1709,282 +1965,34 @@ export default function ConciergePage() {
           </div>
         </div>
       ) : (
-        /* PACOTE MENSAL EM BLOCO (JORNADA 3 — REVISÃO E APROVAÇÃO EM BLOCO) */
-        <div className="flex-1 overflow-y-auto px-6 py-6 space-y-6">
-          <div className="flex items-center justify-between flex-wrap gap-3">
-            <div>
-              <h2 className="font-serif text-xl font-bold text-on-surface">Pacote Editorial Mensal</h2>
-              <p className="font-mono text-xs text-on-surface-variant">
-                Semana de {formatDate(weekKey)}
-                {pkg && (
-                  <>
-                    {" · "}Custo total: {pkg.metadata.draftsApproved} crédito(s)
-                  </>
-                )}
-              </p>
-            </div>
-            <div className="flex items-center gap-2.5">
-              {/* Jornada 3: aprovação única exige confirmação explícita (RF-05) */}
-              {pkg && !pkgApproval && (
-                <button
-                  type="button"
-                  onClick={() => setApproveConfirmOpen(true)}
-                  disabled={approving || pkg.metadata.draftsApproved === 0}
-                  title={pkg.metadata.draftsApproved === 0 ? "Nenhum rascunho passou no gate — regenera o pacote" : undefined}
-                  className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-primary-foreground font-sans text-xs font-semibold hover:bg-primary-active transition-colors disabled:opacity-50"
-                >
-                  <CheckCircle2 className="h-3.5 w-3.5" />
-                  {approving ? "A aprovar..." : `Aprovar pacote em bloco (${pkg.metadata.draftsApproved})`}
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => void generatePackage()}
-                disabled={pkgLoading}
-                className="flex items-center gap-1.5 px-4 py-2 rounded-xl border border-outline-variant bg-surface-container text-on-surface font-sans text-xs font-semibold hover:bg-surface-container-high transition-colors disabled:opacity-50"
-              >
-                <RefreshCw className={`h-3.5 w-3.5 ${pkgLoading ? "animate-spin" : ""}`} />
-                {pkgLoading ? "A gerar pacote..." : "Regenerar Pacote"}
-              </button>
-            </div>
-          </div>
-
-          {pkgApproval && (
-            <div role="status" className="rounded-xl border border-success/30 bg-success/10 px-4 py-3 font-mono text-xs text-success">
-              Pacote aprovado: {pkgApproval.draftsSaved} rascunhos guardados como aprovados ·{" "}
-              {pkgApproval.calendarLinked} temas ligados a conteúdo no Calendário Editorial.
-            </div>
-          )}
-
-          {pkgLoading && (
-            <div className="flex items-center justify-center p-12 rounded-2xl bg-surface-container border border-outline-variant/30">
-              <div className="flex flex-col items-center gap-4">
-                <RefreshCw className="h-6 w-6 text-primary animate-spin" />
-                {/* CONC-05: loading progressivo — texto contextual por etapa */}
-                <div className="flex flex-col items-center gap-1">
-                  <span className="font-sans text-sm text-on-surface">
-                    {pkgStep === "checking" && "A verificar créditos disponíveis..."}
-                    {pkgStep === "auditing" && "A auditar estratégia de posicionamento..."}
-                    {pkgStep === "calendar" && "A sugerir temas para o Calendário Editorial..."}
-                    {pkgStep === "drafting" && "A gerar rascunhos com o motor determinístico..."}
-                    {pkgStep === "gating" && "A validar os rascunhos no gate editorial..."}
-                    {(pkgStep === "done" || pkgStep === "idle") && "A finalizar pacote..."}
-                  </span>
-                  <div className="flex items-center gap-1.5 mt-1">
-                    {(["checking", "auditing", "calendar", "drafting", "gating"] as const).map((step) => (
-                      <div
-                        key={step}
-                        className={`h-1.5 w-8 rounded-full transition-all duration-300 ${pkgStep === step
-                            ? "bg-primary"
-                            : (["checking", "auditing", "calendar", "drafting", "gating"] as const).indexOf(step) <
-                              (["checking", "auditing", "calendar", "drafting", "gating"] as const).indexOf(
-                                pkgStep as "checking" | "auditing" | "calendar" | "drafting" | "gating",
-                              )
-                              ? "bg-primary/50"
-                              : "bg-outline-variant/40"
-                          }`}
-                      />
-                    ))}
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {!pkg && !pkgLoading && (
-            <div className="p-8 rounded-2xl bg-surface-container border border-outline-variant/30 text-center space-y-3">
-              <FileText className="h-8 w-8 text-outline mx-auto" />
-              <p className="font-sans text-sm text-on-surface-variant">
-                Perfil, keywords e histórias necessários. Completa o onboarding ou adiciona histórias ao banco para gerar o pacote mensal.
-              </p>
-            </div>
-          )}
-
-          {pkg && !pkgLoading && (
-            <div className="space-y-6">
-              {/* Resumo de métricas e custo do lote */}
-              <div className="grid grid-cols-2 sm:grid-cols-5 gap-4">
-                <div className="rounded-2xl border border-outline-variant/30 bg-surface-container p-4">
-                  <div className="font-serif text-3xl font-bold tabular-nums text-primary">{pkg.audit.completenessScore}%</div>
-                  <div className="font-mono text-xs uppercase tracking-wider text-on-surface-variant mt-1">Score Auditoria</div>
-                </div>
-
-                <div className="rounded-2xl border border-outline-variant/30 bg-surface-container p-4">
-                  <div className="font-serif text-3xl font-bold tabular-nums text-primary">{pkg.metadata.draftsApproved}</div>
-                  <div className="font-mono text-xs uppercase tracking-wider text-on-surface-variant mt-1">Rascunhos Aprovados</div>
-                </div>
-
-                <div className="rounded-2xl border border-outline-variant/30 bg-surface-container p-4">
-                  <div className="font-serif text-3xl font-bold tabular-nums text-accent">{pkg.metadata.draftsFailed}</div>
-                  <div className="font-mono text-xs uppercase tracking-wider text-on-surface-variant mt-1">Com Falhas no Gate</div>
-                </div>
-
-                <div className="rounded-2xl border border-outline-variant/30 bg-surface-container p-4">
-                  <div className="font-serif text-3xl font-bold tabular-nums text-primary">{pkg.calendar.length}</div>
-                  <div className="font-mono text-xs uppercase tracking-wider text-on-surface-variant mt-1">Temas no Calendário</div>
-                </div>
-
-                <div className="rounded-2xl border border-outline-variant/30 bg-surface-container p-4 col-span-2 sm:col-span-1">
-                  <div className="font-serif text-3xl font-bold tabular-nums text-on-surface" data-testid="package-credit-cost">
-                    {pkg.metadata.draftsApproved}
-                  </div>
-                  <div className="font-mono text-xs uppercase tracking-wider text-on-surface-variant mt-1">Créditos do Lote</div>
-                </div>
-              </div>
-
-              {/* Auditoria da Estratégia */}
-              <div className="rounded-2xl border border-outline-variant/30 bg-surface-container p-6 space-y-4">
-                <h3 className="font-serif text-lg font-semibold text-on-surface">Auditoria da Estratégia de Posicionamento</h3>
-
-                {pkg.audit.weaknesses.length > 0 && (
-                  <div className="rounded-xl border border-accent/30 bg-surface-container-low p-4">
-                    <span className="font-mono text-xs uppercase tracking-wider text-accent font-bold block mb-1.5">
-                      Lacunas Detetadas
-                    </span>
-                    <ul className="list-inside list-disc text-xs text-on-surface-variant space-y-1">
-                      {pkg.audit.weaknesses.map((w: string, idx: number) => (
-                        <li key={idx}>{w}</li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-
-                {pkg.audit.recommendations.length > 0 && (
-                  <div className="rounded-xl border border-secondary/30 bg-surface-container-low p-4">
-                    <span className="font-mono text-xs uppercase tracking-wider text-secondary font-bold block mb-1.5">
-                      Recomendações Acionáveis
-                    </span>
-                    <ul className="list-inside list-disc text-xs text-on-surface-variant space-y-1">
-                      {pkg.audit.recommendations.map((r: string, idx: number) => (
-                        <li key={idx}>{r}</li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-              </div>
-
-              {/* Calendário da Semana com datas reais de computeScheduledSlot */}
-              <div className="rounded-2xl border border-outline-variant/30 bg-surface-container p-6">
-                <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
-                  <h3 className="font-serif text-lg font-semibold text-on-surface">Temas Sugeridos para o Calendário</h3>
-                  {pkgApproval && (
-                    <span className="font-mono text-xs uppercase tracking-wider text-success">
-                      ✓ enviados para o Calendário Editorial
-                    </span>
-                  )}
-                </div>
-                <div className="divide-y divide-outline-variant/20">
-                  {packageScheduledSlots.map(({ entry, slot }) => (
-                    <div key={entry.id} className="py-3 flex items-center justify-between gap-3 text-sm">
-                      <span className="text-on-surface font-medium">{entry.topic}</span>
-                      <span className="font-mono text-xs tabular-nums text-on-surface-variant shrink-0">
-                        {formatDate(slot.scheduledFor)} · 09:30
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* Rascunhos verificados no gate editorial */}
-              <div className="rounded-2xl border border-outline-variant/30 bg-surface-container p-6">
-                <h3 className="font-serif text-lg font-semibold text-on-surface mb-4">
-                  Rascunhos Gerados em Bloco ({pkg.drafts.length})
-                </h3>
-                {pkg.metadata.draftsApproved === 0 && (
-                  <p className="font-sans text-xs text-on-surface-variant mb-3">
-                    Nenhum rascunho passou no gate editorial — a aprovação em bloco só guarda conteúdo validado.
-                    Regenera o pacote ou melhora o perfil/keywords.
-                  </p>
-                )}
-                <div className="space-y-4">
-                  {pkg.drafts.map((d: PackageDraft) => {
-                    const approved = d.gateResult.status === "approved";
-                    const isExpanded = Boolean(expandedPackageDrafts[d.item.id]);
-                    const failedChecks = d.gateResult.checks.filter((c) => !c.passed && c.blocking !== false);
-                    const warningChecks = d.gateResult.checks.filter((c) => !c.passed && c.blocking === false);
-                    const passedCount = d.gateResult.checks.filter((c) => c.passed).length;
-                    const linkedSlot = d.item.storyBankItemId
-                      ? packageScheduledSlots.find((s) => s.entry.storyId === d.item.storyBankItemId)?.slot
-                      : undefined;
-
-                    return (
-                      <div
-                        key={d.item.id}
-                        className="rounded-xl border border-outline-variant/30 bg-surface-container-low p-4 space-y-2.5"
-                      >
-                        <div className="flex items-center justify-between flex-wrap gap-2">
-                          <div className="min-w-0">
-                            <span className="font-serif font-semibold text-on-surface block">{d.item.topic}</span>
-                            {linkedSlot && (
-                              <span className="font-mono text-xs tabular-nums text-on-surface-variant">
-                                Agendamento previsto: {formatDate(linkedSlot.scheduledFor)} · 09:30
-                              </span>
-                            )}
-                          </div>
-                          <span className="flex items-center gap-2">
-                            {pkgApproval && approved && (
-                              <span className="font-mono text-xs uppercase tracking-wider text-success">✓ guardado</span>
-                            )}
-                            <span
-                              className={`inline-flex items-center gap-1 font-mono text-xs uppercase tracking-wider px-2 py-0.5 rounded-full font-bold ${approved
-                                  ? "bg-success/15 text-success border border-success/30"
-                                  : "bg-error/15 text-error border border-error/30"
-                                }`}
-                            >
-                              {approved ? <CheckCircle2 className="h-3 w-3" /> : <AlertTriangle className="h-3 w-3" />}
-                              Gate editorial: {estadoGate(d.gateResult.status)}
-                            </span>
-                          </span>
-                        </div>
-
-                        <p
-                          className={`font-sans text-xs text-on-surface-variant leading-relaxed whitespace-pre-line ${isExpanded ? "" : "line-clamp-3"
-                            }`}
-                        >
-                          {d.item.body}
-                        </p>
-
-                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                          <button
-                            type="button"
-                            aria-expanded={isExpanded}
-                            onClick={() =>
-                              setExpandedPackageDrafts((prev) => ({
-                                ...prev,
-                                [d.item.id]: !isExpanded,
-                              }))
-                            }
-                            className="inline-flex items-center gap-1 font-sans text-xs font-medium text-primary hover:underline cursor-pointer"
-                          >
-                            {isExpanded ? "Recolher texto" : "Ler texto integral"}
-                          </button>
-
-                          <span className="font-mono text-xs tabular-nums text-on-surface-variant">
-                            {passedCount}/{d.gateResult.checks.length} critérios do Gate
-                          </span>
-                        </div>
-
-                        {(!approved || warningChecks.length > 0) && (
-                          <ul className="space-y-1 rounded-lg border border-outline-variant/40 bg-surface p-2.5 text-xs">
-                            {failedChecks.map((chk) => (
-                              <li key={chk.key} className="text-error">
-                                <strong>{rotuloGate(chk.key)}:</strong> {chk.message}
-                              </li>
-                            ))}
-                            {warningChecks.map((chk) => (
-                              <li key={chk.key} className="text-warning">
-                                <strong>Aviso · {rotuloGate(chk.key)}:</strong> {chk.message}
-                              </li>
-                            ))}
-                          </ul>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-          )}
+        <div
+          id="concierge-panel-package"
+          role="tabpanel"
+          aria-labelledby="concierge-tab-package"
+          className="flex-1"
+        >
+          <ConciergePackageView
+            weekKey={weekKey}
+            pkg={pkg}
+            pkgLoading={pkgLoading}
+            pkgStep={pkgStep}
+            pkgErrorReason={pkgErrorReason}
+            approving={approving}
+            pkgApproval={pkgApproval}
+            packageScheduledSlots={packageScheduledSlots}
+            selectedDraftIds={selectedPackageDraftIds}
+            onToggleDraftSelection={(draftId) =>
+              setSelectedPackageDraftIds((prev) => ({
+                ...prev,
+                [draftId]: !prev[draftId],
+              }))
+            }
+            onRequestApprove={() => setApproveConfirmOpen(true)}
+            onRegenerate={() => void generatePackage()}
+            onOpenDraftInComposer={(draftPkg) => handleOpenPackageDraft(draftPkg, "composer")}
+            onOpenDraftInArchitect={(draftPkg) => handleOpenPackageDraft(draftPkg, "architect")}
+            onNavigate={(dest: Page) => setPage(dest)}
+          />
         </div>
       )}
 
@@ -1994,11 +2002,11 @@ export default function ConciergePage() {
           open={approveConfirmOpen}
           title="Confirmar aprovação e agendamento do lote?"
           description={
-            `Vais aprovar ${pkg.metadata.draftsApproved} rascunho(s) validado(s) pelo Gate e agendar ${packageScheduledSlots.length} tema(s) no Calendário Editorial` +
+            `Vais aprovar ${selectedApprovedCount} rascunho(s) validado(s) pelo Gate e agendar os temas correspondentes no Calendário Editorial` +
             (packageScheduledSlots.length > 0
               ? ` (de ${formatDate(packageScheduledSlots[0]!.slot.scheduledFor)} a ${formatDate(packageScheduledSlots[packageScheduledSlots.length - 1]!.slot.scheduledFor)} às 09:30)`
               : "") +
-            `. Custo total: ${pkg.metadata.draftsApproved} crédito(s).`
+            `. Custo total: ${selectedApprovedCount} crédito(s).`
           }
           variant="warning"
           confirmLabel="Confirmar e agendar lote"
@@ -2010,6 +2018,18 @@ export default function ConciergePage() {
           onCancel={() => setApproveConfirmOpen(false)}
         />
       )}
+
+      {/* Confirmação antes de apagar conversa atual */}
+      <ConfirmDialog
+        open={resetConfirmOpen}
+        title="Limpar conversa atual?"
+        description="As mensagens e rascunhos desta conversa no Concierge serão removidos da sessão atual. Rascunhos já guardados no Calendário ou Fila mantêm-se intactos."
+        variant="warning"
+        confirmLabel="Limpar conversa"
+        cancelLabel="Manter conversa"
+        onConfirm={executeResetSession}
+        onCancel={() => setResetConfirmOpen(false)}
+      />
 
       {/* Rastro Automático — Modal de registo no CRM */}
       {crmTraceModal && ws && (
@@ -2028,141 +2048,6 @@ export default function ConciergePage() {
           }}
         />
       )}
-    </div>
-  );
-}
-
-// -----------------------------------------------------------------------------
-// CrmTraceModal — Rastro Automático (Fase 3)
-// -----------------------------------------------------------------------------
-
-interface CrmTraceModalProps {
-  draftHook: string;
-  draftTitle: string;
-  workspaceId: string;
-  onClose: () => void;
-  onSaved: (type: "lead" | "contact") => void;
-}
-
-function CrmTraceModal({ draftHook, draftTitle, workspaceId, onClose, onSaved }: CrmTraceModalProps) {
-  const store = useAppStore((s) => s.store);
-  const toast = useToast();
-  const [type, setType] = useState<"lead" | "contact">("lead");
-  const [name, setName] = useState("");
-  const [company, setCompany] = useState("");
-  const [linkedinUrl, setLinkedinUrl] = useState("");
-  const [saving, setSaving] = useState(false);
-  const savingRef = useRef(false);
-
-  // Fechar com Escape a nível de document enquanto o modal estiver aberto
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !saving) {
-        onClose();
-      }
-    };
-    document.addEventListener("keydown", handleKeyDown);
-    return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [onClose, saving]);
-
-  const autoNotes = `[Gerado via Editorial Concierge]\nRascunho: "${draftTitle}"\nGancho: ${draftHook.slice(0, 200)}${draftHook.length > 200 ? "…" : ""}`;
-
-  const handleSave = async () => {
-    if (!name.trim() || savingRef.current) return;
-    savingRef.current = true;
-    setSaving(true);
-    try {
-      if (type === "lead") {
-        await store.createLead({
-          workspaceId,
-          name: name.trim(),
-          company: company.trim() || undefined,
-          linkedinUrl: linkedinUrl.trim() || undefined,
-          source: "manual",
-          tier: 2,
-          notes: autoNotes,
-        });
-      } else {
-        await store.upsertContact({
-          id: crypto.randomUUID(),
-          workspaceId,
-          name: name.trim(),
-          company: company.trim() || undefined,
-          linkedinUrl: linkedinUrl.trim() || undefined,
-          tags: ["concierge"],
-          lastInteractionAt: null,
-          notes: autoNotes,
-        });
-      }
-      onSaved(type);
-    } catch (e) {
-      toast.error(`Não foi possível registar no CRM: ${errMsg(e)}`);
-    } finally {
-      savingRef.current = false;
-      setSaving(false);
-    }
-  };
-
-  return (
-    <div
-      className="fixed inset-0 z-[95] flex items-center justify-center p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="crm-trace-title"
-    >
-      <div className="absolute inset-0 bg-black/60" onClick={onClose} aria-hidden="true" />
-      <div className="relative w-full max-w-sm rounded-2xl border border-outline-variant/60 bg-surface-container shadow-lg overflow-hidden animate-in fade-in zoom-in-95 duration-200">
-        <div className="px-5 pt-5 pb-4 border-b border-outline-variant/30 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="p-2 rounded-xl bg-primary/10 border border-primary/20">
-              <Users className="h-4 w-4 text-primary" />
-            </div>
-            <div>
-              <h2 id="crm-trace-title" className="font-serif font-bold text-on-surface text-sm leading-tight">Registar no CRM</h2>
-              <p className="font-mono text-xs text-on-surface-variant uppercase tracking-widest mt-0.5">Rastro automático do rascunho</p>
-            </div>
-          </div>
-          <button type="button" onClick={onClose} aria-label="Fechar" className="shrink-0 p-1.5 rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors">
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-        <div className="px-5 pt-4">
-          <div className="p-3 rounded-xl bg-surface-container-low border border-outline-variant/30 text-xs">
-            <p className="font-mono text-xs uppercase tracking-widest text-on-surface-variant mb-1">Contexto do rascunho</p>
-            <p className="font-sans text-on-surface-variant leading-snug line-clamp-2">{draftHook}</p>
-          </div>
-        </div>
-        <div className="px-5 pt-4">
-          <div className="flex rounded-xl border border-outline-variant/40 bg-surface-container p-1 gap-1">
-            {(["lead", "contact"] as const).map((t) => (
-              <button key={t} type="button" onClick={() => setType(t)} className={`flex-1 py-1.5 rounded-lg font-sans text-xs font-medium transition-colors ${type === t ? "bg-surface-container-high text-primary border border-outline-variant/40 shadow-sm" : "text-on-surface-variant hover:text-on-surface"}`}>
-                {t === "lead" ? "Lead (Pipeline)" : "Contacto (CRM)"}
-              </button>
-            ))}
-          </div>
-        </div>
-        <div className="px-5 py-4 space-y-3">
-          <div>
-            <label htmlFor="crm-trace-name" className="block font-mono text-xs uppercase tracking-wider text-on-surface-variant mb-1.5">Nome *</label>
-            <input id="crm-trace-name" type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder="Nome do contacto" className="w-full bg-surface-container-low border border-outline-variant/60 rounded-xl px-3.5 py-2 text-on-surface placeholder:text-outline focus:border-primary focus:ring-1 focus:ring-primary font-sans text-xs" autoFocus />
-          </div>
-          <div>
-            <label htmlFor="crm-trace-company" className="block font-mono text-xs uppercase tracking-wider text-on-surface-variant mb-1.5">Empresa</label>
-            <input id="crm-trace-company" type="text" value={company} onChange={(e) => setCompany(e.target.value)} placeholder="Empresa (opcional)" className="w-full bg-surface-container-low border border-outline-variant/60 rounded-xl px-3.5 py-2 text-on-surface placeholder:text-outline focus:border-primary focus:ring-1 focus:ring-primary font-sans text-xs" />
-          </div>
-          <div>
-            <label htmlFor="crm-trace-linkedin" className="block font-mono text-xs uppercase tracking-wider text-on-surface-variant mb-1.5">URL LinkedIn</label>
-            <input id="crm-trace-linkedin" type="url" value={linkedinUrl} onChange={(e) => setLinkedinUrl(e.target.value)} placeholder="https://linkedin.com/in/..." className="w-full bg-surface-container-low border border-outline-variant/60 rounded-xl px-3.5 py-2 text-on-surface placeholder:text-outline focus:border-primary focus:ring-1 focus:ring-primary font-sans text-xs" />
-          </div>
-          <p className="font-sans text-xs text-on-surface-variant">As notas do rascunho serão registadas automaticamente como contexto.</p>
-        </div>
-        <div className="px-5 pb-5 flex items-center justify-end gap-2">
-          <button type="button" onClick={onClose} className="px-4 py-2 rounded-xl font-sans text-xs font-medium text-on-surface-variant bg-surface-container-high border border-outline-variant/40 hover:bg-surface-container-highest transition-all">Cancelar</button>
-          <button type="button" onClick={() => void handleSave()} disabled={!name.trim() || saving} className="flex items-center gap-1.5 px-4 py-2 rounded-xl font-sans text-xs font-semibold bg-primary text-primary-foreground hover:bg-primary-active disabled:opacity-50 transition-colors">
-            {saving ? <span>A guardar…</span> : <><Users className="h-3.5 w-3.5" /><span>Registar {type === "lead" ? "Lead" : "Contacto"}</span></>}
-          </button>
-        </div>
-      </div>
     </div>
   );
 }
