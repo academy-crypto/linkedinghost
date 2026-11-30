@@ -212,4 +212,16 @@ describe("Sintoma reportado: a app salta sozinha para o dashboard durante ediç�
     // o AppShell lia como "login" — foi um dos gatilhos do salto p/ dashboard.
     expect(callsAfter).toBe(callsAtBoot);
   });
+
+  it("P2-1: sessão persistida não-demo sem sessão ativa no Supabase é purgada no arranque", async () => {
+    state.session = null;
+    const { utils, useAppStore } = await bootFreshApp();
+
+    await waitFor(() => {
+      expect(useAppStore.getState().user).toBeNull();
+      expect(useAppStore.getState().workspace).toBeNull();
+    });
+    expect(localStorage.getItem("ghost.session")).toBeNull();
+    utils.unmount();
+  });
 });

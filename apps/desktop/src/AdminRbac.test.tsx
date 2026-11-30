@@ -538,5 +538,95 @@ describe("RBAC Granular — Administração é exclusiva do Platform Admin", () 
       expect(await screen.findByText(/Workspace Teste — 1 utilizador/)).not.toBeNull();
       expect(eqSelect).toHaveBeenCalledWith("workspace_id", WS_ID);
     });
+
+    it("exige ConfirmDialog antes de promover membro para owner", async () => {
+      const membersByWs: Record<string, Record<string, unknown>[]> = {
+        [WS_ID]: [{ workspace_id: WS_ID, user_id: PLATFORM_ADMIN_ID, role: "owner", created_at: "2026-01-01T00:00:00Z" }],
+        [CLIENT_WS_ID]: [
+          { workspace_id: CLIENT_WS_ID, user_id: MEMBER_ID, role: "member", created_at: "2026-02-02T00:00:00Z" },
+        ],
+      };
+      const { updateCalls } = mockCloudWithMembers(membersByWs, workspaces());
+      useAppStore.setState({
+        store: new MemoryStore(),
+        workspace: BASE_WORKSPACE,
+        user: { id: PLATFORM_ADMIN_ID, email: "luciano@teste.com", demo: false },
+        currentUserRole: "owner",
+        isPlatformAdmin: true,
+      });
+
+      const { container } = render(<AdminPage />);
+      fireEvent.click(await screen.findByRole("button", { name: /Membros do Workspace/i }));
+      const wsSelect = container.querySelector("select") as HTMLSelectElement;
+      fireEvent.change(wsSelect, { target: { value: CLIENT_WS_ID } });
+      await screen.findByText(/Vanda Dos Santos — 1 utilizador/);
+
+      const roleSelect = container.querySelector('select[id^="role-select-"]') as HTMLSelectElement;
+      fireEvent.change(roleSelect, { target: { value: "owner" } });
+
+      // Ainda NÃO chamou update antes de confirmar no diálogo
+      expect(updateCalls).toHaveLength(0);
+      const dialog = await screen.findByRole("dialog");
+      expect(dialog.textContent).toContain("Promover membro para Owner?");
+
+      fireEvent.click(screen.getByRole("button", { name: /Confirmar promoção/i }));
+      await waitFor(() => {
+        expect(updateCalls).toHaveLength(1);
+      });
+      expect(updateCalls[0]!.payload).toEqual({ role: "owner" });
+    });
+
+    it("remove badge SOC2 enganoso, exige ConfirmDialog em faturação e liga + Convidar Membro a store.inviteMember", async () => {
+      const store = new MemoryStore();
+      const inviteSpy = vi.spyOn(store, "inviteMember");
+      const updateStatusSpy = vi.spyOn(store, "updateBillingRequestStatus");
+      store.hydrateWorkspace(BASE_WORKSPACE);
+      const req = await store.createBillingRequest({
+        workspaceId: WS_ID,
+        plan: "silver",
+        billingCycle: "monthly",
+        paymentMethod: "transferencia",
+        paymentRef: "GP-CONF-1",
+        amountKz: 19900,
+      });
+
+      useAppStore.setState({
+        store,
+        workspace: BASE_WORKSPACE,
+        user: { id: PLATFORM_ADMIN_ID, email: "luciano@teste.com", demo: false },
+        currentUserRole: "owner",
+        isPlatformAdmin: true,
+      });
+
+      render(<AdminPage />);
+
+      await screen.findByText(/Consola de Administração/i);
+      expect(screen.queryByText(/Conformidade SOC2 Type II/i)).toBeNull();
+
+      // 1. Aprovar pedido exige ConfirmDialog
+      const approveBtn = await screen.findByRole("button", { name: /Aprovar pedido GP-CONF-1/i });
+      fireEvent.click(approveBtn);
+      expect(updateStatusSpy).not.toHaveBeenCalled();
+
+      const confirmBtn = await screen.findByRole("button", { name: /Confirmar aprovação/i });
+      fireEvent.click(confirmBtn);
+      await waitFor(() => {
+        expect(updateStatusSpy).toHaveBeenCalledWith(req.id, "approved", PLATFORM_ADMIN_ID);
+      });
+
+      // 2. + Convidar Membro chama store.inviteMember
+      fireEvent.click(screen.getByRole("button", { name: /\+ Convidar Membro/i }));
+      const emailInput = screen.getByLabelText(/Email Profissional/i);
+      fireEvent.change(emailInput, { target: { value: "novo@empresa.pt" } });
+      fireEvent.click(screen.getByRole("button", { name: /Enviar Convite/i }));
+
+      await waitFor(() => {
+        expect(inviteSpy).toHaveBeenCalledWith({
+          workspaceId: WS_ID,
+          email: "novo@empresa.pt",
+          role: "member",
+        });
+      });
+    });
   });
 });

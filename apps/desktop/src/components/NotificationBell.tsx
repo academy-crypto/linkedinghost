@@ -20,11 +20,10 @@ export default function NotificationBell() {
   const [unreadCount, setUnreadCount] = useState(0);
   const [open, setOpen] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
-  const store = useAppStore((s) => s.store);
   const user = useAppStore((s) => s.user);
   const workspace = useAppStore((s) => s.workspace);
 
-  // Close panel when clicking outside
+  // Close panel when clicking outside or pressing Escape
   useEffect(() => {
     if (!open) return;
     const handleClickOutside = (e: MouseEvent) => {
@@ -32,8 +31,15 @@ export default function NotificationBell() {
         setOpen(false);
       }
     };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
     document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
   }, [open]);
 
   // Load notifications
@@ -124,17 +130,17 @@ export default function NotificationBell() {
   };
 
   return (
-    <div className="relative">
+    <div ref={panelRef} className="relative">
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
         aria-label={`Notificações (${unreadCount} não lidas)`}
         aria-expanded={open}
-        className="p-2 rounded-lg text-outline hover:text-on-surface hover:bg-surface-container-high transition-colors relative"
+        className="p-2 rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors relative"
       >
         <Bell size={20} />
         {unreadCount > 0 && (
-          <span className="absolute -top-0.5 -right-0.5 w-4 h-4 bg-primary text-surface font-bold text-[10px] flex items-center justify-center rounded-full">
+          <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 bg-primary text-primary-foreground font-bold text-xs leading-none flex items-center justify-center rounded-full">
             {unreadCount > 9 ? "9+" : unreadCount}
           </span>
         )}
@@ -142,51 +148,51 @@ export default function NotificationBell() {
 
       {open && (
         <div
-          ref={panelRef}
-          className="absolute right-0 top-full mt-2 w-80 max-h-96 overflow-y-auto rounded-xl border border-outline-variant/60 bg-surface-container shadow-2xl z-50"
-          role="listbox"
+          className="absolute bottom-full right-0 lg:left-0 lg:right-auto mb-2 w-60 lg:w-80 max-w-[calc(100vw-2rem)] max-h-96 overflow-y-auto rounded-xl border border-outline-variant bg-surface-container shadow-lg z-50"
+          role="region"
           aria-label="Notificações"
         >
           {notifications.length === 0 ? (
-            <div className="p-4 text-center text-outline text-sm">
-              <BellOff size={24} className="mx-auto mb-2" />
+            <div className="p-4 text-center text-on-surface-variant text-sm">
+              <BellOff size={24} className="mx-auto mb-2" aria-hidden="true" />
               <p>Sem notificações</p>
             </div>
           ) : (
-            <div className="divide-y divide-outline-variant/40">
+            <ul className="divide-y divide-outline-variant/40">
               {notifications.map((notification) => (
-                <button
-                  key={notification.id}
-                  type="button"
-                  onClick={() => handleClick(notification)}
-                  className={`w-full text-left p-3 hover:bg-surface-container-high transition-colors ${
-                    notification.read_at === null ? "bg-surface-container-high/50" : ""
-                  }`}
-                >
-                  <div className="flex items-start gap-2">
-                    <div className="flex-1 min-w-0">
-                      <p className="font-sans text-sm font-medium text-on-surface truncate">
-                        {notification.title}
-                      </p>
-                      <p className="font-sans text-xs text-on-surface-variant line-clamp-2">
-                        {notification.body}
-                      </p>
-                      <p className="font-mono text-[10px] text-outline mt-1">
-                        {new Date(notification.created_at).toLocaleDateString("pt-PT", {
-                          day: "2-digit",
-                          month: "2-digit",
-                          hour: "2-digit",
-                          minute: "2-digit",
-                        })}
-                      </p>
+                <li key={notification.id}>
+                  <button
+                    type="button"
+                    onClick={() => handleClick(notification)}
+                    className={`w-full text-left p-3 hover:bg-surface-container-high transition-colors ${
+                      notification.read_at === null ? "bg-surface-container-high/50" : ""
+                    }`}
+                  >
+                    <div className="flex items-start gap-2">
+                      <div className="flex-1 min-w-0">
+                        <p className="font-sans text-sm font-medium text-on-surface truncate">
+                          {notification.title}
+                        </p>
+                        <p className="font-sans text-xs text-on-surface-variant line-clamp-2">
+                          {notification.body}
+                        </p>
+                        <p className="font-mono text-xs text-on-surface-variant mt-1">
+                          {new Date(notification.created_at).toLocaleDateString("pt-PT", {
+                            day: "2-digit",
+                            month: "2-digit",
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          })}
+                        </p>
+                      </div>
+                      {notification.read_at === null && (
+                        <span className="w-2 h-2 bg-primary rounded-full shrink-0 mt-1.5" aria-label="Não lida" />
+                      )}
                     </div>
-                    {notification.read_at === null && (
-                      <span className="w-2 h-2 bg-primary rounded-full shrink-0" />
-                    )}
-                  </div>
-                </button>
+                  </button>
+                </li>
               ))}
-            </div>
+            </ul>
           )}
         </div>
       )}

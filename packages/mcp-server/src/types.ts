@@ -250,6 +250,7 @@ export interface McpBackendPort {
     ctx: McpAuthContext,
     limit: number,
   ): Promise<{ targets: McpQueueTarget[]; hasMore: boolean }>;
+  getTarget?(ctx: McpAuthContext, targetId: string): Promise<{ target: McpTarget } | null>;
   cancelDelivery(ctx: McpAuthContext, targetId: string): Promise<{ target: McpTarget }>;
   retryDelivery(
     ctx: McpAuthContext,

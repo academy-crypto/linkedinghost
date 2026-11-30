@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button, Card } from "./ui";
 import { publishToLinkedIn } from "../lib/publishService";
 import type { ContentItem } from "@ghost/domain";
@@ -74,6 +74,17 @@ export function PublishDialog({
 
   const demo = !accessToken;
 
+  // Fechar com Escape a nível de document enquanto o diálogo estiver aberto (e não estiver a publicar)
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !publishing) {
+        onClose();
+      }
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [onClose, publishing]);
+
   const runPublish = async (attemptNumber: number) => {
     setPublishing(true);
     setError(null);
@@ -144,9 +155,6 @@ export function PublishDialog({
       role="dialog"
       aria-modal="true"
       aria-label="Confirmar publicação"
-      onKeyDown={(e) => {
-        if (e.key === "Escape" && !publishing) onClose();
-      }}
     >
       <Card className="mx-4 w-full max-w-lg max-h-[90vh] overflow-y-auto">
         <h2 className="mb-2 font-serif text-lg font-semibold text-on-surface">Publicar no LinkedIn</h2>
@@ -171,13 +179,13 @@ export function PublishDialog({
         )}
 
         {/* Confirmação explícita (RF-05) */}
-        <label className="mb-3 flex items-start gap-2 text-sm text-on-surface">
+        <label className="mb-3 -mx-2 flex min-h-[44px] cursor-pointer items-start gap-2.5 rounded-sm p-2 text-sm text-on-surface transition-colors hover:bg-surface-container-low">
           <input
             type="checkbox"
             checked={confirmed}
             onChange={(e) => setConfirmed(e.target.checked)}
             aria-label="Confirmo que quero publicar este conteúdo no LinkedIn"
-            className="mt-0.5"
+            className="mt-0.5 h-4 w-4 shrink-0"
           />
           <span>
             Confirmo que quero publicar este conteúdo no meu perfil LinkedIn.
@@ -196,7 +204,7 @@ export function PublishDialog({
             {failure?.offersReconnect && onGoToSettings && (
               <button
                 type="button"
-                className="mt-2 rounded-lg border border-outline-variant/60 px-3 py-1.5 font-semibold text-on-surface hover:bg-surface-container-highest"
+                className="mt-2 inline-flex min-h-[38px] items-center rounded-lg border border-outline-variant/60 px-3.5 py-2 text-xs font-semibold text-on-surface transition-colors hover:bg-surface-container-highest"
                 onClick={() => {
                   onClose();
                   onGoToSettings();
@@ -210,9 +218,8 @@ export function PublishDialog({
 
         {result && (
           <p
-            className={`mb-3 flex items-start gap-2 text-sm ${
-              result.kind === "success" ? "text-success" : "text-warning"
-            }`}
+            className={`mb-3 flex items-start gap-2 text-sm ${result.kind === "success" ? "text-success" : "text-warning"
+              }`}
             role="status"
             aria-live="polite"
             data-result-kind={result.kind}
@@ -226,7 +233,7 @@ export function PublishDialog({
         )}
 
         <div className="flex flex-wrap justify-end gap-2">
-          <Button variant="outline" onClick={onClose} disabled={publishing}>
+          <Button variant="outline" size="md" className="min-h-[38px]" onClick={onClose} disabled={publishing}>
             {result?.kind === "ambiguous" ? "Fechar e verificar" : "Fechar"}
           </Button>
 
@@ -237,6 +244,8 @@ export function PublishDialog({
             <>
               <Button
                 variant="outline"
+                size="md"
+                className="min-h-[38px]"
                 onClick={() => void handleRetry()}
                 aria-label="Não saiu, tentar de novo"
               >
@@ -244,6 +253,8 @@ export function PublishDialog({
               </Button>
               <Button
                 variant="cta"
+                size="md"
+                className="min-h-[38px]"
                 onClick={handleConfirmedManual}
                 aria-label="Confirmo que saiu"
               >
@@ -256,6 +267,8 @@ export function PublishDialog({
           {!result && !failure?.retryIsPointless && (
             <Button
               variant="cta"
+              size="md"
+              className="min-h-[38px]"
               onClick={() => void handlePublish()}
               disabled={!confirmed || publishing}
               aria-label={demo ? "Simular publicação em modo de demonstração" : "Publicar no LinkedIn"}

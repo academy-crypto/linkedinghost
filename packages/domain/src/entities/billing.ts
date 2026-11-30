@@ -36,6 +36,8 @@ export const BillingRequestSchema = z.object({
   receiptStoragePath: z.string().max(500).optional(),
   /** Notas opcionais do utilizador. */
   notes: z.string().max(2000).optional(),
+  /** Utilizador que submeteu o pedido (alinhado com `billing_requests.requested_by`). */
+  requestedBy: z.string().uuid().nullable().optional(),
   /** Quem decidiu (atualizado no approve/reject). */
   decidedBy: z.string().uuid().nullable().default(null),
   decidedAt: z.string().datetime().nullable().default(null),

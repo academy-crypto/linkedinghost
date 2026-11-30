@@ -24,26 +24,24 @@ describe("ARCHETYPES — identidade da escolha (auditoria 2026-09-24, achado 3.1
     expect(new Set(ids).size).toBe(ids.length);
   });
 
-  it("mostra 6 cartões sobre apenas 3 personas: cada uma partilhada por dois cartões", () => {
-    expect(ARCHETYPES).toHaveLength(6);
+  it("cobre todas as 5 personas (P1–P5) com 8 cartões distintos", () => {
+    expect(ARCHETYPES).toHaveLength(8);
     const personas = [...new Set(ARCHETYPES.map((a) => a.persona))];
-    // Facto apurado por este teste: a grelha usa P2, P3 e P4 — nunca oferece
-    // P1 (início de carreira) nem P5 (porta-voz institucional). Não é um bug em
-    // si (o público-alvo do produto é executivo), e explica porque a persona
-    // sozinha não serve como identidade da escolha: sobra sempre um cartão a
-    // mais por cada nível de carreira oferecido.
-    expect(personas.sort()).toEqual(["P2", "P3", "P4"]);
-    expect(ARCHETYPES).toHaveLength(personas.length * 2);
+    expect(personas.sort()).toEqual(["P1", "P2", "P3", "P4", "P5"]);
 
-    // A causa raiz do achado 3.1: com a seleção expressa pela persona, clicar
-    // num destes cartões acendia o seu par no mesmo clique.
-    for (const persona of personas) {
+    // P1 e P5 têm cartões explícitos dedicados.
+    expect(ARCHETYPES.filter((a) => a.persona === "P1").map((a) => a.id)).toEqual(["career_starter"]);
+    expect(ARCHETYPES.filter((a) => a.persona === "P5").map((a) => a.id)).toEqual([
+      "institutional_spokesperson",
+    ]);
+
+    // A causa raiz do achado 3.1: P2, P3 e P4 continuam com 2 cartões distintos cada,
+    // pelo que a identidade da escolha tem de ser o `id` do cartão e nunca a persona.
+    for (const persona of ["P2", "P3", "P4"] as const) {
       const cartoes = ARCHETYPES.filter((a) => a.persona === persona);
       expect(cartoes, `${persona} devia ter 2 cartões`).toHaveLength(2);
-      // São de facto escolhas distintas para o utilizador...
       expect(cartoes[0]!.id).not.toBe(cartoes[1]!.id);
       expect(cartoes[0]!.title).not.toBe(cartoes[1]!.title);
-      // ...mas indistinguíveis pelo campo que a UI usava para a seleção.
       expect(cartoes[0]!.persona).toBe(cartoes[1]!.persona);
     }
   });
@@ -74,10 +72,9 @@ describe("archetypeIdForPersona — só para mostrar a escolha já feita", () =>
     expect(archetypeIdForPersona("P2")).toBe("contrarian");
   });
 
-  it("P1 e P5 não têm cartão: devolve null em vez de inventar uma escolha", () => {
-    // Nestas personas (workspace recalibrado) nenhum cartão pode aparecer aceso.
-    expect(archetypeIdForPersona("P1")).toBeNull();
-    expect(archetypeIdForPersona("P5")).toBeNull();
+  it("P1 e P5 têm cartões explícitos dedicados", () => {
+    expect(archetypeIdForPersona("P1")).toBe("career_starter");
+    expect(archetypeIdForPersona("P5")).toBe("institutional_spokesperson");
   });
 });
 

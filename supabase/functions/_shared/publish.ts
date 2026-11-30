@@ -465,6 +465,27 @@ export async function publishContentItem(
   }
 }
 
+/** Marca `content_items` como `published` (e preenche `published_at`) após publicação confirmada. */
+export async function markContentItemPublished(
+  client: any,
+  workspaceId: string,
+  contentItemId: string,
+  existingPublishedAt?: string | null,
+): Promise<void> {
+  const { error } = await client
+    .from("content_items")
+    .update({
+      status: "published",
+      published_at: existingPublishedAt ?? new Date().toISOString(),
+    })
+    .eq("id", contentItemId)
+    .eq("workspace_id", workspaceId);
+
+  if (error) {
+    console.error("publish: erro ao atualizar content_items para published", error);
+  }
+}
+
 /** Marca a ligação LinkedIn como `expired`, quando há service_role para isso. */
 async function markConnectionExpired(ctx: PublishContext, workspaceId: string): Promise<void> {
   if (!ctx.admin) return;

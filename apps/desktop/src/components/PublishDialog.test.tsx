@@ -15,12 +15,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { PublishDialog } from "./PublishDialog";
 import type { ContentItem } from "@ghost/domain";
+import type * as PublishServiceModule from "../lib/publishService";
 
 // Fase 1: o diálogo tem de ser testado também no caminho em que a publicação é
 // REAL, para se poder exercitar o estado ambíguo. `publishService` é substituído
 // por um duplo controlado em cada teste; o resto do módulo mantém-se.
 vi.mock("../lib/publishService", async (importOriginal) => {
-  const real = await importOriginal<typeof import("../lib/publishService")>();
+  const real = await importOriginal<typeof PublishServiceModule>();
   return { ...real, publishToLinkedIn: vi.fn() };
 });
 
@@ -206,6 +207,35 @@ describe("PublishDialog — estado ambíguo (Fase 1)", () => {
 
     await waitFor(() => {
       expect(onPublishedReal).toHaveBeenCalledWith("urn:li:share:123");
+    });
+  });
+
+  it("P2-8: fecha ao premir Escape a nível de document quando não está a publicar", () => {
+    const { onClose } = renderRealDialog();
+
+    fireEvent.keyDown(document, { key: "Escape" });
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("P2-8: ignora Escape enquanto a publicação está em curso", async () => {
+    let resolvePublish: ((value: Awaited<ReturnType<typeof publishToLinkedIn>>) => void) | null = null;
+    publishMock.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolvePublish = resolve;
+        }),
+    );
+
+    const { onClose } = renderRealDialog();
+    confirmAndSubmit();
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(onClose).not.toHaveBeenCalled();
+
+    resolvePublish!({ success: true, id: "urn:li:share:999" });
+    await waitFor(() => {
+      expect(screen.getByText(/Publicado no LinkedIn com sucesso/i)).toBeTruthy();
     });
   });
 });

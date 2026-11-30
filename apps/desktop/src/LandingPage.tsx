@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 // Fontes self-hosted (mesma convenção de main.tsx): o CSP do Tauri limita
 // `font-src 'self' data:` e `style-src 'self'`, pelo que o @import do CSS
 // de origem (Google Fonts) não funcionaria no pacote desktop.
@@ -18,7 +18,15 @@ import "./landing.css";
  * início ("Testar grátis", "Começar agora") chamam `onStart`, que leva o
  * visitante ao ecrã de login.
  */
-export default function LandingPage({ onStart }: { onStart: () => void }) {
+export type PublicLandingPage = "privacy" | "terms" | "data-processing" | "support";
+
+export default function LandingPage({
+  onStart,
+  onNavigatePublic,
+}: {
+  onStart: () => void;
+  onNavigatePublic?: (page: PublicLandingPage) => void;
+}) {
   const rootRef = useRef<HTMLDivElement>(null);
   const headerRef = useRef<HTMLElement>(null);
   const gateRef = useRef<HTMLDivElement>(null);
@@ -127,6 +135,16 @@ export default function LandingPage({ onStart }: { onStart: () => void }) {
     onClick: onStart,
   });
 
+  const publicLinkProps = (target: PublicLandingPage, hash: string) => ({
+    href: hash,
+    onClick: (e: MouseEvent<HTMLAnchorElement>) => {
+      if (onNavigatePublic) {
+        e.preventDefault();
+        onNavigatePublic(target);
+      }
+    },
+  });
+
   return (
     <div className="landing" ref={rootRef}>
       {/* grão de papel sobre toda a página */}
@@ -147,7 +165,7 @@ export default function LandingPage({ onStart }: { onStart: () => void }) {
             <a href="#modulos">Módulos</a>
             <a href="#confianca">Tecnologia</a>
             <a href="#faq">FAQ</a>
-            <button className="btn btn-sm" data-testid="landing-start" {...startCta()}>Testar grátis</button>
+            <button className="btn btn-sm" data-testid="landing-start-nav" {...startCta()}>Testar grátis</button>
           </nav>
           <button
             className="hamb"
@@ -175,7 +193,7 @@ export default function LandingPage({ onStart }: { onStart: () => void }) {
             <a href="#confianca">Tecnologia</a>
             <a href="#faq">FAQ</a>
             <div className="menu-cta">
-              <button className="btn" data-testid="landing-start" {...startCta()}>Testar grátis</button>
+              <button className="btn" data-testid="landing-start-mobile" {...startCta()}>Testar grátis</button>
             </div>
           </div>
         </div>
@@ -381,7 +399,7 @@ export default function LandingPage({ onStart }: { onStart: () => void }) {
             <div className="dois">
               <div>
                 <p className="et reveal">06 · garantias</p>
-                <h2 className="reveal">O que nunca abrirás mão — e nós também não.</h2>
+                <h2 className="reveal">Do que nunca abrirá mão — e nós também não.</h2>
                 <p className="lede reveal">
                   Nenhuma publicação surpresa. Nenhum dado seu partilhado. Nenhum texto que não soe a si.
                   Estas não são promessas de marketing — são as regras que o sistema impõe a si próprio.
@@ -463,7 +481,7 @@ export default function LandingPage({ onStart }: { onStart: () => void }) {
                 <path d="M80 18v10M80 132v10M18 80h10M132 80h10" stroke="currentColor" opacity=".45" />
               </svg>
               <div className="acoes">
-                <button className="btn btn-cta" data-testid="landing-start" {...startCta()}>Começar agora</button>
+                <button className="btn btn-cta" data-testid="landing-start-offer" {...startCta()}>Começar agora</button>
                 <a className="btn btn-cta2" href="#contacto">Planos para equipas</a>
               </div>
             </div>
@@ -525,24 +543,24 @@ export default function LandingPage({ onStart }: { onStart: () => void }) {
             <nav aria-label="Contacto">
               <h2>Contacto</h2>
               <ul>
-                <li><a href="mailto:comercial@ghostprofile@gmail.com">comercial@ghostprofile@gmail.com</a></li>
-                <li><a href="#">Marcar demonstração</a></li>
+                <li><a href="mailto:comercial@ghostprofile.app">comercial@ghostprofile.app</a></li>
+                <li><a {...publicLinkProps("support", "#suporte")}>Marcar demonstração</a></li>
                 <li><a href="#contacto">Planos para equipas</a></li>
-                <li><a href="#">Suporte</a></li>
+                <li><a {...publicLinkProps("support", "#suporte")}>Suporte</a></li>
               </ul>
             </nav>
             <div>
               <h2>Comece pelo teste</h2>
               <p className="mini">Auditoria de perfil e três posts, sem cartão.</p>
-              <button className="btn" data-testid="landing-start" {...startCta()}>Testar gratuitamente</button>
+              <button className="btn" data-testid="landing-start-footer" {...startCta()}>Testar gratuitamente</button>
             </div>
           </div>
           <div className="fim">
             <p>© 2026 Ghost Profile. Luanda, Angola.</p>
             <p>
-              <a href="https://ghostprofile.app/termos">Termos</a> ·
-              <a href="https://ghostprofile.app/privacidade">Privacidade</a> ·
-              <a href="https://ghostprofile.app/tratamento">Tratamento de dados</a>
+              <a {...publicLinkProps("terms", "#termos")}>Termos</a> ·{" "}
+              <a {...publicLinkProps("privacy", "#privacidade")}>Privacidade</a> ·{" "}
+              <a {...publicLinkProps("data-processing", "#tratamento")}>Tratamento de dados</a>
             </p>
           </div>
         </div>
@@ -711,7 +729,7 @@ const MODULOS: ReadonlyArray<{ titulo: string; texto: string; ico: ReactNode }> 
   },
   {
     titulo: "Editor de posts",
-    texto: "Escreves num editor que guia o post — da abertura que prende ao CTA que gera resposta. Nunca um rascunho em branco.",
+    texto: "Escreve num editor que guia o post — da abertura que prende ao CTA que gera resposta. Nunca um rascunho em branco.",
     ico: (
       <svg className="ico" viewBox="0 0 24 24" fill="none" aria-hidden="true">
         <path d="M4.5 19.5l3.5-.8 9.5-9.5-2.7-2.7-9.5 9.5z" />
@@ -793,7 +811,7 @@ const MODULOS: ReadonlyArray<{ titulo: string; texto: string; ico: ReactNode }> 
   },
   {
     titulo: "Billing por créditos",
-    texto: "Pagas o que usas, em créditos. Sem cobranças repetidas e sem surpresas na fatura.",
+    texto: "Paga o que usa, em créditos. Sem cobranças repetidas e sem surpresas na fatura.",
     ico: (
       <svg className="ico" viewBox="0 0 24 24" fill="none" aria-hidden="true">
         <rect x="3" y="6" width="18" height="12" />
@@ -818,19 +836,20 @@ const REDE_Y = [25, 75, 125, 175] as const;
 /** Interseções com acento forte no original (grade de nós da rede). */
 const REDE_FORTES = new Set(["0-0", "0-3", "1-2", "2-1", "3-0", "3-3", "4-2", "5-1"]);
 
-const CONSOLE_TEXT = `Relatório de impacto · últimas 4 semanas
+const CONSOLE_TEXT = `Verificação determinística · antes de aprovar
 
-posts publicados    12  (meta: 3×/semana)
-engajamento médio   +43% vs. mês anterior
-novos seguidores    +287 conexões qualificadas
-pedidos de convite   8 recebidos por contactos Tier 1
-reunião gerada       1 pipeline comercial iniciado
-tempo gasto          38 min/semana em revisão
+isolamento por conta    RLS ativo por workspace
+segredos OAuth          cifrados server-side
+ligação LinkedIn        API oficial autorizada
+regras de redação       0 termos confidenciais detetados
+evidence gate           dados ancorados no workspace
+content gate            3 atos validados · 0 clichés
+publicação (RF-05)      bloqueada até aprovação humana
 
-resultado: presença de autoridade sustentada`;  
+estado: pronto para revisão (zero registos fictícios)`;
 
 const METRICAS = [
-  { rotulo: "Minutos por semana a publicar", to: "38", suf: "" },
+  { rotulo: "Gates determinísticos por rascunho", to: "3", suf: "" },
   { rotulo: "Posts sem a sua aprovação", to: "0", suf: "" },
   { rotulo: "Dados da sua voz aplicados", to: "100", suf: "%" },
   { rotulo: "Publicação via API oficial", to: "1", suf: "/1" },
@@ -839,7 +858,7 @@ const METRICAS = [
 const ARQUITETURA = [
   {
     titulo: "Os seus dados são seus",
-    texto: "O que escreves, os seus dados e a sua rede — ficam na sua conta, nunca partilhados. A conta do colega não vê o que é seu, nem por engano.",
+    texto: "O que escreve, os seus dados e a sua rede — ficam na sua conta, nunca partilhados. A conta do colega não vê o que é seu, nem por engano.",
   },
   {
     titulo: "Publicação via LinkedIn oficial",
@@ -847,7 +866,7 @@ const ARQUITETURA = [
   },
   {
     titulo: "A voz é sua, não da IA",
-    texto: "O conteúdo parte das suas histórias reais e do seu contexto. Nenhum número inventado, nenhum clichê de gerador. O resultado soa ao que diria numa reunião.",
+    texto: "O conteúdo parte das suas histórias reais e do seu contexto. Nenhum número inventado, nenhum cliché de gerador. O resultado soa ao que diria numa reunião.",
   },
   {
     titulo: "Tem sempre a palavra final",

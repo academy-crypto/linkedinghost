@@ -38,6 +38,7 @@ export default {
         success: "rgb(var(--success) / <alpha-value>)",
         warning: "rgb(var(--warning) / <alpha-value>)",
         error: "rgb(var(--error) / <alpha-value>)",
+        "on-error": "rgb(var(--on-error) / <alpha-value>)",
 
         // ─── Compatibilidade e Aliases ────────────────────────────────────
         brand: "rgb(var(--primary) / <alpha-value>)",

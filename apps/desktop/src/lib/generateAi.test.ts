@@ -138,5 +138,90 @@ describe("generateDraftWithAI (T6.4.1)", () => {
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
   });
+
+  it("P3-3: fallback após unsupported_evidence e após erro de rede repassa evidence (ou []) para generateFirstDraft", async () => {
+    vi.stubEnv("VITE_SUPABASE_URL", "https://proj.supabase.co");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: false,
+        status: 422,
+        json: async () => ({
+          code: "unsupported_evidence",
+          error: "Números sem evidência registada: 50.",
+          unsupportedNumbers: ["50"],
+        }),
+      }),
+    );
+
+    const store = new MemoryStore();
+    const ws = await store.createWorkspace({ name: "Conta Evidência", persona: "P2" });
+
+    const blockedResult = await generateDraftWithAI(
+      store,
+      ws,
+      {
+        workspaceId: ws.id,
+        topic: "Eficiência operacional",
+        keywords: ["eficiência", "equipa"],
+        voice: ws.voice,
+        story: {
+          title: "Eficiência operacional",
+          context: "Num projeto piloto",
+          fact: "reduzimos tempo em 50%",
+          number: "+50%",
+          categories: ["win"],
+        },
+      },
+      undefined,
+      "fake-jwt-token",
+    );
+
+    expect(blockedResult.source).toBe("deterministic");
+    const evidenceCheckBlocked = blockedResult.gateResult.checks.find(
+      (c) => c.key === "evidence_sourced",
+    );
+    expect(evidenceCheckBlocked).toBeDefined();
+    expect(evidenceCheckBlocked?.passed).toBe(false);
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: false,
+        status: 503,
+        json: async () => ({ error: "indisponível" }),
+      }),
+    );
+
+    const errResult = await generateDraftWithAI(
+      store,
+      ws,
+      {
+        workspaceId: ws.id,
+        topic: "Eficiência operacional",
+        keywords: ["eficiência", "equipa"],
+        voice: ws.voice,
+        story: {
+          title: "Eficiência operacional",
+          context: "Num projeto piloto",
+          fact: "reduzimos tempo em 50%",
+          number: "+50%",
+          categories: ["win"],
+        },
+      },
+      undefined,
+      "fake-jwt-token",
+    );
+
+    expect(errResult.source).toBe("deterministic");
+    const evidenceCheckErr = errResult.gateResult.checks.find(
+      (c) => c.key === "evidence_sourced",
+    );
+    expect(evidenceCheckErr).toBeDefined();
+    expect(evidenceCheckErr?.passed).toBe(false);
+
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
 });
 

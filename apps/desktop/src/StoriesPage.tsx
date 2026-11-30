@@ -6,9 +6,7 @@ import { generateFirstDraft } from "@ghost/content-engine";
 import {
   BookOpen,
   Check,
-  CheckCircle2,
   FileText,
-  Filter,
   GitBranch,
   Lightbulb,
   Pencil,
@@ -24,7 +22,6 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import Icon from "./components/Icon";
 import ConfirmDialog from "./components/ConfirmDialog";
 import FormatPickerModal from "./components/FormatPickerModal";
 import type { StoryBankItem, StoryCategory } from "@ghost/domain";
@@ -81,8 +78,10 @@ const ALL_CATEGORIES: StoryCategory[] = [
 ];
 
 export default function StoriesPage() {
-  const appState = useAppStore();
-  const ws = appState.workspace;
+  const store = useAppStore((s) => s.store);
+  const ws = useAppStore((s) => s.workspace);
+  const setDraft = useAppStore((s) => s.setDraft);
+  const setPage = useAppStore((s) => s.setPage);
   const toast = useToast();
 
   const [stories, setStories] = useState<StoryBankItem[]>([]);
@@ -113,27 +112,47 @@ export default function StoriesPage() {
   // Estado de transformação em rascunho
   const [transformingId, setTransformingId] = useState<string | null>(null);
 
-  const loadStories = async () => {
-    if (!ws) return;
-    setLoading(true);
-    try {
-      const s = await appState.store.listStories(ws.id);
-      setStories(s);
-      const sug = await appState.store.suggestLeastUsedStory(
-        ws.id,
-        new Date().toISOString().slice(0, 10),
-      );
-      setSuggested(sug);
-    } catch (e) {
-      toast.error(mensagemDeErro(e, "Não foi possível carregar as tuas histórias. Tenta outra vez."));
-    } finally {
+  useEffect(() => {
+    if (!ws) {
+      setStories([]);
+      setSuggested(null);
       setLoading(false);
+      return;
     }
-  };
+    let cancelled = false;
+    setLoading(true);
+    void (async () => {
+      try {
+        const s = await store.listStories(ws.id);
+        if (cancelled) return;
+        setStories(s);
+        const sug = await store.suggestLeastUsedStory(
+          ws.id,
+          new Date().toISOString().slice(0, 10),
+        );
+        if (cancelled) return;
+        setSuggested(sug);
+      } catch (e) {
+        if (!cancelled) {
+          toast.error(mensagemDeErro(e, "Não foi possível carregar as tuas histórias. Tenta outra vez."));
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [ws?.id, store]);
 
   useEffect(() => {
-    void loadStories();
-  }, [ws?.id]);
+    if (!drawerOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") closeDrawer();
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [drawerOpen]);
 
   const openCreateDrawer = () => {
     setEditingStory(null);
@@ -172,7 +191,7 @@ export default function StoriesPage() {
     setSubmitting(true);
     try {
       if (editingStory) {
-        const updated = await appState.store.updateStory(editingStory.id, {
+        const updated = await store.updateStory(editingStory.id, {
           title: formTitle.trim(),
           context: formContext.trim(),
           fact: formFact.trim(),
@@ -183,7 +202,7 @@ export default function StoriesPage() {
         setStories((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
         toast.success("História atualizada com sucesso!");
       } else {
-        const created = await appState.store.createStory({
+        const created = await store.createStory({
           workspaceId: ws.id,
           title: formTitle.trim(),
           context: formContext.trim(),
@@ -205,7 +224,7 @@ export default function StoriesPage() {
 
   const handleDeleteStory = async (id: string) => {
     try {
-      await appState.store.removeStory(id);
+      await store.removeStory(id);
       setStories((prev) => prev.filter((s) => s.id !== id));
       if (suggested?.id === id) setSuggested(null);
       toast.success("História removida com sucesso.");
@@ -218,9 +237,9 @@ export default function StoriesPage() {
 
   const handleRegisterUse = async (storyId: string) => {
     try {
-      await appState.store.registerStoryUse(storyId);
+      await store.registerStoryUse(storyId);
       if (!ws) return;
-      const updated = await appState.store.listStories(ws.id);
+      const updated = await store.listStories(ws.id);
       setStories(updated);
       toast.info("Uso da história contabilizado (+1).");
     } catch (e) {
@@ -233,8 +252,8 @@ export default function StoriesPage() {
     if (!ws) return;
     setTransformingId(story.id);
     try {
-      const kw = await appState.store.getKeywordProfile(ws.id);
-      const rules = await appState.store.listRedactionRules(ws.id);
+      const kw = await store.getKeywordProfile(ws.id);
+      const rules = await store.listRedactionRules(ws.id);
 
       const generated = generateFirstDraft({
         workspaceId: ws.id,
@@ -251,14 +270,12 @@ export default function StoriesPage() {
       });
 
       // Salva rascunho e atualiza contador de uso da história
-      const saved = await appState.store.saveDraft(generated);
-      await appState.store.registerStoryUse(story.id);
-      appState.setDraft({ item: saved.item, gate: saved.gate });
+      const saved = await store.saveDraft(generated);
+      await store.registerStoryUse(story.id);
+      setDraft({ item: saved.item, gate: saved.gate });
 
-      toast.success("Narrativa gerada! A redirecionar para The Architect...");
-      setTimeout(() => {
-        appState.setPage("architect");
-      }, 500);
+      toast.success("Narrativa gerada! A abrir no Compositor...");
+      setPage("architect");
     } catch (e) {
       toast.error(mensagemDeErro(e, "Não foi possível gerar o rascunho a partir desta história. Tenta outra vez."));
     } finally {
@@ -294,27 +311,27 @@ export default function StoriesPage() {
       {/* Top Header & Search Bar */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-outline-variant/30 pb-6">
         <div>
-          <div className="flex items-center gap-2 font-mono text-xs uppercase tracking-widest text-primary">
-            <BookOpen className="h-3.5 w-3.5" />
-            <span>Repositório Narrativo</span>
-          </div>
-          <h1 className="mt-1 font-serif text-3xl font-bold tracking-tight text-on-surface sm:text-4xl">
+          <h1 className="font-serif text-3xl font-bold tracking-tight text-on-surface sm:text-4xl">
             Banco de Histórias
           </h1>
           <p className="mt-1 max-w-2xl font-sans text-xs text-on-surface-variant leading-relaxed">
-            O repositório de experiências verídicas, números de viragem e decisões difíceis para alimentar o motor editorial do Ghostwriter.
+            O repositório de experiências verídicas, números de viragem e decisões difíceis para alimentar o motor editorial do Compositor.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
           <div className="relative min-w-[260px]">
+            <label htmlFor="stories-search" className="sr-only">
+              Pesquisar histórias
+            </label>
             <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-outline" />
             <input
+              id="stories-search"
               type="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Pesquisar por tema, métrica..."
-              className="w-full rounded-xl border border-outline-variant/40 bg-surface-container py-2 pl-9 pr-4 text-xs text-on-surface placeholder:text-outline focus:border-primary focus:outline-none"
+              className="w-full rounded-xl border border-outline-variant/40 bg-surface-container py-2 pl-9 pr-4 text-xs text-on-surface placeholder:text-outline focus:border-primary"
             />
           </div>
 
@@ -383,9 +400,9 @@ export default function StoriesPage() {
                 <Sparkles className="h-4 w-4" />
                 <span>Sugestão de Hoje (Prioridade de Reutilização)</span>
               </div>
-              <h3 className="font-serif text-lg font-bold text-on-surface">
+              <h2 className="font-serif text-lg font-bold text-on-surface">
                 {suggested.title}
-              </h3>
+              </h2>
               <p className="font-sans text-xs text-on-surface-variant leading-relaxed line-clamp-2">
                 {suggested.context} — {suggested.fact}
               </p>
@@ -401,11 +418,11 @@ export default function StoriesPage() {
                 type="button"
                 onClick={() => void handleTransformToDraft(suggested)}
                 disabled={transformingId === suggested.id}
-                className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2 font-sans text-xs font-semibold text-primary-foreground shadow-sm transition-colors hover:bg-primary-active active:scale-[0.98] disabled:opacity-50"
+                className="inline-flex min-h-[36px] items-center gap-2 rounded-xl bg-primary px-4 py-2 font-sans text-xs font-semibold text-primary-foreground shadow-sm transition-colors hover:bg-primary-active active:scale-[0.98] disabled:opacity-50"
               >
                 <Wand2 className="h-3.5 w-3.5" />
                 <span>
-                  {transformingId === suggested.id ? "A Gerar..." : "Usar no Ghostwriter"}
+                  {transformingId === suggested.id ? "A Gerar..." : "Usar no Compositor"}
                 </span>
               </button>
             </div>
@@ -418,11 +435,10 @@ export default function StoriesPage() {
         <button
           type="button"
           onClick={() => setSelectedCategory("all")}
-          className={`flex items-center gap-1.5 rounded-full px-3.5 py-1.5 font-sans transition-colors ${
-            selectedCategory === "all"
+          className={`flex items-center gap-1.5 rounded-full px-3.5 py-1.5 font-sans transition-colors ${selectedCategory === "all"
               ? "border border-primary/40 bg-surface-container-high text-primary font-medium"
               : "border border-outline-variant bg-surface-container text-on-surface-variant hover:bg-surface-container-low"
-          }`}
+            }`}
         >
           <span>Todas</span>
           <span className="rounded-full bg-surface-container-low px-1.5 py-0.5 font-mono text-xs text-on-surface-variant">
@@ -439,11 +455,10 @@ export default function StoriesPage() {
               key={cat}
               type="button"
               onClick={() => setSelectedCategory(cat)}
-              className={`flex items-center gap-1.5 rounded-full px-3.5 py-1.5 font-sans transition-colors shrink-0 ${
-                isSelected
+              className={`flex items-center gap-1.5 rounded-full px-3.5 py-1.5 font-sans transition-colors shrink-0 ${isSelected
                   ? "border border-primary/40 bg-surface-container-high text-primary font-medium"
                   : "border border-outline-variant bg-surface-container text-on-surface-variant hover:bg-surface-container-low"
-              }`}
+                }`}
             >
               <span>{cfg.label}</span>
               <span className="rounded-full bg-surface-container-low px-1.5 py-0.5 font-mono text-xs text-on-surface-variant">
@@ -462,7 +477,7 @@ export default function StoriesPage() {
       ) : filteredStories.length === 0 ? (
         <div className="flex flex-col items-center justify-center rounded-xl border border-outline-variant bg-surface-container p-12 text-center">
           <BookOpen className="h-10 w-10 text-on-surface-variant mb-3 opacity-60" />
-          <h3 className="font-serif text-lg font-semibold text-on-surface">Nenhuma história encontrada</h3>
+          <h2 className="font-serif text-lg font-semibold text-on-surface">Nenhuma história encontrada</h2>
           <p className="mt-1 max-w-md font-sans text-xs text-on-surface-variant">
             {searchQuery
               ? "Não encontramos histórias correspondentes à tua pesquisa. Tenta outro termo ou limpa os filtros."
@@ -554,36 +569,38 @@ export default function StoriesPage() {
                 </div>
 
                 {/* Card Footer & Actions */}
-                <div className="mt-6 flex items-center justify-between border-t border-outline-variant/40 pt-4">
-                  <button
-                    type="button"
-                    onClick={() => void handleTransformToDraft(story)}
-                    disabled={isTransforming}
-                    className="flex items-center gap-2 rounded-lg border border-primary/30 bg-surface-container-low px-3.5 py-1.5 font-sans text-xs font-medium text-primary transition-colors duration-150 hover:border-primary hover:bg-primary hover:text-primary-foreground disabled:opacity-50"
-                  >
-                    <Wand2 className="h-3.5 w-3.5" />
-                    <span>
-                      {isTransforming ? "A Compor..." : "Transformar em Rascunho"}
-                    </span>
-                  </button>
+                <div className="mt-6 flex flex-wrap items-center justify-between gap-2 border-t border-outline-variant/40 pt-4">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void handleTransformToDraft(story)}
+                      disabled={isTransforming}
+                      className="flex min-h-[32px] items-center gap-2 rounded-lg border border-primary/30 bg-surface-container-low px-3.5 py-1.5 font-sans text-xs font-medium text-primary transition-colors duration-150 hover:border-primary hover:bg-primary hover:text-primary-foreground disabled:opacity-50"
+                    >
+                      <Wand2 className="h-3.5 w-3.5" />
+                      <span>
+                        {isTransforming ? "A Compor..." : "Transformar em Rascunho"}
+                      </span>
+                    </button>
 
-                  {/* Motor 1→7 */}
-                  <button
-                    type="button"
-                    onClick={() => setFormatPickerStory(story)}
-                    className="flex items-center gap-2 rounded-lg border border-outline-variant bg-surface-container px-3.5 py-1.5 font-sans text-xs font-medium text-on-surface-variant transition-colors duration-150 hover:border-primary/40 hover:bg-primary/10 hover:text-primary"
-                    title="Motor 1→7: gera 7 formatos a partir desta história"
-                  >
-                    <GitBranch className="h-3.5 w-3.5" />
-                    <span>7 Formatos</span>
-                  </button>
+                    {/* Motor 1→7 */}
+                    <button
+                      type="button"
+                      onClick={() => setFormatPickerStory(story)}
+                      className="flex min-h-[32px] items-center gap-2 rounded-lg border border-outline-variant bg-surface-container px-3.5 py-1.5 font-sans text-xs font-medium text-on-surface-variant transition-colors duration-150 hover:border-primary/40 hover:bg-primary/10 hover:text-primary"
+                      title="Motor 1→7: gera 7 formatos a partir desta história"
+                    >
+                      <GitBranch className="h-3.5 w-3.5" />
+                      <span>7 Formatos</span>
+                    </button>
+                  </div>
 
                   <div className="flex items-center gap-1">
                     <button
                       type="button"
                       onClick={() => void handleRegisterUse(story.id)}
                       title="Registar mais um uso desta história"
-                      className="flex items-center gap-1 rounded-lg px-2.5 py-1.5 font-mono text-xs text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors"
+                      className="flex min-h-[28px] items-center gap-1 rounded-lg px-2.5 py-1.5 font-mono text-xs text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors"
                     >
                       <Plus className="h-3 w-3" />
                       <span>1 uso</span>
@@ -592,7 +609,7 @@ export default function StoriesPage() {
                       type="button"
                       onClick={() => openEditDrawer(story)}
                       aria-label={`Editar história ${story.title}`}
-                      className="rounded-lg p-1.5 text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors"
+                      className="flex min-h-[28px] min-w-[28px] items-center justify-center rounded-lg p-1.5 text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors"
                     >
                       <Pencil className="h-3.5 w-3.5" />
                     </button>
@@ -600,7 +617,7 @@ export default function StoriesPage() {
                       type="button"
                       onClick={() => setDeletingId(story.id)}
                       aria-label={`Remover história ${story.title}`}
-                      className="rounded-lg p-1.5 text-on-surface-variant hover:bg-error/10 hover:text-error transition-colors"
+                      className="flex min-h-[28px] min-w-[28px] items-center justify-center rounded-lg p-1.5 text-on-surface-variant hover:bg-error/10 hover:text-error transition-colors"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
@@ -616,7 +633,7 @@ export default function StoriesPage() {
       <div className="flex items-start gap-3.5 rounded-xl border border-outline-variant bg-surface-container p-5 text-xs text-on-surface-variant">
         <Lightbulb className="h-5 w-5 shrink-0 text-primary mt-0.5" />
         <div className="leading-relaxed">
-          <span className="font-semibold text-on-surface">Princípio do Ghostwriter:</span> As narrativas executivas de maior retenção não nascem de teorias abstratas, mas de fricções reais documentadas com métricas tangíveis e decisões difíceis tomadas pela liderança.
+          <span className="font-semibold text-on-surface">Princípio do Compositor:</span> As narrativas executivas de maior retenção não nascem de teorias abstratas, mas de fricções reais documentadas com métricas tangíveis e decisões difíceis tomadas pela liderança.
         </div>
       </div>
 
@@ -666,27 +683,29 @@ export default function StoriesPage() {
             <div className="flex-1 space-y-5 overflow-y-auto p-6 text-xs">
               {/* Field 1: Título */}
               <div className="space-y-1.5">
-                <label className="block font-mono text-xs uppercase tracking-wider text-on-surface">
+                <label htmlFor="story-title" className="block font-mono text-xs uppercase tracking-wider text-on-surface">
                   Título (O Tema Central) *
                 </label>
                 <input
+                  id="story-title"
                   type="text"
                   value={formTitle}
                   onChange={(e) => setFormTitle(e.target.value)}
                   placeholder="Ex: Como reduzimos em 60% as reuniões da equipa"
-                  className="w-full rounded-xl border border-outline-variant bg-surface-container-low px-3.5 py-2.5 text-sm text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none"
+                  className="w-full rounded-xl border border-outline-variant bg-surface-container-low px-3.5 py-2.5 text-sm text-on-surface placeholder:text-on-surface-variant focus:border-primary"
                 />
               </div>
 
               {/* Field 2: Categoria */}
               <div className="space-y-1.5">
-                <label className="block font-mono text-xs uppercase tracking-wider text-on-surface">
+                <label htmlFor="story-category" className="block font-mono text-xs uppercase tracking-wider text-on-surface">
                   Categoria Narrativa *
                 </label>
                 <select
+                  id="story-category"
                   value={formCategory}
                   onChange={(e) => setFormCategory(e.target.value as StoryCategory)}
-                  className="w-full rounded-xl border border-outline-variant bg-surface-container-low px-3.5 py-2.5 text-sm text-on-surface focus:border-primary focus:outline-none"
+                  className="w-full rounded-xl border border-outline-variant bg-surface-container-low px-3.5 py-2.5 text-sm text-on-surface focus:border-primary"
                 >
                   {ALL_CATEGORIES.map((cat) => (
                     <option key={cat} value={cat}>
@@ -699,50 +718,53 @@ export default function StoriesPage() {
               {/* Field 3: Contexto */}
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
-                  <label className="font-mono text-xs uppercase tracking-wider text-on-surface">
+                  <label htmlFor="story-context" className="font-mono text-xs uppercase tracking-wider text-on-surface">
                     Contexto (Situação Inicial / Ponto A) *
                   </label>
                   <span className="font-mono text-xs text-on-surface-variant">Atrito ou Problema</span>
                 </div>
                 <textarea
+                  id="story-context"
                   rows={3}
                   value={formContext}
                   onChange={(e) => setFormContext(e.target.value)}
                   placeholder="O que estava a acontecer antes? Qual era o custo, dor ou rotina anterior..."
-                  className="w-full rounded-xl border border-outline-variant bg-surface-container-low px-3.5 py-2.5 text-xs text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none resize-none"
+                  className="w-full rounded-xl border border-outline-variant bg-surface-container-low px-3.5 py-2.5 text-xs text-on-surface placeholder:text-on-surface-variant focus:border-primary resize-none"
                 />
               </div>
 
               {/* Field 4: Facto / Viragem */}
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
-                  <label className="font-mono text-xs uppercase tracking-wider text-on-surface">
+                  <label htmlFor="story-fact" className="font-mono text-xs uppercase tracking-wider text-on-surface">
                     Facto (Ação Concreta / Ponto B) *
                   </label>
                   <span className="font-mono text-xs text-on-surface-variant">Ponto de Viragem</span>
                 </div>
                 <textarea
+                  id="story-fact"
                   rows={3}
                   value={formFact}
                   onChange={(e) => setFormFact(e.target.value)}
                   placeholder="Qual foi a viragem? A decisão tomada e a ação concreta implementada..."
-                  className="w-full rounded-xl border border-outline-variant bg-surface-container-low px-3.5 py-2.5 text-xs text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none resize-none"
+                  className="w-full rounded-xl border border-outline-variant bg-surface-container-low px-3.5 py-2.5 text-xs text-on-surface placeholder:text-on-surface-variant focus:border-primary resize-none"
                 />
               </div>
 
               {/* Field 5: Número de Impacto */}
               <div className="space-y-1.5">
-                <label className="block font-mono text-xs uppercase tracking-wider text-on-surface">
+                <label htmlFor="story-number" className="block font-mono text-xs uppercase tracking-wider text-on-surface">
                   Número / Métrica Quantitativa <span className="text-on-surface-variant font-normal">(Opcional)</span>
                 </label>
                 <div className="relative">
                   <Percent className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-on-surface-variant" />
                   <input
+                    id="story-number"
                     type="text"
                     value={formNumber}
                     onChange={(e) => setFormNumber(e.target.value)}
                     placeholder="Ex: -40% no tempo até autonomia, +120k ARR"
-                    className="w-full rounded-xl border border-outline-variant bg-surface-container-low py-2.5 pl-10 pr-3.5 font-mono text-xs text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:outline-none"
+                    className="w-full rounded-xl border border-outline-variant bg-surface-container-low py-2.5 pl-10 pr-3.5 font-mono text-xs text-on-surface placeholder:text-on-surface-variant focus:border-primary"
                   />
                 </div>
               </div>
@@ -767,7 +789,7 @@ export default function StoriesPage() {
             </div>
 
             {/* Drawer Footer Actions */}
-            <div className="flex items-center justify-end gap-3 border-t border-outline-variant bg-surface-container p-6">
+            <div className="flex flex-wrap items-center justify-end gap-2 border-t border-outline-variant bg-surface-container p-6">
               <button
                 type="button"
                 onClick={closeDrawer}

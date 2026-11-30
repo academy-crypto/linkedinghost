@@ -1,30 +1,26 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   CreditCard,
   Star,
-  CheckCircle,
-  XCircle,
   Eye,
   UploadCloud,
   Info,
   Zap,
   Shield,
-  Clock,
-  ArrowRight,
   Download,
   FileText,
   Lock,
   Building,
   User,
   Sparkles,
-  Layers,
   Check,
-  Ban,
   CheckCircle2,
+  X,
 } from "lucide-react";
 import { useAppStore } from "./lib/appState";
-import { EmptyState, LoadingState } from "./components/ui";
+import { EmptyState } from "./components/ui";
 import { refreshWorkspaceQuota } from "./lib/authService";
+import { useToast } from "./components/ToastProvider";
 import Icon from "./components/Icon";
 import ConfirmDialog from "./components/ConfirmDialog";
 import {
@@ -41,14 +37,48 @@ import {
 
 /**
  * Ecrã "Planos & Subscrição Executiva" (Billing & Upgrade)
- * Design System: Warm Obsidian Editorial (Anthropic Claude style)
- * Suporta planos em Kwanzas (KZ), instruções bancárias angolanas e histórico fiscal.
+ * Design System: Editorial Instrument
+ * Suporta planos em Kwanzas (KZ), recargas de tokens, instruções bancárias angolanas e histórico fiscal.
  */
+
+interface TokenBooster {
+  id: "mini" | "pro" | "master";
+  name: string;
+  tokensLabel: string;
+  priceKz: number;
+  description: string;
+  popular?: boolean;
+}
+
+const TOKEN_BOOSTERS: TokenBooster[] = [
+  {
+    id: "mini",
+    name: "Pack Mini",
+    tokensLabel: "+25.000 tokens",
+    priceKz: 4_900,
+    description: "Ideal para ~15 posts aprofundados ou 2 artigos de liderança de pensamento.",
+  },
+  {
+    id: "pro",
+    name: "Pack Pro",
+    tokensLabel: "+75.000 tokens",
+    priceKz: 9_900,
+    description: "Potência ideal para semanas intensivas de social selling e prospeção C-Level.",
+    popular: true,
+  },
+  {
+    id: "master",
+    name: "Pack Master",
+    tokensLabel: "+200.000 tokens",
+    priceKz: 19_900,
+    description: "Volume máximo para transcrições em lote e relatórios executivos omni-canal.",
+  },
+];
 
 const PAYMENT_INSTRUCTIONS: Record<PaymentMethod, { title: string; details: string; badge: string }> = {
   transferencia: {
     title: "Transferência Bancária (IBAN)",
-    details: "IBAN: AO06.0000.9926.8878.1416.8 · Banco: BIC · Beneficiário: LUCIANO CALUFELE AMÓS",
+    details: "IBAN: AO06.0000.9926.8878.1416.8 · Banco: BIC · Beneficiário: Ghost Profile — Faturação",
     badge: "BIC Angola",
   },
   multicaixa_express: {
@@ -69,10 +99,14 @@ const PAYMENT_INSTRUCTIONS: Record<PaymentMethod, { title: string; details: stri
 };
 
 export default function BillingPage() {
-  const appState = useAppStore();
-  const ws = appState.workspace;
+  const store = useAppStore((s) => s.store);
+  const ws = useAppStore((s) => s.workspace);
+  const setPage = useAppStore((s) => s.setPage);
+  const toast = useToast();
+
   const [cycle, setCycle] = useState<"monthly" | "annual">("monthly");
   const [selectedPlan, setSelectedPlan] = useState<PlanTier>("silver");
+  const [selectedBoosterId, setSelectedBoosterId] = useState<TokenBooster["id"] | null>(null);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("transferencia");
   const [receiptUrl, setReceiptUrl] = useState("");
   const [notes, setNotes] = useState("");
@@ -80,64 +114,125 @@ export default function BillingPage() {
   const [creditBalance, setCreditBalance] = useState<number>(0);
   const [loadingBalance, setLoadingBalance] = useState<boolean>(true);
   const [loading, setLoading] = useState(false);
-  const [toast, setToast] = useState<{ message: string; ok: boolean } | null>(null);
   const [confirmSuspendOpen, setConfirmSuspendOpen] = useState(false);
 
-  const showToast = (message: string, ok: boolean) => {
-    setToast({ message, ok });
-    setTimeout(() => setToast(null), 4000);
-  };
-
-  const loadRequests = async () => {
-    if (!ws) return;
-    setLoadingBalance(true);
-    try {
-      const [all, balance] = await Promise.all([
-        appState.store.listBillingRequests(ws.id),
-        appState.store.getCreditBalance(ws.id),
-      ]);
-      setRequests(all);
-      setCreditBalance(balance);
-    } catch {
-      showToast("Erro ao carregar histórico de pedidos.", false);
-    } finally {
-      setLoadingBalance(false);
-    }
-  };
+  const checkoutRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
-    void loadRequests();
-    if (ws?.id) void refreshWorkspaceQuota(ws.id);
-  }, [ws?.id]);
+    if (!ws) return;
+    let cancelled = false;
+    setLoadingBalance(true);
+
+    void Promise.all([
+      store.listBillingRequests(ws.id),
+      store.getCreditBalance(ws.id),
+    ])
+      .then(([all, balance]) => {
+        if (cancelled) return;
+        setRequests(all);
+        setCreditBalance(balance);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          toast.error("Erro ao carregar histórico de pedidos.");
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setLoadingBalance(false);
+        }
+      });
+
+    void refreshWorkspaceQuota(ws.id);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [ws?.id, store]);
+
+  const sortedRequests = useMemo(
+    () => [...requests].sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+    [requests],
+  );
+  const latestRequest = sortedRequests[0] ?? null;
+  const latestApprovedRequest = useMemo(
+    () => sortedRequests.find((r) => r.status === "approved") ?? null,
+    [sortedRequests],
+  );
 
   if (!ws) return <EmptyState message="Escolhe uma conta para veres o plano e os créditos." />;
 
+  const selectedBooster = TOKEN_BOOSTERS.find((b) => b.id === selectedBoosterId) ?? null;
+  const planPrice = selectedPlan === "free" ? 0 : getPlanPrice(selectedPlan, cycle);
+  const boosterPrice = selectedBooster?.priceKz ?? 0;
+  const totalAmountKz = planPrice + boosterPrice;
+  const canCheckout = selectedPlan !== "free" || selectedBooster !== null;
+
+  const handleSelectBooster = (boosterId: TokenBooster["id"]) => {
+    setSelectedBoosterId((prev) => {
+      const next = prev === boosterId ? null : boosterId;
+      if (next !== null) {
+        setTimeout(() => {
+          if (checkoutRef.current && typeof checkoutRef.current.scrollIntoView === "function") {
+            checkoutRef.current.scrollIntoView({ behavior: "smooth", block: "nearest" });
+          }
+        }, 0);
+      }
+      return next;
+    });
+  };
+
+  const handleExportJson = () => {
+    if (requests.length === 0) return;
+    const payload = {
+      workspaceId: ws.id,
+      workspaceName: ws.name,
+      exportedAt: new Date().toISOString(),
+      totalRequests: requests.length,
+      requests: sortedRequests,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `ghost-profile-faturacao-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+    toast.success(`${requests.length} registo(s) de faturação exportado(s) em JSON.`);
+  };
+
   const handleSubmit = async () => {
     if (!ws) return;
-    if (selectedPlan === "free") return;
+    if (!canCheckout) return;
 
     setLoading(true);
     try {
-      const price = getPlanPrice(selectedPlan, cycle);
       const paymentRef = generatePaymentRef();
+      const boosterNote = selectedBooster
+        ? `Booster: ${selectedBooster.name} (${selectedBooster.tokensLabel}, ${formatKz(selectedBooster.priceKz)})`
+        : "";
+      const combinedNotes = [boosterNote, notes.trim()].filter(Boolean).join(" · ") || undefined;
 
-      const req = await appState.store.createBillingRequest({
+      const req = await store.createBillingRequest({
         workspaceId: ws.id,
         plan: selectedPlan,
         billingCycle: cycle,
         paymentMethod,
         paymentRef,
-        amountKz: price,
+        amountKz: totalAmountKz,
         receiptUrl: receiptUrl.trim() || undefined,
-        notes: notes.trim() || undefined,
+        notes: combinedNotes,
       });
 
       setRequests((prev) => [...prev, req]);
+      setSelectedBoosterId(null);
       setReceiptUrl("");
       setNotes("");
-      showToast(`Pedido submetido com sucesso! Ref: ${req.paymentRef}`, true);
+      toast.success(`Pedido submetido com sucesso! Ref: ${req.paymentRef}`);
     } catch (e) {
-      showToast(e instanceof Error ? e.message : "Falha ao criar pedido", false);
+      toast.error(e instanceof Error ? e.message : "Falha ao criar pedido.");
     } finally {
       setLoading(false);
     }
@@ -170,22 +265,6 @@ export default function BillingPage() {
         </div>
       </section>
 
-      {/* TOAST NOTIFICATION */}
-      {toast && (
-        <div
-          role="alert"
-          aria-live="polite"
-          className={`flex items-center gap-3 border p-4 rounded-lg text-sm ${
-            toast.ok
-              ? "border-success/25 bg-success/10 text-success"
-              : "border-error/25 bg-error/10 text-error"
-          }`}
-        >
-          <Icon icon={toast.ok ? CheckCircle : XCircle} size={18} />
-          <span className="font-medium">{toast.message}</span>
-        </div>
-      )}
-
       {/* HEADER CONTROLS & BILLING SWITCHER */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 rounded-lg bg-surface-container border border-outline-variant">
         <div className="flex items-center gap-2.5">
@@ -200,6 +279,7 @@ export default function BillingPage() {
         {/* Segmented Control */}
         <div className="flex items-center gap-1 p-1 rounded-md bg-surface-container-low border border-outline-variant self-start sm:self-auto">
           <button
+            type="button"
             onClick={() => setCycle("monthly")}
             aria-pressed={cycle === "monthly"}
             className={`px-4 py-2 rounded-sm text-xs font-medium transition-colors ${
@@ -211,6 +291,7 @@ export default function BillingPage() {
             Faturação Mensal
           </button>
           <button
+            type="button"
             onClick={() => setCycle("annual")}
             aria-pressed={cycle === "annual"}
             className={`px-4 py-2 rounded-sm text-xs font-medium transition-colors flex items-center gap-2 ${
@@ -234,7 +315,11 @@ export default function BillingPage() {
       </div>
 
       {/* PRICING GRID (EXECUTIVE PLANS) */}
-      <section className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-5 items-stretch">
+      <section aria-labelledby="billing-plans-heading">
+        <h2 id="billing-plans-heading" className="sr-only">
+          Planos disponíveis
+        </h2>
+        <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-5 items-stretch">
         {PLAN_TIERS.map((tier) => {
           const plan = PLANS[tier];
           const isSelected = tier === selectedPlan;
@@ -312,6 +397,7 @@ export default function BillingPage() {
               {/* Ação de Seleção */}
               <div className="mt-6 pt-3 border-t border-outline-variant">
                 <button
+                  type="button"
                   onClick={() => setSelectedPlan(tier)}
                   aria-pressed={isSelected}
                   className={`w-full py-2.5 px-3 rounded-md font-mono text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 ${
@@ -335,6 +421,7 @@ export default function BillingPage() {
             </div>
           );
         })}
+        </div>
       </section>
 
       {/* RECARGA IMEDIATA DE TOKENS & QUOTA (ADD-ONS) */}
@@ -396,94 +483,137 @@ export default function BillingPage() {
 
         {/* Booster Options Grid */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-1">
-          {/* Booster 1 */}
-          <div className="p-4 rounded-md bg-surface-container-low border border-outline-variant flex flex-col justify-between group">
-            <div>
-              <div className="flex items-center justify-between">
-                <span className="font-mono text-xs text-on-surface-variant uppercase font-semibold">Pack Mini</span>
-                <span className="font-mono text-xs text-on-surface font-semibold tabular-nums">{formatKz(4_900)}</span>
+          {TOKEN_BOOSTERS.map((booster) => {
+            const isBoosterSelected = selectedBoosterId === booster.id;
+            return (
+              <div
+                key={booster.id}
+                data-testid={`booster-card-${booster.id}`}
+                className={`p-4 rounded-md bg-surface-container-low relative flex flex-col justify-between transition-colors ${
+                  isBoosterSelected
+                    ? "ring-2 ring-primary"
+                    : booster.popular
+                      ? "ring-1 ring-primary/40"
+                      : ""
+                }`}
+              >
+                {booster.popular && (
+                  <span className="absolute -top-2.5 right-3 bg-primary text-primary-foreground text-xs font-mono uppercase px-2 py-0.5 rounded font-semibold">
+                    Mais Popular
+                  </span>
+                )}
+                <div>
+                  <div className="flex items-center justify-between">
+                    <span
+                      className={`font-mono text-xs uppercase font-semibold ${
+                        booster.popular || isBoosterSelected ? "text-primary" : "text-on-surface-variant"
+                      }`}
+                    >
+                      {booster.name}
+                    </span>
+                    <span
+                      className={`font-mono text-xs font-semibold tabular-nums ${
+                        booster.popular || isBoosterSelected ? "text-primary" : "text-on-surface"
+                      }`}
+                    >
+                      {formatKz(booster.priceKz)}
+                    </span>
+                  </div>
+                  <h3 className="font-serif text-base text-on-surface font-semibold mt-2 tabular-nums">
+                    {booster.tokensLabel}
+                  </h3>
+                  <p className="text-xs text-on-surface-variant mt-1 leading-relaxed">
+                    {booster.description}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  aria-pressed={isBoosterSelected}
+                  onClick={() => handleSelectBooster(booster.id)}
+                  className={`mt-4 w-full py-2 px-3 rounded-md font-mono text-xs transition-colors flex items-center justify-center gap-1.5 ${
+                    isBoosterSelected
+                      ? "bg-primary text-primary-foreground font-semibold"
+                      : booster.popular
+                        ? "bg-primary hover:bg-primary-active text-primary-foreground font-semibold"
+                        : "bg-surface-container hover:bg-surface-container-high text-on-surface border border-outline-variant"
+                  }`}
+                >
+                  {isBoosterSelected ? (
+                    <>
+                      <Icon icon={Check} size={14} className="stroke-[2.5]" />
+                      <span>Booster Selecionado</span>
+                    </>
+                  ) : (
+                    <>
+                      {booster.popular && <Icon icon={Zap} size={14} />}
+                      <span>Selecionar Booster</span>
+                    </>
+                  )}
+                </button>
               </div>
-              <h4 className="font-serif text-base text-on-surface font-semibold mt-2 tabular-nums">
-                +25.000 tokens
-              </h4>
-              <p className="text-xs text-on-surface-variant mt-1 leading-relaxed">
-                Ideal para ~15 posts aprofundados ou 2 artigos de liderança de pensamento.
-              </p>
-            </div>
-            <button
-              onClick={() => showToast("Adiciona este pacote no formulário abaixo ao submeteres o teu comprovativo.", true)}
-              className="mt-4 w-full py-2 px-3 rounded-md bg-surface-container hover:bg-surface-container-high text-on-surface font-mono text-xs border border-outline-variant transition-colors flex items-center justify-center gap-1.5"
-            >
-              <span>Selecionar Booster</span>
-            </button>
-          </div>
-
-          {/* Booster 2 (Popular) */}
-          <div className="p-4 rounded-md bg-surface-container-low border border-primary/40 relative flex flex-col justify-between group">
-            <span className="absolute -top-2.5 right-3 bg-primary text-primary-foreground text-xs font-mono uppercase px-2 py-0.5 rounded font-semibold">
-              Mais Popular
-            </span>
-            <div>
-              <div className="flex items-center justify-between">
-                <span className="font-mono text-xs text-primary uppercase font-semibold">Pack Pro</span>
-                <span className="font-mono text-xs text-primary font-semibold tabular-nums">{formatKz(9_900)}</span>
-              </div>
-              <h4 className="font-serif text-base text-on-surface font-semibold mt-2 tabular-nums">
-                +75.000 tokens
-              </h4>
-              <p className="text-xs text-on-surface-variant mt-1 leading-relaxed">
-                Potência ideal para semanas intensivas de social selling e prospeção C-Level.
-              </p>
-            </div>
-            <button
-              onClick={() => showToast("Adiciona este pacote no formulário abaixo ao submeteres o teu comprovativo.", true)}
-              className="mt-4 w-full py-2 px-3 rounded-md bg-primary hover:bg-primary-active text-primary-foreground font-mono text-xs font-semibold transition-colors flex items-center justify-center gap-1.5"
-            >
-              <Icon icon={Zap} size={14} />
-              <span>Selecionar Booster</span>
-            </button>
-          </div>
-
-          {/* Booster 3 */}
-          <div className="p-4 rounded-md bg-surface-container-low border border-outline-variant flex flex-col justify-between group">
-            <div>
-              <div className="flex items-center justify-between">
-                <span className="font-mono text-xs text-on-surface-variant uppercase font-semibold">Pack Master</span>
-                <span className="font-mono text-xs text-on-surface font-semibold tabular-nums">{formatKz(19_900)}</span>
-              </div>
-              <h4 className="font-serif text-base text-on-surface font-semibold mt-2 tabular-nums">
-                +200.000 tokens
-              </h4>
-              <p className="text-xs text-on-surface-variant mt-1 leading-relaxed">
-                Volume máximo para transcrições em lote e relatórios executivos omni-canal.
-              </p>
-            </div>
-            <button
-              onClick={() => showToast("Adiciona este pacote no formulário abaixo ao submeteres o teu comprovativo.", true)}
-              className="mt-4 w-full py-2 px-3 rounded-md bg-surface-container hover:bg-surface-container-high text-on-surface font-mono text-xs border border-outline-variant transition-colors flex items-center justify-center gap-1.5"
-            >
-              <span>Selecionar Booster</span>
-            </button>
-          </div>
+            );
+          })}
         </div>
       </section>
 
       {/* CHECKOUT & CONFIRMAÇÃO DE PEDIDO */}
-      {selectedPlan !== "free" && (
-        <section className="bg-surface-container border border-outline-variant rounded-lg p-6 lg:p-7 space-y-6">
+      {canCheckout && (
+        <section
+          ref={checkoutRef}
+          data-testid="billing-checkout-section"
+          className="bg-surface-container border border-outline-variant rounded-lg p-6 lg:p-7 space-y-6"
+        >
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-outline-variant pb-4">
             <div>
-              <h3 className="font-serif text-xl font-medium text-on-surface">
-                Confirmar Pedido — Plano {PLANS[selectedPlan].label}
-              </h3>
+              <h2 className="font-serif text-xl font-medium text-on-surface">
+                {selectedPlan !== "free" && selectedBooster
+                  ? `Confirmar Pedido — Plano ${PLANS[selectedPlan].label} + ${selectedBooster.name}`
+                  : selectedBooster
+                    ? `Confirmar Pedido — Recarga ${selectedBooster.name} (${selectedBooster.tokensLabel})`
+                    : `Confirmar Pedido — Plano ${PLANS[selectedPlan].label}`}
+              </h2>
               <p className="text-xs text-on-surface-variant mt-0.5">
-                Total a liquidar: <strong className="text-on-surface font-mono tabular-nums">{formatKz(getPlanPrice(selectedPlan, cycle))}</strong> ({cycle === "annual" ? "Compromisso Anual" : "Mensal"})
+                Total a liquidar:{" "}
+                <strong className="text-on-surface font-mono tabular-nums">{formatKz(totalAmountKz)}</strong>
+                {selectedPlan !== "free" && (
+                  <span> ({cycle === "annual" ? "Compromisso Anual" : "Mensal"})</span>
+                )}
+                {selectedPlan !== "free" && selectedBooster && (
+                  <span className="font-mono">
+                    {" "}
+                    · Plano {formatKz(planPrice)} + {selectedBooster.name} {formatKz(boosterPrice)}
+                  </span>
+                )}
               </p>
             </div>
-            <span className="font-mono text-xs uppercase tracking-wider text-on-surface-variant bg-surface-container-low px-3 py-1 rounded-md border border-outline-variant">
+            <span className="font-mono text-xs uppercase tracking-wider text-on-surface-variant bg-surface-container-low px-3 py-1 rounded-md border border-outline-variant shrink-0">
               Pagamento Angolano em Kwanzas
             </span>
           </div>
+
+          {selectedBooster && (
+            <div className="flex items-center justify-between gap-3 rounded-md bg-primary/10 border border-primary/25 px-3.5 py-2.5 text-xs">
+              <div className="flex items-center gap-2 text-on-surface">
+                <Icon icon={Zap} size={14} className="text-primary shrink-0" />
+                <span>
+                  Recarga incluída:{" "}
+                  <strong className="font-semibold">
+                    {selectedBooster.name} ({selectedBooster.tokensLabel})
+                  </strong>{" "}
+                  — <span className="font-mono tabular-nums">{formatKz(selectedBooster.priceKz)}</span>
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedBoosterId(null)}
+                aria-label="Remover booster selecionado"
+                className="inline-flex items-center gap-1 px-2 py-1 rounded text-xs font-mono text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors"
+              >
+                <Icon icon={X} size={12} />
+                <span>Remover</span>
+              </button>
+            </div>
+          )}
 
           <div className="space-y-5">
             {/* Método de Pagamento */}
@@ -573,6 +703,7 @@ export default function BillingPage() {
 
             {/* Botão de Envio & Confirmação */}
             <button
+              type="button"
               onClick={() => void handleSubmit()}
               disabled={loading}
               data-testid="billing-submit"
@@ -582,47 +713,100 @@ export default function BillingPage() {
               <span>
                 {loading
                   ? "A processar submissão..."
-                  : `Enviar Comprovativo & Ativar Pedido (${formatKz(getPlanPrice(selectedPlan, cycle))})`}
+                  : `Enviar Comprovativo & Ativar Pedido (${formatKz(totalAmountKz)})`}
               </span>
             </button>
           </div>
         </section>
       )}
 
-      {/* MÉTODO ATIVO & HISTÓRICO DE PEDIDOS */}
+      {/* ESTADO DA SUBSCRIÇÃO & HISTÓRICO DE PEDIDOS */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Left: Cartão Virtual & Dados de Faturação (4 cols) */}
+        {/* Left: Estado Real do Plano & Último Pedido (4 cols) */}
         <div className="lg:col-span-4 p-6 rounded-lg bg-surface-container border border-outline-variant flex flex-col justify-between space-y-6">
           <div>
             <div className="flex items-center justify-between gap-2">
-              <h3 className="font-serif text-lg font-medium text-on-surface">Método Ativo</h3>
-              <span className="px-2 py-0.5 rounded bg-success/10 text-success font-mono text-xs font-semibold border border-success/25">
-                PREDEFINIDO
+              <h2 className="font-serif text-lg font-medium text-on-surface">Estado da Subscrição</h2>
+              <span
+                className={`px-2 py-0.5 rounded font-mono text-xs font-semibold border ${
+                  latestApprovedRequest
+                    ? "bg-success/10 text-success border-success/25"
+                    : latestRequest?.status === "pending"
+                      ? "bg-warning/10 text-warning border-warning/25"
+                      : "bg-surface-container-low text-on-surface-variant border-outline-variant"
+                }`}
+              >
+                {latestApprovedRequest
+                  ? `PLANO ${PLANS[latestApprovedRequest.plan].label.toUpperCase()}`
+                  : latestRequest?.status === "pending"
+                    ? "PENDENTE"
+                    : "GRATUITO"}
               </span>
             </div>
-            <p className="text-xs text-on-surface-variant mt-1">Cobranças e conciliação bancária</p>
+            <p className="text-xs text-on-surface-variant mt-1">
+              Situação atual do workspace e último pedido de faturação
+            </p>
 
-            {/* Instrument Summary */}
-            <div className="mt-5 p-5 rounded-md bg-surface-container-low border border-outline-variant">
-              <div className="flex items-center justify-between mb-6">
-                <Icon icon={CreditCard} size={22} className="text-on-surface-variant" />
-                <span className="font-semibold tracking-wider text-on-surface font-mono text-xs">MULTICAIXA / BIC</span>
-              </div>
-              <div className="space-y-1">
-                <div className="font-mono text-on-surface tracking-widest text-sm tabular-nums">
-                  •••• •••• •••• 4242
+            {/* Real Subscription / Latest Request Summary */}
+            <div className="mt-5 p-4 rounded-md bg-surface-container-low space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-on-surface">
+                  <Icon icon={CreditCard} size={16} className="text-primary shrink-0" />
+                  <span className="font-mono text-xs font-semibold">
+                    {latestRequest
+                      ? PAYMENT_METHODS[latestRequest.paymentMethod]
+                      : "Sem método registado"}
+                  </span>
                 </div>
-                <div className="flex items-center justify-between pt-2 text-xs font-mono text-on-surface-variant gap-2">
-                  <div className="min-w-0">
-                    <span className="block text-xs uppercase tracking-wider text-on-surface-variant">TITULAR</span>
-                    <span className="text-on-surface font-medium truncate block">{ws.name}</span>
-                  </div>
-                  <div className="shrink-0">
-                    <span className="block text-xs uppercase tracking-wider text-on-surface-variant">STATUS</span>
-                    <span className="text-success font-medium">ATIVO</span>
-                  </div>
-                </div>
+                {latestRequest && (
+                  <span
+                    className={`font-mono text-xs font-medium ${
+                      latestRequest.status === "approved"
+                        ? "text-success"
+                        : latestRequest.status === "rejected"
+                          ? "text-error"
+                          : "text-warning"
+                    }`}
+                  >
+                    {latestRequest.status === "approved"
+                      ? "Aprovado"
+                      : latestRequest.status === "rejected"
+                        ? "Rejeitado"
+                        : "Pendente"}
+                  </span>
+                )}
               </div>
+
+              {latestRequest ? (
+                <dl className="grid grid-cols-2 gap-x-3 gap-y-2 text-xs font-mono border-t border-outline-variant pt-3">
+                  <div>
+                    <dt className="text-on-surface-variant uppercase">Último pedido</dt>
+                    <dd className="text-on-surface font-medium truncate">
+                      Plano {PLANS[latestRequest.plan].label}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-on-surface-variant uppercase">Valor</dt>
+                    <dd className="text-on-surface font-medium tabular-nums">
+                      {formatKz(latestRequest.amountKz)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-on-surface-variant uppercase">Referência</dt>
+                    <dd className="text-on-surface truncate tabular-nums">{latestRequest.paymentRef}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-on-surface-variant uppercase">Data</dt>
+                    <dd className="text-on-surface tabular-nums">
+                      {new Date(latestRequest.createdAt).toLocaleDateString("pt-PT")}
+                    </dd>
+                  </div>
+                </dl>
+              ) : (
+                <p className="text-xs text-on-surface-variant leading-relaxed border-t border-outline-variant pt-3">
+                  Ainda não submeteste nenhum pedido de subscrição ou recarga. Seleciona um plano ou booster acima para gerar uma referência de pagamento.
+                </p>
+              )}
             </div>
 
             {/* Dados Fiscais */}
@@ -640,11 +824,21 @@ export default function BillingPage() {
 
           <div className="space-y-2 pt-2">
             <button
-              onClick={() => showToast("Os dados de pagamento podem ser atualizados nos métodos bancários.", true)}
+              type="button"
+              onClick={() => {
+                if (!canCheckout) {
+                  setSelectedPlan("silver");
+                }
+                setTimeout(() => {
+                  if (checkoutRef.current && typeof checkoutRef.current.scrollIntoView === "function") {
+                    checkoutRef.current.scrollIntoView({ behavior: "smooth", block: "nearest" });
+                  }
+                }, 0);
+              }}
               className="w-full py-2.5 px-3 rounded-md bg-surface-container-low hover:bg-surface-container-high text-on-surface font-mono text-xs border border-outline-variant transition-colors flex items-center justify-center gap-2"
             >
               <Icon icon={CreditCard} size={14} />
-              <span>Instruções de Pagamento</span>
+              <span>Ir para Formulário de Pagamento</span>
             </button>
           </div>
         </div>
@@ -654,19 +848,21 @@ export default function BillingPage() {
           <div>
             <div className="flex items-center justify-between pb-3 border-b border-outline-variant gap-4">
               <div>
-                <h3 className="font-serif text-lg font-medium text-on-surface">
+                <h2 className="font-serif text-lg font-medium text-on-surface">
                   Histórico de Faturação &amp; Pedidos ({requests.length})
-                </h3>
+                </h2>
                 <p className="text-xs text-on-surface-variant mt-0.5">
                   Subscrições e comprovativos submetidos à validação
                 </p>
               </div>
               <button
-                onClick={() => showToast("Relatório de faturas em processamento.", true)}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-surface-container-low border border-outline-variant text-on-surface-variant hover:text-on-surface font-mono text-xs transition-colors shrink-0"
+                type="button"
+                onClick={handleExportJson}
+                disabled={requests.length === 0}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-surface-container-low border border-outline-variant text-on-surface-variant hover:text-on-surface disabled:opacity-40 font-mono text-xs transition-colors shrink-0"
               >
                 <Icon icon={Download} size={14} />
-                <span>Exportar</span>
+                <span>Exportar JSON</span>
               </button>
             </div>
 
@@ -692,7 +888,7 @@ export default function BillingPage() {
                       <tr key={r.id} className="hover:bg-surface-container-low/60 transition-colors group">
                         <td className="py-3 px-2 font-mono whitespace-nowrap tabular-nums">
                           <span className="text-on-surface block">
-                            {new Date(r.createdAt).toLocaleDateString()}
+                            {new Date(r.createdAt).toLocaleDateString("pt-PT")}
                           </span>
                           <span className="text-xs text-on-surface-variant">{r.paymentRef}</span>
                         </td>
@@ -786,6 +982,7 @@ export default function BillingPage() {
         </div>
 
         <button
+          type="button"
           onClick={() => setConfirmSuspendOpen(true)}
           className="font-mono text-xs text-on-surface-variant hover:text-on-surface transition-colors underline underline-offset-4 shrink-0"
         >
@@ -794,14 +991,15 @@ export default function BillingPage() {
       </section>
       <ConfirmDialog
         open={confirmSuspendOpen}
-        title="Suspender plano ou obter suporte fiscal?"
-        description="O suporte executivo Ghost Profile entrará em contacto contigo para tratar da suspensão ou esclarecimentos fiscais. Confirmas o pedido?"
+        title="Suspender plano ou contactar suporte fiscal?"
+        description="A suspensão de planos e os pedidos fiscais são tratados pela equipa de suporte. Queres abrir a página de Suporte Ghost Profile?"
         variant="warning"
-        confirmLabel="Sim, entrar em contacto"
+        confirmLabel="Abrir página de Suporte"
         cancelLabel="Cancelar"
         onConfirm={() => {
           setConfirmSuspendOpen(false);
-          showToast("O suporte executivo entrará em contacto.", true);
+          setPage("suporte");
+          toast.info("Encaminhado para o Suporte Ghost Profile.");
         }}
         onCancel={() => setConfirmSuspendOpen(false)}
       />

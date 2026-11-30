@@ -10,6 +10,9 @@ export const boundedLimitSchema = z.number().int().min(1).max(100).default(50);
 export const platformSchema = z.enum(["mastodon", "bluesky", "linkedin", "threads", "x"]);
 export const runAtSchema = z.string().min(1).max(64);
 export const connectionIdsSchema = z.array(idSchema).min(1).max(10);
+export const confirmedTrueSchema = z.literal(true, {
+  errorMap: () => ({ message: "Explicit confirmation (confirmed: true) is required (RF-05)" }),
+});
 
 export const draftFieldsSchema = {
   title: z.string().max(200).nullable().optional(),
@@ -60,18 +63,25 @@ export const mcpInputSchemas = {
       maxCharacters: z.number().int().min(1).max(100_000).optional(),
     })
     .strict(),
-  publish_draft: z.object({ draftId: idSchema, connectionIds: connectionIdsSchema }).strict(),
+  publish_draft: z
+    .object({
+      draftId: idSchema,
+      connectionIds: connectionIdsSchema,
+      confirmed: confirmedTrueSchema,
+    })
+    .strict(),
   schedule_draft: z
     .object({
       draftId: idSchema,
       connectionIds: connectionIdsSchema,
       runAt: runAtSchema,
       cancelOthers: z.boolean().optional(),
+      confirmed: confirmedTrueSchema,
     })
     .strict(),
   list_queue: z.object({ limit: boundedLimitSchema }).strict(),
   cancel_delivery: z.object({ targetId: idSchema }).strict(),
-  retry_delivery: z.object({ targetId: idSchema }).strict(),
+  retry_delivery: z.object({ targetId: idSchema, confirmed: confirmedTrueSchema }).strict(),
   reschedule_delivery: z.object({ targetId: idSchema, runAt: runAtSchema }).strict(),
 } as const;
 

@@ -649,4 +649,115 @@ describe("ComposerPage", () => {
       ).toBe(true);
     });
   });
+
+  it("valida runGate (redactionRules + evidence) e validateWriting sobre todas as variantes ativas e sinaliza o separador bloqueado", async () => {
+    await store.createRedactionRule({
+      workspaceId: WS_ID,
+      forbiddenTerm: "ProjetoSegredo",
+      substituteTerm: "iniciativa interna",
+    });
+
+    await renderComposer();
+
+    // Ativa X além de LinkedIn
+    fireEvent.click(screen.getByRole("switch", { name: /^X$/i }));
+    const editor = screen.getByLabelText("Conteúdo da publicação") as HTMLTextAreaElement;
+    fireEvent.change(editor, { target: { value: VALID_POST_BODY } });
+
+    // Adapta X para caber no limite, mas com termo confidencial + número sem evidência + palavra banida
+    const xTab = screen.getByRole("tab", { name: /^X\b/i });
+    fireEvent.click(xTab);
+    fireEvent.change(screen.getByLabelText("Conteúdo da publicação"), {
+      target: {
+        value: [
+          "Achava que o ProjetoSegredo trazia sinergias em engenharia.",
+          "---",
+          "Na auditoria de arquitetura vimos 89% de impacto direto.",
+          "---",
+          "Como decides prioridades técnicas na tua equipa?",
+        ].join("\n"),
+      },
+    });
+
+    // Volta ao separador Base (que está válido!)
+    fireEvent.click(screen.getByRole("tab", { name: "Base" }));
+
+    const publishBtn = screen.getByRole("button", { name: /Agendar \/ Publicar/i }) as HTMLButtonElement;
+    await waitFor(() => {
+      expect(publishBtn.disabled).toBe(true);
+    });
+
+    // O separador X tem sinalização visual de bloqueio pelo gate
+    const xTabAfter = screen.getByRole("tab", { name: /^X\b/i });
+    expect(xTabAfter.getAttribute("data-gate-blocked")).toBe("true");
+    expect(xTabAfter.textContent).toContain("Bloqueado");
+    expect(screen.getByText(/Gate bloqueado em: X/i)).toBeTruthy();
+
+    // LinkedIn permanece desbloqueado
+    const liTab = screen.getByRole("tab", { name: /^LinkedIn\b/i });
+    expect(liTab.getAttribute("data-gate-blocked")).toBe("false");
+  });
+
+  it("P2-7/P2-10: bloqueia scheduleAt passado, exibe selo NDA em história sensível, abre Gate via botão rápido e impede double-submit", async () => {
+    await store.createStory({
+      workspaceId: WS_ID,
+      title: "Acordo Confidencial Cliente X",
+      context: "Projeto sob acordo de confidencialidade.",
+      fact: "Reduzimos incidentes em produção.",
+      categories: ["decision"],
+      sensitive: true,
+    });
+
+    await renderComposer();
+
+    // Aba Histórias exibe selo NDA para história sensível
+    fireEvent.click(screen.getByRole("tab", { name: /Histórias/i }));
+    expect(await screen.findByText("Acordo Confidencial Cliente X")).toBeTruthy();
+    expect(screen.getByText("NDA")).toBeTruthy();
+
+    // Botão rápido no rodapé abre a aba Gate quando bloqueado
+    fireEvent.click(screen.getByRole("tab", { name: /Preview Real/i }));
+    const editor = screen.getByLabelText("Conteúdo da publicação") as HTMLTextAreaElement;
+    fireEvent.change(editor, { target: { value: "Texto curto com sinergias — bloqueado." } });
+
+    const quickGateBtn = screen.getByRole("button", { name: /Ver Gate/i });
+    fireEvent.click(quickGateBtn);
+    expect(screen.getByRole("tab", { name: /Content Gate & Voz/i }).getAttribute("aria-selected")).toBe("true");
+
+    // scheduleAt no passado bloqueia publicação
+    fireEvent.change(editor, { target: { value: VALID_POST_BODY } });
+    const scheduleInput = screen.getByLabelText("Data e hora opcional para agendamento");
+    fireEvent.change(scheduleInput, { target: { value: "2020-01-01T09:00" } });
+
+    const publishBtn = screen.getByRole("button", { name: /Agendar \/ Publicar/i }) as HTMLButtonElement;
+    expect(publishBtn.disabled).toBe(true);
+    expect(screen.getByText(/tem de ser no futuro/i)).toBeTruthy();
+
+    // Limpa data passada e testa guard anti double-submit em handleConfirmPublish
+    fireEvent.change(scheduleInput, { target: { value: "" } });
+    await waitFor(() => expect(publishBtn.disabled).toBe(false));
+
+    let resolveSave: ((v: Awaited<ReturnType<typeof store.saveDraft>>) => void) | null = null;
+    const origSave = store.saveDraft.bind(store);
+    const saveSpy = vi.spyOn(store, "saveDraft").mockImplementation((input) => {
+      return new Promise((resolve) => {
+        resolveSave = async () => {
+          resolve(await origSave(input));
+        };
+      });
+    });
+
+    fireEvent.click(publishBtn);
+    const confirmBtn = screen.getByRole("button", { name: "Confirmar e publicar" });
+    fireEvent.click(confirmBtn);
+    fireEvent.click(confirmBtn);
+
+    expect(saveSpy).toHaveBeenCalledTimes(1);
+    if (resolveSave) {
+      await (resolveSave as unknown as () => Promise<void>)();
+    }
+    await waitFor(() => {
+      expect(publishBtn.disabled).toBe(false);
+    });
+  });
 });

@@ -9,6 +9,7 @@ import {
   RotateCcw,
   XCircle,
 } from "lucide-react";
+import type { ContentItem } from "@ghost/domain";
 import ConfirmDialog from "./components/ConfirmDialog";
 import Icon from "./components/Icon";
 import { useToast } from "./components/ToastProvider";
@@ -130,6 +131,8 @@ function matchesFilter(status: PublishTargetStatus, filter: PublishTargetFilter)
 
 export default function QueuePage() {
   const workspace = useAppStore((s) => s.workspace);
+  const store = useAppStore((s) => s.store);
+  const setDraft = useAppStore((s) => s.setDraft);
   const setPage = useAppStore((s) => s.setPage);
   const toast = useToast();
 
@@ -245,6 +248,59 @@ export default function QueuePage() {
     }
   };
 
+  const handleOpenInComposer = async (target: PublishTargetRecord) => {
+    try {
+      const items = await store.listContent(workspace.id);
+      const existing = items.find((item) => item.id === target.contentItemId);
+      const item: ContentItem = existing ?? {
+        id: target.contentItemId,
+        workspaceId: target.workspaceId,
+        type: "post",
+        status:
+          target.status === "published"
+            ? "published"
+            : target.status === "scheduled" || target.status === "pending"
+              ? "scheduled"
+              : "draft",
+        topic: target.contentTopic || "Publicação",
+        body: target.contentBody || "",
+        hashtags: [],
+        keywordsUsed: [],
+        storyBankItemId: null,
+        source: "user_written",
+        aiRunId: null,
+        lastGateResultId: null,
+        scheduledFor: target.scheduledFor,
+        publishedAt: target.status === "published" ? target.updatedAt : null,
+        createdAt: target.createdAt,
+        updatedAt: target.updatedAt,
+      };
+      setDraft({ item });
+    } catch {
+      setDraft({
+        item: {
+          id: target.contentItemId,
+          workspaceId: target.workspaceId,
+          type: "post",
+          status: "draft",
+          topic: target.contentTopic || "Publicação",
+          body: target.contentBody || "",
+          hashtags: [],
+          keywordsUsed: [],
+          storyBankItemId: null,
+          source: "user_written",
+          aiRunId: null,
+          lastGateResultId: null,
+          scheduledFor: target.scheduledFor,
+          publishedAt: null,
+          createdAt: target.createdAt,
+          updatedAt: target.updatedAt,
+        },
+      });
+    }
+    setPage("composer");
+  };
+
   const handleConfirmCancel = async () => {
     if (!pendingCancel) return;
     const target = pendingCancel;
@@ -299,40 +355,40 @@ export default function QueuePage() {
       <section
         aria-label="Delivery Insights"
         data-testid="delivery-insights-strip"
-        className="rounded-md border border-outline-variant bg-surface-container"
+        className="overflow-hidden rounded-md border border-outline-variant bg-surface-container"
       >
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 divide-y sm:divide-y-0 sm:divide-x divide-outline-variant">
-          <div className="px-4 py-3 flex items-baseline justify-between gap-2">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-px bg-outline-variant">
+          <div className="bg-surface-container px-4 py-3 flex items-baseline justify-between gap-2">
             <span className="text-xs text-on-surface-variant">Total</span>
             <span className="font-mono text-sm font-semibold tabular-nums text-on-surface">
               {insights.total}
             </span>
           </div>
-          <div className="px-4 py-3 flex items-baseline justify-between gap-2">
+          <div className="bg-surface-container px-4 py-3 flex items-baseline justify-between gap-2">
             <span className="text-xs text-on-surface-variant">Publicados</span>
             <span className="font-mono text-sm font-semibold tabular-nums text-success">
               {insights.published}
             </span>
           </div>
-          <div className="px-4 py-3 flex items-baseline justify-between gap-2">
+          <div className="bg-surface-container px-4 py-3 flex items-baseline justify-between gap-2">
             <span className="text-xs text-on-surface-variant">Agendados</span>
             <span className="font-mono text-sm font-semibold tabular-nums text-on-surface">
               {insights.scheduled}
             </span>
           </div>
-          <div className="px-4 py-3 flex items-baseline justify-between gap-2">
+          <div className="bg-surface-container px-4 py-3 flex items-baseline justify-between gap-2">
             <span className="text-xs text-on-surface-variant">Falhados</span>
             <span className="font-mono text-sm font-semibold tabular-nums text-error">
               {insights.failed}
             </span>
           </div>
-          <div className="px-4 py-3 flex items-baseline justify-between gap-2">
+          <div className="bg-surface-container px-4 py-3 flex items-baseline justify-between gap-2">
             <span className="text-xs text-on-surface-variant">Ambíguos</span>
             <span className="font-mono text-sm font-semibold tabular-nums text-warning">
               {insights.ambiguous}
             </span>
           </div>
-          <div className="px-4 py-3 flex items-baseline justify-between gap-2">
+          <div className="bg-surface-container px-4 py-3 flex items-baseline justify-between gap-2">
             <span className="text-xs text-on-surface-variant">Taxa de sucesso</span>
             <span className="font-mono text-sm font-semibold tabular-nums text-primary">
               {insights.successRatePercent}%
@@ -633,8 +689,8 @@ export default function QueuePage() {
                         </span>
                         <button
                           type="button"
-                          onClick={() => setPage("composer")}
-                          className="font-medium text-primary hover:underline"
+                          onClick={() => void handleOpenInComposer(target)}
+                          className="inline-flex min-h-[32px] items-center rounded px-1.5 font-medium text-primary hover:underline"
                         >
                           Abrir no Compositor Multi-Canal
                         </button>

@@ -1,60 +1,98 @@
 /**
  * Página de Política de Privacidade
- *
- * Placeholder para conteúdo jurídico. Substituir por texto aprovado.
  */
 export default function PrivacyPage() {
   return (
-    <div className="max-w-3xl mx-auto">
-      <h1 className="text-2xl font-serif font-bold text-on-surface mb-6">Política de Privacidade</h1>
-      <p className="text-corpo mb-6">
-        Último actualização: [DATA]
-      </p>
-      <div className="prose prose-invert max-w-none">
-        <h2>1. Coleta de Informações</h2>
-        <p>
-          Podemos coletar vários tipos de informações para diversos fins para fornecer e melhorar nosso serviço a você.
+    <article className="max-w-3xl mx-auto space-y-6">
+      <header className="border-b border-outline-variant pb-4">
+        <h1 className="font-serif text-2xl font-medium text-on-surface tracking-tight">
+          Política de Privacidade
+        </h1>
+        <p className="mt-1 font-mono text-xs text-on-surface-variant">
+          Última atualização: Setembro de 2026
         </p>
+      </header>
 
-        <h3>Tipos de dados coletados:</h3>
-        <ul>
-          <li><strong>Dados Pessoais:</strong> Endereço de e-mail, nome, nome de utilizador, endereço IP e dados de localização.</li>
-          <li><strong>Dados de Uso:</strong> Informações sobre como o serviço é acessado e usado, incluindo frequência de visitas e páginas visitadas.</li>
-          <li><strong>Integrações de Terceiros:</strong> Informações públicas do perfil do LinkedIn quando você se autentica.</li>
+      <section className="space-y-3">
+        <h2 className="font-serif text-lg font-medium text-on-surface">
+          1. Recolha de Informações
+        </h2>
+        <p className="font-sans text-sm leading-relaxed text-on-surface-variant max-w-[70ch]">
+          Recolhemos apenas as informações estritamente necessárias para operar a sua conta, isolar o seu workspace editorial e executar as publicações que aprovar explicitamente.
+        </p>
+        <h3 className="font-sans text-sm font-semibold text-on-surface pt-1">
+          Categorias de dados tratados:
+        </h3>
+        <ul className="list-disc pl-5 space-y-2 font-sans text-sm leading-relaxed text-on-surface-variant max-w-[70ch]">
+          <li>
+            <strong className="font-semibold text-on-surface">Dados de conta:</strong> Endereço de e-mail, nome de apresentação e identificadores da sessão de autenticação.
+          </li>
+          <li>
+            <strong className="font-semibold text-on-surface">Conteúdo e configuração editorial:</strong> Voz, regras de redação, histórias do Story Bank, rascunhos, calendário e registos de tentativas de entrega.
+          </li>
+          <li>
+            <strong className="font-semibold text-on-surface">Integrações autorizadas:</strong> Identificador público e tokens OAuth cifrados do LinkedIn (ou outros canais ligados por si) exclusivamente após consentimento explícito.
+          </li>
         </ul>
+      </section>
 
-        <h2>2. Utilização dos Dados</h2>
-        <p>
-          O Ghost Profile utiliza os dados coletados para várias finalidades:
+      <section className="space-y-3">
+        <h2 className="font-serif text-lg font-medium text-on-surface">
+          2. Utilização dos Dados
+        </h2>
+        <p className="font-sans text-sm leading-relaxed text-on-surface-variant max-w-[70ch]">
+          O Ghost Profile utiliza os dados recolhidos exclusivamente para:
         </p>
-        <ul>
-          <li>Fornecer e manter o serviço;</li>
-          <li>Notificá-lo sobre alterações em nosso serviço;</li>
-          <li>Permitir sua participação em recursos interativos;</li>
-          <li>Fornecer suporte ao cliente;</li>
-          <li>Coletar análises ou informações valiosas para melhorar o serviço.</li>
+        <ul className="list-disc pl-5 space-y-2 font-sans text-sm leading-relaxed text-on-surface-variant max-w-[70ch]">
+          <li>Operar o editor, os gates determinísticos de qualidade/evidência e a fila de agendamento;</li>
+          <li>Publicar conteúdos nas redes ligadas apenas após aprovação humana explícita;</li>
+          <li>Notificar sobre alterações operacionais, segurança ou estado de entregas;</li>
+          <li>Prestar suporte técnico e responder a pedidos de demonstração.</li>
         </ul>
+      </section>
 
-        <h2>3. Segurança dos Dados</h2>
-        <p>
-          A segurança dos seus dados é importante para nós, mas lembre-se que nenhum método de transmissão pela Internet ou método de armazenamento eletrónico é 100% seguro. Enquanto nos esforçamos para usar meios comercialmente aceitáveis para proteger seus Dados Pessoais, não podemos garantir sua segurança absoluta.
+      <section className="space-y-3">
+        <h2 className="font-serif text-lg font-medium text-on-surface">
+          3. Isolamento e Segurança dos Dados
+        </h2>
+        <p className="font-sans text-sm leading-relaxed text-on-surface-variant max-w-[70ch]">
+          Cada workspace é isolado por políticas de Row Level Security (RLS) na base de dados. Segredos e tokens OAuth são cifrados server-side e nunca são expostos em logs de cliente nem partilhados entre contas.
         </p>
+      </section>
 
-        <h2>4. Transferência de Dados</h2>
-        <p>
-          A sua informação, incluindo Dados Pessoais, pode ser transferida para computadores fora do seu estado, província, país ou outra jurisdição governamental onde as leis de proteção de dados podem diferir das da sua jurisdição.
+      <section className="space-y-3">
+        <h2 className="font-serif text-lg font-medium text-on-surface">
+          4. Transferência e Conservação
+        </h2>
+        <p className="font-sans text-sm leading-relaxed text-on-surface-variant max-w-[70ch]">
+          Os dados são processados com salvaguardas contratuais e técnicas adequadas durante a vigência da conta e eliminados ou anonimizados após encerramento, respeitando obrigações legais aplicáveis.
         </p>
+      </section>
 
-        <h2>5. Divulgação de Dados</h2>
-        <p>
-          Sob certas circunstâncias, o Ghost Profile pode ser obrigado a divulgar seus Dados Pessoais se exigido por lei ou em resposta a solicitações válidas por autoridades públicas.
+      <section className="space-y-3">
+        <h2 className="font-serif text-lg font-medium text-on-surface">
+          5. Divulgação Legal
+        </h2>
+        <p className="font-sans text-sm leading-relaxed text-on-surface-variant max-w-[70ch]">
+          O Ghost Profile não comercializa dados pessoais nem conteúdos editoriais. A divulgação só ocorre quando exigida por lei ou ordem válida de autoridade competente.
         </p>
+      </section>
 
-        <h2>6. Seus Direitos</h2>
-        <p>
-          Você tem o direito de acessar, corrigir, apagar ou exportar os seus dados pessoais. Entre em contato com o nosso encarregado de proteção de dados para exercer estes direitos.
+      <section className="space-y-3">
+        <h2 className="font-serif text-lg font-medium text-on-surface">
+          6. Os Seus Direitos
+        </h2>
+        <p className="font-sans text-sm leading-relaxed text-on-surface-variant max-w-[70ch]">
+          Tem o direito de aceder, retificar, exportar ou solicitar a eliminação dos seus dados pessoais, bem como revogar integrações OAuth a qualquer momento. Para exercer estes direitos, escreva para{" "}
+          <a
+            href="mailto:privacidade@ghostprofile.app"
+            className="text-primary underline underline-offset-2 hover:text-primary-active"
+          >
+            privacidade@ghostprofile.app
+          </a>
+          .
         </p>
-      </div>
-    </div>
+      </section>
+    </article>
   );
 }

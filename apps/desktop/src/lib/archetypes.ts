@@ -27,7 +27,9 @@ import type { ComponentType } from "react";
 import {
   Award,
   Brain,
+  Compass,
   PieChart,
+  Shield,
   Terminal,
   TrendingUp,
   Users,
@@ -49,10 +51,21 @@ export interface ArchetypeOption {
 }
 
 /**
- * Os 6 arquétipos. A ordem é a da grelha; `archetypeIdForPersona` depende dela
- * para escolher um representante quando só se conhece a persona (recalibração).
+ * Os 8 arquétipos (cobrindo todas as personas P1–P5). A ordem é a da grelha;
+ * `archetypeIdForPersona` depende dela para escolher um representante quando
+ * só se conhece a persona (recalibração).
  */
 export const ARCHETYPES: readonly ArchetypeOption[] = [
+  {
+    id: "career_starter",
+    persona: "P1",
+    categoryTag: "Início & Transição",
+    title: "Início / Transição de Carreira",
+    description:
+      "Aprendizagens práticas, projetos reais e bastidores da mudança de área sem expor o empregador atual.",
+    cadence: "1–2 posts/sem",
+    icon: Compass,
+  },
   {
     id: "tech_founder",
     persona: "P4",
@@ -114,6 +127,16 @@ export const ARCHETYPES: readonly ArchetypeOption[] = [
     cadence: "Frameworks de Gestão",
     icon: Users,
   },
+  {
+    id: "institutional_spokesperson",
+    persona: "P5",
+    categoryTag: "Comunicação Oficial",
+    title: "Porta-voz Institucional",
+    description:
+      "Representação de marca, posicionamento público alinhado com compliance e comunicação para imprensa e parceiros.",
+    cadence: "Revisão & Alinhamento",
+    icon: Shield,
+  },
 ];
 
 export function archetypeById(id: string | null | undefined): ArchetypeOption | null {
@@ -124,9 +147,7 @@ export function archetypeById(id: string | null | undefined): ArchetypeOption | 
 /**
  * Um arquétipo representante de uma persona — usado **só** quando a persona já
  * foi decidida antes (recalibração de um workspace existente) e é preciso saber
- * que cartão mostrar aceso. Nunca serve para inferir uma escolha nova: uma
- * persona sem arquétipo próprio (P1 e P5 não têm cartão) devolve `null`, e a
- * UI mostra honestamente que não há arquétipo selecionado.
+ * que cartão mostrar aceso.
  */
 export function archetypeIdForPersona(persona: PersonaType): string | null {
   return ARCHETYPES.find((a) => a.persona === persona)?.id ?? null;

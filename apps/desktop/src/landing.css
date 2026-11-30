@@ -14,7 +14,7 @@ html:has(.landing) { scroll-behavior: smooth; color-scheme: light; }
 .landing {
   /* paleta editorial */
   --canvas: #faf9f5; --card: #efe9de; --soft: #f5f0e8; --fio: #e2dad0; --fio-forte: #cfc5b8;
-  --tinta: #141413; --corpo: #3d3d3a; --fraco: #6c6a64; --acento: #cc785c; --acento-2: #a9583e;
+  --tinta: #141413; --corpo: #3d3d3a; --fraco: #6c6a64; --acento: #a5543a; --acento-2: #8c452e;
   --escuro: #181715; --escuro-2: #252320; --claro: #faf9f5; --claro-2: #a09d96;
   background: var(--canvas);
   color: var(--corpo);
@@ -142,7 +142,7 @@ html:has(.landing) { scroll-behavior: smooth; color-scheme: light; }
 .landing .et { font-family: 'JetBrains Mono', monospace; font-size: 12px; letter-spacing: 1.6px; color: var(--fraco); text-transform: lowercase; }
 .landing .lede { font-size: clamp(17px, .5vw + 16px, 19px); color: var(--corpo); max-width: 62ch; }
 .landing .nota, .landing .fraco, .landing .metricas dt { color: var(--fraco); }
-.landing header { background: rgba(250, 249, 245, .92); backdrop-filter: blur(8px); border-bottom: 1px solid transparent; transition: border-color .25s ease; }
+.landing header { background: var(--canvas); border-bottom: 1px solid transparent; transition: border-color .25s ease; }
 .landing header.desceu { border-bottom-color: var(--fio); }
 .landing .marca { color: var(--tinta); font-family: 'Source Serif 4', serif; }
 .landing .marca i { border: 1px solid var(--fio-forte); border-radius: 999px; font-family: 'JetBrains Mono', monospace; color: var(--fraco); }
@@ -186,7 +186,7 @@ html:has(.landing) { scroll-behavior: smooth; color-scheme: light; }
 .landing .metricas dd { font-family: 'JetBrains Mono', monospace; color: var(--acento); }
 .landing .sec-cta { background: var(--acento); color: #fff; }
 .landing .sec-cta h2, .landing .sec-cta .et { color: #fff; }
-.landing .sec-cta .et { opacity: .75; }
+.landing .sec-cta .et { opacity: .92; }
 .landing .sec-cta .lede { color: rgba(255, 255, 255, .92); }
 .landing .arte-selo { color: #fff; opacity: .85; }
 .landing .btn-cta { background: var(--canvas); color: var(--tinta); border-color: var(--canvas); }

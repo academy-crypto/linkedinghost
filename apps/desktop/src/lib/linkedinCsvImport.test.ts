@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { parseLinkedInProfileCsv } from "./linkedinCsvImport";
+import { PROFILE_LIMITS } from "./profileMerge";
 
 // Utilitário para criar um File a partir de uma string
 function makeFile(content: string, name = "Profile.csv", type = "text/csv"): File {
@@ -176,5 +177,23 @@ describe("Profile.csv com Summary multilinha (RFC 4180)", () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.headline).toBe("Chief Technology Officer @ Nexus");
+  });
+
+  it("P2-7: trunca headline, summary, industry e location contra PROFILE_LIMITS", async () => {
+    const longHeadline = "H".repeat((PROFILE_LIMITS.headline ?? 300) + 50);
+    const longSummary = "S".repeat((PROFILE_LIMITS.summary ?? 5000) + 120);
+    const longIndustry = "I".repeat((PROFILE_LIMITS.industry ?? 200) + 30);
+    const longLocation = "L".repeat((PROFILE_LIMITS.location ?? 200) + 40);
+
+    const csv = `${VALID_HEADERS}\nAna,Silva,,,,"${longHeadline}","${longSummary}","${longIndustry}",,"${longLocation}",,,`;
+    const result = await parseLinkedInProfileCsv(makeFile(csv));
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.headline.length).toBe(PROFILE_LIMITS.headline);
+    expect(result.summary.length).toBe(PROFILE_LIMITS.summary);
+    expect(result.industry.length).toBe(PROFILE_LIMITS.industry);
+    expect(result.location.length).toBe(PROFILE_LIMITS.location);
+    expect(result.truncatedFields).toEqual(["headline", "summary", "industry", "location"]);
   });
 });

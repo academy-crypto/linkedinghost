@@ -112,14 +112,15 @@ export default function ProfileCard({ open, onClose }: ProfileCardProps) {
     };
   }, [open, onClose]);
 
-  if (!open) return null;
-
   const displayName = profile?.fullName || ws?.name || "";
   const avatar = profile?.photoUrl || appState.user?.avatarUrl;
 
   useEffect(() => {
+    if (!open) return;
     setImgError(false);
-  }, [avatar]);
+  }, [open, avatar]);
+
+  if (!open) return null;
 
   return (
     <div

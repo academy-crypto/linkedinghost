@@ -49,6 +49,44 @@ import { getSupabaseClient, mapWorkspaceRowToDomain } from "./authService";
 import { getStoredWorkspace, saveStoredWorkspace } from "./workspaceStorage";
 import { readOutboxJournal, writeOutboxJournal, purgeOutboxJournal } from "./secureOutboxStorage";
 
+const sessionResetHooks = new Set<() => void>();
+
+/**
+ * Regista um callback síncrono a executar em logout (`purgeOnLogout`) e troca
+ * de utilizador (`bindUser`), evitando dependência circular com serviços que
+ * importam `appState` (que por sua vez instancia `MemoryStore` no carregamento).
+ */
+export function registerSessionResetHook(hook: () => void): void {
+  sessionResetHooks.add(hook);
+}
+
+/** Mensagem legível de um erro devolvido pela RPC de créditos. */
+function creditErrorMessage(error: unknown): string {
+  if (error && typeof error === "object" && "message" in error) {
+    const message = (error as { message?: unknown }).message;
+    if (typeof message === "string" && message.trim()) return message;
+  }
+  return "Falha ao debitar créditos no servidor";
+}
+
+/**
+ * Distingue indisponibilidade de transporte (rede em baixo, função RPC ausente
+ * da cache do PostgREST) de um erro de negócio/permissão (saldo insuficiente,
+ * acesso negado). Só o primeiro grupo autoriza o modo local; o segundo é uma
+ * decisão do servidor e tem de chegar ao utilizador.
+ */
+function isTransportCreditError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const { code, message } = error as { code?: unknown; message?: unknown };
+  if (typeof code === "string" && ["PGRST202", "PGRST301", "42883"].includes(code)) return true;
+  if (typeof message === "string") {
+    return /failed to fetch|fetch failed|networkerror|network request failed|load failed|timeout|timed out|econn|enotfound|offline/i.test(
+      message,
+    );
+  }
+  return false;
+}
+
 /**
  * Interface do armazenamento usada pela UI.
  * A persistência do produto é cloud-first (ADR-001): o Postgres/Supabase é a fonte
@@ -536,6 +574,7 @@ export class MemoryStore implements AppStore {
     if (ownerId === this.journalOwner) return;
     this.journalOwner = ownerId;
     this.clearMemory();
+    for (const hook of sessionResetHooks) hook();
     this.outbox = readOutboxJournal(ownerId);
   }
 
@@ -544,6 +583,7 @@ export class MemoryStore implements AppStore {
     purgeOutboxJournal(this.journalOwner);
     this.journalOwner = null;
     this.clearMemory();
+    for (const hook of sessionResetHooks) hook();
   }
 
   async rpc(name: string, args: Record<string, unknown>): Promise<{ data: unknown; error: unknown }> {
@@ -588,6 +628,7 @@ export class MemoryStore implements AppStore {
     this.mediaItems.clear();
     this.postMedia.clear();
     this.subscriptions.clear();
+    this.evidence.clear();
     this.auditEvents = [];
     this.outbox = [];
     this.outboxDead = [];
@@ -1543,17 +1584,46 @@ export class MemoryStore implements AppStore {
     if (existing) return existing;
 
     // 1. Tentar dedução server-side via RPC deduct_workspace_credits (B-001)
+    //
+    // P1-5: com cliente Supabase, o servidor é a única fonte de verdade do
+    // saldo. Um erro DE NEGÓCIO ou de PERMISSÃO da RPC (créditos insuficientes,
+    // acesso negado, parâmetros inválidos) NÃO pode cair no ledger local — era
+    // assim que um workspace sem saldo continuava a "gastar" créditos
+    // inexistentes e a UI divergia do servidor. Só uma indisponibilidade de
+    // transporte (rede, função ausente) degrada para o modo local/offline.
     const c = getSupabaseClient();
     if (c) {
+      let rpcResult: { data: unknown; error: unknown } | null = null;
       try {
-        const { data: serverTx, error } = await c.rpc("deduct_workspace_credits", {
+        rpcResult = await c.rpc("deduct_workspace_credits", {
           p_workspace_id: workspaceId,
           p_amount: amount,
           p_reason: reason,
           p_client_operation_id: opId,
           p_user_id: userId ?? undefined,
         });
-        if (!error && serverTx) {
+      } catch {
+        // Falha de transporte (rede/offline): modo local abaixo.
+        rpcResult = null;
+      }
+      if (rpcResult) {
+        const { data, error } = rpcResult;
+        if (error) {
+          if (!isTransportCreditError(error)) {
+            throw new Error(creditErrorMessage(error));
+          }
+          // Indisponibilidade da RPC: cai no ledger local.
+        } else if (data) {
+          const serverTx = data as {
+            id: string;
+            workspace_id: string;
+            user_id?: string | null;
+            amount: number | string;
+            balance_after: number | string;
+            reason: string;
+            client_operation_id?: string | null;
+            created_at: string;
+          };
           const mappedTx: CreditTransaction = {
             id: serverTx.id,
             workspaceId: serverTx.workspace_id,
@@ -1567,8 +1637,6 @@ export class MemoryStore implements AppStore {
           this.creditTransactions.push(mappedTx);
           return mappedTx;
         }
-      } catch {
-        // Fallback para modo offline/local se a RPC não estiver disponível
       }
     }
 
@@ -1700,7 +1768,6 @@ export class MemoryStore implements AppStore {
     // NUNCA inventar membros fictícios adicionais ("Gestor Editorial", "Redator Convidado" - F5).
     const now = new Date().toISOString();
     const sessionUser = getStoredSessionUser();
-    const ws = this.workspaces.get(workspaceId);
     const ownerUserId = sessionUser?.id ?? "user-owner-default";
     const ownerEmail = sessionUser?.email ?? (ownerUserId === "user-owner-default" ? "owner@ghostprofile.app" : undefined);
     const ownerName = sessionUser?.name ?? (sessionUser?.email ? sessionUser.email.split("@")[0] : "Proprietário do Workspace");

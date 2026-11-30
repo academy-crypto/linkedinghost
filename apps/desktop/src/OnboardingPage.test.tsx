@@ -337,6 +337,27 @@ describe("OnboardingPage — Passo 1", () => {
     expect(screen.getByText(/Área em que és referência/i).parentElement?.textContent).toMatch(/Opcional/);
     expect(screen.getByText(/Público Prioritário/i).parentElement?.textContent).toMatch(/Opcional/);
   });
+
+  it("P1-10: inclui arquétipos explícitos para P1 e P5 e colapsa opções avançadas no Passo 1", () => {
+    render(<OnboardingPage />);
+    const optionalDetails = screen.getByTestId("step1-optional-details") as HTMLDetailsElement;
+    expect(optionalDetails.open).toBe(false);
+    expect(screen.queryByText(/Funciona offline/i)).toBeNull();
+
+    fireEvent.click(cartao("Início / Transição de Carreira"));
+    expect(useOnboardingStore.getState().persona).toBe("P1");
+    expect(cartoesAceensos()).toHaveLength(1);
+
+    fireEvent.click(cartao("Porta-voz Institucional"));
+    expect(useOnboardingStore.getState().persona).toBe("P5");
+    expect(cartoesAceensos()).toHaveLength(1);
+  });
+
+  it("P1-10: dá feedback claro ao tentar saltar para um passo bloqueado", () => {
+    render(<OnboardingPage />);
+    fireEvent.click(screen.getByRole("button", { name: /2\. Proteção & Redação/ }));
+    expect(screen.getByTestId("step-blocked-notice").textContent).toMatch(/Falta preencher/i);
+  });
 });
 
 describe("OnboardingPage — Passo 2, Passo 3 e ecrã do rascunho", () => {
@@ -440,6 +461,72 @@ it("3.2: a proteção aplicada ao perfil importado é confirmada no ecrã do ras
     const rascunho = useAppStore.getState().draft?.item;
     expect(rascunho).toBeTruthy();
     expect(`${rascunho!.body}\n${rascunho!.cta ?? ""}`).not.toMatch(/Empresa Confidencial/);
+  });
+
+  it("P1-10: permite múltiplos termos NDA em chips e CTA direto para editar e publicar no Compositor", async () => {
+    render(<OnboardingPage />);
+    fireEvent.change(nome(), { target: { value: "Marca Multi NDA" } });
+    fireEvent.click(cartao("Tech Founder"));
+    fireEvent.click(continuar());
+
+    // Copy cloud-first (sem contradição de execução local)
+    expect(screen.queryByText(/localmente no seu computador/i)).toBeNull();
+
+    const forbiddenInput = screen.getByLabelText(/Termo Proibido/i);
+    const subInput = screen.getByLabelText(/Termo Substituto/i);
+    fireEvent.change(forbiddenInput, { target: { value: "Projeto Orion" } });
+    fireEvent.change(subInput, { target: { value: "um projeto interno" } });
+    fireEvent.click(screen.getByRole("button", { name: /Adicionar termo à lista/i }));
+
+    fireEvent.change(forbiddenInput, { target: { value: "Cliente Beta" } });
+    fireEvent.change(subInput, { target: { value: "um cliente bancário" } });
+    fireEvent.click(screen.getByRole("button", { name: /Continuar para História/i }));
+
+    fireEvent.change(screen.getByLabelText(/Título ou Tema Central/i), {
+      target: { value: "Redução de latência" },
+    });
+    fireEvent.change(screen.getByLabelText(/Contexto/i), {
+      target: { value: "No Projeto Orion tínhamos picos de latência" },
+    });
+    fireEvent.change(screen.getByLabelText(/O que mudou/i), {
+      target: { value: "para o Cliente Beta migrámos para fila assíncrona" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Gerar Primeiro Rascunho/i }));
+
+    await screen.findByRole("heading", { name: /Primeiro Rascunho Editorial Gerado/i });
+    const ws = useAppStore.getState().workspace!;
+    const rules = await useAppStore.getState().store.listRedactionRules(ws.id);
+    expect(rules.map((r) => r.forbiddenTerm)).toEqual(["Projeto Orion", "Cliente Beta"]);
+
+    fireEvent.click(screen.getByRole("button", { name: /Editar e publicar este rascunho/i }));
+    expect(useAppStore.getState().page).toBe("composer");
+    expect(useAppStore.getState().draft).not.toBeNull();
+  });
+
+  it("P1-10: permite avançar sem termos restritos quando opção explícita é marcada", async () => {
+    render(<OnboardingPage />);
+    fireEvent.change(nome(), { target: { value: "Marca Sem NDA" } });
+    fireEvent.click(cartao("Início / Transição de Carreira"));
+    fireEvent.click(continuar());
+
+    fireEvent.click(screen.getByLabelText(/Não tenho termos restritos por agora/i));
+    fireEvent.click(screen.getByRole("button", { name: /Continuar para História/i }));
+
+    fireEvent.change(screen.getByLabelText(/Título ou Tema Central/i), {
+      target: { value: "Primeiro projeto open-source" },
+    });
+    fireEvent.change(screen.getByLabelText(/Contexto/i), {
+      target: { value: "Estava em transição de carreira e sem portfólio público" },
+    });
+    fireEvent.change(screen.getByLabelText(/O que mudou/i), {
+      target: { value: "Documentei o processo e publiquei 3 aprendizagens concretas" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Gerar Primeiro Rascunho/i }));
+
+    await screen.findByRole("heading", { name: /Primeiro Rascunho Editorial Gerado/i });
+    const ws = useAppStore.getState().workspace!;
+    const rules = await useAppStore.getState().store.listRedactionRules(ws.id);
+    expect(rules).toHaveLength(0);
   });
 });
 

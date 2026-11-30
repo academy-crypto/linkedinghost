@@ -1,7 +1,16 @@
 import { z } from "zod";
 
-export const IntegrationProviderSchema = z.enum(["linkedin"]);
+export const IntegrationProviderSchema = z.enum([
+  "linkedin",
+  "x",
+  "threads",
+  "bluesky",
+  "mastodon",
+]);
 export type IntegrationProvider = z.infer<typeof IntegrationProviderSchema>;
+
+export const IntegrationTransportSchema = z.enum(["direct", "zernio"]);
+export type IntegrationTransport = z.infer<typeof IntegrationTransportSchema>;
 
 export const IntegrationStatusSchema = z.enum([
   "connected",
@@ -73,6 +82,18 @@ export const IntegrationConnectionSchema = z.object({
    */
   profileSnapshot: LinkedInProfileSnapshotSchema.nullable().optional(),
   snapshotSyncedAt: z.string().datetime().nullable().optional(),
+  /** Transporte de publicação multi-canal (`direct` ou `zernio`). */
+  transport: IntegrationTransportSchema.optional(),
+  /** Handle da conta no canal (ex.: `@utilizador`, `user.bsky.social`). */
+  handle: z.string().max(255).nullable().optional(),
+  /** Nome de exibição da conta ligada. */
+  displayName: z.string().max(255).nullable().optional(),
+  /** URL do avatar da conta ligada. */
+  avatarUrl: z.string().url().max(2000).nullable().optional(),
+  /** URL da instância (ex.: Mastodon ou PDS Bluesky). */
+  instanceUrl: z.string().url().max(500).nullable().optional(),
+  /** Metadados livres do provedor/transporte (alinhado com `meta_json`). */
+  metaJson: z.record(z.unknown()).optional(),
   createdAt: z.string().datetime(),
   updatedAt: z.string().datetime(),
 });

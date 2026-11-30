@@ -22,6 +22,23 @@ colors:
   warning: "#9A6700"
   error: "#B42318"
   info: "#25588A"
+  persuade-canvas: "#FAF9F5"
+  persuade-surface: "#EFE9DE"
+  persuade-surface-low: "#F5F0E8"
+  persuade-border: "#E2DAD0"
+  persuade-border-strong: "#CFC5B8"
+  persuade-body: "#3D3D3A"
+  persuade-muted: "#6C6A64"
+  persuade-accent: "#A5543A"
+  persuade-accent-hover: "#8C452E"
+  persuade-accent-dark: "#CC785C"
+  persuade-accent-soft: "#E0A184"
+  persuade-dark-canvas: "#181715"
+  persuade-dark-surface: "#252320"
+  persuade-dark-border: "#33302C"
+  persuade-dark-border-strong: "#4A463F"
+  persuade-dark-console: "#121110"
+  persuade-dark-text: "#D6D2CA"
 typography:
   display:
     fontFamily: "\"Source Serif 4\", \"Libre Caslon Text\", Georgia, serif"
@@ -60,11 +77,18 @@ typography:
     lineHeight: 1.5
     letterSpacing: "0em"
     fontFeature: "\"tnum\" 1"
+  persuade-body:
+    fontFamily: "\"Schibsted Grotesk\", system-ui, sans-serif"
+    fontSize: "1rem"
+    fontWeight: 400
+    lineHeight: 1.65
+    letterSpacing: "0em"
 rounded:
   xs: "4px"
   sm: "6px"
   md: "8px"
   lg: "10px"
+  xl: "12px"
   pill: "9999px"
 spacing:
   xxs: "4px"
@@ -257,3 +281,10 @@ Regras de governação visual e de **bloqueio obrigatório em Pull Request (Anti
 - **Don't exceed one card level:** Proibido aninhar cartões dentro de cartões (`card` dentro de `card`). Subdivisões dentro de um painel usam apenas linhas `1px` (`#E6E4DF`) ou faixas `#F3F1EC` sem borda externa.
 - **Don't use loud or flashy badges:** Proibido usar pílulas saturadas, badges animados (`animate-pulse`), etiquetas `"AI POWERED"` ou chips excessivamente arredondados para estados técnicos.
 - **Don't break focus isolation:** Proibido mover regras `:focus-visible` para fora de `@layer base` ou aplicar o anel de foco global em `input[type="text"]`, `textarea` ou no editor TipTap.
+
+## Superfície Pública (Persuade vs. Operate)
+
+O Ghost Profile separa intencionalmente duas superfícies com papéis distintos:
+
+- **Operate (App autenticada — `apps/desktop/src/styles.css`):** segue os tokens principais de *Editorial Instrument* (`#F9F8F6` / `#FFFFFF` / `#1E3A5F` em Light Editorial e `#111110` / `#191917` / `#60A5FA` em Dark Studio), com `Source Serif 4`, `Hanken Grotesk`, `JetBrains Mono` e escala de raios `4px–10px`.
+- **Persuade (Landing pública pré-login — `apps/desktop/src/landing.css`, isolada sob `.landing`):** página editorial de aquisição com paleta terracota quente (`{colors.persuade-canvas}` `#FAF9F5`, `{colors.persuade-surface}` `#EFE9DE`, `{colors.persuade-accent}` `#A5543A`, faixa escura técnica `{colors.persuade-dark-canvas}` `#181715` / `{colors.persuade-dark-border}` `#33302C` / `{colors.persuade-accent-dark}` `#CC785C`), corpo em `Schibsted Grotesk` (`{typography.persuade-body}`) combinado com `Source Serif 4` e `JetBrains Mono`, escala tipográfica fluida via `clamp()` e raio `{rounded.xl}` (`12px`) em painéis e cartões públicos. Todos os estilos vivem estritamente sob `.landing` para não contaminar o shell operacional.

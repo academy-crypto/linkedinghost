@@ -1,6 +1,7 @@
 import { isBlockedInstanceHost } from "@ghost/publishers";
 import { useAppStore } from "./appState";
 import { getSupabaseClient } from "./authService";
+import { registerSessionResetHook } from "./store";
 
 export type ChannelPlatform = "linkedin" | "x" | "threads" | "bluesky" | "mastodon";
 export type ChannelTransport = "direct" | "zernio";
@@ -153,6 +154,8 @@ export function resetMultichannelMemoryStore(): void {
   memoryState.apiKeys.clear();
   memoryState.publishTargets.clear();
 }
+
+registerSessionResetHook(resetMultichannelMemoryStore);
 
 export function seedMemoryPublishTargets(targets: PublishTargetRecord[]): void {
   for (const target of targets) {

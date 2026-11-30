@@ -1,24 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   AlertCircle,
-  AlertTriangle,
   Award,
   BookOpen,
   Calendar,
   Check,
-  CheckCircle2,
   ChevronRight,
   Circle,
-  Clock,
-  Compass,
-  ExternalLink,
-  Flame,
-  HelpCircle,
-  Layers,
   Lock,
   RefreshCw,
-  Share2,
-  ShieldCheck,
   Sparkles,
   Target,
   TrendingUp,
@@ -93,14 +83,6 @@ const LEVEL_CONFIG: Record<
   },
 };
 
-const LEVEL_LABEL: Record<MaturityLevel, string> = {
-  foundation: "Fundação",
-  solid_profile: "Perfil robusto",
-  consistent_content: "Conteúdo consistente",
-  topical_authority: "Autoridade temática",
-  top_voice_eligible: "Elegível para Top Voice",
-};
-
 const CRITERION_LABEL: Record<MaturityCriterionKey, string> = {
   workspace_configured: "Conta e perfil configurados",
   voice_configured: "Voz e público-alvo definidos",
@@ -115,8 +97,10 @@ const CRITERION_LABEL: Record<MaturityCriterionKey, string> = {
 };
 
 export default function ProgressPage() {
-  const appState = useAppStore();
-  const ws = appState.workspace;
+  const store = useAppStore((s) => s.store);
+  const ws = useAppStore((s) => s.workspace);
+  const userAccessToken = useAppStore((s) => s.user?.accessToken);
+  const setPage = useAppStore((s) => s.setPage);
   const [result, setResult] = useState<MaturityResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [ssi, setSsi] = useState("");
@@ -147,11 +131,11 @@ export default function ProgressPage() {
     setCoachingLoading(true);
     try {
       const out = await coachMaturityWithAI(
-        appState.store,
+        store,
         ws,
         result,
         undefined,
-        appState.user?.accessToken,
+        userAccessToken,
       );
       setCoaching(out);
       if (out.source === "ai") {
@@ -175,12 +159,12 @@ export default function ProgressPage() {
     setLoading(true);
     setRecalcError(null);
     try {
-      const r = await appState.store.computeMaturity(ws.id, {
+      const r = await store.computeMaturity(ws.id, {
         selfReportedSSI: ssiValue,
         selfNominationSubmitted: nominationValue,
       });
       setResult(r);
-      const snaps = await appState.store.listMaturitySnapshots(ws.id);
+      const snaps = await store.listMaturitySnapshots(ws.id);
       setSnapshots(snaps);
     } catch (e) {
       const msg = mensagemDeErro(e, "Não foi possível calcular a tua maturidade agora. Tenta outra vez.");
@@ -194,12 +178,41 @@ export default function ProgressPage() {
   // Primeiro cálculo ao entrar / quando muda a workspace
   useEffect(() => {
     if (!ws) return;
-    void appState.store.getMaturityPrefs(ws.id).then((prefs) => {
-      setSsi(prefs.selfReportedSSI === null ? "" : String(prefs.selfReportedSSI));
-      setNomination(prefs.selfNominationSubmitted);
-      void recalc(prefs.selfReportedSSI, prefs.selfNominationSubmitted);
-    });
-    void appState.store.getLinkedInConnection(ws.id).then((c) => {
+    let cancelled = false;
+    setLoading(true);
+    setRecalcError(null);
+
+    void store
+      .getMaturityPrefs(ws.id)
+      .then(async (prefs) => {
+        if (cancelled) return;
+        setSsi(prefs.selfReportedSSI === null ? "" : String(prefs.selfReportedSSI));
+        setNomination(prefs.selfNominationSubmitted);
+        try {
+          const r = await store.computeMaturity(ws.id, {
+            selfReportedSSI: prefs.selfReportedSSI,
+            selfNominationSubmitted: prefs.selfNominationSubmitted,
+          });
+          if (cancelled) return;
+          setResult(r);
+          const snaps = await store.listMaturitySnapshots(ws.id);
+          if (cancelled) return;
+          setSnapshots(snaps);
+        } catch (e) {
+          if (cancelled) return;
+          const msg = mensagemDeErro(e, "Não foi possível calcular a tua maturidade agora. Tenta outra vez.");
+          setRecalcError(msg);
+          toast.error(msg);
+        } finally {
+          if (!cancelled) setLoading(false);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    void store.getLinkedInConnection(ws.id).then((c) => {
+      if (cancelled) return;
       const connected = c !== null && c.status === "connected";
       // Margem de 5 minutos, igual à que `linkedin-publish` usa para decidir
       // renovar (`linkedin-publish/index.ts:92`): abaixo disso o token está
@@ -208,13 +221,72 @@ export default function ProgressPage() {
       const tokenValid = connected && (expiresMs === null || Date.now() < expiresMs - 5 * 60_000);
       setLinkedIn({ connected, tokenValid });
     });
-    void appState.store.listMaturitySnapshots(ws.id).then(setSnapshots);
-  }, [ws?.id]);
+
+    void store.listMaturitySnapshots(ws.id).then((snaps) => {
+      if (!cancelled) setSnapshots(snaps);
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [ws?.id, store]);
 
   const recommendations = useMemo(
     () => (result ? deriveRecommendations(result) : []),
     [result]
   );
+
+  // Deriva os 4 marcos diretamente de result.checks (sem estado hardcoded)
+  const checksByKey = useMemo(() => {
+    const map = new Map<MaturityCriterionKey, boolean>();
+    if (result) {
+      for (const c of result.checks) {
+        map.set(c.key, c.passed);
+      }
+    }
+    return map;
+  }, [result]);
+
+  const milestones = useMemo(
+    () => [
+      {
+        id: "profile-configured",
+        title: "Perfil Configurado",
+        description: "Conta, tom de voz e público-alvo definidos",
+        category: "Etapa Base",
+        icon: Award,
+        unlocked:
+          Boolean(checksByKey.get("workspace_configured")) &&
+          Boolean(checksByKey.get("voice_configured")),
+      },
+      {
+        id: "cadence-consistent",
+        title: "Cadência Consistente",
+        description: "Ritmo regular nas últimas 6 semanas",
+        category: "Cadência",
+        icon: Calendar,
+        unlocked: Boolean(checksByKey.get("cadence_met_6_weeks")),
+      },
+      {
+        id: "priority-contacts",
+        title: "Contactos Prioritários",
+        description: "Interação ativa com contacto prioritário",
+        category: "Rede & CRM",
+        icon: Users,
+        unlocked: Boolean(checksByKey.get("high_priority_contact_active")),
+      },
+      {
+        id: "story-bank",
+        title: "Banco de Histórias",
+        description: "História autêntica integrada nos últimos 90 dias",
+        category: "Editorial",
+        icon: BookOpen,
+        unlocked: Boolean(checksByKey.get("stories_used_recently")),
+      },
+    ],
+    [checksByKey],
+  );
+  const unlockedMilestonesCount = milestones.filter((m) => m.unlocked).length;
 
   if (!ws) return <EmptyState message="Escolhe uma conta para veres o teu progresso." />;
 
@@ -245,16 +317,16 @@ export default function ProgressPage() {
   // Navegação suave por CTA de recomendação
   const handleCtaClick = (ctaHref?: string) => {
     if (!ctaHref) return;
-    if (ctaHref.includes("concierge")) appState.setPage("concierge");
-    else if (ctaHref.includes("architect")) appState.setPage("architect");
+    if (ctaHref.includes("concierge")) setPage("concierge");
+    else if (ctaHref.includes("architect")) setPage("architect");
     // CRM-02: CTAs de contactos iam parar à página de leads; agora cada CTA
     // leva à sua página (a rota "contacts" já existia no App.tsx).
-    else if (ctaHref.includes("contacts")) appState.setPage("contacts");
-    else if (ctaHref.includes("leads")) appState.setPage("leads");
-    else if (ctaHref.includes("stories")) appState.setPage("stories");
-    else if (ctaHref.includes("calendar")) appState.setPage("calendar");
-    else if (ctaHref.includes("settings")) appState.setPage("settings");
-    else if (ctaHref.includes("analytics")) appState.setPage("analytics");
+    else if (ctaHref.includes("contacts")) setPage("contacts");
+    else if (ctaHref.includes("leads")) setPage("leads");
+    else if (ctaHref.includes("stories")) setPage("stories");
+    else if (ctaHref.includes("calendar")) setPage("calendar");
+    else if (ctaHref.includes("settings")) setPage("settings");
+    else if (ctaHref.includes("analytics")) setPage("analytics");
   };
 
   return (
@@ -324,7 +396,7 @@ export default function ProgressPage() {
             <div className="lg:col-span-4 bg-surface-container border border-outline-variant rounded-lg p-6 flex flex-col justify-between">
               <div className="flex items-start justify-between gap-3">
                 <div>
-                  <h3 className="font-serif text-lg text-on-surface font-medium">Índice Geral de Maturidade</h3>
+                  <h2 className="font-serif text-lg text-on-surface font-medium">Índice Geral de Maturidade</h2>
                   <p className="text-xs text-on-surface-variant mt-0.5">Índice algorítmico Ghost Profile (não oficial)</p>
                 </div>
                 <span className="text-xs font-mono uppercase text-on-surface-variant border border-outline-variant px-2 py-0.5 rounded bg-surface-container-low shrink-0">
@@ -392,7 +464,7 @@ export default function ProgressPage() {
             <div className="lg:col-span-5 bg-surface-container border border-outline-variant rounded-lg p-6 flex flex-col justify-between">
               <div>
                 <div className="flex items-center justify-between mb-1">
-                  <h3 className="font-serif text-lg text-on-surface font-medium">Jornada de 5 Níveis</h3>
+                  <h2 className="font-serif text-lg text-on-surface font-medium">Jornada de 5 Níveis</h2>
                   <span className="text-xs font-mono text-primary font-medium tabular-nums">Progresso: {journeyPct}%</span>
                 </div>
                 <p className="text-xs text-on-surface-variant">Critérios operacionais para progressão contínua</p>
@@ -498,8 +570,12 @@ export default function ProgressPage() {
             <div className="lg:col-span-3 bg-surface-container border border-outline-variant rounded-lg p-6 flex flex-col justify-between">
               <div>
                 <div className="flex items-center justify-between">
-                  <h3 className="font-serif text-lg text-on-surface font-medium">Cadência Semanal</h3>
-                  <span className="w-2 h-2 rounded-full bg-success shrink-0" />
+                  <h2 className="font-serif text-lg text-on-surface font-medium">Cadência Semanal</h2>
+                  <span
+                    className={`w-2 h-2 rounded-full shrink-0 ${
+                      checksByKey.get("cadence_met_6_weeks") ? "bg-success" : "bg-outline-variant"
+                    }`}
+                  />
                 </div>
                 <p className="text-xs text-on-surface-variant mt-1">Conformidade nas últimas 6 semanas</p>
               </div>
@@ -509,7 +585,13 @@ export default function ProgressPage() {
                   {result.metrics?.postsPublished6Weeks ?? 0}
                   <span className="text-xl text-on-surface-variant font-normal">/{result.metrics?.postsExpected6Weeks ?? 6}</span>
                 </div>
-                <p className="text-xs font-medium text-success mt-1">
+                <p
+                  className={`text-xs font-medium mt-1 ${
+                    result.metrics && result.metrics.postsPublished6Weeks >= result.metrics.postsExpected6Weeks
+                      ? "text-success"
+                      : "text-on-surface-variant"
+                  }`}
+                >
                   {result.metrics && result.metrics.postsPublished6Weeks >= result.metrics.postsExpected6Weeks
                     ? "100% de Cumprimento"
                     : "Em Progressão Ativa"}
@@ -566,7 +648,15 @@ export default function ProgressPage() {
                     <div className="flex items-center justify-between text-xs gap-2">
                       <div className="flex items-center gap-2">
                         <span className="font-medium text-on-surface">1. Cadência Editorial &amp; Frequência Saudável</span>
-                        <span className="text-xs font-mono text-success bg-success/10 px-1.5 py-0.5 rounded">
+                        <span
+                          className={`text-xs font-mono px-1.5 py-0.5 rounded ${
+                            score >= 80
+                              ? "text-success bg-success/10"
+                              : score >= 50
+                                ? "text-warning bg-warning/10"
+                                : "text-on-surface-variant bg-surface-container-low"
+                          }`}
+                        >
                           {score >= 80 ? "Excelente" : score >= 50 ? "Regular" : "Atenção"}
                         </span>
                       </div>
@@ -720,7 +810,7 @@ export default function ProgressPage() {
           <section className="bg-surface-container border border-outline-variant rounded-lg p-6">
             <div className="flex items-center justify-between gap-4 mb-4 border-b border-outline-variant pb-3">
               <div>
-                <h3 className="text-lg font-serif font-medium text-on-surface">Checklist de Critérios da Escala Ghost</h3>
+                <h2 className="text-lg font-serif font-medium text-on-surface">Checklist de Critérios da Escala Ghost</h2>
                 <p className="text-xs text-on-surface-variant">
                   Requisitos determinísticos validados para cada patamar de maturidade.
                 </p>
@@ -837,16 +927,17 @@ export default function ProgressPage() {
                         <Icon icon={Check} size={18} />
                       </div>
                       <div>
-                        <h4 className="font-serif text-base text-on-surface font-medium">
+                        <h3 className="font-serif text-base text-on-surface font-medium">
                           Excelente progresso! Todos os critérios do patamar estão cumpridos.
-                        </h4>
+                        </h3>
                         <p className="text-xs text-on-surface-variant mt-0.5">
                           Continue com a sua cadência e mantenha as auditorias de voz atualizadas.
                         </p>
                       </div>
                     </div>
                     <button
-                      onClick={() => appState.setPage("concierge")}
+                      type="button"
+                      onClick={() => setPage("concierge")}
                       className="px-3 py-1.5 rounded-md bg-surface-container-low hover:bg-surface-container-high text-xs font-mono text-on-surface border border-outline-variant transition-colors shrink-0"
                     >
                       Novo Rascunho
@@ -888,9 +979,9 @@ export default function ProgressPage() {
                               </span>
                               <span className="text-xs font-mono text-on-surface-variant">Critério Pendente</span>
                             </div>
-                            <h4 className="font-serif text-base text-on-surface font-medium">
+                            <h3 className="font-serif text-base text-on-surface font-medium">
                               {title}
-                            </h4>
+                            </h3>
                             <p className="text-xs text-on-surface-variant mt-2 leading-relaxed">
                               {rec.action}
                             </p>
@@ -898,6 +989,7 @@ export default function ProgressPage() {
                           <div className="pt-4 mt-3 border-t border-outline-variant">
                             {rec.ctaHref ? (
                               <button
+                                type="button"
                                 onClick={() => handleCtaClick(rec.ctaHref)}
                                 className={`w-full inline-flex items-center justify-center gap-1.5 py-2 px-3 text-xs font-medium rounded-md ${color.btn} border transition-colors`}
                               >
@@ -918,9 +1010,9 @@ export default function ProgressPage() {
                   {/* Recomendações Adicionais */}
                   {remaining.length > 0 && (
                     <div className="mt-4 bg-surface-container border border-outline-variant rounded-lg p-4">
-                      <h5 className="font-mono text-xs uppercase tracking-wider text-on-surface-variant mb-2 font-semibold">
+                      <h3 className="font-mono text-xs uppercase tracking-wider text-on-surface-variant mb-2 font-semibold">
                         Ações Adicionais do Diagnóstico ({remaining.length})
-                      </h5>
+                      </h3>
                       <ul className="divide-y divide-outline-variant">
                         {remaining.map((rec) => (
                           <li
@@ -933,6 +1025,7 @@ export default function ProgressPage() {
                             </div>
                             {rec.ctaHref && (
                               <button
+                                type="button"
                                 onClick={() => handleCtaClick(rec.ctaHref)}
                                 className="font-mono text-xs text-primary hover:underline flex items-center gap-1 shrink-0"
                               >
@@ -954,64 +1047,67 @@ export default function ProgressPage() {
           <section className="bg-surface-container border border-outline-variant rounded-lg p-6" data-purpose="unlocked-milestones">
             <div className="flex items-center justify-between gap-4 mb-5">
               <div className="flex items-center gap-2">
-                <span className="w-2 h-2 rounded-full bg-success" />
-                <h3 className="font-serif text-base font-semibold text-on-surface">
+                <span
+                  className={`w-2 h-2 rounded-full ${
+                    unlockedMilestonesCount > 0 ? "bg-success" : "bg-outline-variant"
+                  }`}
+                />
+                <h2 className="font-serif text-base font-semibold text-on-surface">
                   Histórico de Conquistas &amp; Marcos Desbloqueados
-                </h3>
+                </h2>
               </div>
               <span className="text-xs font-mono text-on-surface-variant tabular-nums">
-                {result.criteriaMet.length} de {result.checks.length} desbloqueados
+                {unlockedMilestonesCount} de {milestones.length} marcos · {result.criteriaMet.length}/{result.checks.length} critérios
               </span>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-              {/* Achievement 1 */}
-              <div className="p-3.5 rounded-md bg-surface-container-low flex items-start gap-3">
-                <div className="w-8 h-8 rounded-md bg-success/10 border border-success/25 flex items-center justify-center text-success shrink-0">
-                  <Icon icon={Award} size={16} />
+              {milestones.map((m) => (
+                <div
+                  key={m.id}
+                  data-testid={`milestone-${m.id}`}
+                  data-unlocked={m.unlocked ? "true" : "false"}
+                  className={`p-3.5 rounded-md flex items-start gap-3 ${
+                    m.unlocked
+                      ? "bg-surface-container-low"
+                      : "bg-surface-container-low/50 opacity-80"
+                  }`}
+                >
+                  <div
+                    className={`w-8 h-8 rounded-md border flex items-center justify-center shrink-0 ${
+                      m.unlocked
+                        ? "bg-success/10 border-success/25 text-success"
+                        : "bg-surface-container border-outline-variant text-on-surface-variant"
+                    }`}
+                  >
+                    <Icon icon={m.unlocked ? m.icon : Lock} size={16} />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-1.5">
+                      <h3
+                        className={`text-xs font-semibold truncate ${
+                          m.unlocked ? "text-on-surface" : "text-on-surface-variant"
+                        }`}
+                      >
+                        {m.title}
+                      </h3>
+                    </div>
+                    <p className="text-xs text-on-surface-variant mt-0.5">{m.description}</p>
+                    <div className="mt-1.5 flex items-center justify-between gap-2">
+                      <span className="text-xs font-mono text-on-surface-variant">{m.category}</span>
+                      <span
+                        className={`text-xs font-mono px-1.5 py-0.5 rounded ${
+                          m.unlocked
+                            ? "bg-success/10 text-success"
+                            : "bg-surface-container text-on-surface-variant"
+                        }`}
+                      >
+                        {m.unlocked ? "Desbloqueado" : "Bloqueado"}
+                      </span>
+                    </div>
+                  </div>
                 </div>
-                <div>
-                  <h5 className="text-xs font-semibold text-on-surface">Perfil Configurado</h5>
-                  <p className="text-xs text-on-surface-variant mt-0.5">Tom e posicionamento definidos</p>
-                  <span className="text-xs font-mono text-on-surface-variant mt-1 block">Etapa Base</span>
-                </div>
-              </div>
-
-              {/* Achievement 2 */}
-              <div className="p-3.5 rounded-md bg-surface-container-low flex items-start gap-3">
-                <div className="w-8 h-8 rounded-md bg-success/10 border border-success/25 flex items-center justify-center text-success shrink-0">
-                  <Icon icon={ShieldCheck} size={16} />
-                </div>
-                <div>
-                  <h5 className="text-xs font-semibold text-on-surface">Semana sem falhas no gate</h5>
-                  <p className="text-xs text-on-surface-variant mt-0.5">Zero clichês detetados no gate</p>
-                  <span className="text-xs font-mono text-on-surface-variant mt-1 block">Anti-Clichê</span>
-                </div>
-              </div>
-
-              {/* Achievement 3 */}
-              <div className="p-3.5 rounded-md bg-surface-container-low flex items-start gap-3">
-                <div className="w-8 h-8 rounded-md bg-success/10 border border-success/25 flex items-center justify-center text-success shrink-0">
-                  <Icon icon={Users} size={16} />
-                </div>
-                <div>
-                  <h5 className="text-xs font-semibold text-on-surface">Contactos Prioritários</h5>
-                  <p className="text-xs text-on-surface-variant mt-0.5">Conectados com ICP qualificado</p>
-                  <span className="text-xs font-mono text-on-surface-variant mt-1 block">Rede &amp; CRM</span>
-                </div>
-              </div>
-
-              {/* Achievement 4 */}
-              <div className="p-3.5 rounded-md bg-surface-container-low flex items-start gap-3">
-                <div className="w-8 h-8 rounded-md bg-success/10 border border-success/25 flex items-center justify-center text-success shrink-0">
-                  <Icon icon={BookOpen} size={16} />
-                </div>
-                <div>
-                  <h5 className="text-xs font-semibold text-on-surface">Banco de Histórias</h5>
-                  <p className="text-xs text-on-surface-variant mt-0.5">Narrativas autênticas ativas</p>
-                  <span className="text-xs font-mono text-on-surface-variant mt-1 block">Editorial</span>
-                </div>
-              </div>
+              ))}
             </div>
 
             {/* Evolução de Snapshots Gravados */}
@@ -1031,7 +1127,7 @@ export default function ProgressPage() {
                       className="flex items-center gap-2 px-3 py-1.5 rounded-md bg-surface-container-low border border-outline-variant shrink-0 text-xs"
                     >
                       <span className="font-mono text-xs text-on-surface-variant tabular-nums">
-                        {new Date(s.computedAt).toLocaleDateString()}
+                        {new Date(s.computedAt).toLocaleDateString("pt-PT")}
                       </span>
                       <span className="font-serif font-medium text-on-surface">
                         {LEVEL_CONFIG[s.level]?.code ?? s.level}
@@ -1052,9 +1148,9 @@ export default function ProgressPage() {
           {/* DADOS OPCIONAIS & AUTO-AVALIAÇÃO (SSI + AUTO-NOMEAÇÃO) */}
           <section className="bg-surface-container border border-outline-variant rounded-lg p-6" data-purpose="manual-sync-form">
             <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-              <h4 className="text-xs font-mono uppercase tracking-wider text-on-surface font-semibold">
+              <h2 className="text-xs font-mono uppercase tracking-wider text-on-surface font-semibold">
                 Dados Opcionais &amp; Auto-avaliação
-              </h4>
+              </h2>
               <span className="text-xs text-on-surface-variant">Atualizado manualmente conforme a tua conveniência</span>
             </div>
 
@@ -1088,8 +1184,12 @@ export default function ProgressPage() {
               </div>
 
               <div className="md:col-span-5 flex flex-col justify-end gap-2.5">
-                <label className="flex items-center gap-2 text-xs text-on-surface cursor-pointer">
+                <label
+                  htmlFor="self-nomination-checkbox"
+                  className="flex items-center gap-2 text-xs text-on-surface cursor-pointer"
+                >
                   <input
+                    id="self-nomination-checkbox"
                     type="checkbox"
                     checked={nomination}
                     onChange={(e) => setNomination(e.target.checked)}
@@ -1100,6 +1200,7 @@ export default function ProgressPage() {
                 </label>
 
                 <button
+                  type="button"
                   onClick={() => {
                     if (ssi.trim() === "") void recalc(null, nomination);
                     else if (parsedSsi.ok) void recalc(parsedSsi.value, nomination);
@@ -1135,7 +1236,8 @@ export default function ProgressPage() {
             </div>
 
             <button
-              onClick={() => appState.setPage("settings")}
+              type="button"
+              onClick={() => setPage("settings")}
               className="font-mono text-xs text-on-surface-variant hover:text-on-surface transition-colors flex items-center gap-1 shrink-0"
             >
               <span>Gerir Ligações</span>

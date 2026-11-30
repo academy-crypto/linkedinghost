@@ -1,5 +1,6 @@
 import { useAppStore } from "./appState";
 import { getSupabaseClient } from "./authService";
+import { registerSessionResetHook } from "./store";
 import type { VideoProbeResult } from "./videoProbe";
 
 export const R2_IMAGE_MAX_BYTES = 10 * 1024 * 1024;
@@ -57,32 +58,32 @@ export interface UploadComposerMediaFileInput {
 
 export type UploadComposerMediaResult =
   | {
-      mode: "local";
-      storageProvider: "local";
-      mime: string;
-      sizeBytes: number;
-      width?: number | null;
-      height?: number | null;
-      durationSeconds?: number | null;
-      codec?: string | null;
-      hasAudio?: boolean;
-      fastStart?: boolean | null;
-    }
+    mode: "local";
+    storageProvider: "local";
+    mime: string;
+    sizeBytes: number;
+    width?: number | null;
+    height?: number | null;
+    durationSeconds?: number | null;
+    codec?: string | null;
+    hasAudio?: boolean;
+    fastStart?: boolean | null;
+  }
   | {
-      mode: "r2";
-      storageProvider: "r2";
-      storageKey: string;
-      url: string;
-      coverStorageKey: string | null;
-      mime: string;
-      sizeBytes: number;
-      width?: number | null;
-      height?: number | null;
-      durationSeconds?: number | null;
-      codec?: string | null;
-      hasAudio?: boolean;
-      fastStart?: boolean | null;
-    };
+    mode: "r2";
+    storageProvider: "r2";
+    storageKey: string;
+    url: string;
+    coverStorageKey: string | null;
+    mime: string;
+    sizeBytes: number;
+    width?: number | null;
+    height?: number | null;
+    durationSeconds?: number | null;
+    codec?: string | null;
+    hasAudio?: boolean;
+    fastStart?: boolean | null;
+  };
 
 export class R2UploadError extends Error {
   readonly status?: number;
@@ -156,6 +157,101 @@ export async function resolveUploadAccessToken(explicitToken?: string): Promise<
   } catch {
     return null;
   }
+}
+
+/**
+ * Re-resolve o JWT ativo via `supabase.auth.getSession()` para suportar uploads
+ * longos ou retomados cujo token inicial pode ter sido renovado em segundo plano.
+ */
+async function resolveFreshSessionToken(
+  fallbackToken: string,
+  explicitToken?: string,
+): Promise<string> {
+  const user = useAppStore.getState().user;
+  if (!user?.demo) {
+    let supabase: ReturnType<typeof getSupabaseClient> = null;
+    try {
+      supabase = getSupabaseClient();
+    } catch {
+      supabase = null;
+    }
+    if (supabase) {
+      try {
+        const { data } = await supabase.auth.getSession();
+        const sessionToken = data.session?.access_token?.trim();
+        if (sessionToken) return sessionToken;
+      } catch {
+        // Fallback para token em memória abaixo
+      }
+    }
+    if (user?.accessToken && user.accessToken.trim()) {
+      return user.accessToken.trim();
+    }
+  }
+  if (explicitToken && explicitToken.trim()) {
+    return explicitToken.trim();
+  }
+  return fallbackToken;
+}
+
+/**
+ * Tenta obter um JWT renovado após resposta HTTP 401 (via `getSession()` ou `refreshSession()`).
+ * Devolve `null` se não houver token diferente disponível.
+ */
+async function refreshJwtAfterUnauthorized(previousToken: string): Promise<string | null> {
+  const user = useAppStore.getState().user;
+  if (!user?.demo) {
+    let supabase: ReturnType<typeof getSupabaseClient> = null;
+    try {
+      supabase = getSupabaseClient();
+    } catch {
+      supabase = null;
+    }
+    if (supabase) {
+      try {
+        const { data } = await supabase.auth.getSession();
+        const sessionToken = data.session?.access_token?.trim();
+        if (sessionToken && sessionToken !== previousToken) {
+          return sessionToken;
+        }
+      } catch {
+        // Ignora e tenta refreshSession abaixo
+      }
+      try {
+        if (typeof supabase.auth.refreshSession === "function") {
+          const { data } = await supabase.auth.refreshSession();
+          const refreshedToken = data.session?.access_token?.trim();
+          if (refreshedToken && refreshedToken !== previousToken) {
+            return refreshedToken;
+          }
+        }
+      } catch {
+        // Ignora erro de refresh
+      }
+    }
+    const storeToken = user?.accessToken?.trim();
+    if (storeToken && storeToken !== previousToken) {
+      return storeToken;
+    }
+  }
+  return null;
+}
+
+async function fetchWithJwtRetry(
+  url: string,
+  buildInit: (bearerToken: string) => RequestInit,
+  currentToken: string,
+  fetchImpl: typeof fetch,
+): Promise<{ response: Response; token: string }> {
+  let response = await fetchImpl(url, buildInit(currentToken));
+  if (response.status === 401) {
+    const refreshed = await refreshJwtAfterUnauthorized(currentToken);
+    if (refreshed) {
+      response = await fetchImpl(url, buildInit(refreshed));
+      return { response, token: refreshed };
+    }
+  }
+  return { response, token: currentToken };
 }
 
 export function getMediaUploadFingerprint(
@@ -249,6 +345,31 @@ export function clearUploadCheckpoint(fingerprint: string): void {
   }
 }
 
+/**
+ * Remove todos os checkpoints `ghost:r2-upload:*` do localStorage.
+ * Registado no ciclo de logout / troca de utilizador para impedir fuga entre sessões (P2-1).
+ */
+export function clearAllUploadCheckpoints(): void {
+  const storage = getLocalStorageSafe();
+  if (!storage) return;
+  try {
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < storage.length; i += 1) {
+      const key = storage.key(i);
+      if (key && key.startsWith(CHECKPOINT_KEY_PREFIX)) {
+        keysToRemove.push(key);
+      }
+    }
+    for (const key of keysToRemove) {
+      storage.removeItem(key);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+registerSessionResetHook(clearAllUploadCheckpoints);
+
 export function hasPendingUploadCheckpoint(
   workspaceId: string,
   file: Pick<File, "name" | "size" | "lastModified">,
@@ -293,13 +414,13 @@ function buildLocalFallbackResult(
     sizeBytes: file.size,
     ...(probe
       ? {
-          width: probe.width,
-          height: probe.height,
-          durationSeconds: probe.durationSeconds,
-          codec: probe.codec,
-          hasAudio: probe.hasAudio,
-          fastStart: probe.fastStart,
-        }
+        width: probe.width,
+        height: probe.height,
+        durationSeconds: probe.durationSeconds,
+        codec: probe.codec,
+        hasAudio: probe.hasAudio,
+        fastStart: probe.fastStart,
+      }
       : {}),
   };
 }
@@ -333,10 +454,11 @@ export async function uploadComposerMediaFile(
   const fetchImpl = input.fetchImpl ?? fetch;
 
   const baseUrl = getDeliveryWorkerUrlForUpload();
-  const token = await resolveUploadAccessToken(input.accessToken);
-  if (!baseUrl || !token) {
+  const initialToken = await resolveUploadAccessToken(input.accessToken);
+  if (!baseUrl || !initialToken) {
     return buildLocalFallbackResult(file, kind, probe);
   }
+  let activeToken = initialToken;
 
   if (signal?.aborted) {
     throw new UploadPausedError(getMediaUploadFingerprint(workspaceId, file));
@@ -359,22 +481,30 @@ export async function uploadComposerMediaFile(
       partCount: 1,
     });
 
-    const formData = new FormData();
-    formData.append("file", file);
-    formData.append("kind", "image");
-    formData.append("workspaceId", workspaceId);
-    if (altText?.trim()) {
-      formData.append("altText", altText.trim());
-    }
+    const buildImageFormData = () => {
+      const formData = new FormData();
+      formData.append("file", file);
+      formData.append("kind", "image");
+      formData.append("workspaceId", workspaceId);
+      if (altText?.trim()) {
+        formData.append("altText", altText.trim());
+      }
+      return formData;
+    };
 
-    const res = await fetchImpl(`${baseUrl}/api/media/upload`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
-      body: formData,
-      signal,
-    });
+    const { response: res } = await fetchWithJwtRetry(
+      `${baseUrl}/api/media/upload`,
+      (bearerToken) => ({
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${bearerToken}`,
+        },
+        body: buildImageFormData(),
+        signal,
+      }),
+      activeToken,
+      fetchImpl,
+    );
 
     if (!res.ok) {
       throw new R2UploadError(
@@ -424,16 +554,21 @@ export async function uploadComposerMediaFile(
 
   if (checkpoint) {
     try {
-      const statusRes = await fetchImpl(
+      activeToken = await resolveFreshSessionToken(activeToken, input.accessToken);
+      const statusAttempt = await fetchWithJwtRetry(
         `${baseUrl}/api/media/multipart/status?token=${encodeURIComponent(checkpoint.token)}`,
-        {
+        (bearerToken) => ({
           method: "GET",
           headers: {
-            Authorization: `Bearer ${token}`,
+            Authorization: `Bearer ${bearerToken}`,
           },
           signal,
-        },
+        }),
+        activeToken,
+        fetchImpl,
       );
+      activeToken = statusAttempt.token;
+      const statusRes = statusAttempt.response;
       if (!statusRes.ok) {
         if (statusRes.status === 400 || statusRes.status === 403 || statusRes.status === 404) {
           clearUploadCheckpoint(fingerprint);
@@ -474,24 +609,33 @@ export async function uploadComposerMediaFile(
   }
 
   if (!checkpoint) {
-    const startRes = await fetchImpl(`${baseUrl}/api/media/multipart/start`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        workspaceId,
-        filename: file.name,
-        mime: file.type || "video/mp4",
-        sizeBytes: file.size,
-        kind: "video",
-        ...(probe?.width ? { width: probe.width } : {}),
-        ...(probe?.height ? { height: probe.height } : {}),
-        ...(probe?.durationSeconds ? { durationSeconds: probe.durationSeconds } : {}),
-      }),
-      signal,
+    activeToken = await resolveFreshSessionToken(activeToken, input.accessToken);
+    const startPayload = JSON.stringify({
+      workspaceId,
+      filename: file.name,
+      mime: file.type || "video/mp4",
+      sizeBytes: file.size,
+      kind: "video",
+      ...(probe?.width ? { width: probe.width } : {}),
+      ...(probe?.height ? { height: probe.height } : {}),
+      ...(probe?.durationSeconds ? { durationSeconds: probe.durationSeconds } : {}),
     });
+    const startAttempt = await fetchWithJwtRetry(
+      `${baseUrl}/api/media/multipart/start`,
+      (bearerToken) => ({
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${bearerToken}`,
+          "Content-Type": "application/json",
+        },
+        body: startPayload,
+        signal,
+      }),
+      activeToken,
+      fetchImpl,
+    );
+    activeToken = startAttempt.token;
+    const startRes = startAttempt.response;
 
     if (!startRes.ok) {
       throw new R2UploadError(
@@ -571,23 +715,30 @@ export async function uploadComposerMediaFile(
         throw new UploadPausedError(fingerprint);
       }
 
+      // Re-resolve JWT antes de cada parte (P2-7) e repete uma vez em 401.
+      activeToken = await resolveFreshSessionToken(activeToken, input.accessToken);
+
       const start = (partNumber - 1) * checkpoint.partBytes;
       const end = Math.min(file.size, partNumber * checkpoint.partBytes);
       const chunk = file.slice(start, end);
 
-      const partRes = await fetchImpl(
+      const partAttempt = await fetchWithJwtRetry(
         `${baseUrl}/api/media/multipart/part?token=${encodeURIComponent(
           checkpoint.token,
         )}&partNumber=${partNumber}`,
-        {
+        (bearerToken) => ({
           method: "PUT",
           headers: {
-            Authorization: `Bearer ${token}`,
+            Authorization: `Bearer ${bearerToken}`,
           },
           body: chunk,
           signal,
-        },
+        }),
+        activeToken,
+        fetchImpl,
       );
+      activeToken = partAttempt.token;
+      const partRes = partAttempt.response;
 
       if (!partRes.ok) {
         throw new R2UploadError(
@@ -627,23 +778,33 @@ export async function uploadComposerMediaFile(
       .map(([partNumber, etag]) => ({ partNumber, etag }))
       .sort((a, b) => a.partNumber - b.partNumber);
 
-    const completeRes = await fetchImpl(`${baseUrl}/api/media/multipart/complete`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        token: checkpoint.token,
-        parts: sortedParts,
-        ...(coverBase64 ? { coverBase64, coverMime } : {}),
-        ...(probe?.width ? { width: probe.width } : {}),
-        ...(probe?.height ? { height: probe.height } : {}),
-        ...(probe?.durationSeconds ? { durationSeconds: probe.durationSeconds } : {}),
-        ...(altText?.trim() ? { altText: altText.trim() } : {}),
-      }),
-      signal,
+    activeToken = await resolveFreshSessionToken(activeToken, input.accessToken);
+    const completePayload = JSON.stringify({
+      token: checkpoint.token,
+      parts: sortedParts,
+      ...(coverBase64 ? { coverBase64, coverMime } : {}),
+      ...(probe?.width ? { width: probe.width } : {}),
+      ...(probe?.height ? { height: probe.height } : {}),
+      ...(probe?.durationSeconds ? { durationSeconds: probe.durationSeconds } : {}),
+      ...(altText?.trim() ? { altText: altText.trim() } : {}),
     });
+
+    const completeAttempt = await fetchWithJwtRetry(
+      `${baseUrl}/api/media/multipart/complete`,
+      (bearerToken) => ({
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${bearerToken}`,
+          "Content-Type": "application/json",
+        },
+        body: completePayload,
+        signal,
+      }),
+      activeToken,
+      fetchImpl,
+    );
+    activeToken = completeAttempt.token;
+    const completeRes = completeAttempt.response;
 
     if (!completeRes.ok) {
       throw new R2UploadError(

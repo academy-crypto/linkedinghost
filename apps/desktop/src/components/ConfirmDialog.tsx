@@ -31,14 +31,14 @@ const VARIANT_CONFIG: Record<
     iconClass: "text-primary",
     confirmClass:
       "bg-primary/15 text-primary border border-primary/30 hover:bg-primary/25 focus-visible:ring-primary/30",
-    headerClass: "bg-primary/8 border-primary/20",
+    headerClass: "bg-primary/[0.08] border-primary/20",
   },
   warning: {
     icon: AlertTriangle,
-    iconClass: "text-tertiary",
+    iconClass: "text-warning",
     confirmClass:
-      "bg-tertiary/15 text-tertiary border border-tertiary/30 hover:bg-tertiary/25 focus-visible:ring-tertiary/30",
-    headerClass: "bg-tertiary/8 border-tertiary/20",
+      "bg-warning/10 text-warning border border-warning/30 hover:bg-warning/20 focus-visible:ring-warning/30",
+    headerClass: "bg-warning/[0.08] border-warning/20",
   },
 };
 
@@ -98,13 +98,13 @@ export default function ConfirmDialog({
     >
       {/* Backdrop */}
       <div
-        className="absolute inset-0 bg-black/70 backdrop-blur-sm"
+        className="absolute inset-0 bg-black/70"
         onClick={onCancel}
         aria-hidden="true"
       />
 
       {/* Panel */}
-      <div className="relative w-full max-w-sm rounded-2xl border border-outline-variant/60 bg-surface-container shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+      <div className="relative w-full max-w-sm rounded-xl border border-outline-variant bg-surface-container shadow-lg overflow-hidden">
         {/* Header strip */}
         <div className={`px-5 pt-5 pb-4 border-b ${cfg.headerClass}`}>
           <div className="flex items-start justify-between gap-3">

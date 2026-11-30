@@ -66,11 +66,11 @@ export async function runSync(store: AppStore, user?: SessionUser | null): Promi
     const shared = sharedSupabaseClient();
     const gateway: CloudGateway = !demo && config
       ? createSupabaseGateway({
-          url: config.url,
-          anonKey: config.anonKey,
-          accessToken: user?.accessToken,
-          ...(shared ? { client: shared } : {}),
-        })
+        url: config.url,
+        anonKey: config.anonKey,
+        accessToken: user?.accessToken,
+        ...(shared ? { client: shared } : {}),
+      })
       : new DemoGateway();
     const engine = new SyncEngine(outbox, gateway);
     const result = await engine.runOnce();
@@ -107,6 +107,28 @@ let isSyncing = false;
 let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 
 /**
+ * Aplica `lastSync` no appState apenas se o utilizador ativo não mudou
+ * (nem fez logout) enquanto o ciclo de sincronização decorria (P2-1).
+ */
+function applyLastSyncIfSameUser(
+  getUser: () => SessionUser | null,
+  cycleUserId: string | null,
+  summary: SyncSummary,
+): void {
+  if ((getUser()?.id ?? null) !== cycleUserId) return;
+  void import("./appState").then(({ useAppStore }) => {
+    if ((getUser()?.id ?? null) !== cycleUserId) return;
+    const state = useAppStore.getState();
+    if ("user" in state && (state.user?.id ?? null) !== cycleUserId) return;
+    state.setLastSync({
+      sent: summary.sent,
+      failed: summary.failed,
+      error: summary.error,
+    });
+  });
+}
+
+/**
  * Dispara uma sincronização debounced após mutações locais (Fase 5).
  * Agrupa chamadas num intervalo configurável (padrão 2000ms) para evitar
  * sobrecarga de requisições à cloud durante digitação ou alterações rápidas.
@@ -128,16 +150,9 @@ export function triggerDebouncedSync(
     isSyncing = true;
     try {
       const user = getUser();
+      const cycleUserId = user?.id ?? null;
       const summary = await runSync(store, user);
-
-      // Notifica o appState com o estado do sync
-      void import("./appState").then(({ useAppStore }) => {
-        useAppStore.getState().setLastSync({
-          sent: summary.sent,
-          failed: summary.failed,
-          error: summary.error,
-        });
-      });
+      applyLastSyncIfSameUser(getUser, cycleUserId, summary);
     } catch {
       // Falhas no auto-sync nunca quebram a UI
     } finally {
@@ -168,14 +183,9 @@ export function startAutoSync(
     isSyncing = true;
     try {
       const user = getUser();
+      const cycleUserId = user?.id ?? null;
       const summary = await runSync(store, user);
-      void import("./appState").then(({ useAppStore }) => {
-        useAppStore.getState().setLastSync({
-          sent: summary.sent,
-          failed: summary.failed,
-          error: summary.error,
-        });
-      });
+      applyLastSyncIfSameUser(getUser, cycleUserId, summary);
     } catch {
       // Ignora falhas periódicas silenciosas
     } finally {

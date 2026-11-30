@@ -148,6 +148,44 @@ function makeInMemoryBackend(): {
         updatedAt: now,
       },
     ],
+    [
+      "target-a-ambiguous",
+      {
+        id: "target-a-ambiguous",
+        workspaceId: "ws-a",
+        draftId: "draft-a-approved",
+        connectionId: "conn-a-1",
+        variantId: null,
+        status: "ambiguous",
+        scheduledFor: null,
+        remotePostId: null,
+        remoteUrl: null,
+        errorMessage: "Timeout during publish",
+        attemptCount: 1,
+        jobId: null,
+        createdAt: now,
+        updatedAt: now,
+      },
+    ],
+    [
+      "target-a-unapproved",
+      {
+        id: "target-a-unapproved",
+        workspaceId: "ws-a",
+        draftId: "draft-a-unapproved",
+        connectionId: "conn-a-1",
+        variantId: null,
+        status: "failed",
+        scheduledFor: null,
+        remotePostId: null,
+        remoteUrl: null,
+        errorMessage: "Failed earlier",
+        attemptCount: 1,
+        jobId: null,
+        createdAt: now,
+        updatedAt: now,
+      },
+    ],
   ]);
 
   let seq = 1;
@@ -342,6 +380,11 @@ function makeInMemoryBackend(): {
           };
         });
       return { targets: list, hasMore: false };
+    },
+    async getTarget(ctx, targetId) {
+      const target = targets.get(targetId);
+      if (!target || target.workspaceId !== ctx.workspaceId) return null;
+      return { target };
     },
     async cancelDelivery(ctx, targetId) {
       const target = targets.get(targetId);
@@ -560,6 +603,7 @@ describe("@ghost/mcp-server", () => {
       draftId: "draft-a-approved",
       connectionIds: ["conn-a-1"],
       runAt: "2026-12-02T09:00:00.000Z",
+      confirmed: true,
     });
     expect(sched.isError).toBeUndefined();
     expect((sched.structuredContent.targets as unknown[]).length).toBe(1);
@@ -579,12 +623,16 @@ describe("@ghost/mcp-server", () => {
     const cancelled = await callTool("cancel_delivery", { targetId: "target-a-1" });
     expect((cancelled.structuredContent.target as { status: string }).status).toBe("canceled");
 
-    const retried = await callTool("retry_delivery", { targetId: "target-a-1" });
+    const retried = await callTool("retry_delivery", {
+      targetId: "target-a-1",
+      confirmed: true,
+    });
     expect(retried.structuredContent.status).toBe("published");
 
     const published = await callTool("publish_draft", {
       draftId: "draft-a-approved",
       connectionIds: ["conn-a-1"],
+      confirmed: true,
     });
     expect(published.isError).toBeUndefined();
     expect(
@@ -614,7 +662,7 @@ describe("@ghost/mcp-server", () => {
       method: "tools/call",
       params: {
         name: "publish_draft",
-        arguments: { draftId: "draft-b-approved", connectionIds: ["conn-b-1"] },
+        arguments: { draftId: "draft-b-approved", connectionIds: ["conn-b-1"], confirmed: true },
       },
     });
     expect(pubB.json?.result).toMatchObject({
@@ -658,11 +706,29 @@ describe("@ghost/mcp-server", () => {
         method: "tools/call",
         params: {
           name: "publish_draft",
-          arguments: { draftId: "draft-a-approved", connectionIds: ["conn-a-1"] },
+          arguments: { draftId: "draft-a-approved", connectionIds: ["conn-a-1"], confirmed: true },
         },
       },
     );
     expect(publishWithScheduleScope.json?.result).toMatchObject({
+      isError: true,
+      structuredContent: { status: 403, requiredScope: "publish:approved" },
+    });
+
+    const retryWithScheduleScope = await rpcPost(
+      handler,
+      ctxFor("ws-a", ["read", "draft:write", "schedule:write"]),
+      {
+        jsonrpc: "2.0",
+        id: 20,
+        method: "tools/call",
+        params: {
+          name: "retry_delivery",
+          arguments: { targetId: "target-a-1", confirmed: true },
+        },
+      },
+    );
+    expect(retryWithScheduleScope.json?.result).toMatchObject({
       isError: true,
       structuredContent: { status: 403, requiredScope: "publish:approved" },
     });
@@ -680,6 +746,7 @@ describe("@ghost/mcp-server", () => {
             draftId: "draft-a-approved",
             connectionIds: ["conn-a-1"],
             runAt: "2026-12-01T10:00:00.000Z",
+            confirmed: true,
           },
         },
       },
@@ -701,7 +768,7 @@ describe("@ghost/mcp-server", () => {
       method: "tools/call",
       params: {
         name: "publish_draft",
-        arguments: { draftId: "draft-a-unapproved", connectionIds: ["conn-a-1"] },
+        arguments: { draftId: "draft-a-unapproved", connectionIds: ["conn-a-1"], confirmed: true },
       },
     });
     expect(pub.json?.result).toMatchObject({
@@ -726,6 +793,7 @@ describe("@ghost/mcp-server", () => {
           draftId: "draft-a-unapproved",
           connectionIds: ["conn-a-1"],
           runAt: "2026-12-01T10:00:00.000Z",
+          confirmed: true,
         },
       },
     });
@@ -734,6 +802,110 @@ describe("@ghost/mcp-server", () => {
       structuredContent: {
         status: 409,
         code: "RF05_APPROVAL_REQUIRED",
+      },
+    });
+  });
+
+  it("requires confirmed: true for publish_draft, schedule_draft, and retry_delivery", async () => {
+    const { backend } = makeInMemoryBackend();
+    const handler = createMcpHandler({ backend });
+    const ctx = ctxFor("ws-a");
+
+    for (const [name, args] of [
+      ["publish_draft", { draftId: "draft-a-approved", connectionIds: ["conn-a-1"] }],
+      ["publish_draft", { draftId: "draft-a-approved", connectionIds: ["conn-a-1"], confirmed: false }],
+      [
+        "schedule_draft",
+        {
+          draftId: "draft-a-approved",
+          connectionIds: ["conn-a-1"],
+          runAt: "2026-12-01T10:00:00.000Z",
+        },
+      ],
+      [
+        "schedule_draft",
+        {
+          draftId: "draft-a-approved",
+          connectionIds: ["conn-a-1"],
+          runAt: "2026-12-01T10:00:00.000Z",
+          confirmed: false,
+        },
+      ],
+      ["retry_delivery", { targetId: "target-a-1" }],
+      ["retry_delivery", { targetId: "target-a-1", confirmed: false }],
+    ] as const) {
+      const res = await rpcPost(handler, ctx, {
+        jsonrpc: "2.0",
+        id: name,
+        method: "tools/call",
+        params: { name, arguments: args },
+      });
+      expect(res.json?.result, `${name} should reject missing/false confirmed`).toMatchObject({
+        isError: true,
+        structuredContent: { status: 400 },
+      });
+    }
+  });
+
+  it("blocks retry_delivery on ambiguous targets and unapproved or gate-failed drafts", async () => {
+    const { backend, drafts } = makeInMemoryBackend();
+    const handler = createMcpHandler({ backend });
+    const ctx = ctxFor("ws-a");
+
+    const ambigRes = await rpcPost(handler, ctx, {
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: {
+        name: "retry_delivery",
+        arguments: { targetId: "target-a-ambiguous", confirmed: true },
+      },
+    });
+    expect(ambigRes.json?.result).toMatchObject({
+      isError: true,
+      structuredContent: {
+        status: 409,
+        code: "AMBIGUOUS_TARGET",
+        targetId: "target-a-ambiguous",
+      },
+    });
+
+    const unapprovedRes = await rpcPost(handler, ctx, {
+      jsonrpc: "2.0",
+      id: 2,
+      method: "tools/call",
+      params: {
+        name: "retry_delivery",
+        arguments: { targetId: "target-a-unapproved", confirmed: true },
+      },
+    });
+    expect(unapprovedRes.json?.result).toMatchObject({
+      isError: true,
+      structuredContent: {
+        status: 409,
+        code: "RF05_APPROVAL_REQUIRED",
+      },
+    });
+
+    // Gate failed on an otherwise approved-status draft must also block retry_delivery and publish_draft
+    const approvedDraft = drafts.get("draft-a-approved")!;
+    approvedDraft.gateStatus = "failed";
+
+    const gateBlockedRetry = await rpcPost(handler, ctx, {
+      jsonrpc: "2.0",
+      id: 3,
+      method: "tools/call",
+      params: {
+        name: "retry_delivery",
+        arguments: { targetId: "target-a-1", confirmed: true },
+      },
+    });
+    expect(gateBlockedRetry.json?.result).toMatchObject({
+      isError: true,
+      structuredContent: {
+        status: 409,
+        code: "CONTENT_GATE_REQUIRED",
+        gateStatus: "failed",
       },
     });
   });

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useAppStore } from "./lib/appState";
 import { estadoGate, rotuloGate } from "./lib/copy";
 import { runSync } from "./lib/syncService";
+import { useToast } from "./components/ToastProvider";
 import { DraftEditor } from "./components/DraftEditor";
 import { MediaGalleryPicker } from "./components/MediaGalleryPicker";
 import { PublishDialog } from "./components/PublishDialog";
@@ -21,66 +22,160 @@ import {
   TrendingUp,
   UnfoldVertical,
 } from "lucide-react";
-import type { ContentItem, ContentStatus, PersonaType, PostEngagement, Profile } from "@ghost/domain";
-import { PERSONA_PRESETS, PLANS, type PlanTier } from "@ghost/domain";
+import type {
+  ContentGateResult,
+  ContentItem,
+  KeywordProfile,
+  PersonaType,
+  PostEngagement,
+  Profile,
+  PromptEvidence,
+  RedactionRule,
+} from "@ghost/domain";
+import { PERSONA_PRESETS, PLANS, runGate, type PlanTier } from "@ghost/domain";
 
 type PipelineFilter = "all" | "drafts" | "validated" | "scheduled";
 
+function buildUpdatedDraftItem(item: ContentItem, bodyText: string): ContentItem {
+  const trimmed = bodyText.trim();
+  const paragraphs = trimmed.split(/\n\s*\n/).map((t) => t.trim()).filter(Boolean);
+  const hook = paragraphs[0] ?? trimmed;
+  const conclusion = paragraphs.length > 1 ? paragraphs[paragraphs.length - 1]! : hook;
+  const development = paragraphs.length > 2 ? paragraphs.slice(1, -1).join("\n\n") : hook;
+  const lines = trimmed
+    .split(/\n+/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0 && !line.startsWith("#"));
+  const lastLine = lines[lines.length - 1] ?? "";
+  const cta = lastLine.includes("?") ? lastLine : (item.cta ?? "");
+  const hashtags = Array.from(new Set(trimmed.match(/#[\p{L}\p{N}_]+/gu) ?? []));
+  return {
+    ...item,
+    body: bodyText,
+    structure: trimmed
+      ? {
+        hook: hook.slice(0, 300),
+        development: development.slice(0, 4000),
+        conclusion: conclusion.slice(0, 500),
+      }
+      : item.structure,
+    cta: cta.slice(0, 300),
+    hashtags,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
 export default function DashboardPage() {
-  const appState = useAppStore();
+  const store = useAppStore((s) => s.store);
+  const workspace = useAppStore((s) => s.workspace);
+  const user = useAppStore((s) => s.user);
+  const draft = useAppStore((s) => s.draft);
+  const audit = useAppStore((s) => s.audit);
+  const isPlatformAdmin = useAppStore((s) => s.isPlatformAdmin);
+  const lastSync = useAppStore((s) => s.lastSync);
+  const setDraft = useAppStore((s) => s.setDraft);
+  const setPage = useAppStore((s) => s.setPage);
+  const setLastSync = useAppStore((s) => s.setLastSync);
+  const toast = useToast();
   const [items, setItems] = useState<ContentItem[]>([]);
   const [syncing, setSyncing] = useState(false);
-  const [loading, setLoading] = useState(true);
   const [activeFilter, setActiveFilter] = useState<PipelineFilter>("all");
   const [publishingItem, setPublishingItem] = useState<ContentItem | null>(null);
   const [editingDraft, setEditingDraft] = useState(false);
+  const [savingDraft, setSavingDraft] = useState(false);
   const [engagements, setEngagements] = useState<PostEngagement[]>([]);
   const [engagementInputs, setEngagementInputs] = useState<Record<string, { likes: string; comments: string }>>({});
   const [profile, setProfile] = useState<Profile | null>(null);
   const [creditBalance, setCreditBalance] = useState<number>(0);
   const [activePlan, setActivePlan] = useState<PlanTier>("free");
   const [pendingRequests, setPendingRequests] = useState<number>(0);
+  const [keywordProfile, setKeywordProfile] = useState<KeywordProfile | null>(null);
+  const [redactionRules, setRedactionRules] = useState<RedactionRule[]>([]);
+  const [evidence, setEvidence] = useState<PromptEvidence[]>([]);
 
-  const workspace = appState.workspace;
-  const user = appState.user;
-  const draft = appState.draft;
-  const audit = appState.audit;
+  const activeDraft = draft && draft.item.workspaceId === workspace?.id ? draft : null;
 
   useEffect(() => {
-    setLoading(true);
+    setItems([]);
+    setEditingDraft(false);
+    setPublishingItem(null);
+    setEngagements([]);
+    setProfile(null);
+    setCreditBalance(0);
+    setKeywordProfile(null);
+    setRedactionRules([]);
+    setEvidence([]);
+
     if (workspace) {
-      appState.store
+      let cancelled = false;
+      store
         .listContent(workspace.id)
         .then((list) => {
+          if (cancelled) return;
           setItems(list);
-          setLoading(false);
         })
-        .catch(() => setLoading(false));
-    } else {
-      setLoading(false);
+        .catch(() => {
+          // Mantém estado vazio em caso de falha na leitura local
+        });
+      return () => {
+        cancelled = true;
+      };
     }
-  }, [workspace?.id]);
+  }, [workspace?.id, store]);
 
   useEffect(() => {
     if (!workspace) return;
-    appState.store.listEngagements(workspace.id).then(setEngagements);
-    appState.store.getCreditBalance(workspace.id).then(setCreditBalance);
-    appState.store.getActivePlan(workspace.id).then(setActivePlan);
-    appState.store.getProfile(workspace.id).then(setProfile);
-  }, [workspace?.id]);
+    let cancelled = false;
+    void Promise.all([
+      store.listEngagements(workspace.id),
+      store.getCreditBalance(workspace.id),
+      store.getActivePlan(workspace.id),
+      store.getProfile(workspace.id),
+      store.getKeywordProfile(workspace.id).catch(() => null),
+      store.listRedactionRules(workspace.id).catch(() => [] as RedactionRule[]),
+      store.listEvidence(workspace.id).catch(() => []),
+    ]).then(([engs, bal, plan, prof, kw, rules, ev]) => {
+      if (cancelled) return;
+      setEngagements(engs);
+      setCreditBalance(bal);
+      setActivePlan(plan);
+      setProfile(prof);
+      setKeywordProfile(kw);
+      setRedactionRules(rules);
+      setEvidence(
+        ev.map((e) => ({
+          claim: e.claim,
+          number: e.number,
+          source: e.source,
+          date: e.date,
+        })),
+      );
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [workspace?.id, store]);
 
   // Fase 5 (opcional): badge de pedidos de subscrição pendentes, visível só
   // para platform admin (tabela platform_admins). Cliente comum não vê.
   useEffect(() => {
-    if (!appState.isPlatformAdmin) {
+    if (!isPlatformAdmin) {
       setPendingRequests(0);
       return;
     }
-    appState.store
+    let cancelled = false;
+    store
       .listBillingRequests()
-      .then((reqs) => setPendingRequests(reqs.filter((r) => r.status === "pending").length))
-      .catch(() => setPendingRequests(0));
-  }, [appState.isPlatformAdmin, workspace?.id]);
+      .then((reqs) => {
+        if (!cancelled) setPendingRequests(reqs.filter((r) => r.status === "pending").length);
+      })
+      .catch(() => {
+        if (!cancelled) setPendingRequests(0);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isPlatformAdmin, workspace?.id, store]);
 
   const handleRecordEngagement = async (itemId: string) => {
     if (!workspace) return;
@@ -88,7 +183,7 @@ export default function DashboardPage() {
     const likes = Number(input?.likes ?? "0");
     const comments = Number(input?.comments ?? "0");
     if (Number.isNaN(likes) || Number.isNaN(comments) || likes < 0 || comments < 0) return;
-    const eng = await appState.store.recordEngagement({
+    const eng = await store.recordEngagement({
       id: crypto.randomUUID(),
       workspaceId: workspace.id,
       contentItemId: itemId,
@@ -105,8 +200,8 @@ export default function DashboardPage() {
   const handleSync = async () => {
     setSyncing(true);
     try {
-      const summary = await runSync(appState.store, user);
-      appState.setLastSync({ sent: summary.sent, failed: summary.failed, error: summary.error });
+      const summary = await runSync(store, user);
+      setLastSync({ sent: summary.sent, failed: summary.failed, error: summary.error });
     } finally {
       setSyncing(false);
     }
@@ -116,12 +211,104 @@ export default function DashboardPage() {
   const personaKey: PersonaType = (workspace?.persona as PersonaType) || "P2";
   const personaLabel = PERSONA_PRESETS[personaKey]?.label ?? "Líder & Gestor";
 
-  // Publicações reais do store (+ rascunho em memória se houver)
+  // Publicações reais do store (+ rascunho em memória do workspace se houver)
   const displayItems: ContentItem[] = useMemo(() => {
     if (items.length > 0) return items;
-    if (draft?.item) return [draft.item];
+    if (activeDraft?.item) return [activeDraft.item];
     return [];
-  }, [items, draft?.item]);
+  }, [items, activeDraft?.item]);
+
+  const evaluateGateForItem = (
+    item: ContentItem,
+    kw: KeywordProfile | null = keywordProfile,
+    rules: RedactionRule[] = redactionRules,
+    ev: PromptEvidence[] = evidence,
+  ): ContentGateResult => {
+    return runGate({
+      content: item,
+      keywordProfile: { priorityKeywords: kw?.priorityKeywords ?? [] },
+      redactionRules: rules,
+      language: workspace?.voice.language ?? "pt-PT",
+      evidence: ev,
+    });
+  };
+
+  const persistAndValidateDraft = async (
+    itemToSave: ContentItem,
+  ): Promise<{ item: ContentItem; gate: ContentGateResult }> => {
+    if (!workspace) throw new Error("Workspace não carregado.");
+    const [kw, rules, rawEv] = await Promise.all([
+      store.getKeywordProfile(workspace.id).catch(() => keywordProfile),
+      store.listRedactionRules(workspace.id).catch(() => redactionRules),
+      store.listEvidence(workspace.id).catch(() => []),
+    ]);
+    const ev: PromptEvidence[] = rawEv.length > 0
+      ? rawEv.map((e) => ({ claim: e.claim, number: e.number, source: e.source, date: e.date }))
+      : evidence;
+    const freshGate = evaluateGateForItem(itemToSave, kw, rules, ev);
+    const saved = await store.saveDraft({
+      item: itemToSave,
+      gateResult: freshGate,
+      correctionIterations: 0,
+    });
+    setDraft({ item: saved.item, gate: saved.gate });
+    setItems((prev) =>
+      prev.some((i) => i.id === saved.item.id)
+        ? prev.map((i) => (i.id === saved.item.id ? saved.item : i))
+        : [saved.item, ...prev],
+    );
+    return saved;
+  };
+
+  const handleFinishEditing = async () => {
+    if (!activeDraft) {
+      setEditingDraft(false);
+      return null;
+    }
+    setSavingDraft(true);
+    try {
+      const saved = await persistAndValidateDraft(activeDraft.item);
+      setEditingDraft(false);
+      if (saved.gate.status === "approved") {
+        toast.success("Rascunho guardado e validado pelo Gate.");
+      } else {
+        toast.info("Rascunho guardado, mas ainda tem critérios do Gate por cumprir.");
+      }
+      return saved;
+    } catch (e) {
+      toast.error(`Erro ao guardar rascunho: ${(e as Error).message}`);
+      return null;
+    } finally {
+      setSavingDraft(false);
+    }
+  };
+
+  const handleRequestPublish = async (targetItem: ContentItem) => {
+    if (!workspace) return;
+    let itemToPublish = targetItem;
+    let gateStatus: ContentGateResult["status"] | undefined =
+      activeDraft?.item.id === targetItem.id ? activeDraft.gate?.status : undefined;
+
+    if (editingDraft && activeDraft && activeDraft.item.id === targetItem.id) {
+      const saved = await handleFinishEditing();
+      if (!saved) return;
+      itemToPublish = saved.item;
+      gateStatus = saved.gate.status;
+    } else if (activeDraft?.item.id === targetItem.id || !targetItem.lastGateResultId) {
+      const saved = await persistAndValidateDraft(targetItem);
+      itemToPublish = saved.item;
+      gateStatus = saved.gate.status;
+    } else {
+      const freshGate = evaluateGateForItem(targetItem);
+      gateStatus = freshGate.status;
+    }
+
+    if (gateStatus !== "approved") {
+      toast.error("Publicação bloqueada: o rascunho não passou no Gate editorial.");
+      return;
+    }
+    setPublishingItem(itemToPublish);
+  };
 
   const filteredItems = useMemo(() => {
     if (activeFilter === "drafts") return displayItems.filter((i) => i.status === "draft");
@@ -165,10 +352,15 @@ export default function DashboardPage() {
   const weeklyGoal = Math.max(1, Math.round(PLANS[activePlan].limits.maxPosts / 4));
 
   // Engajamento real dos últimos registos
-  const totalInteractions = useMemo(
-    () => engagements.reduce((acc, curr) => acc + (curr.likes ?? 0) + (curr.comments ?? 0), 0),
+  const totalLikes = useMemo(
+    () => engagements.reduce((acc, curr) => acc + (curr.likes ?? 0), 0),
     [engagements],
   );
+  const totalComments = useMemo(
+    () => engagements.reduce((acc, curr) => acc + (curr.comments ?? 0), 0),
+    [engagements],
+  );
+  const totalInteractions = totalLikes + totalComments;
   const avgEngagementRate = useMemo(() => {
     if (engagements.length === 0) return null;
     const totalImpressions = engagements.reduce((acc, curr) => acc + (curr.impressions || 0), 0);
@@ -212,26 +404,25 @@ export default function DashboardPage() {
               Dashboard Editorial
             </h1>
             <button
+              type="button"
               onClick={() => void handleSync()}
               disabled={syncing}
               title={
-                appState.lastSync && appState.lastSync.failed > 0
-                  ? `A última sincronização não terminou (${appState.lastSync.failed} por enviar). Clica para tentar de novo.`
+                lastSync && lastSync.failed > 0
+                  ? `A última sincronização não terminou (${lastSync.failed} por enviar). Clica para tentar de novo.`
                   : "Clica para sincronizar agora"
               }
-              className={`flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-xs transition-all ${
-                appState.lastSync && appState.lastSync.failed > 0
+              className={`flex min-h-[28px] items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-xs transition-all ${lastSync && lastSync.failed > 0
                   ? "border-error/40 bg-error/10 text-error hover:bg-error/20"
                   : "border-secondary/30 bg-secondary/10 text-secondary hover:bg-secondary/20"
-              }`}
+                }`}
             >
-              <span className={`h-1.5 w-1.5 rounded-full ${syncing ? "animate-spin" : ""} ${
-                appState.lastSync && appState.lastSync.failed > 0 ? "bg-error" : "bg-secondary"
-              }`} />
+              <span className={`h-1.5 w-1.5 rounded-full ${syncing ? "animate-spin" : ""} ${lastSync && lastSync.failed > 0 ? "bg-error" : "bg-secondary"
+                }`} />
               {syncing
                 ? "A sincronizar..."
-                : appState.lastSync && appState.lastSync.failed > 0
-                  ? `${appState.lastSync.failed} por sincronizar`
+                : lastSync && lastSync.failed > 0
+                  ? `${lastSync.failed} por sincronizar`
                   : "Tudo sincronizado"}
             </button>
           </div>
@@ -243,11 +434,12 @@ export default function DashboardPage() {
 
         <div className="flex flex-wrap items-center gap-3">
           {/* Platform Admin: badge de pedidos pendentes (Fase 5) */}
-          {appState.isPlatformAdmin && pendingRequests > 0 && (
+          {isPlatformAdmin && pendingRequests > 0 && (
             <button
-              onClick={() => appState.setPage("admin")}
+              type="button"
+              onClick={() => setPage("admin")}
               title={`${pendingRequests} pedido(s) de subscrição pendente(s) — gerir na Consola de Administração`}
-              className="flex items-center gap-1.5 rounded-xl border border-primary/40 bg-primary/10 px-3 py-2 font-mono text-xs font-semibold text-primary transition-colors hover:bg-primary/20"
+              className="flex min-h-[36px] items-center gap-1.5 rounded-xl border border-primary/40 bg-primary/10 px-3 py-2 font-mono text-xs font-semibold text-primary transition-colors hover:bg-primary/20"
             >
               <ClipboardList className="h-4 w-4" />
               <span>{pendingRequests} pendente{pendingRequests === 1 ? "" : "s"}</span>
@@ -255,9 +447,10 @@ export default function DashboardPage() {
           )}
 
           {/* Workspace Switcher Pill */}
-          <div
-            onClick={() => appState.setPage("settings")}
-            className="flex cursor-pointer items-center gap-2 rounded-xl border border-outline-variant/30 bg-surface-container px-3 py-2 transition-colors hover:border-outline"
+          <button
+            type="button"
+            onClick={() => setPage("settings")}
+            className="flex min-h-[36px] items-center gap-2 rounded-xl border border-outline-variant/30 bg-surface-container px-3 py-2 transition-colors hover:border-outline"
             title="Definições do Workspace"
           >
             <FileText className="h-4 w-4 text-outline" />
@@ -265,12 +458,13 @@ export default function DashboardPage() {
               {workspace?.name ? `${PLANS[activePlan].label} • ${workspace.name}` : `${PLANS[activePlan].label} • Novo Workspace`}
             </span>
             <UnfoldVertical className="h-3.5 w-3.5 text-outline" />
-          </div>
+          </button>
 
           {/* Primary CTA Button */}
           <button
-            onClick={() => appState.setPage("architect")}
-            className="flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 font-sans text-sm font-semibold text-primary-foreground transition-colors duration-150 hover:bg-primary-active"
+            type="button"
+            onClick={() => setPage("architect")}
+            className="flex min-h-[36px] items-center gap-2 rounded-xl bg-primary px-4 py-2.5 font-sans text-sm font-semibold text-primary-foreground transition-colors duration-150 hover:bg-primary-active"
           >
             <Plus className="h-4 w-4" />
             <span>Novo Rascunho</span>
@@ -299,13 +493,12 @@ export default function DashboardPage() {
             {weekDayStatus.map((d) => (
               <div
                 key={d.dayLabel}
-                className={`h-1.5 rounded-full ${
-                  d.hasPost
+                className={`h-1.5 rounded-full ${d.hasPost
                     ? "bg-primary"
                     : d.isToday
                       ? "bg-outline border border-primary/40"
                       : "bg-surface-variant"
-                }`}
+                  }`}
                 title={`${d.dayLabel}: ${d.hasPost ? "Publicado" : d.isPast ? "Sem publicação" : "Agendado/Futuro"}`}
               />
             ))}
@@ -331,8 +524,9 @@ export default function DashboardPage() {
             </div>
             {creditBalance === 0 ? (
               <button
-                onClick={() => appState.setPage("billing")}
-                className="mt-2 rounded-lg bg-secondary/10 px-2 py-1 font-mono text-xs text-secondary hover:bg-secondary/20"
+                type="button"
+                onClick={() => setPage("billing")}
+                className="mt-2 min-h-[28px] rounded-lg bg-secondary/10 px-2.5 py-1 font-mono text-xs text-secondary hover:bg-secondary/20"
               >
                 Carregar créditos
               </button>
@@ -354,9 +548,9 @@ export default function DashboardPage() {
               {engagements.length > 0 ? `${totalInteractions} interações` : "Registo Manual (0)"}
             </span>
           </div>
-          <div className="my-4 flex items-baseline justify-between">
+          <div className="my-4 flex items-baseline justify-between gap-3">
             <div>
-              <div className="font-serif text-5xl font-normal text-on-surface">
+              <div className="font-serif text-5xl font-normal tabular-nums text-on-surface">
                 {avgEngagementRate ? `${avgEngagementRate}%` : "0.0%"}
               </div>
               <p className="mt-1 font-sans text-xs text-on-surface-variant">
@@ -365,21 +559,22 @@ export default function DashboardPage() {
                   : "Sem métricas registadas ainda"}
               </p>
             </div>
-            {/* Sparkline SVG Curve condicional */}
+            {/* Detalhe real tabular (sem sparkline decorativa hardcoded) */}
             {engagements.length > 0 ? (
-              <div className="h-12 w-24">
-                <svg
-                  className="h-full w-full fill-none stroke-primary stroke-[2.5]"
-                  preserveAspectRatio="none"
-                  viewBox="0 0 100 40"
-                >
-                  <path d="M0 32 Q20 28, 35 18 T70 22 T100 8" />
-                </svg>
-              </div>
+              <dl className="shrink-0 space-y-1 text-right font-mono text-xs tabular-nums text-on-surface-variant">
+                <div>
+                  <dt className="sr-only">Likes</dt>
+                  <dd className="text-on-surface">{totalLikes} likes</dd>
+                </div>
+                <div>
+                  <dt className="sr-only">Comentários</dt>
+                  <dd>{totalComments} coment.</dd>
+                </div>
+              </dl>
             ) : (
-              <div className="flex h-12 w-24 items-center justify-center rounded-lg border border-dashed border-outline-variant/40 font-mono text-xs text-on-surface-variant">
+              <span className="shrink-0 rounded-lg border border-dashed border-outline-variant/40 px-2.5 py-1.5 font-mono text-xs text-on-surface-variant">
                 Sem histórico
-              </div>
+              </span>
             )}
           </div>
           <div className="flex items-center justify-between border-t border-outline-variant/20 pt-2 text-on-surface-variant">
@@ -415,8 +610,9 @@ export default function DashboardPage() {
                 <div className="text-on-surface-variant text-xs">
                   <p>Preenche o teu perfil para veres a tua auditoria real.</p>
                   <button
-                    onClick={() => appState.setPage("settings")}
-                    className="mt-2 rounded-lg bg-secondary/10 px-2 py-1 font-mono text-xs text-secondary hover:bg-secondary/20"
+                    type="button"
+                    onClick={() => setPage("settings")}
+                    className="mt-2 min-h-[28px] rounded-lg bg-secondary/10 px-2.5 py-1 font-mono text-xs text-secondary hover:bg-secondary/20"
                   >
                     Preencher perfil
                   </button>
@@ -464,8 +660,9 @@ export default function DashboardPage() {
 
           <div className="mt-6 border-t border-outline-variant/20 pt-6">
             <button
-              onClick={() => appState.setPage("settings")}
-              className="flex w-full items-center justify-center gap-2 rounded-xl border border-outline-variant/40 bg-surface-container px-3 py-2 font-sans text-xs font-semibold text-on-surface transition-colors hover:bg-surface-container-high"
+              type="button"
+              onClick={() => setPage("settings")}
+              className="flex w-full min-h-[36px] items-center justify-center gap-2 rounded-xl border border-outline-variant/40 bg-surface-container px-3 py-2 font-sans text-xs font-semibold text-on-surface transition-colors hover:bg-surface-container-high"
             >
               <RefreshCw className="h-3.5 w-3.5" />
               <span>Re-analisar Perfil LinkedIn</span>
@@ -479,155 +676,182 @@ export default function DashboardPage() {
 
       {/* ─── Quality Gate & Latest Draft Panel ─────────────────────────── */}
       <section className="flex flex-col justify-between rounded-2xl border border-outline-variant/30 bg-surface-container-low p-6">
-          {!draft?.item && displayItems.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-10 px-4 text-center my-auto">
-              <div className="w-12 h-12 rounded-2xl bg-surface-container-high border border-outline-variant/60 flex items-center justify-center text-outline mb-3">
-                <FileText className="h-6 w-6 text-primary/70" />
-              </div>
-              <h3 className="font-serif text-lg font-medium text-on-surface">Nenhum rascunho em validação</h3>
-              <p className="font-sans text-xs text-on-surface-variant mt-1 max-w-md">
-                Ainda não tens rascunhos criados. Cria uma publicação no Arquiteto ou regista tópicos no Banco de Histórias para começar.
-              </p>
-              <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
-                <button
-                  onClick={() => appState.setPage("architect")}
-                  className="flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 font-sans text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary-active"
-                >
-                  <Sparkles className="h-3.5 w-3.5" />
-                  Criar com Arquiteto
-                </button>
-                <button
-                  onClick={() => appState.setPage("stories")}
-                  className="flex items-center gap-1.5 rounded-lg border border-outline-variant/40 bg-surface-container px-3.5 py-2 font-sans text-xs font-semibold text-on-surface transition-colors hover:bg-surface-container-high"
-                >
-                  Banco de Histórias
-                </button>
-              </div>
+        {!activeDraft?.item && displayItems.length === 0 ? (
+          <div className="flex flex-col items-center justify-center py-10 px-4 text-center my-auto">
+            <div className="w-12 h-12 rounded-2xl bg-surface-container-high border border-outline-variant/60 flex items-center justify-center text-outline mb-3">
+              <FileText className="h-6 w-6 text-primary/70" />
             </div>
-          ) : (
-            (() => {
-              const activeItem = draft?.item ?? displayItems[0];
-              const activeGate = draft?.gate;
-              return (
-                <>
-                  <div>
-                    <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <h2 className="font-serif text-xl font-medium text-on-surface">Último rascunho aprovado</h2>
-                        <span className="flex items-center gap-1 rounded border border-outline-variant/40 bg-surface-container px-2 py-0.5 font-mono text-xs text-on-surface-variant">
-                          <Sparkles className="h-3 w-3" /> {activeItem?.source === "ai_generated" ? "Gerado por IA" : "Gerado offline"}
-                        </span>
-                      </div>
-                      {activeGate && (
-                        <span className="rounded border border-secondary/30 bg-secondary/10 px-2 py-0.5 font-mono text-xs font-bold text-secondary">
-                          Gate editorial: {estadoGate(activeGate.status)}
-                        </span>
-                      )}
-                    </div>
-
-                    {/* Prose Preview or Editor */}
-                    {editingDraft && draft ? (
-                      <div className="mb-4 rounded-xl border border-outline-variant/30 bg-surface-container p-4">
-                        <DraftEditor
-                          initialText={draft.item.body}
-                          outputType="post"
-                          label="Editar Rascunho Executivo"
-                          onChange={(t) => {
-                            appState.setDraft({
-                              ...draft,
-                              item: { ...draft.item, body: t },
-                            });
-                          }}
-                        />
-                        <div className="mt-3 flex gap-2">
-                          <button
-                            onClick={() => setEditingDraft(false)}
-                            className="rounded-lg bg-surface-container-high px-3 py-1.5 text-xs font-semibold text-on-surface hover:bg-surface-bright"
-                          >
-                            Concluir Edição
-                          </button>
-                        </div>
-                        {/* Bloco 2: galeria/carrossel — várias imagens por post,
-                            ordem = seleção (junção post_media). */}
-                        <MediaGalleryPicker
-                          workspaceId={draft.item.workspaceId}
-                          postId={draft.item.id}
-                        />
-                      </div>
-                    ) : (
-                      <div className="mb-4 space-y-2 rounded-xl border border-outline-variant/20 bg-surface-container p-4">
-                        {activeItem?.topic && (
-                          <h4 className="font-serif text-sm font-semibold text-primary mb-1">{activeItem.topic}</h4>
-                        )}
-                        <p className="font-sans text-sm leading-relaxed text-on-surface whitespace-pre-line">
-                          {activeItem?.body ?? "Sem conteúdo de texto."}
-                        </p>
-                        {(() => {
-                          if (!activeItem?.hashtags || activeItem.hashtags.length === 0) return null;
-                          const bodyHashtags = new Set(
-                            (activeItem.body.match(/#[\p{L}\p{N}_]+/gu) ?? []).map((t) => t.toLowerCase()),
-                          );
-                          const extraHashtags = activeItem.hashtags.filter(
-                            (ht) => !bodyHashtags.has(`#${ht.replace(/^#/, "").toLowerCase()}`),
-                          );
-                          if (extraHashtags.length === 0) return null;
-                          return (
-                            <div className="flex flex-wrap gap-2 pt-2">
-                              {extraHashtags.map((ht) => (
-                                <span key={ht} className="font-mono text-xs text-primary">#{ht.replace(/^#/, "")}</span>
-                              ))}
-                            </div>
-                          );
-                        })()}
-                      </div>
-                    )}
-
-                    {/* Gate Check Matrix (apenas se houver gate real avaliado) */}
-                    {activeGate && activeGate.checks.length > 0 && (
-                      <div className="grid grid-cols-1 gap-2 font-sans text-xs text-on-surface-variant md:grid-cols-2">
-                        {activeGate.checks.map((chk) => (
-                          <div key={chk.key} className="flex items-center gap-2 rounded-lg border border-outline-variant/20 bg-surface-container p-2">
-                            <CheckCircle2 className={`h-4 w-4 shrink-0 ${chk.passed ? "text-secondary" : "text-outline"}`} />
-                            <span>
-                              <strong className="text-on-surface">{rotuloGate(chk.key)}:</strong> {chk.message}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-outline-variant/20 pt-5">
+            <h2 className="font-serif text-lg font-medium text-on-surface">Nenhum rascunho em validação</h2>
+            <p className="font-sans text-xs text-on-surface-variant mt-1 max-w-md">
+              Ainda não tens rascunhos criados. Cria uma publicação no Arquiteto ou regista tópicos no Banco de Histórias para começar.
+            </p>
+            <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
+              <button
+                type="button"
+                onClick={() => setPage("architect")}
+                className="flex min-h-[36px] items-center gap-1.5 rounded-lg bg-primary px-4 py-2 font-sans text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary-active"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                Criar com Arquiteto
+              </button>
+              <button
+                type="button"
+                onClick={() => setPage("stories")}
+                className="flex min-h-[36px] items-center gap-1.5 rounded-lg border border-outline-variant/40 bg-surface-container px-3.5 py-2 font-sans text-xs font-semibold text-on-surface transition-colors hover:bg-surface-container-high"
+              >
+                Banco de Histórias
+              </button>
+            </div>
+          </div>
+        ) : (
+          (() => {
+            const activeItem = activeDraft?.item ?? displayItems[0];
+            const activeGate = activeDraft?.gate;
+            const isGateApproved = activeGate?.status === "approved";
+            return (
+              <>
+                <div>
+                  <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
-                      <span className="h-2 w-2 rounded-full bg-success" />
-                      <span className="font-mono text-xs text-on-surface-variant">
-                        Pronto para publicação
+                      <h2 className="font-serif text-xl font-medium text-on-surface">
+                        {isGateApproved ? "Último rascunho aprovado" : "Rascunho por validar pelo Gate"}
+                      </h2>
+                      <span className="flex items-center gap-1 rounded border border-outline-variant/40 bg-surface-container px-2 py-0.5 font-mono text-xs text-on-surface-variant">
+                        <Sparkles className="h-3 w-3" /> {activeItem?.source === "ai_generated" ? "Gerado por IA" : "Gerado offline"}
                       </span>
                     </div>
-                    <div className="flex items-center gap-2">
-                      {draft && (
-                        <button
-                          onClick={() => setEditingDraft(!editingDraft)}
-                          className="rounded-lg border border-outline-variant/30 px-3 py-1.5 font-sans text-xs font-semibold text-on-surface transition-colors hover:bg-surface-container"
-                        >
-                          {editingDraft ? "Fechar Editor" : "Editar"}
-                        </button>
-                      )}
-                      {activeItem && (
-                        <button
-                          onClick={() => setPublishingItem(activeItem)}
-                          className="flex items-center gap-1.5 rounded-lg bg-primary px-4 py-1.5 font-sans text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary-active"
-                        >
-                          <Send className="h-3.5 w-3.5" />
-                          Publicar
-                        </button>
-                      )}
-                    </div>
+                    {activeGate ? (
+                      <span
+                        className={`rounded border px-2 py-0.5 font-mono text-xs font-bold ${isGateApproved
+                            ? "border-success/30 bg-success/10 text-success"
+                            : "border-warning/30 bg-warning/10 text-warning"
+                          }`}
+                      >
+                        Gate editorial: {estadoGate(activeGate.status)}
+                      </span>
+                    ) : (
+                      <span className="rounded border border-outline-variant/40 bg-surface-container px-2 py-0.5 font-mono text-xs font-semibold text-on-surface-variant">
+                        Gate editorial: Por validar
+                      </span>
+                    )}
                   </div>
-                </>
-              );
-            })()
-          )}
+
+                  {/* Prose Preview or Editor */}
+                  {editingDraft && activeDraft ? (
+                    <div className="mb-4 rounded-xl border border-outline-variant/30 bg-surface-container p-4">
+                      <DraftEditor
+                        initialText={activeDraft.item.body}
+                        outputType="post"
+                        label="Editar Rascunho Executivo"
+                        onChange={(t) => {
+                          const updatedItem = buildUpdatedDraftItem(activeDraft.item, t);
+                          const updatedGate = evaluateGateForItem(updatedItem);
+                          setDraft({
+                            item: updatedItem,
+                            gate: updatedGate,
+                          });
+                        }}
+                      />
+                      <div className="mt-3 flex gap-2">
+                        <button
+                          type="button"
+                          onClick={() => void handleFinishEditing()}
+                          disabled={savingDraft}
+                          className="rounded-lg bg-surface-container-high px-3 py-1.5 text-xs font-semibold text-on-surface hover:bg-surface-bright disabled:opacity-50"
+                        >
+                          {savingDraft ? "A guardar..." : "Concluir Edição"}
+                        </button>
+                      </div>
+                      {/* Bloco 2: galeria/carrossel — várias imagens por post,
+                            ordem = seleção (junção post_media). */}
+                      <MediaGalleryPicker
+                        workspaceId={activeDraft.item.workspaceId}
+                        postId={activeDraft.item.id}
+                      />
+                    </div>
+                  ) : (
+                    <div className="mb-4 space-y-2 rounded-xl border border-outline-variant/20 bg-surface-container p-4">
+                      {activeItem?.topic && (
+                        <h3 className="font-serif text-sm font-semibold text-primary mb-1">{activeItem.topic}</h3>
+                      )}
+                      <p className="font-sans text-sm leading-relaxed text-on-surface whitespace-pre-line">
+                        {activeItem?.body ?? "Sem conteúdo de texto."}
+                      </p>
+                      {(() => {
+                        if (!activeItem?.hashtags || activeItem.hashtags.length === 0) return null;
+                        const bodyHashtags = new Set(
+                          (activeItem.body.match(/#[\p{L}\p{N}_]+/gu) ?? []).map((t) => t.toLowerCase()),
+                        );
+                        const extraHashtags = activeItem.hashtags.filter(
+                          (ht) => !bodyHashtags.has(`#${ht.replace(/^#/, "").toLowerCase()}`),
+                        );
+                        if (extraHashtags.length === 0) return null;
+                        return (
+                          <div className="flex flex-wrap gap-2 pt-2">
+                            {extraHashtags.map((ht) => (
+                              <span key={ht} className="font-mono text-xs text-primary">#{ht.replace(/^#/, "")}</span>
+                            ))}
+                          </div>
+                        );
+                      })()}
+                    </div>
+                  )}
+
+                  {/* Gate Check Matrix (apenas se houver gate real avaliado) */}
+                  {activeGate && activeGate.checks.length > 0 && (
+                    <div className="grid grid-cols-1 gap-2 font-sans text-xs text-on-surface-variant md:grid-cols-2">
+                      {activeGate.checks.map((chk) => (
+                        <div key={chk.key} className="flex items-center gap-2 rounded-lg border border-outline-variant/20 bg-surface-container p-2">
+                          <CheckCircle2 className={`h-4 w-4 shrink-0 ${chk.passed ? "text-secondary" : "text-outline"}`} />
+                          <span>
+                            <strong className="text-on-surface">{rotuloGate(chk.key)}:</strong> {chk.message}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-outline-variant/20 pt-5">
+                  <div className="flex items-center gap-2">
+                    <span className={`h-2 w-2 rounded-full ${isGateApproved ? "bg-success" : "bg-warning"}`} />
+                    <span className="font-mono text-xs text-on-surface-variant">
+                      {isGateApproved ? "Pronto para publicação" : "Rascunho por validar pelo Gate"}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {activeDraft && (
+                      <button
+                        onClick={() => {
+                          if (editingDraft) {
+                            void handleFinishEditing();
+                          } else {
+                            setEditingDraft(true);
+                          }
+                        }}
+                        disabled={savingDraft}
+                        className="rounded-lg border border-outline-variant/30 px-3 py-1.5 font-sans text-xs font-semibold text-on-surface transition-colors hover:bg-surface-container disabled:opacity-50"
+                      >
+                        {editingDraft ? (savingDraft ? "A guardar..." : "Fechar Editor") : "Editar"}
+                      </button>
+                    )}
+                    {activeItem && (
+                      <button
+                        onClick={() => void handleRequestPublish(activeItem)}
+                        disabled={!isGateApproved || savingDraft}
+                        title={!isGateApproved ? "O Gate editorial tem de estar aprovado antes de publicar." : undefined}
+                        className="flex items-center gap-1.5 rounded-lg bg-primary px-4 py-1.5 font-sans text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary-active disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        <Send className="h-3.5 w-3.5" />
+                        Publicar
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </>
+            );
+          })()
+        )}
       </section>
 
       {/* ─── Active Pipeline & Editorial Queue Section ──────────────────── */}
@@ -646,41 +870,37 @@ export default function DashboardPage() {
           <div className="flex items-center rounded-xl border border-outline-variant/30 bg-surface-container-low p-1">
             <button
               onClick={() => setActiveFilter("all")}
-              className={`rounded-lg px-3 py-1 font-sans text-xs font-semibold transition-colors ${
-                activeFilter === "all"
+              className={`rounded-lg px-3 py-1 font-sans text-xs font-semibold transition-colors ${activeFilter === "all"
                   ? "border border-outline-variant/40 bg-surface-container text-primary"
                   : "text-on-surface-variant hover:text-on-surface"
-              }`}
+                }`}
             >
               Todos ({displayItems.length})
             </button>
             <button
               onClick={() => setActiveFilter("drafts")}
-              className={`rounded-lg px-3 py-1 font-sans text-xs font-semibold transition-colors ${
-                activeFilter === "drafts"
+              className={`rounded-lg px-3 py-1 font-sans text-xs font-semibold transition-colors ${activeFilter === "drafts"
                   ? "border border-outline-variant/40 bg-surface-container text-primary"
                   : "text-on-surface-variant hover:text-on-surface"
-              }`}
+                }`}
             >
               Rascunhos ({displayItems.filter((i) => i.status === "draft").length})
             </button>
             <button
               onClick={() => setActiveFilter("validated")}
-              className={`rounded-lg px-3 py-1 font-sans text-xs font-semibold transition-colors ${
-                activeFilter === "validated"
+              className={`rounded-lg px-3 py-1 font-sans text-xs font-semibold transition-colors ${activeFilter === "validated"
                   ? "border border-outline-variant/40 bg-surface-container text-primary"
                   : "text-on-surface-variant hover:text-on-surface"
-              }`}
+                }`}
             >
               Em Validação ({displayItems.filter((i) => i.status === "ready").length})
             </button>
             <button
               onClick={() => setActiveFilter("scheduled")}
-              className={`rounded-lg px-3 py-1 font-sans text-xs font-semibold transition-colors ${
-                activeFilter === "scheduled"
+              className={`rounded-lg px-3 py-1 font-sans text-xs font-semibold transition-colors ${activeFilter === "scheduled"
                   ? "border border-outline-variant/40 bg-surface-container text-primary"
                   : "text-on-surface-variant hover:text-on-surface"
-              }`}
+                }`}
             >
               Agendados ({displayItems.filter((i) => i.status === "scheduled").length})
             </button>
@@ -698,8 +918,9 @@ export default function DashboardPage() {
               Nenhuma publicação encontrada para o filtro selecionado. Cria uma nova publicação no Arquiteto para iniciar a tua presença executiva.
             </p>
             <button
-              onClick={() => appState.setPage("architect")}
-              className="mt-4 flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 font-sans text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary-active"
+              type="button"
+              onClick={() => setPage("architect")}
+              className="mt-4 flex min-h-[36px] items-center gap-1.5 rounded-lg bg-primary px-4 py-2 font-sans text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary-active"
             >
               <Sparkles className="h-3.5 w-3.5" />
               Criar Primeira Publicação
@@ -748,7 +969,7 @@ export default function DashboardPage() {
                     </span>
                   </div>
 
-                  <h3 className="cursor-pointer font-serif text-lg text-on-surface transition-colors hover:text-primary">
+                  <h3 className="font-serif text-lg text-on-surface">
                     {item.topic}
                   </h3>
                   <p className="line-clamp-2 font-sans text-xs text-on-surface-variant">{item.body}</p>
@@ -756,7 +977,11 @@ export default function DashboardPage() {
                   {/* Se publicado, área de registo de interações */}
                   {item.status === "published" && (
                     <div className="mt-3 flex flex-wrap items-center gap-2 pt-2">
+                      <label htmlFor={`dashboard-likes-${item.id}`} className="sr-only">
+                        Likes de {item.topic}
+                      </label>
                       <input
+                        id={`dashboard-likes-${item.id}`}
                         value={engagementInputs[item.id]?.likes ?? ""}
                         onChange={(e) =>
                           setEngagementInputs((prev) => ({
@@ -769,7 +994,11 @@ export default function DashboardPage() {
                         min={0}
                         className="w-20 rounded border border-outline-variant bg-surface px-2 py-1 text-xs text-on-surface"
                       />
+                      <label htmlFor={`dashboard-comments-${item.id}`} className="sr-only">
+                        Comentários de {item.topic}
+                      </label>
                       <input
+                        id={`dashboard-comments-${item.id}`}
                         value={engagementInputs[item.id]?.comments ?? ""}
                         onChange={(e) =>
                           setEngagementInputs((prev) => ({
@@ -783,8 +1012,9 @@ export default function DashboardPage() {
                         className="w-24 rounded border border-outline-variant bg-surface px-2 py-1 text-xs text-on-surface"
                       />
                       <button
+                        type="button"
                         onClick={() => void handleRecordEngagement(item.id)}
-                        className="rounded border border-outline-variant bg-surface px-2.5 py-1 text-xs font-semibold text-on-surface hover:bg-surface-container"
+                        className="min-h-[28px] rounded border border-outline-variant bg-surface px-2.5 py-1 text-xs font-semibold text-on-surface hover:bg-surface-container"
                       >
                         Registar
                       </button>
@@ -793,34 +1023,52 @@ export default function DashboardPage() {
                   )}
                 </div>
 
-                <div className="flex shrink-0 items-center gap-2">
+                <div className="flex flex-wrap shrink-0 items-center gap-2">
                   <button
-                    onClick={() => appState.setPage("architect")}
-                    className="flex items-center gap-1.5 rounded-lg border border-secondary/30 bg-secondary/10 px-3 py-1.5 font-sans text-xs font-semibold text-secondary transition-colors hover:bg-secondary/20"
+                    type="button"
+                    onClick={() => {
+                      const evaluatedGate = evaluateGateForItem(item);
+                      setDraft({ item, gate: evaluatedGate });
+                      setPage("architect");
+                    }}
+                    className="flex min-h-[32px] items-center gap-1.5 rounded-lg border border-secondary/30 bg-secondary/10 px-3 py-1.5 font-sans text-xs font-semibold text-secondary transition-colors hover:bg-secondary/20"
                   >
                     <Sparkles className="h-3.5 w-3.5" />
                     <span>Revisar com IA</span>
                   </button>
                   <button
+                    type="button"
                     onClick={() => {
-                      // Gate honesto: o rascunho é aberto para edição SEM gate
-                      // avaliado — nenhum check ou aprovação é fabricado. O selo
-                      // "Gate editorial" e a matriz de checks só aparecem após uma
-                      // avaliação real (Architect/Stories/Concierge).
-                      appState.setDraft({ item });
+                      const evaluatedGate = evaluateGateForItem(item);
+                      setDraft({ item, gate: evaluatedGate });
                       setEditingDraft(true);
                     }}
-                    className="rounded-lg border border-outline-variant/30 px-3 py-1.5 font-sans text-xs font-semibold text-on-surface transition-colors hover:bg-surface-container"
+                    className="min-h-[32px] rounded-lg border border-outline-variant/30 px-3 py-1.5 font-sans text-xs font-semibold text-on-surface transition-colors hover:bg-surface-container"
                   >
                     Editar
                   </button>
-                  <button
-                    onClick={() => setPublishingItem(item)}
-                    className="flex items-center gap-1.5 rounded-lg border border-outline-variant/40 bg-surface-container px-3.5 py-1.5 font-sans text-xs font-semibold text-primary transition-colors hover:bg-surface-container-high"
-                  >
-                    <Send className="h-3.5 w-3.5" />
-                    <span>Publicar</span>
-                  </button>
+                  {(() => {
+                    const itemGateApproved =
+                      activeDraft?.item.id === item.id
+                        ? activeDraft.gate?.status === "approved"
+                        : item.lastGateResultId !== null;
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => void handleRequestPublish(item)}
+                        disabled={!itemGateApproved || savingDraft}
+                        title={
+                          !itemGateApproved
+                            ? "O Gate editorial tem de estar aprovado antes de publicar."
+                            : undefined
+                        }
+                        className="flex min-h-[32px] items-center gap-1.5 rounded-lg border border-outline-variant/40 bg-surface-container px-3.5 py-1.5 font-sans text-xs font-semibold text-primary transition-colors hover:bg-surface-container-high disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        <Send className="h-3.5 w-3.5" />
+                        <span>Publicar</span>
+                      </button>
+                    );
+                  })()}
                 </div>
               </div>
             ))}
@@ -835,7 +1083,7 @@ export default function DashboardPage() {
           accessToken={user?.accessToken}
           onClose={() => setPublishingItem(null)}
           onPublishedReal={(id) => {
-            appState.store.updateContentStatus(id, "published").then((updated) => {
+            store.updateContentStatus(id, "published").then((updated) => {
               setItems((prev) => prev.map((i) => (i.id === updated.id ? updated : i)));
             });
             setPublishingItem(null);
@@ -844,28 +1092,21 @@ export default function DashboardPage() {
           // no conteúdo, origem diferente na confirmação: aqui foi o utilizador
           // que foi ver o perfil e viu o post.
           onConfirmedManual={(id) => {
-            appState.store.updateContentStatus(id, "published").then((updated) => {
+            store.updateContentStatus(id, "published").then((updated) => {
               setItems((prev) => prev.map((i) => (i.id === updated.id ? updated : i)));
             });
             setPublishingItem(null);
           }}
+          onGoToSettings={() => setPage("settings")}
         />
       )}
 
-      {/* ─── Mandatory Shared Component: Footer ─────────────────────────── */}
+      {/* ─── Footer ─────────────────────────────────────────────────────── */}
       <footer className="mt-12 border-t border-outline-variant/20 bg-transparent pt-6">
-        <div className="mx-auto flex w-full max-w-4xl flex-col items-center justify-between gap-4 text-center md:flex-row">
+        <div className="mx-auto flex w-full max-w-4xl items-center justify-center md:justify-start">
           <p className="font-mono text-xs uppercase tracking-widest text-on-surface-variant text-left">
             SESSÃO SEGURA E ENCRIPTADA. OS TEUS DADOS SINCRONIZAM ENTRE O DESKTOP E A WEB.
           </p>
-          <div className="flex items-center gap-6 font-mono text-xs uppercase tracking-widest text-on-surface-variant">
-            <span className="cursor-pointer transition-colors hover:text-primary">Termos de Serviço</span>
-            <span className="cursor-pointer transition-colors hover:text-primary">Privacidade</span>
-            <span className="flex cursor-pointer items-center gap-1.5 transition-colors hover:text-primary">
-              <span className="h-1.5 w-1.5 rounded-full bg-success" />
-              Status do Sistema
-            </span>
-          </div>
         </div>
       </footer>
     </div>

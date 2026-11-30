@@ -5,35 +5,58 @@
 // Corre com service_role. Não aceita JWT de utilizador, só o segredo do webhook.
 
 import { createClient } from "jsr:@supabase/supabase-js@2";
-import { buildEmail, sendEmailWithFallback } from "../notify/mailer.ts";
+import { sendEmailWithFallback, type EmailProviderConfig } from "../notify/mailer.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-const WEBHOOK_SECRET = Deno.env.get("BILLING_NOTIFY_WEBHOOK_SECRET")!;
+const WEBHOOK_SECRET = Deno.env.get("BILLING_NOTIFY_WEBHOOK_SECRET");
+
+const emailConfig: EmailProviderConfig = {
+  brevoKey: Deno.env.get("BREVO_API_KEY") ?? undefined,
+  brevoFromEmail: Deno.env.get("BREVO_FROM_EMAIL") ?? undefined,
+  brevoFromName: Deno.env.get("BREVO_FROM_NAME") ?? undefined,
+  resendKey: Deno.env.get("RESEND_API_KEY") ?? undefined,
+  resendFrom: Deno.env.get("RESEND_FROM") ?? undefined,
+};
 
 const admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY);
 
 Deno.serve(async (req: Request) => {
+  // 0) Falha fechado: sem segredo (ou com um segredo curto demais para o ser),
+  //    o webhook recusa tudo — nunca compara contra "" nem contra undefined.
+  if (!WEBHOOK_SECRET || WEBHOOK_SECRET.length < 32) {
+    console.error(
+      "notify-billing: BILLING_NOTIFY_WEBHOOK_SECRET ausente ou com menos de 32 caracteres — a função recusa correr",
+    );
+    return new Response("webhook não configurado", { status: 503 });
+  }
+
   // 1) Autenticação do webhook: segredo partilhado, não JWT de utilizador.
   const secret = req.headers.get("x-webhook-secret") ?? "";
   if (!timingSafeEqual(secret, WEBHOOK_SECRET)) {
     return new Response("unauthorized", { status: 401 });
   }
 
-  const payload = await req.json();
-  const record = payload.record;
-  const old = payload.old_record;
+  // deno-lint-ignore no-explicit-any
+  let payload: any;
+  try {
+    payload = await req.json();
+  } catch {
+    return new Response("payload inválido", { status: 400 });
+  }
+  const record = payload?.record;
+  const old = payload?.old_record;
 
   // 2) Decidir destinatários conforme o evento.
   let recipientIds: string[] = [];
   let kind: "billing_request_submitted" | "billing_request_decided" | null = null;
 
-  if (payload.type === "INSERT" && record?.status === "pending") {
+  if (payload?.type === "INSERT" && record?.status === "pending") {
     kind = "billing_request_submitted";
     const { data } = await admin.from("platform_admins").select("user_id");
-    recipientIds = (data ?? []).map((r) => r.user_id);
+    recipientIds = (data ?? []).map((r: { user_id: string }) => r.user_id);
   } else if (
-    payload.type === "UPDATE" &&
+    payload?.type === "UPDATE" &&
     old?.status === "pending" &&
     ["approved", "rejected"].includes(record?.status) &&
     record?.requested_by
@@ -51,7 +74,12 @@ Deno.serve(async (req: Request) => {
     const to = data.user?.email;
     if (!to) continue;
     try {
-      await sendEmailWithFallback(buildBillingEmail(kind, record, to));
+      // 2.º argumento obrigatório: sem `EmailProviderConfig` o mailer lê
+      // `config.brevoKey` de `undefined` e rebenta (P2-2).
+      const result = await sendEmailWithFallback(buildBillingEmail(kind, record, to), emailConfig);
+      if (!result.sent) {
+        console.error("notify-billing: email não enviado", kind, result.error);
+      }
     } catch (e) {
       console.error("notify-billing: envio falhou", kind, e);
     }

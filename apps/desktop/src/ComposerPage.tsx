@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   runGate,
   validateWriting,
@@ -15,7 +15,18 @@ import {
   splitTextIntoSegments,
   type PlatformId,
 } from "@ghost/publishers";
-import { BookOpen, Layers, Plus, RotateCcw, Scissors, Send, ShieldCheck, Wand2 } from "lucide-react";
+import {
+  AlertTriangle,
+  BookOpen,
+  Check,
+  Layers,
+  Plus,
+  RotateCcw,
+  Scissors,
+  Send,
+  ShieldCheck,
+  Wand2,
+} from "lucide-react";
 import ConfirmDialog from "./components/ConfirmDialog";
 import Icon from "./components/Icon";
 import { useToast } from "./components/ToastProvider";
@@ -25,9 +36,9 @@ import {
   MediaAttachmentBar,
   computeMediaValidationError,
 } from "./components/composer/MediaAttachmentBar";
-import { PlatformTabs } from "./components/composer/PlatformTabs";
 import { ThreadPreview } from "./components/composer/ThreadPreview";
 import {
+  COMPOSER_PLATFORMS,
   PLATFORM_SPECS,
   measurePlatformLength,
   type ComposerMediaItem,
@@ -59,12 +70,22 @@ function extractCtaAndHashtags(body: string): { cta?: string; hashtags: string[]
   return { cta, hashtags };
 }
 
+function parseValidFutureSchedule(raw: string): Date | null {
+  if (!raw.trim()) return null;
+  const d = new Date(raw);
+  if (!Number.isFinite(d.getTime()) || d.getTime() <= Date.now()) {
+    return null;
+  }
+  return d;
+}
+
 export default function ComposerPage() {
   const workspace = useAppStore((s) => s.workspace);
   const user = useAppStore((s) => s.user);
   const store = useAppStore((s) => s.store);
   const setDraft = useAppStore((s) => s.setDraft);
   const toast = useToast();
+  const publishInFlightRef = useRef(false);
 
   const [activeTab, setActiveTab] = useState<ComposerTab>("base");
   const [rightTab, setRightTab] = useState<RightPanelTab>("preview");
@@ -79,7 +100,7 @@ export default function ComposerPage() {
   const [stories, setStories] = useState<StoryBankItem[]>([]);
   const [keywordProfile, setKeywordProfile] = useState<KeywordProfile | null>(null);
   const [redactionRules, setRedactionRules] = useState<RedactionRule[]>([]);
-  const [evidence, setEvidence] = useState<PromptEvidence[] | undefined>(undefined);
+  const [evidence, setEvidence] = useState<PromptEvidence[]>([]);
 
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -91,6 +112,21 @@ export default function ComposerPage() {
   const [lastSavedId, setLastSavedId] = useState<string | null>(null);
 
   useEffect(() => {
+    setActiveTab("base");
+    setTopic("");
+    setBaseText("");
+    setOverrides({});
+    setMediaItems([]);
+    setScheduleAt("");
+    setSelectedStoryId(null);
+    setStories([]);
+    setKeywordProfile(null);
+    setRedactionRules([]);
+    setEvidence([]);
+    setConfirmOpen(false);
+    setAdaptationNotice(null);
+    setLastSavedId(null);
+
     if (!workspace) return;
     let cancelled = false;
 
@@ -246,50 +282,69 @@ export default function ComposerPage() {
     toast.success(`História "${story.title}" inserida no rascunho.`);
   };
 
-  const writingViolations = useMemo(
-    () => validateWriting(activeText, "post"),
-    [activeText],
+  const buildCandidateItem = useCallback(
+    (bodyText: string, itemId: string): ContentItem => {
+      const now = new Date().toISOString();
+      const { cta, hashtags } = extractCtaAndHashtags(bodyText);
+      const wsId = workspace?.id ?? "00000000-0000-4000-8000-000000000000";
+      const parsedSchedule = parseValidFutureSchedule(scheduleAt);
+      return {
+        id: itemId,
+        workspaceId: wsId,
+        type: "post",
+        status: "draft",
+        topic: topic.trim() || "Publicação multi-canal",
+        body: bodyText,
+        hashtags,
+        cta,
+        keywordsUsed: keywordProfile?.priorityKeywords ?? [],
+        storyBankItemId: selectedStoryId,
+        source: "user_written",
+        aiRunId: null,
+        lastGateResultId: null,
+        scheduledFor: parsedSchedule ? parsedSchedule.toISOString() : null,
+        publishedAt: null,
+        createdAt: now,
+        updatedAt: now,
+      };
+    },
+    [workspace?.id, topic, keywordProfile, selectedStoryId, scheduleAt],
   );
 
-  const blockingWritingCount = useMemo(
-    () => writingViolations.filter((v) => v.blocking).length,
-    [writingViolations],
+  const evaluateTextWithGate = useCallback(
+    (bodyText: string, itemId = lastSavedId ?? "00000000-0000-4000-8000-000000000001") => {
+      const item = buildCandidateItem(bodyText, itemId);
+      const writingViolations = validateWriting(bodyText, "post");
+      const blockingWritingCount = writingViolations.filter((v) => v.blocking).length;
+      const gate: ContentGateResult = runGate({
+        content: item,
+        keywordProfile: { priorityKeywords: keywordProfile?.priorityKeywords ?? [] },
+        redactionRules,
+        language: workspace?.voice.language ?? "pt-PT",
+        evidence,
+      });
+      const blocked = !bodyText.trim() || gate.status !== "approved" || blockingWritingCount > 0;
+      return { item, gate, writingViolations, blockingWritingCount, blocked };
+    },
+    [buildCandidateItem, lastSavedId, keywordProfile, redactionRules, workspace?.voice.language, evidence],
   );
 
-  const draftContentItem = useMemo<ContentItem>(() => {
-    const now = new Date().toISOString();
-    const { cta, hashtags } = extractCtaAndHashtags(activeText);
-    const wsId = workspace?.id ?? "00000000-0000-4000-8000-000000000000";
-    return {
-      id: lastSavedId ?? "00000000-0000-4000-8000-000000000001",
-      workspaceId: wsId,
-      type: "post",
-      status: "draft",
-      topic: topic.trim() || "Publicação multi-canal",
-      body: activeText,
-      hashtags,
-      cta,
-      keywordsUsed: keywordProfile?.priorityKeywords ?? [],
-      storyBankItemId: selectedStoryId,
-      source: "user_written",
-      aiRunId: null,
-      lastGateResultId: null,
-      scheduledFor: scheduleAt ? new Date(scheduleAt).toISOString() : null,
-      publishedAt: null,
-      createdAt: now,
-      updatedAt: now,
-    };
-  }, [activeText, workspace?.id, lastSavedId, topic, keywordProfile, selectedStoryId, scheduleAt]);
+  const baseValidation = useMemo(
+    () => evaluateTextWithGate(baseText),
+    [evaluateTextWithGate, baseText],
+  );
 
-  const gateResult = useMemo<ContentGateResult>(() => {
-    return runGate({
-      content: draftContentItem,
-      keywordProfile: { priorityKeywords: keywordProfile?.priorityKeywords ?? [] },
-      redactionRules,
-      language: workspace?.voice.language ?? "pt-PT",
-      evidence,
-    });
-  }, [draftContentItem, keywordProfile, redactionRules, workspace?.voice.language, evidence]);
+  const platformValidations = useMemo(() => {
+    const map = {} as Record<PlatformId, ReturnType<typeof evaluateTextWithGate>>;
+    for (const platform of COMPOSER_PLATFORMS) {
+      map[platform] = evaluateTextWithGate(overrides[platform] ?? baseText);
+    }
+    return map;
+  }, [evaluateTextWithGate, overrides, baseText]);
+
+  const activeValidation = activeTab === "base" ? baseValidation : platformValidations[activeTab];
+  const writingViolations = activeValidation.writingViolations;
+  const gateResult = activeValidation.gate;
 
   const mediaError = useMemo(
     () => computeMediaValidationError(mediaItems, enabledPlatforms),
@@ -322,19 +377,38 @@ export default function ComposerPage() {
   const anyPlatformOverLimit = platformMetrics.some((m) => m.overLimit);
   const activeMetrics = measurePlatformLength(previewPlatform, activeText);
 
-  const hasGateBlock = gateResult.status !== "approved" || blockingWritingCount > 0;
+  const blockedEnabledPlatforms = useMemo(
+    () => enabledPlatforms.filter((platform) => platformValidations[platform].blocked),
+    [enabledPlatforms, platformValidations],
+  );
+
+  const scheduleError = useMemo(() => {
+    if (!scheduleAt.trim()) return null;
+    const d = new Date(scheduleAt);
+    if (!Number.isFinite(d.getTime())) {
+      return "Data e hora de agendamento inválidas.";
+    }
+    if (d.getTime() <= Date.now()) {
+      return "A data de agendamento tem de ser no futuro.";
+    }
+    return null;
+  }, [scheduleAt]);
+
+  const hasGateBlock = baseValidation.blocked || blockedEnabledPlatforms.length > 0;
   const isPublishBlocked =
     !workspace ||
-    !activeText.trim() ||
+    !baseText.trim() ||
     enabledPlatforms.length === 0 ||
     hasGateBlock ||
     anyPlatformOverLimit ||
     mediaError !== null ||
-    pendingMediaReason !== null;
+    pendingMediaReason !== null ||
+    scheduleError !== null;
 
   const blockReason = useMemo(() => {
-    if (!activeText.trim()) return "Escreve conteúdo antes de publicar.";
+    if (!baseText.trim()) return "Escreve o rascunho base antes de publicar.";
     if (enabledPlatforms.length === 0) return "Seleciona pelo menos um canal de destino.";
+    if (scheduleError) return scheduleError;
     if (anyPlatformOverLimit) {
       const over = platformMetrics.find((m) => m.overLimit);
       return over
@@ -343,43 +417,35 @@ export default function ComposerPage() {
     }
     if (mediaError) return mediaError;
     if (pendingMediaReason) return pendingMediaReason;
-    if (blockingWritingCount > 0) return `${blockingWritingCount} violação(ões) bloqueante(s) de escrita.`;
-    if (gateResult.status !== "approved") return "O Content Gate tem critérios por cumprir.";
+    if (baseValidation.blockingWritingCount > 0) {
+      return `Rascunho base com ${baseValidation.blockingWritingCount} violação(ões) bloqueante(s) de escrita.`;
+    }
+    if (baseValidation.gate.status !== "approved") {
+      return "O Content Gate do rascunho base tem critérios por cumprir.";
+    }
+    if (blockedEnabledPlatforms.length > 0) {
+      const labels = blockedEnabledPlatforms.map((p) => PLATFORM_SPECS[p].label).join(", ");
+      return `Gate bloqueado em: ${labels}.`;
+    }
     return null;
-  }, [activeText, enabledPlatforms.length, anyPlatformOverLimit, platformMetrics, mediaError, pendingMediaReason, blockingWritingCount, gateResult.status]);
+  }, [
+    baseText,
+    enabledPlatforms.length,
+    scheduleError,
+    anyPlatformOverLimit,
+    platformMetrics,
+    mediaError,
+    pendingMediaReason,
+    baseValidation.blockingWritingCount,
+    baseValidation.gate.status,
+    blockedEnabledPlatforms,
+  ]);
 
   const buildPersistedDraft = () => {
     if (!workspace) throw new Error("Workspace não carregado.");
     const itemId = lastSavedId ?? crypto.randomUUID();
-    const now = new Date().toISOString();
-    const { cta, hashtags } = extractCtaAndHashtags(baseText || activeText);
-    const item: ContentItem = {
-      id: itemId,
-      workspaceId: workspace.id,
-      type: "post",
-      status: "draft",
-      topic: topic.trim() || "Publicação multi-canal",
-      body: baseText || activeText,
-      hashtags,
-      cta,
-      keywordsUsed: keywordProfile?.priorityKeywords ?? [],
-      storyBankItemId: selectedStoryId,
-      source: "user_written",
-      aiRunId: null,
-      lastGateResultId: null,
-      scheduledFor: scheduleAt ? new Date(scheduleAt).toISOString() : null,
-      publishedAt: null,
-      createdAt: now,
-      updatedAt: now,
-    };
-    const finalGate = runGate({
-      content: item,
-      keywordProfile: { priorityKeywords: keywordProfile?.priorityKeywords ?? [] },
-      redactionRules,
-      language: workspace.voice.language ?? "pt-PT",
-      evidence,
-    });
-    return { item, gateResult: finalGate, correctionIterations: 0 };
+    const evaluated = evaluateTextWithGate(baseText || activeText, itemId);
+    return { item: evaluated.item, gateResult: evaluated.gate, correctionIterations: 0 };
   };
 
   const buildVariantsPayload = (): ContentVariantDraft[] => {
@@ -442,25 +508,66 @@ export default function ComposerPage() {
   };
 
   const handleConfirmPublish = async () => {
-    if (!workspace || isPublishBlocked) return;
-    setConfirmOpen(false);
-    setSaving(true);
+    if (!workspace || publishInFlightRef.current) return;
+    publishInFlightRef.current = true;
     try {
+      // Validação estrita de scheduleAt (P2-7) no momento da confirmação
+      let targetScheduleDate: Date | null = null;
+      if (scheduleAt.trim()) {
+        const parsed = new Date(scheduleAt);
+        if (!Number.isFinite(parsed.getTime()) || parsed.getTime() <= Date.now()) {
+          setConfirmOpen(false);
+          toast.error("A data de agendamento é inválida ou já passou. Escolhe uma data futura.");
+          return;
+        }
+        targetScheduleDate = parsed;
+      }
+
+      // Revalidação estrita (runGate + validateWriting) sobre baseText e TODAS as variantes efetivas antes de qualquer escrita/promoção.
+      const baseCheck = evaluateTextWithGate(baseText);
+      const variantChecks = enabledPlatforms.map((platform) => ({
+        platform,
+        ...evaluateTextWithGate(overrides[platform] ?? baseText),
+      }));
+      const blockedVariantLabels = variantChecks
+        .filter((v) => v.blocked)
+        .map((v) => PLATFORM_SPECS[v.platform].label);
+
+      if (
+        isPublishBlocked ||
+        !baseText.trim() ||
+        enabledPlatforms.length === 0 ||
+        baseCheck.blocked ||
+        blockedVariantLabels.length > 0 ||
+        anyPlatformOverLimit ||
+        mediaError !== null ||
+        pendingMediaReason !== null
+      ) {
+        setConfirmOpen(false);
+        toast.error(
+          blockedVariantLabels.length > 0
+            ? `Publicação bloqueada pelo Gate em: ${blockedVariantLabels.join(", ")}.`
+            : "Publicação bloqueada pelo Content Gate ou regras de escrita.",
+        );
+        return;
+      }
+
+      setConfirmOpen(false);
+      setSaving(true);
       const saved = await store.saveDraft(buildPersistedDraft());
       setLastSavedId(saved.item.id);
       let finalItem = await store.updateContentStatus(saved.item.id, "approved");
 
       let calendarEntryId: string | null = null;
       let scheduledIso: string | null = null;
-      if (scheduleAt) {
-        const targetDate = new Date(scheduleAt);
-        scheduledIso = targetDate.toISOString();
+      if (targetScheduleDate) {
+        scheduledIso = targetScheduleDate.toISOString();
         finalItem = await store.updateContentStatus(saved.item.id, "scheduled");
         const calendarEntry = await store.upsertCalendarEntry({
           id: crypto.randomUUID(),
           workspaceId: workspace.id,
           scheduledFor: scheduledIso,
-          weekKey: formatWeekKey(targetDate),
+          weekKey: formatWeekKey(targetScheduleDate),
           topic: saved.item.topic,
           status: "scheduled",
           contentItemId: saved.item.id,
@@ -484,7 +591,10 @@ export default function ComposerPage() {
       const targetsRes = await createPublishTargetsForDraft(workspace.id, {
         contentItemId: saved.item.id,
         platforms: enabledPlatforms,
-        gatePassed: !isPublishBlocked && saved.gate.status === "approved",
+        gatePassed:
+          !baseCheck.blocked &&
+          blockedVariantLabels.length === 0 &&
+          saved.gate.status === "approved",
         calendarEntryId,
         scheduledFor: scheduledIso,
         variantIds: variantRes.variantIds,
@@ -496,7 +606,7 @@ export default function ComposerPage() {
 
       setDraft({ item: finalItem, gate: saved.gate });
       const channelNames = enabledPlatforms.map((p) => PLATFORM_SPECS[p].label).join(", ");
-      const baseMsg = scheduleAt
+      const baseMsg = targetScheduleDate
         ? `Agendado com confirmação para ${channelNames} (${targetsRes.created} alvo(s) criado(s)).`
         : `Publicação aprovada e preparada para ${channelNames} (${targetsRes.created} alvo(s) criado(s)).`;
 
@@ -511,6 +621,7 @@ export default function ComposerPage() {
     } catch (e) {
       toast.error(`Falha ao confirmar publicação: ${(e as Error).message}`);
     } finally {
+      publishInFlightRef.current = false;
       setSaving(false);
     }
   };
@@ -543,14 +654,125 @@ export default function ComposerPage() {
           aria-label="Área de edição"
           className="rounded-md border border-outline-variant bg-surface-container p-5 space-y-4"
         >
-          <PlatformTabs
-            activeTab={activeTab}
-            onSelectTab={setActiveTab}
-            enabledPlatforms={enabledPlatforms}
-            onTogglePlatform={togglePlatform}
-            baseText={baseText}
-            overrides={overrides}
-          />
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-medium text-on-surface-variant">Destinos ativos:</span>
+              {COMPOSER_PLATFORMS.map((platform) => {
+                const checked = enabledPlatforms.includes(platform);
+                const spec = PLATFORM_SPECS[platform];
+                return (
+                  <button
+                    key={platform}
+                    type="button"
+                    role="switch"
+                    aria-checked={checked}
+                    onClick={() => togglePlatform(platform)}
+                    className={`inline-flex items-center gap-1.5 rounded-sm border px-2.5 py-1 text-xs font-medium transition-colors ${checked
+                        ? "border-primary bg-primary/10 text-primary"
+                        : "border-outline-variant bg-surface-container text-on-surface-variant hover:text-on-surface"
+                      }`}
+                  >
+                    <span
+                      className={`flex h-3.5 w-3.5 items-center justify-center rounded-xs border ${checked
+                          ? "border-primary bg-primary text-primary-foreground"
+                          : "border-outline-variant bg-surface"
+                        }`}
+                      aria-hidden="true"
+                    >
+                      {checked && <Icon icon={Check} size={10} />}
+                    </span>
+                    <span>{spec.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div
+              role="tablist"
+              aria-label="Separadores de edição por plataforma"
+              className="flex flex-wrap items-center gap-1 border-b border-outline-variant pb-2"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTab === "base"}
+                data-gate-blocked={baseText.trim().length > 0 && baseValidation.blocked ? "true" : "false"}
+                onClick={() => setActiveTab("base")}
+                className={`inline-flex items-center gap-1.5 rounded-sm border px-3 py-1.5 text-xs font-medium transition-colors ${activeTab === "base"
+                    ? "border-primary bg-surface-container text-primary"
+                    : baseText.trim().length > 0 && baseValidation.blocked
+                      ? "border-error/40 bg-error/5 text-error"
+                      : "border-transparent text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface"
+                  }`}
+              >
+                <span>Base</span>
+                {baseText.trim().length > 0 && baseValidation.blocked && (
+                  <span
+                    aria-hidden="true"
+                    title="Rascunho base bloqueado pelo Gate"
+                    className="inline-flex items-center gap-1 rounded-xs border border-error/30 bg-error/10 px-1.5 py-0.5 font-mono text-xs text-error"
+                  >
+                    <Icon icon={AlertTriangle} size={10} />
+                    <span>Gate</span>
+                  </span>
+                )}
+              </button>
+
+              {COMPOSER_PLATFORMS.map((platform) => {
+                const spec = PLATFORM_SPECS[platform];
+                const text = overrides[platform] ?? baseText;
+                const hasOverride = overrides[platform] !== undefined;
+                const metrics = measurePlatformLength(platform, text);
+                const isSelected = activeTab === platform;
+                const isTarget = enabledPlatforms.includes(platform);
+                const isGateBlocked =
+                  text.trim().length > 0 && (isTarget || hasOverride) && platformValidations[platform].blocked;
+
+                return (
+                  <button
+                    key={platform}
+                    type="button"
+                    role="tab"
+                    aria-selected={isSelected}
+                    data-gate-blocked={isGateBlocked ? "true" : "false"}
+                    aria-label={`${spec.label} (${metrics.current}/${metrics.max})${isGateBlocked ? " · Gate bloqueado" : ""
+                      }`}
+                    onClick={() => setActiveTab(platform)}
+                    className={`inline-flex items-center gap-2 rounded-sm border px-3 py-1.5 text-xs font-medium transition-colors ${isSelected
+                        ? isGateBlocked
+                          ? "border-error bg-surface-container text-error"
+                          : "border-primary bg-surface-container text-primary"
+                        : isGateBlocked
+                          ? "border-error/40 bg-error/5 text-error hover:bg-error/10"
+                          : "border-transparent text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface"
+                      } ${!isTarget && !isSelected ? "opacity-75" : ""}`}
+                  >
+                    <span>{spec.label}</span>
+                    <span
+                      className={`font-mono text-xs tabular-nums ${metrics.overLimit ? "text-error font-semibold" : "text-outline"
+                        }`}
+                    >
+                      {metrics.current}/{metrics.max}
+                    </span>
+                    {hasOverride && (
+                      <span className="rounded-xs bg-surface-container-low px-1.5 py-0.5 text-xs text-on-surface-variant">
+                        Adaptado
+                      </span>
+                    )}
+                    {isGateBlocked && (
+                      <span
+                        title={`Gate bloqueado em ${spec.label}`}
+                        className="inline-flex items-center gap-1 rounded-xs border border-error/30 bg-error/10 px-1.5 py-0.5 font-mono text-xs text-error"
+                      >
+                        <Icon icon={AlertTriangle} size={10} />
+                        <span>Bloqueado</span>
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
 
           <div className="space-y-3">
             <input
@@ -607,13 +829,12 @@ export default function ComposerPage() {
               data-testid="composer-adaptation-notice"
               role="status"
               aria-live="polite"
-              className={`rounded-sm border px-3 py-2 text-xs ${
-                adaptationNotice.kind === "warning"
+              className={`rounded-sm border px-3 py-2 text-xs ${adaptationNotice.kind === "warning"
                   ? "border-error/30 bg-error/5 text-error"
                   : adaptationNotice.kind === "ai"
                     ? "border-success/30 bg-success/5 text-success"
                     : "border-outline-variant bg-surface text-on-surface-variant"
-              }`}
+                }`}
             >
               {adaptationNotice.message}
             </div>
@@ -677,11 +898,10 @@ export default function ComposerPage() {
                   role="tab"
                   aria-selected={selected}
                   onClick={() => setRightTab(tab.key)}
-                  className={`flex items-center justify-center gap-1.5 border-b-2 px-3 py-2.5 text-xs font-medium transition-colors ${
-                    selected
+                  className={`flex items-center justify-center gap-1.5 border-b-2 px-3 py-2.5 text-xs font-medium transition-colors ${selected
                       ? "border-primary bg-surface-container text-primary"
                       : "border-transparent text-on-surface-variant hover:text-on-surface"
-                  }`}
+                    }`}
                 >
                   <Icon icon={tab.icon} size={14} />
                   <span className="truncate">{tab.label}</span>
@@ -727,7 +947,17 @@ export default function ComposerPage() {
                       <li key={story.id} className="p-3 space-y-2">
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
-                            <p className="text-sm font-semibold text-on-surface">{story.title}</p>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <p className="text-sm font-semibold text-on-surface">{story.title}</p>
+                              {story.sensitive && (
+                                <span
+                                  title="História marcada como sensível / NDA — revê confidencialidade antes de publicar"
+                                  className="inline-flex items-center rounded-xs border border-warning/30 bg-warning/10 px-1.5 py-0.5 font-mono text-xs font-medium text-warning"
+                                >
+                                  NDA
+                                </span>
+                              )}
+                            </div>
                             <p className="font-mono text-xs text-outline">
                               {story.categories.join(", ")}
                               {story.number ? ` · ${story.number}` : ""}
@@ -766,25 +996,34 @@ export default function ComposerPage() {
             <span
               role="status"
               aria-live="polite"
-              className={`inline-flex items-center rounded-xs border px-2 py-1 font-mono text-xs ${
-                hasGateBlock
+              className={`inline-flex items-center rounded-xs border px-2 py-1 font-mono text-xs ${hasGateBlock
                   ? "border-error/30 bg-error/5 text-error"
                   : "border-success/30 bg-success/5 text-success"
-              }`}
+                }`}
             >
               Gate: {hasGateBlock ? "Bloqueado" : estadoGate(gateResult.status)}
             </span>
 
             <span
               data-testid="composer-char-counter"
-              className={`font-mono text-xs tabular-nums ${
-                activeMetrics.overLimit || anyPlatformOverLimit
+              className={`font-mono text-xs tabular-nums ${activeMetrics.overLimit || anyPlatformOverLimit
                   ? "text-error font-semibold"
                   : "text-on-surface-variant"
-              }`}
+                }`}
             >
               {activeMetrics.current} / {activeMetrics.max} · {PLATFORM_SPECS[previewPlatform].label}
             </span>
+
+            {hasGateBlock && (
+              <button
+                type="button"
+                onClick={() => setRightTab("gate")}
+                className="inline-flex items-center gap-1 rounded-xs border border-error/30 bg-error/5 px-2.5 py-1 text-xs font-medium text-error transition-colors hover:bg-error/10"
+              >
+                <Icon icon={ShieldCheck} size={12} />
+                <span>Ver Gate</span>
+              </button>
+            )}
 
             {blockReason && (
               <span className="truncate text-xs text-on-surface-variant">{blockReason}</span>
@@ -797,7 +1036,9 @@ export default function ComposerPage() {
               value={scheduleAt}
               onChange={(e) => setScheduleAt(e.target.value)}
               aria-label="Data e hora opcional para agendamento"
-              className="h-9 rounded-sm border border-outline-variant bg-surface px-2.5 font-mono text-xs tabular-nums text-on-surface focus:border-primary transition-colors"
+              aria-invalid={scheduleError ? "true" : "false"}
+              className={`h-9 rounded-sm border bg-surface px-2.5 font-mono text-xs tabular-nums text-on-surface focus:border-primary transition-colors ${scheduleError ? "border-error" : "border-outline-variant"
+                }`}
             />
             <Button
               variant="outline"
@@ -825,11 +1066,12 @@ export default function ComposerPage() {
       <ConfirmDialog
         open={confirmOpen}
         title={scheduleAt ? "Confirmar agendamento multi-canal?" : "Confirmar publicação multi-canal?"}
-        description={
-          scheduleAt
-            ? `Vais agendar esta publicação para ${new Date(scheduleAt).toLocaleString("pt-PT")} nos canais: ${selectedChannelNames || "nenhum"}.`
-            : `Vais aprovar e preparar esta publicação imediata nos canais: ${selectedChannelNames || "nenhum"}.`
-        }
+        description={(() => {
+          const validDate = parseValidFutureSchedule(scheduleAt);
+          return validDate
+            ? `Vais agendar esta publicação para ${validDate.toLocaleString("pt-PT")} nos canais: ${selectedChannelNames || "nenhum"}.`
+            : `Vais aprovar e preparar esta publicação imediata nos canais: ${selectedChannelNames || "nenhum"}.`;
+        })()}
         variant="warning"
         confirmLabel={scheduleAt ? "Confirmar agendamento" : "Confirmar e publicar"}
         cancelLabel="Rever"

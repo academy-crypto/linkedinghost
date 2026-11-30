@@ -12,7 +12,7 @@
     --surface-container-high: 239 236 230;
     --surface-container-highest: 230 228 223;
     --surface-bright: 255 255 255;
-    --outline: 133 130 122;
+    --outline: 107 104 97;
     --outline-variant: 230 228 223;
     --on-surface: 20 20 19;
     --on-surface-variant: 87 85 79;
@@ -25,6 +25,7 @@
     --success: 31 111 74;
     --warning: 154 103 0;
     --error: 180 35 24;
+    --on-error: 255 255 255;
   }
 
   .dark {
@@ -45,6 +46,11 @@
     --primary-foreground: 17 17 16;
     --secondary: 122 162 212;
     --secondary-foreground: 17 17 16;
+    --accent: 229 169 59;
+    --success: 52 211 153;
+    --warning: 251 191 36;
+    --error: 248 113 113;
+    --on-error: 17 17 16;
   }
 
   html,
@@ -102,6 +108,7 @@
   label:has(> input[type="radio"]) {
     cursor: pointer;
   }
+
   button:disabled {
     cursor: default;
   }
@@ -111,30 +118,31 @@
   :focus {
     outline: none;
   }
+
   :focus-visible {
     outline: 2px solid rgb(var(--primary));
     outline-offset: 2px;
   }
+
   textarea:focus-visible,
-  input:is(
-      [type="text"],
-      [type="search"],
-      [type="url"],
-      [type="email"],
-      [type="password"],
-      [type="number"],
-      [type="date"],
-      [type="time"],
-      [type="datetime-local"],
-      [type="month"],
-      [type="week"],
-      [type="tel"]
-    ):focus-visible,
+  input:is([type="text"],
+    [type="search"],
+    [type="url"],
+    [type="email"],
+    [type="password"],
+    [type="number"],
+    [type="date"],
+    [type="time"],
+    [type="datetime-local"],
+    [type="month"],
+    [type="week"],
+    [type="tel"]):focus-visible,
   input:not([type]):focus-visible {
     outline-style: none;
   }
 
   @media (prefers-reduced-motion: reduce) {
+
     *,
     *::before,
     *::after {
@@ -147,13 +155,16 @@
     width: 8px;
     height: 8px;
   }
+
   ::-webkit-scrollbar-track {
     background: rgb(var(--surface));
   }
+
   ::-webkit-scrollbar-thumb {
     background: rgb(var(--surface-container-highest));
     border-radius: 4px;
   }
+
   ::-webkit-scrollbar-thumb:hover {
     background: rgb(var(--outline));
   }

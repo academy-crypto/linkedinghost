@@ -1,29 +1,27 @@
 import { useEffect, useState } from "react";
 import {
   ClipboardList,
-  CheckCircle,
   XCircle,
   Eye,
   Users,
   Shield,
-  ShieldCheck,
   Lock,
-  Download,
   Search,
-  Zap,
   CheckCircle2,
   Terminal,
   UserPlus,
   Building,
-  Key,
   Info,
   Activity,
+  CreditCard,
 } from "lucide-react";
 import { useAppStore } from "./lib/appState";
 import { getSupabaseClient } from "./lib/authService";
 import { mensagemDeErro } from "./lib/copy";
 import { LoadingState, EmptyState } from "./components/ui";
+import { useToast } from "./components/ToastProvider";
 import AdminMfaGate from "./components/AdminMfaGate";
+import ConfirmDialog from "./components/ConfirmDialog";
 import Icon from "./components/Icon";
 import {
   formatKz,
@@ -74,9 +72,11 @@ export default function AdminPage() {
 }
 
 function AdminConsoleContent() {
-  const appState = useAppStore();
-  const ws = appState.workspace;
-  const isPlatformAdmin = appState.isPlatformAdmin;
+  const store = useAppStore((s) => s.store);
+  const ws = useAppStore((s) => s.workspace);
+  const isPlatformAdmin = useAppStore((s) => s.isPlatformAdmin);
+  const userId = useAppStore((s) => s.user?.id);
+  const toast = useToast();
 
   const [activeTab, setActiveTab] = useState<"billing" | "members" | "policies" | "audit">("billing");
   const [requests, setRequests] = useState<BillingRequest[]>([]);
@@ -89,89 +89,105 @@ function AdminConsoleContent() {
   const [filter, setFilter] = useState<"all" | PaymentStatus>("all");
   const [deciding, setDeciding] = useState<Record<string, boolean>>({});
   const [updatingMember, setUpdatingMember] = useState<Record<string, boolean>>({});
-  const [toast, setToast] = useState<{ message: string; ok: boolean } | null>(null);
+
+  // Confirmações obrigatórias para decisões críticas
+  const [pendingBillingDecision, setPendingBillingDecision] = useState<{
+    request: BillingRequest;
+    status: "approved" | "rejected";
+  } | null>(null);
+  const [pendingOwnerPromotion, setPendingOwnerPromotion] = useState<WorkspaceMember | null>(null);
 
   // Filtro de pesquisa de membros
   const [memberSearch, setMemberSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState<"all" | WorkspaceRole>("all");
 
-  // Políticas de segurança (toggles)
-  const [gateRf03Enabled, setGateRf03Enabled] = useState(true);
-  const [ndaSanitizationEnabled, setNdaSanitizationEnabled] = useState(true);
-  const [userTokenLimit, setUserTokenLimit] = useState("75.000 tokens / membro");
-
-  // Modal de Convidar Membro
+  // Modal de Convidar Membro (ligado a store.inviteMember)
   const [showInviteModal, setShowInviteModal] = useState(false);
-  const [inviteName, setInviteName] = useState("");
   const [inviteEmail, setInviteEmail] = useState("");
-  const [inviteRole, setInviteRole] = useState<WorkspaceRole>("member");
+  const [inviteRole, setInviteRole] = useState<"member" | "admin">("member");
+  const [inviting, setInviting] = useState(false);
 
-  const currentUserId = appState.user?.id ?? "user-owner-default";
+  const currentUserId = userId ?? "user-owner-default";
   const userRole: WorkspaceRole | null =
     members.find((m) => m.userId === currentUserId)?.role ?? null;
   const canDecide = isPlatformAdmin || (userRole !== null && DECISION_ROLES.has(userRole));
   const isOwner = isPlatformAdmin || userRole === "owner";
 
-  const showToast = (message: string, ok: boolean) => {
-    setToast({ message, ok });
-    setTimeout(() => setToast(null), 3500);
-  };
-
-  const loadData = async () => {
+  useEffect(() => {
+    let cancelled = false;
     setLoading(true);
-    try {
-      const [reqs, workspaces] = await Promise.all([
-        isPlatformAdmin
-          ? appState.store.listAllBillingRequests()
-          : appState.store.listBillingRequests(),
-        isPlatformAdmin ? appState.store.listAllWorkspaces() : Promise.resolve([]),
-      ]);
-      setRequests(reqs);
-      setAllWorkspaces(workspaces);
-      setWorkspaceNames(Object.fromEntries(workspaces.map((w) => [w.id, w.name])));
 
-      const membersWsId = selectedWorkspaceId ?? ws?.id;
-      const mems = membersWsId ? await appState.store.listWorkspaceMembers(membersWsId) : [];
-      setMembers(mems);
+    const run = async () => {
+      try {
+        const [reqs, workspaces] = await Promise.all([
+          isPlatformAdmin ? store.listAllBillingRequests() : store.listBillingRequests(),
+          isPlatformAdmin ? store.listAllWorkspaces() : Promise.resolve([]),
+        ]);
+        if (cancelled) return;
+        setRequests(reqs);
+        setAllWorkspaces(workspaces);
+        setWorkspaceNames(Object.fromEntries(workspaces.map((w) => [w.id, w.name])));
 
-      // Telemetria discreta de scheduler_heartbeats (apenas disponível para platform_admins em cloud)
-      let latestHeartbeat: SchedulerHeartbeatRow | null = null;
-      const client = getSupabaseClient();
-      if (client && typeof client.from === "function") {
-        try {
-          const { data: hbRows, error: hbErr } = await client
-            .from("scheduler_heartbeats")
-            .select("worker_id, last_ok_at, overdue_count, stuck_count, updated_at");
-          if (!hbErr && Array.isArray(hbRows) && hbRows.length > 0) {
-            const sorted = [...(hbRows as SchedulerHeartbeatRow[])].sort((a, b) =>
-              String(b.last_ok_at).localeCompare(String(a.last_ok_at)),
-            );
-            latestHeartbeat = sorted[0] ?? null;
+        const membersWsId = selectedWorkspaceId ?? ws?.id;
+        const mems = membersWsId ? await store.listWorkspaceMembers(membersWsId) : [];
+        if (cancelled) return;
+        setMembers(mems);
+
+        // Telemetria discreta de scheduler_heartbeats (apenas disponível para platform_admins em cloud)
+        let latestHeartbeat: SchedulerHeartbeatRow | null = null;
+        const client = getSupabaseClient();
+        if (client && typeof client.from === "function") {
+          try {
+            const { data: hbRows, error: hbErr } = await client
+              .from("scheduler_heartbeats")
+              .select("worker_id, last_ok_at, overdue_count, stuck_count, updated_at");
+            if (!hbErr && Array.isArray(hbRows) && hbRows.length > 0) {
+              const sorted = [...(hbRows as SchedulerHeartbeatRow[])].sort((a, b) =>
+                String(b.last_ok_at).localeCompare(String(a.last_ok_at)),
+              );
+              latestHeartbeat = sorted[0] ?? null;
+            }
+          } catch {
+            latestHeartbeat = null;
           }
-        } catch {
-          latestHeartbeat = null;
+        }
+        if (cancelled) return;
+        setHeartbeat(latestHeartbeat);
+      } catch {
+        if (!cancelled) {
+          toast.error("Erro ao carregar dados do painel administrativo.");
+        }
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
         }
       }
-      setHeartbeat(latestHeartbeat);
-    } catch {
-      showToast("Erro ao carregar dados do painel administrativo.", false);
-    } finally {
-      setLoading(false);
-    }
-  };
+    };
 
+    void run();
+    return () => {
+      cancelled = true;
+    };
+  }, [ws?.id, selectedWorkspaceId, isPlatformAdmin, store]);
+
+  // Fechar modal de convite com Escape
   useEffect(() => {
-    void loadData();
-  }, [ws?.id, selectedWorkspaceId]);
+    if (!showInviteModal) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setShowInviteModal(false);
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [showInviteModal]);
 
   const decide = async (id: string, status: PaymentStatus) => {
     if (!canDecide) {
-      showToast("Só o proprietário ou um aprovador da conta podem decidir estes pedidos.", false);
+      toast.error("Só o proprietário ou um aprovador da conta podem decidir estes pedidos.");
       return;
     }
     setDeciding((prev) => ({ ...prev, [id]: true }));
     try {
-      await appState.store.updateBillingRequestStatus(id, status, currentUserId);
+      await store.updateBillingRequestStatus(id, status, currentUserId);
       setRequests((prev) =>
         prev.map((r) =>
           r.id === id
@@ -180,53 +196,99 @@ function AdminConsoleContent() {
         ),
       );
       const label = status === "approved" ? "aprovado" : "rejeitado";
-      showToast(`Pedido ${label} com sucesso.`, true);
+      toast.success(`Pedido ${label} com sucesso.`);
     } catch (e) {
-      showToast(mensagemDeErro(e, "Não foi possível registar a decisão. Tenta outra vez."), false);
+      toast.error(mensagemDeErro(e, "Não foi possível registar a decisão. Tenta outra vez."));
     } finally {
       setDeciding((prev) => ({ ...prev, [id]: false }));
     }
   };
 
-  const handleRoleChange = async (member: WorkspaceMember, newRole: WorkspaceRole) => {
+  const applyRoleChange = async (member: WorkspaceMember, newRole: WorkspaceRole) => {
     const effectiveWsId = selectedWorkspaceId ?? ws?.id;
     if (!effectiveWsId) return;
     if (!isOwner) {
-      showToast("Só o proprietário da conta pode alterar o papel dos membros.", false);
+      toast.error("Só o proprietário da conta pode alterar o papel dos membros.");
       return;
     }
 
     if (member.userId === currentUserId && newRole !== "owner") {
-      showToast("Não podes alterar o teu próprio papel de proprietário.", false);
+      toast.error("Não podes alterar o teu próprio papel de proprietário.");
       return;
     }
 
     setUpdatingMember((prev) => ({ ...prev, [member.id]: true }));
     try {
-      const updated = await appState.store.updateWorkspaceMemberRole(effectiveWsId, member.id, newRole, currentUserId);
+      const updated = await store.updateWorkspaceMemberRole(
+        effectiveWsId,
+        member.id,
+        newRole,
+        currentUserId,
+      );
       setMembers((prev) => prev.map((m) => (m.id === member.id ? updated : m)));
-      showToast(`Papel de ${member.name ?? member.email ?? "membro"} atualizado para ${newRole}.`, true);
+      toast.success(
+        `Papel de ${member.name ?? member.email ?? "membro"} atualizado para ${newRole}.`,
+      );
     } catch (e) {
-      showToast(mensagemDeErro(e, "Não foi possível alterar o papel deste membro. Tenta outra vez."), false);
+      toast.error(
+        mensagemDeErro(e, "Não foi possível alterar o papel deste membro. Tenta outra vez."),
+      );
     } finally {
       setUpdatingMember((prev) => ({ ...prev, [member.id]: false }));
     }
   };
 
-  const handleInviteSubmit = (e: React.FormEvent) => {
+  const handleRoleSelectChange = (member: WorkspaceMember, newRole: WorkspaceRole) => {
+    if (newRole === member.role) return;
+    if (newRole === "owner") {
+      setPendingOwnerPromotion(member);
+      return;
+    }
+    void applyRoleChange(member, newRole);
+  };
+
+  const handleInviteSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!inviteEmail) return;
-    showToast(
-      `Convite para ${inviteEmail} registado localmente. Envio por email requer integração de backend (a implementar).`,
-      false,
-    );
-    setShowInviteModal(false);
-    setInviteName("");
-    setInviteEmail("");
+    const effectiveWsId = selectedWorkspaceId ?? ws?.id;
+    if (!effectiveWsId || !inviteEmail.trim() || inviting) return;
+
+    setInviting(true);
+    try {
+      const result = await store.inviteMember({
+        workspaceId: effectiveWsId,
+        email: inviteEmail.trim(),
+        role: inviteRole,
+      });
+      if (result.status === "added") {
+        setMembers((prev) =>
+          prev.some((m) => m.id === result.member.id) ? prev : [...prev, result.member],
+        );
+        toast.success(`Membro ${inviteEmail.trim()} adicionado ao workspace.`);
+      } else {
+        toast.success(
+          `Convite enviado para ${result.invitation.email}. Fica pendente até a pessoa criar conta.`,
+        );
+      }
+      setShowInviteModal(false);
+      setInviteEmail("");
+      setInviteRole("member");
+    } catch (err) {
+      toast.error(mensagemDeErro(err, "Não foi possível enviar o convite."));
+    } finally {
+      setInviting(false);
+    }
   };
 
   const visibleRequests = filter === "all" ? requests : requests.filter((r) => r.status === filter);
   const pendingRequests = requests.filter((r) => r.status === "pending").length;
+  const approvedRequests = requests.filter((r) => r.status === "approved").length;
+  const rejectedRequests = requests.filter((r) => r.status === "rejected").length;
+  const approvedVolumeKz = requests
+    .filter((r) => r.status === "approved")
+    .reduce((sum, r) => sum + r.amountKz, 0);
+  const pendingVolumeKz = requests
+    .filter((r) => r.status === "pending")
+    .reduce((sum, r) => sum + r.amountKz, 0);
 
   const filteredMembers = members.filter((m) => {
     const matchesSearch =
@@ -245,6 +307,9 @@ function AdminConsoleContent() {
 
   if (loading) return <LoadingState message="A carregar consola de administração..." />;
 
+  const effectiveWorkspaceName =
+    workspaceNames[selectedWorkspaceId ?? ws?.id ?? ""] || ws?.name || "Workspace Ativo";
+
   return (
     <div className="space-y-8 pb-12">
       {/* TOP SYSTEM HEADER BAR & BADGES */}
@@ -254,7 +319,7 @@ function AdminConsoleContent() {
             Consola de Administração &amp; Governança
           </h1>
           <p className="mt-2 text-sm text-on-surface-variant max-w-2xl leading-relaxed">
-            Gestão multi-utilizador, controlo de acessos, quotas de inteligência por equipa e registo de conformidade editorial.
+            Gestão multi-workspace, validação de pagamentos, controlo de acessos RBAC e monitorização do scheduler.
           </p>
         </div>
 
@@ -264,10 +329,6 @@ function AdminConsoleContent() {
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xs bg-surface-container-low border border-outline-variant text-xs font-mono text-success">
               <Icon icon={Lock} size={13} />
               <span>Segredos encriptados</span>
-            </span>
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xs bg-surface-container-low border border-outline-variant text-xs font-mono text-on-surface-variant">
-              <Icon icon={Shield} size={13} className="text-primary" />
-              <span>Conformidade SOC2 Type II</span>
             </span>
             {heartbeat ? (
               <span
@@ -300,22 +361,6 @@ function AdminConsoleContent() {
         </div>
       </section>
 
-      {/* TOAST FEEDBACK */}
-      {toast && (
-        <div
-          role="alert"
-          aria-live="polite"
-          className={`flex items-center gap-3 border p-4 rounded-md text-sm ${
-            toast.ok
-              ? "border-success/30 bg-success/10 text-success"
-              : "border-error/30 bg-error/10 text-error"
-          }`}
-        >
-          <Icon icon={toast.ok ? CheckCircle : XCircle} size={18} />
-          <span className="font-medium">{toast.message}</span>
-        </div>
-      )}
-
       {/* WORKSPACE CONTROLS TOOLBAR */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 rounded-md bg-surface-container border border-outline-variant">
         <div className="flex items-center gap-3">
@@ -325,31 +370,25 @@ function AdminConsoleContent() {
           <div>
             <div className="flex items-center gap-2">
               <span className="font-serif font-medium text-on-surface text-base">
-                {ws?.name ?? "Workspace Ativo"}
+                {effectiveWorkspaceName}
               </span>
               <span className="px-2 py-0.5 rounded-xs text-xs font-mono bg-surface-container-low text-on-surface-variant border border-outline-variant">
-                {userRole === "owner" ? "Owner" : userRole === "admin" ? "Admin" : "Member"}
+                {isPlatformAdmin
+                  ? "Platform Admin"
+                  : userRole === "owner"
+                    ? "Owner"
+                    : userRole === "admin"
+                      ? "Admin"
+                      : "Member"}
               </span>
             </div>
             <span className="font-mono text-xs text-on-surface-variant tabular-nums">
-              {members.length} membros na equipa · {ws?.persona ?? "P2"}
+              {members.length} {members.length === 1 ? "membro" : "membros"} na equipa · {ws?.persona ?? "P2"}
             </span>
           </div>
         </div>
 
         <div className="flex items-center gap-2.5">
-          <button
-            type="button"
-            onClick={() =>
-              showToast("A exportação do relatório de conformidade ainda não está disponível nesta versão.", false)
-            }
-            className="px-3.5 h-9 rounded-sm bg-surface hover:bg-surface-container-low text-xs font-medium text-on-surface-variant border border-outline-variant transition-colors inline-flex items-center gap-1.5 opacity-70 cursor-not-allowed"
-            title="Disponível em versão futura"
-          >
-            <Icon icon={Download} size={14} />
-            <span>Exportar Relatório SOC2</span>
-          </button>
-
           <button
             type="button"
             onClick={() => setShowInviteModal(true)}
@@ -361,11 +400,80 @@ function AdminConsoleContent() {
         </div>
       </div>
 
-      {/* RESUMO OPERACIONAL TABULAR */}
+      {/* RESUMO OPERACIONAL TABULAR (APENAS DADOS REAIS CARREGADOS) */}
       <section className="rounded-md bg-surface-container border border-outline-variant grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 divide-y md:divide-y-0 md:divide-x divide-outline-variant">
         <div className="p-5 flex flex-col justify-between gap-3">
           <div className="flex items-center justify-between">
-            <span className="font-mono text-xs text-on-surface-variant uppercase tracking-wider">Membros Ativos</span>
+            <span className="font-mono text-xs text-on-surface-variant uppercase tracking-wider">
+              Workspaces
+            </span>
+            <Icon icon={Building} size={16} className="text-primary" />
+          </div>
+          <div className="space-y-1">
+            <span className="font-mono tabular-nums text-2xl font-medium text-on-surface">
+              {allWorkspaces.length} {allWorkspaces.length === 1 ? "workspace" : "workspaces"}
+            </span>
+            <p className="font-mono text-xs text-on-surface-variant">
+              Contas carregadas na consola
+            </p>
+          </div>
+          <div className="pt-3 border-t border-outline-variant flex items-center gap-2 text-xs font-mono text-on-surface-variant">
+            <Icon icon={CheckCircle2} size={14} className="text-success" />
+            <span>Isolamento multi-tenant ativo</span>
+          </div>
+        </div>
+
+        <div className="p-5 flex flex-col justify-between gap-3">
+          <div className="flex items-center justify-between">
+            <span className="font-mono text-xs text-on-surface-variant uppercase tracking-wider">
+              Pedidos de Faturação
+            </span>
+            <Icon icon={ClipboardList} size={16} className="text-primary" />
+          </div>
+          <div className="space-y-1">
+            <span className="font-mono tabular-nums text-2xl font-medium text-on-surface">
+              {requests.length} {requests.length === 1 ? "pedido" : "pedidos"}
+            </span>
+            <p className="font-mono text-xs text-on-surface-variant tabular-nums">
+              {pendingRequests} pendente(s) · {approvedRequests} aprovado(s) · {rejectedRequests} rejeitado(s)
+            </p>
+          </div>
+          <div className="pt-3 border-t border-outline-variant flex items-center gap-2 text-xs font-mono text-on-surface-variant tabular-nums">
+            <Icon icon={Info} size={14} className={pendingRequests > 0 ? "text-warning" : "text-success"} />
+            <span>
+              {pendingRequests > 0
+                ? `${pendingRequests} a aguardar validação`
+                : "Fila de faturação em dia"}
+            </span>
+          </div>
+        </div>
+
+        <div className="p-5 flex flex-col justify-between gap-3">
+          <div className="flex items-center justify-between">
+            <span className="font-mono text-xs text-on-surface-variant uppercase tracking-wider">
+              Volume Aprovado
+            </span>
+            <Icon icon={CreditCard} size={16} className="text-success" />
+          </div>
+          <div className="space-y-1">
+            <span className="font-mono tabular-nums text-2xl font-medium text-on-surface">
+              {formatKz(approvedVolumeKz)}
+            </span>
+            <p className="font-mono text-xs text-on-surface-variant tabular-nums">
+              Pendente: {formatKz(pendingVolumeKz)}
+            </p>
+          </div>
+          <div className="pt-3 border-t border-outline-variant flex items-center gap-2 text-xs font-mono text-on-surface-variant tabular-nums">
+            <Icon icon={CheckCircle2} size={14} className="text-success" />
+            <span>Baseado em {approvedRequests} aprovação(ões)</span>
+          </div>
+        </div>
+
+        <div className="p-5 flex flex-col justify-between gap-3">
+          <div className="flex items-center justify-between">
+            <span className="font-mono text-xs text-on-surface-variant uppercase tracking-wider">
+              Membros do Workspace
+            </span>
             <Icon icon={Users} size={16} className="text-primary" />
           </div>
           <div className="space-y-1">
@@ -380,54 +488,7 @@ function AdminConsoleContent() {
           </div>
           <div className="pt-3 border-t border-outline-variant flex items-center gap-2 text-xs font-mono text-success">
             <Icon icon={CheckCircle2} size={14} />
-            <span>Todos os assentos validados</span>
-          </div>
-        </div>
-
-        <div className="p-5 flex flex-col justify-between gap-3">
-          <div className="flex items-center justify-between">
-            <span className="font-mono text-xs text-on-surface-variant uppercase tracking-wider">Consumo IA da Equipa</span>
-            <Icon icon={Zap} size={16} className="text-warning" />
-          </div>
-          <div className="space-y-2">
-            <span className="font-mono tabular-nums text-2xl font-medium text-on-surface-variant">—</span>
-            <div className="w-full h-1.5 rounded-full bg-surface-container-low overflow-hidden">
-              <div className="h-full bg-outline-variant rounded-full" style={{ width: "0%" }} />
-            </div>
-          </div>
-          <div className="pt-3 border-t border-outline-variant flex items-center gap-2 text-xs font-mono text-on-surface-variant">
-            <Icon icon={Info} size={14} />
-            <span>Telemetria de tokens disponível em versão futura</span>
-          </div>
-        </div>
-
-        <div className="p-5 flex flex-col justify-between gap-3">
-          <div className="flex items-center justify-between">
-            <span className="font-mono text-xs text-on-surface-variant uppercase tracking-wider">Sanitização NDA</span>
-            <Icon icon={Lock} size={16} className="text-success" />
-          </div>
-          <div className="space-y-1">
-            <span className="font-mono tabular-nums text-2xl font-medium text-on-surface-variant">—</span>
-            <p className="font-mono text-xs text-on-surface-variant">Ativa quando políticas NDA são configuradas</p>
-          </div>
-          <div className="pt-3 border-t border-outline-variant flex items-center gap-2 text-xs font-mono text-on-surface-variant">
-            <Icon icon={Info} size={14} />
-            <span>Métricas de sanitização disponíveis em versão futura</span>
-          </div>
-        </div>
-
-        <div className="p-5 flex flex-col justify-between gap-3">
-          <div className="flex items-center justify-between">
-            <span className="font-mono text-xs text-on-surface-variant uppercase tracking-wider">Protocolo Ghost</span>
-            <Icon icon={Key} size={16} className="text-primary" />
-          </div>
-          <div className="space-y-1">
-            <span className="font-mono tabular-nums text-2xl font-medium text-on-surface-variant">—</span>
-            <p className="font-mono text-xs text-on-surface-variant">Anonimização antes de sair da tua conta</p>
-          </div>
-          <div className="pt-3 border-t border-outline-variant flex items-center gap-2 text-xs font-mono text-on-surface-variant">
-            <Icon icon={Info} size={14} />
-            <span>Métricas de latência disponíveis em versão futura</span>
+            <span>Workspace: {effectiveWorkspaceName}</span>
           </div>
         </div>
       </section>
@@ -488,13 +549,14 @@ function AdminConsoleContent() {
           }`}
         >
           <Icon icon={Terminal} size={15} />
-          <span>Stream de Auditoria (SOC2)</span>
+          <span>Registo de Auditoria</span>
         </button>
       </div>
 
       {/* ABA 1: SUBSCRIÇÕES & PAGAMENTOS */}
       {activeTab === "billing" && (
         <div className="space-y-6">
+          <h2 className="sr-only">Subscrições e Pagamentos</h2>
           {!canDecide && (
             <div
               role="alert"
@@ -632,19 +694,23 @@ function AdminConsoleContent() {
                               <>
                                 <button
                                   type="button"
-                                  onClick={() => void decide(r.id, "approved")}
+                                  onClick={() =>
+                                    setPendingBillingDecision({ request: r, status: "approved" })
+                                  }
                                   disabled={deciding[r.id]}
                                   aria-label={`Aprovar pedido ${r.paymentRef}`}
-                                  className="px-2.5 py-1 rounded-sm bg-primary hover:bg-primary-active text-primary-foreground text-xs font-medium transition-colors disabled:opacity-50"
+                                  className="px-2.5 py-1.5 rounded-sm bg-primary hover:bg-primary-active text-primary-foreground text-xs font-medium transition-colors disabled:opacity-50"
                                 >
                                   {deciding[r.id] ? "…" : "Aprovar"}
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => void decide(r.id, "rejected")}
+                                  onClick={() =>
+                                    setPendingBillingDecision({ request: r, status: "rejected" })
+                                  }
                                   disabled={deciding[r.id]}
                                   aria-label={`Rejeitar pedido ${r.paymentRef}`}
-                                  className="px-2.5 py-1 rounded-sm bg-surface hover:bg-error/10 text-error border border-error/30 text-xs font-medium transition-colors disabled:opacity-50"
+                                  className="px-2.5 py-1.5 rounded-sm bg-surface hover:bg-error/10 text-error border border-error/30 text-xs font-medium transition-colors disabled:opacity-50"
                                 >
                                   {deciding[r.id] ? "…" : "Rejeitar"}
                                 </button>
@@ -668,8 +734,14 @@ function AdminConsoleContent() {
           {isPlatformAdmin && (
             <div className="flex flex-wrap items-center gap-3 p-3.5 rounded-md bg-surface-container border border-outline-variant">
               <Icon icon={Building} size={16} className="text-primary shrink-0" />
-              <span className="font-mono text-xs text-on-surface-variant">Ver membros de:</span>
+              <label
+                htmlFor="admin-workspace-select"
+                className="font-mono text-xs text-on-surface-variant"
+              >
+                Ver membros de:
+              </label>
               <select
+                id="admin-workspace-select"
                 value={selectedWorkspaceId ?? ""}
                 onChange={(e) => setSelectedWorkspaceId(e.target.value || null)}
                 className="px-3 py-1.5 text-xs rounded-sm bg-surface border border-outline-variant text-on-surface font-mono focus:border-primary"
@@ -689,12 +761,16 @@ function AdminConsoleContent() {
 
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="relative w-full sm:w-72">
+              <label htmlFor="admin-member-search" className="sr-only">
+                Filtrar membros por nome ou email
+              </label>
               <Icon
                 icon={Search}
                 size={16}
-                className="absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant"
+                className="absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant pointer-events-none"
               />
               <input
+                id="admin-member-search"
                 value={memberSearch}
                 onChange={(e) => setMemberSearch(e.target.value)}
                 placeholder="Filtrar por nome ou email..."
@@ -706,6 +782,7 @@ function AdminConsoleContent() {
               <button
                 type="button"
                 onClick={() => setRoleFilter("all")}
+                aria-pressed={roleFilter === "all"}
                 className={`px-3 py-1.5 rounded-xs font-medium transition-colors ${
                   roleFilter === "all"
                     ? "bg-primary text-primary-foreground"
@@ -717,6 +794,7 @@ function AdminConsoleContent() {
               <button
                 type="button"
                 onClick={() => setRoleFilter("owner")}
+                aria-pressed={roleFilter === "owner"}
                 className={`px-3 py-1.5 rounded-xs font-medium transition-colors ${
                   roleFilter === "owner"
                     ? "bg-primary text-primary-foreground"
@@ -728,6 +806,7 @@ function AdminConsoleContent() {
               <button
                 type="button"
                 onClick={() => setRoleFilter("admin")}
+                aria-pressed={roleFilter === "admin"}
                 className={`px-3 py-1.5 rounded-xs font-medium transition-colors ${
                   roleFilter === "admin"
                     ? "bg-primary text-primary-foreground"
@@ -739,6 +818,7 @@ function AdminConsoleContent() {
               <button
                 type="button"
                 onClick={() => setRoleFilter("member")}
+                aria-pressed={roleFilter === "member"}
                 className={`px-3 py-1.5 rounded-xs font-medium transition-colors ${
                   roleFilter === "member"
                     ? "bg-primary text-primary-foreground"
@@ -766,13 +846,12 @@ function AdminConsoleContent() {
 
           <div className="bg-surface-container border border-outline-variant rounded-md overflow-hidden">
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[650px] text-left border-collapse text-xs">
+              <table className="w-full min-w-[600px] text-left border-collapse text-xs">
                 <thead>
                   <tr className="bg-surface-container-low border-b border-outline-variant font-mono text-xs text-on-surface-variant uppercase tracking-wider">
                     <th className="py-3.5 px-4 font-normal">MEMBRO</th>
                     <th className="py-3.5 px-4 font-normal">PAPEL NO WORKSPACE</th>
-                    <th className="py-3.5 px-4 font-normal">DATA DE ADESÃO</th>
-                    <th className="py-3.5 px-4 font-normal text-right">AÇÕES</th>
+                    <th className="py-3.5 px-4 font-normal text-right">DATA DE ADESÃO</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-outline-variant">
@@ -809,32 +888,29 @@ function AdminConsoleContent() {
                               <span className="text-xs text-primary">(és tu)</span>
                             </div>
                           ) : (
-                            <select
-                              id={`role-select-${m.id}`}
-                              value={m.role}
-                              disabled={isUpdating || !isOwner}
-                              onChange={(e) => void handleRoleChange(m, e.target.value as WorkspaceRole)}
-                              className="rounded-sm border border-outline-variant bg-surface px-3 py-1 text-xs font-mono text-on-surface focus:border-primary disabled:opacity-50"
-                            >
-                              <option value="owner">Owner</option>
-                              <option value="admin">Admin</option>
-                              <option value="member">Member</option>
-                            </select>
+                            <>
+                              <label htmlFor={`role-select-${m.id}`} className="sr-only">
+                                Papel de {m.name ?? m.email ?? "membro"}
+                              </label>
+                              <select
+                                id={`role-select-${m.id}`}
+                                value={m.role}
+                                disabled={isUpdating || !isOwner}
+                                onChange={(e) =>
+                                  handleRoleSelectChange(m, e.target.value as WorkspaceRole)
+                                }
+                                className="rounded-sm border border-outline-variant bg-surface px-3 py-1.5 text-xs font-mono text-on-surface focus:border-primary disabled:opacity-50"
+                              >
+                                <option value="owner">Owner</option>
+                                <option value="admin">Admin</option>
+                                <option value="member">Member</option>
+                              </select>
+                            </>
                           )}
                         </td>
 
-                        <td className="py-3.5 px-4 font-mono text-on-surface-variant tabular-nums">
+                        <td className="py-3.5 px-4 font-mono text-on-surface-variant tabular-nums text-right">
                           {new Date(m.createdAt).toLocaleDateString("pt-PT")}
-                        </td>
-
-                        <td className="py-3.5 px-4 text-right">
-                          <button
-                            type="button"
-                            onClick={() => showToast(`Configurações de acesso de ${m.name ?? m.email} abertas.`, true)}
-                            className="px-2.5 py-1 text-xs font-medium rounded-sm border border-outline-variant text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low transition-colors"
-                          >
-                            Gerir
-                          </button>
                         </td>
                       </tr>
                     );
@@ -846,177 +922,144 @@ function AdminConsoleContent() {
         </div>
       )}
 
-      {/* ABA 3: POLÍTICAS DE SEGURANÇA & QUOTAS GLOBAIS */}
+      {/* ABA 3: POLÍTICAS DE SEGURANÇA (REFERÊNCIA — SEM PERSISTÊNCIA GLOBAL BACKEND) */}
       {activeTab === "policies" && (
         <div className="p-6 rounded-md bg-surface-container border border-outline-variant space-y-6">
           <div className="space-y-1 border-b border-outline-variant pb-4">
             <h2 className="font-serif text-xl font-medium text-on-surface">
-              Políticas de Segurança &amp; Quotas Globais
+              Políticas de Segurança &amp; Quotas da Plataforma
             </h2>
             <p className="text-xs text-on-surface-variant">
-              Configuração de barreiras heurísticas para salvaguarda de marca e governança orçamental.
+              Regras estruturais aplicadas pelo motor Ghost Profile em todos os workspaces.
             </p>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            <div className="p-4 rounded-md bg-surface-container-low flex flex-col justify-between space-y-4">
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="font-serif font-medium text-on-surface text-base">
-                    Gate editorial obrigatório
-                  </span>
-                  <input
-                    type="checkbox"
-                    checked={gateRf03Enabled}
-                    onChange={(e) => setGateRf03Enabled(e.target.checked)}
-                    className="rounded-xs border-outline-variant bg-surface text-primary"
-                  />
-                </div>
-                <p className="text-xs text-on-surface-variant leading-relaxed">
-                  Nenhum rascunho pode ser agendado se contiver clichês sintéticos de IA ou estruturas redundantes.
-                </p>
+          <div
+            role="status"
+            className="flex items-start gap-2.5 p-3.5 rounded-md bg-surface-container-low text-xs text-on-surface-variant"
+          >
+            <Icon icon={Info} size={15} className="text-primary shrink-0 mt-0.5" />
+            <span>
+              <strong>Modo de referência (só leitura):</strong> a configuração global de políticas
+              multi-workspace ainda não possui persistência backend dedicada. Regras NDA individuais
+              são geridas por workspace em <strong>Definições → NDA &amp; Referências</strong>.
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="p-4 rounded-md bg-surface-container-low space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-serif font-medium text-on-surface text-base">
+                  Gate Editorial (RF-03)
+                </span>
+                <span className="px-2 py-0.5 rounded-xs text-xs font-mono bg-success/10 text-success">
+                  Ativo por defeito
+                </span>
               </div>
-              <div className="text-xs font-mono text-success flex items-center gap-1.5 pt-2 border-t border-outline-variant">
-                <Icon icon={CheckCircle2} size={14} />
-                <span>Ativo para todos os Editores</span>
-              </div>
+              <p className="text-xs text-on-surface-variant leading-relaxed">
+                Avalia todos os rascunhos antes do agendamento para detetar clichês, falta de
+                evidência e violações de confidencialidade.
+              </p>
             </div>
 
-            <div className="p-4 rounded-md bg-surface-container-low flex flex-col justify-between space-y-4">
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="font-serif font-medium text-on-surface text-base">Sanitização de NDA</span>
-                  <input
-                    type="checkbox"
-                    checked={ndaSanitizationEnabled}
-                    onChange={(e) => setNdaSanitizationEnabled(e.target.checked)}
-                    className="rounded-xs border-outline-variant bg-surface text-primary"
-                  />
-                </div>
-                <p className="text-xs text-on-surface-variant leading-relaxed">
-                  Bloqueia exportação de termos confidenciais e substitui nomes de clientes por tokens fictícios.
-                </p>
+            <div className="p-4 rounded-md bg-surface-container-low space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-serif font-medium text-on-surface text-base">
+                  Sanitização NDA
+                </span>
+                <span className="px-2 py-0.5 rounded-xs text-xs font-mono bg-success/10 text-success">
+                  Por workspace
+                </span>
               </div>
-              <div className="text-xs font-mono text-success flex items-center gap-1.5 pt-2 border-t border-outline-variant">
-                <Icon icon={ShieldCheck} size={14} />
-                <span>Regras de Regex atualizadas</span>
-              </div>
+              <p className="text-xs text-on-surface-variant leading-relaxed">
+                Substitui termos confidenciais configurados no workspace antes de qualquer envio
+                para provedores de IA.
+              </p>
             </div>
 
-            <div className="p-4 rounded-md bg-surface-container-low flex flex-col justify-between space-y-4">
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="font-serif font-medium text-on-surface text-base">Limite por Utilizador</span>
-                  <Icon icon={Zap} size={16} className="text-primary" />
-                </div>
-                <p className="text-xs text-on-surface-variant leading-relaxed">
-                  Teto mensal padrão para editores e ghostwriters antes de exigir autorização do Owner.
-                </p>
-                <input
-                  type="text"
-                  value={userTokenLimit}
-                  onChange={(e) => setUserTokenLimit(e.target.value)}
-                  className="w-full px-3 h-[38px] text-xs rounded-sm bg-surface border border-outline-variant text-on-surface font-mono focus:border-primary"
-                />
+            <div className="p-4 rounded-md bg-surface-container-low space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-serif font-medium text-on-surface text-base">
+                  Confirmação Humana (RF-05)
+                </span>
+                <span className="px-2 py-0.5 rounded-xs text-xs font-mono bg-success/10 text-success">
+                  Obrigatório
+                </span>
               </div>
-              <div className="flex justify-end pt-2 border-t border-outline-variant">
-                <button
-                  type="button"
-                  onClick={() => showToast("Políticas de governança guardadas com sucesso.", true)}
-                  className="px-3 h-9 bg-surface hover:bg-surface-container text-xs font-medium text-on-surface rounded-sm border border-outline-variant transition-colors"
-                >
-                  Guardar Políticas
-                </button>
-              </div>
+              <p className="text-xs text-on-surface-variant leading-relaxed">
+                Nenhuma publicação externa ocorre sem confirmação explícita do utilizador ou chave
+                API autorizada com scope aprovado.
+              </p>
             </div>
           </div>
         </div>
       )}
 
-      {/* ABA 4: STREAM DE AUDITORIA */}
+      {/* ABA 4: REGISTO DE AUDITORIA */}
       {activeTab === "audit" && (
         <section className="rounded-md bg-surface-container border border-outline-variant overflow-hidden">
           <div className="px-5 py-3.5 bg-surface-container-low border-b border-outline-variant flex items-center justify-between">
             <div className="flex items-center gap-3">
               <Icon icon={Terminal} size={15} className="text-on-surface-variant" />
-              <span className="font-mono text-xs text-on-surface tracking-wider">
-                AUDIT_STREAM // REALTIME_SECURE
-              </span>
+              <h2 className="font-mono text-xs text-on-surface tracking-wider font-medium">
+                REGISTO DE AUDITORIA
+              </h2>
             </div>
 
-            <div className="flex items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-xs text-xs font-mono bg-surface text-on-surface-variant border border-outline-variant">
-                SEM EVENTOS
-              </span>
-              <button
-                type="button"
-                onClick={() =>
-                  showToast("A exportação do registo de atividade ainda não está disponível nesta versão.", false)
-                }
-                className="p-1 text-on-surface-variant hover:text-on-surface transition-colors opacity-60 cursor-not-allowed"
-                title="Disponível em versão futura"
-              >
-                <Icon icon={Download} size={15} />
-              </button>
-            </div>
+            <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-xs text-xs font-mono bg-surface text-on-surface-variant border border-outline-variant">
+              SEM EVENTOS
+            </span>
           </div>
 
           <div className="p-10 font-mono text-xs bg-surface flex flex-col items-center justify-center gap-3 text-center">
             <Icon icon={Terminal} size={28} className="text-on-surface-variant" />
             <p className="text-on-surface leading-relaxed max-w-sm">
-              Nenhum evento de auditoria registado para esta sessão.
+              Nenhum evento de auditoria centralizado disponível nesta versão.
             </p>
             <p className="text-on-surface-variant text-xs max-w-sm">
-              O stream de auditoria em tempo real estará disponível quando o backend de auditoria SOC2 estiver integrado.
-              Os eventos reais incluirão ações de membros, publicações e alterações de políticas.
+              O histórico detalhado de eventos administrativos será exibido aqui assim que o
+              serviço de auditoria centralizado for ativado na plataforma.
             </p>
-          </div>
-
-          <div className="px-5 py-3 bg-surface-container-low border-t border-outline-variant flex items-center justify-between text-xs font-mono text-on-surface-variant">
-            <div className="flex items-center gap-1.5">
-              <Icon icon={Info} size={14} className="text-on-surface-variant" />
-              <span>Conformidade SOC2 Type II &amp; RGPD — logs de auditoria em implementação futura.</span>
-            </div>
           </div>
         </section>
       )}
 
       {/* MODAL CONVIDAR MEMBRO */}
       {showInviteModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-on-surface/40 p-4">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="admin-invite-modal-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-on-surface/40 p-4"
+        >
           <div className="w-full max-w-md bg-surface-container border border-outline-variant rounded-lg p-6 shadow-md space-y-5">
             <div className="flex items-center justify-between border-b border-outline-variant pb-3">
-              <h3 className="font-serif text-lg font-medium text-on-surface">
-                Convidar Membro para a Equipa
-              </h3>
+              <h2
+                id="admin-invite-modal-title"
+                className="font-serif text-lg font-medium text-on-surface"
+              >
+                Convidar Membro para {effectiveWorkspaceName}
+              </h2>
               <button
                 type="button"
                 onClick={() => setShowInviteModal(false)}
-                className="text-on-surface-variant hover:text-on-surface"
+                className="inline-flex items-center justify-center w-8 h-8 rounded-md text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low"
                 aria-label="Fechar modal"
               >
                 <Icon icon={XCircle} size={18} />
               </button>
             </div>
 
-            <form onSubmit={handleInviteSubmit} className="space-y-4">
+            <form onSubmit={(e) => void handleInviteSubmit(e)} className="space-y-4">
               <div>
-                <label className="block text-xs font-medium text-on-surface-variant mb-1">
-                  Nome Completo
-                </label>
-                <input
-                  value={inviteName}
-                  onChange={(e) => setInviteName(e.target.value)}
-                  placeholder="Ex: Dra. Sofia Valente"
-                  className="w-full px-3 h-[38px] text-sm rounded-sm bg-surface border border-outline-variant text-on-surface focus:border-primary"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-on-surface-variant mb-1">
+                <label
+                  htmlFor="admin-invite-email"
+                  className="block text-xs font-medium text-on-surface-variant mb-1"
+                >
                   Email Profissional
                 </label>
                 <input
+                  id="admin-invite-email"
                   type="email"
                   required
                   value={inviteEmail}
@@ -1027,17 +1070,20 @@ function AdminConsoleContent() {
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-on-surface-variant mb-1">
+                <label
+                  htmlFor="admin-invite-role"
+                  className="block text-xs font-medium text-on-surface-variant mb-1"
+                >
                   Papel no Workspace
                 </label>
                 <select
+                  id="admin-invite-role"
                   value={inviteRole}
-                  onChange={(e) => setInviteRole(e.target.value as WorkspaceRole)}
+                  onChange={(e) => setInviteRole(e.target.value as "member" | "admin")}
                   className="w-full px-3 h-[38px] text-xs font-mono rounded-sm bg-surface border border-outline-variant text-on-surface focus:border-primary"
                 >
                   <option value="member">Member (Criação e agendamento)</option>
                   <option value="admin">Admin (Moderação, aprovação e configuração partilhada)</option>
-                  <option value="owner">Owner (Controlo total, faturação e Administração)</option>
                 </select>
               </div>
 
@@ -1051,15 +1097,71 @@ function AdminConsoleContent() {
                 </button>
                 <button
                   type="submit"
-                  className="px-4 h-9 bg-primary hover:bg-primary-active text-primary-foreground text-xs font-medium rounded-sm transition-colors"
+                  disabled={inviting || !inviteEmail.trim()}
+                  className="px-4 h-9 bg-primary hover:bg-primary-active disabled:opacity-50 text-primary-foreground text-xs font-medium rounded-sm transition-colors"
                 >
-                  Enviar Convite
+                  {inviting ? "A enviar..." : "Enviar Convite"}
                 </button>
               </div>
             </form>
           </div>
         </div>
       )}
+
+      {/* CONFIRMAÇÃO DE DECISÃO DE FATURAÇÃO */}
+      <ConfirmDialog
+        open={pendingBillingDecision !== null}
+        title={
+          pendingBillingDecision?.status === "approved"
+            ? "Confirmar aprovação de pagamento?"
+            : "Confirmar rejeição de pagamento?"
+        }
+        description={
+          pendingBillingDecision
+            ? `Ref ${pendingBillingDecision.request.paymentRef} · Plano ${
+                PLANS[pendingBillingDecision.request.plan]?.label ??
+                pendingBillingDecision.request.plan
+              } · ${formatKz(pendingBillingDecision.request.amountKz)}. Esta ação será registada em teu nome.`
+            : undefined
+        }
+        variant={pendingBillingDecision?.status === "approved" ? "warning" : "danger"}
+        confirmLabel={
+          pendingBillingDecision?.status === "approved"
+            ? "Confirmar aprovação"
+            : "Confirmar rejeição"
+        }
+        cancelLabel="Cancelar"
+        onConfirm={() => {
+          if (!pendingBillingDecision) return;
+          const { request, status } = pendingBillingDecision;
+          setPendingBillingDecision(null);
+          void decide(request.id, status);
+        }}
+        onCancel={() => setPendingBillingDecision(null)}
+      />
+
+      {/* CONFIRMAÇÃO DE PROMOÇÃO A OWNER */}
+      <ConfirmDialog
+        open={pendingOwnerPromotion !== null}
+        title="Promover membro para Owner?"
+        description={
+          pendingOwnerPromotion
+            ? `${
+                pendingOwnerPromotion.name ?? pendingOwnerPromotion.email ?? "Este membro"
+              } passará a ter controlo total sobre o workspace, incluindo faturação e gestão de papéis. Confirmas esta promoção?`
+            : undefined
+        }
+        variant="danger"
+        confirmLabel="Confirmar promoção"
+        cancelLabel="Cancelar"
+        onConfirm={() => {
+          if (!pendingOwnerPromotion) return;
+          const target = pendingOwnerPromotion;
+          setPendingOwnerPromotion(null);
+          void applyRoleChange(target, "owner");
+        }}
+        onCancel={() => setPendingOwnerPromotion(null)}
+      />
     </div>
   );
 }

@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useAppStore } from "./appState";
+import * as authService from "./authService";
+import { MemoryStore } from "./store";
 import {
   CHECKPOINT_KEY_PREFIX,
   R2_IMAGE_MAX_BYTES,
@@ -634,6 +636,100 @@ describe("videoProbe + r2MediaUpload", () => {
         }),
       );
       expect(readUploadCheckpoint(fp)).toBeNull();
+    });
+
+    it("P2-7: re-resolve JWT via getSession() antes das partes e repete parte em HTTP 401", async () => {
+      vi.stubEnv("VITE_DELIVERY_WORKER_URL", WORKER_URL);
+      const videoFile = new File([new Uint8Array(180)], "refresh-jwt.mp4", {
+        type: "video/mp4",
+        lastModified: 1700000900000,
+      });
+
+      let sessionCalls = 0;
+      const getSessionMock = vi.fn(async () => {
+        sessionCalls += 1;
+        // Nas primeiras chamadas devolve token v1; ao renovar devolve token v2
+        const token = sessionCalls >= 4 ? "jwt-fresh-v2" : "jwt-stale-v1";
+        return { data: { session: { access_token: token } } };
+      });
+      const refreshSessionMock = vi.fn(async () => ({
+        data: { session: { access_token: "jwt-fresh-v2" } },
+      }));
+
+      vi.spyOn(authService, "getSupabaseClient").mockReturnValue({
+        auth: {
+          getSession: getSessionMock,
+          refreshSession: refreshSessionMock,
+        },
+      } as unknown as ReturnType<typeof authService.getSupabaseClient>);
+
+      const partAuthHeaders: string[] = [];
+      let part2Failures = 0;
+      const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+        const authHeader = (init?.headers as Record<string, string> | undefined)?.Authorization ?? "";
+        if (url === `${WORKER_URL}/api/media/multipart/start`) {
+          return new Response(
+            JSON.stringify({
+              token: "tok-jwt",
+              uploadId: "up-jwt",
+              key: `workspaces/${WS_ID}/media/refresh-jwt.mp4`,
+              partBytes: 100,
+              partCount: 2,
+            }),
+            { status: 200 },
+          );
+        }
+        if (url.startsWith(`${WORKER_URL}/api/media/multipart/part`)) {
+          const partNum = Number(new URL(url).searchParams.get("partNumber"));
+          partAuthHeaders.push(`${partNum}:${authHeader}`);
+          if (partNum === 2 && part2Failures === 0) {
+            part2Failures += 1;
+            return new Response(JSON.stringify({ error: "JWT expired" }), { status: 401 });
+          }
+          return new Response(JSON.stringify({ partNumber: partNum, etag: `etag-${partNum}` }), { status: 200 });
+        }
+        if (url === `${WORKER_URL}/api/media/multipart/complete`) {
+          expect(authHeader).toBe("Bearer jwt-fresh-v2");
+          return new Response(
+            JSON.stringify({
+              storageProvider: "r2",
+              storageKey: `workspaces/${WS_ID}/media/refresh-jwt.mp4`,
+              url: `${WORKER_URL}/media/public/refresh-jwt.mp4`,
+              coverStorageKey: null,
+              mime: "video/mp4",
+              sizeBytes: 180,
+            }),
+            { status: 200 },
+          );
+        }
+        throw new Error(`Unexpected URL: ${url}`);
+      });
+
+      const res = await uploadComposerMediaFile({
+        workspaceId: WS_ID,
+        file: videoFile,
+        kind: "video",
+        fetchImpl: fetchMock as unknown as typeof fetch,
+      });
+
+      expect(res.mode).toBe("r2");
+      expect(getSessionMock).toHaveBeenCalled();
+      expect(partAuthHeaders).toEqual([
+        "1:Bearer jwt-stale-v1",
+        "2:Bearer jwt-stale-v1",
+        "2:Bearer jwt-fresh-v2",
+      ]);
+    });
+
+    it("P2-1: purgeOnLogout limpa checkpoints ghost:r2-upload:* via registerSessionResetHook", () => {
+      localStorage.setItem(`${CHECKPOINT_KEY_PREFIX}ws-a:clip.mp4:100:1`, "{}");
+      localStorage.setItem("other.key", "keep");
+
+      const store = new MemoryStore();
+      store.purgeOnLogout();
+
+      expect(localStorage.getItem(`${CHECKPOINT_KEY_PREFIX}ws-a:clip.mp4:100:1`)).toBeNull();
+      expect(localStorage.getItem("other.key")).toBe("keep");
     });
   });
 });

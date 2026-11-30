@@ -118,15 +118,7 @@ function loadStoredRole(): WorkspaceRole | null {
   }
 }
 
-function loadStoredPlatformAdmin(): boolean {
-  try {
-    return localStorage.getItem(PLATFORM_ADMIN_KEY) === "true";
-  } catch {
-    return false;
-  }
-}
-
-export const useAppStore = create<AppState>((set) => {
+export const useAppStore = create<AppState>((set, get) => {
   const store = createAppStore();
   const workspace = getStoredWorkspace();
   // Re-hidratar o MemoryStore com o workspace do localStorage para que
@@ -139,7 +131,8 @@ export const useAppStore = create<AppState>((set) => {
   store,
   workspace,
   currentUserRole: loadStoredRole(),
-  isPlatformAdmin: loadStoredPlatformAdmin(),
+  // P1-8: nunca ler privilégio de platform admin de localStorage (sempre false até validação na cloud).
+  isPlatformAdmin: false,
   audit: null,
   draft: null,
   page: loadStoredPage(Boolean(workspace)),
@@ -147,11 +140,22 @@ export const useAppStore = create<AppState>((set) => {
   needsWelcome: false,
   lastSync: null,
   setWorkspace: (workspace) => {
+    const prevWorkspaceId = get().workspace?.id;
     saveStoredWorkspace(workspace);
     if (workspace) {
       store.hydrateWorkspace(workspace);
     }
-    set({ workspace });
+    if (workspace?.id !== prevWorkspaceId) {
+      set({
+        workspace,
+        draft: null,
+        audit: null,
+        lastSync: null,
+        needsWelcome: false,
+      });
+    } else {
+      set({ workspace });
+    }
   },
   setCurrentUserRole: (role) => {
     try {
@@ -167,11 +171,7 @@ export const useAppStore = create<AppState>((set) => {
   },
   setIsPlatformAdmin: (v) => {
     try {
-      if (v) {
-        localStorage.setItem(PLATFORM_ADMIN_KEY, "true");
-      } else {
-        localStorage.removeItem(PLATFORM_ADMIN_KEY);
-      }
+      localStorage.removeItem(PLATFORM_ADMIN_KEY);
     } catch {
       // ignore
     }
@@ -199,12 +199,23 @@ export const useAppStore = create<AppState>((set) => {
         localStorage.removeItem(SESSION_KEY);
         localStorage.removeItem(ROLE_KEY);
         localStorage.removeItem(PLATFORM_ADMIN_KEY);
-        set({ currentUserRole: null, isPlatformAdmin: false });
       }
     } catch {
       // ignore
     }
-    set({ user });
+    if (user) {
+      set({ user });
+    } else {
+      set({
+        user: null,
+        currentUserRole: null,
+        isPlatformAdmin: false,
+        draft: null,
+        audit: null,
+        lastSync: null,
+        needsWelcome: false,
+      });
+    }
   },
   setLastSync: ({ sent, failed, error }) =>
     set({ lastSync: { sent, failed, at: new Date().toISOString(), error } }),

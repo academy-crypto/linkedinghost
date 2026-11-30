@@ -16,7 +16,7 @@ const BREVO_FROM_NAME = Deno.env.get("BREVO_FROM_NAME");
 const ENV_RESEND_KEY = Deno.env.get("RESEND_API_KEY");
 const RESEND_FROM = Deno.env.get("RESEND_FROM");
 
-const INTERNAL_EMAIL = Deno.env.get("INTERNAL_SUPPORT_EMAIL") || "comercial@ghostprofile@gmail.com";
+const INTERNAL_EMAIL = Deno.env.get("INTERNAL_SUPPORT_EMAIL") || "comercial@ghostprofile.app";
 
 const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
   global: { headers: { Authorization: `Bearer ${SUPABASE_ANON_KEY}` } },
@@ -57,22 +57,28 @@ Deno.serve(async (req: Request) => {
   } catch {
     return json({ error: "JSON inválido" }, 400, cors);
   }
-  if (!body.type || !body.name || !body.message) {
+  const cleanName = typeof body.name === "string" ? body.name.trim() : "";
+  const cleanMessage = typeof body.message === "string" ? body.message.trim() : "";
+  if (!body.type || !cleanName || !cleanMessage) {
     return json({ error: "campos obrigatórios em falta" }, 400, cors);
   }
   if (!["demo", "suporte"].includes(body.type)) {
     return json({ error: "tipo inválido" }, 400, cors);
   }
 
-  // 3) Guardar pedido na BD.
-  const { data: request, error: insertError } = await supabase
+  // 3) Guardar pedido na BD via cliente autenticado com o JWT do utilizador (RLS auth.uid() = user_id).
+  const userClient = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+    global: { headers: { Authorization: `Bearer ${token}` } },
+  });
+
+  const { data: request, error: insertError } = await userClient
     .from("support_requests")
     .insert({
       user_id: user.id,
       email: user.email,
-      name: body.name,
+      name: cleanName,
       type: body.type,
-      message: body.message,
+      message: cleanMessage,
       status: "pending",
     })
     .select()

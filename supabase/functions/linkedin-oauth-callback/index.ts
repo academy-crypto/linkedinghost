@@ -39,12 +39,13 @@ Deno.serve(async (req: Request) => {
   const error = url.searchParams.get("error");
 
   const wantsHtml = req.headers.get("accept")?.includes("text/html");
-  const APP_URL = Deno.env.get("APP_URL") || Deno.env.get("SITE_URL") || "http://localhost:5173";
-  const returnUrl = `${APP_URL.replace(/\/+$/, "")}/settings?connected=linkedin`;
+  const { appOrigin, returnUrl } = resolveAppUrls();
 
   if (error || !code || !state) {
     const msg = error ?? "faltam code/state na chamada de retorno";
-    return wantsHtml ? htmlResponse("Erro na Autorização", msg, false, returnUrl) : json({ error: msg }, 400, cors);
+    return wantsHtml
+      ? htmlResponse("Erro na Autorização", msg, false, returnUrl, appOrigin)
+      : json({ error: msg }, 400, cors);
   }
 
   // Obter credenciais do LinkedIn (env ou Vault)
@@ -61,7 +62,9 @@ Deno.serve(async (req: Request) => {
 
   if (!clientId || !clientSecret) {
     const msg = "credenciais LinkedIn não configuradas no servidor";
-    return wantsHtml ? htmlResponse("Configuração Incompleta", msg, false, returnUrl) : json({ error: msg }, 500, cors);
+    return wantsHtml
+      ? htmlResponse("Configuração Incompleta", msg, false, returnUrl, appOrigin)
+      : json({ error: msg }, 500, cors);
   }
 
   // 1) Localizar o registo de estado persistido (criado pelo cliente no início
@@ -74,7 +77,9 @@ Deno.serve(async (req: Request) => {
 
   if (connError || !conn || !conn.oauth_state || conn.token_ref) {
     const msg = "state inválido ou já utilizado (possível tentativa duplicada)";
-    return wantsHtml ? htmlResponse("Sessão Expirada", msg, false, returnUrl) : json({ error: msg }, 403, cors);
+    return wantsHtml
+      ? htmlResponse("Sessão Expirada", msg, false, returnUrl, appOrigin)
+      : json({ error: msg }, 403, cors);
   }
 
   // AUDITORIA 2026-09-19 — validade temporal do `state`.
@@ -95,7 +100,9 @@ Deno.serve(async (req: Request) => {
       .update({ oauth_state: null, code_verifier: null, status: "error", updated_at: new Date().toISOString() })
       .eq("id", conn.id);
     const msg = "o pedido de autorização expirou — recomeça a ligação a partir de Definições";
-    return wantsHtml ? htmlResponse("Pedido Expirado", msg, false, returnUrl) : json({ error: msg }, 403, cors);
+    return wantsHtml
+      ? htmlResponse("Pedido Expirado", msg, false, returnUrl, appOrigin)
+      : json({ error: msg }, 403, cors);
   }
 
   // 2) Trocar o código por token (server-side, com client secret).
@@ -116,7 +123,9 @@ Deno.serve(async (req: Request) => {
     const errText = await tokenResp.text().catch(() => "");
     console.error("linkedin-oauth-callback: troca de token falhou", tokenResp.status, errText);
     const msg = `troca de token falhou com status ${tokenResp.status}`;
-    return wantsHtml ? htmlResponse("Falha na Troca de Token", msg, false, returnUrl) : json({ error: msg }, 502, cors);
+    return wantsHtml
+      ? htmlResponse("Falha na Troca de Token", msg, false, returnUrl, appOrigin)
+      : json({ error: msg }, 502, cors);
   }
   const token = await tokenResp.json();
   const accessToken: string = token.access_token;
@@ -131,7 +140,9 @@ Deno.serve(async (req: Request) => {
   if (secretError) {
     console.error("linkedin-oauth-callback: erro ao guardar no Vault", secretError);
     const msg = "falha a guardar token cifrado no servidor";
-    return wantsHtml ? htmlResponse("Erro Interno", msg, false, returnUrl) : json({ error: msg }, 500, cors);
+    return wantsHtml
+      ? htmlResponse("Erro Interno", msg, false, returnUrl, appOrigin)
+      : json({ error: msg }, 500, cors);
   }
   const secretId = typeof secret === "string" ? secret : secret?.id;
 
@@ -183,22 +194,111 @@ Deno.serve(async (req: Request) => {
   if (updateError) {
     console.error("linkedin-oauth-callback: erro ao atualizar conexao", updateError);
     const msg = "falha a atualizar o registo de ligação no banco de dados";
-    return wantsHtml ? htmlResponse("Erro na Atualização", msg, false, returnUrl) : json({ error: msg }, 500, cors);
+    return wantsHtml
+      ? htmlResponse("Erro na Atualização", msg, false, returnUrl, appOrigin)
+      : json({ error: msg }, 500, cors);
   }
 
   return wantsHtml
-    ? htmlResponse("LinkedIn Conectado!", "A tua conta do LinkedIn foi ligada com sucesso. A redirecionar...", true, returnUrl)
+    ? htmlResponse(
+        "LinkedIn Conectado!",
+        "A tua conta do LinkedIn foi ligada com sucesso. A redirecionar...",
+        true,
+        returnUrl,
+        appOrigin,
+      )
     : json({ ok: true, message: "LinkedIn ligado" }, 200, cors);
 });
 
-function htmlResponse(title: string, message: string, isSuccess: boolean, redirectUrl: string): Response {
+const DEFAULT_APP_URL = "http://localhost:5173";
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function safeJsLiteral(value: string): string {
+  return JSON.stringify(value).replace(/</g, "\\u003c");
+}
+
+function resolveAppUrls(): { appOrigin: string; returnUrl: string } {
+  const rawAppUrl =
+    Deno.env.get("APP_URL")?.trim() || Deno.env.get("SITE_URL")?.trim() || DEFAULT_APP_URL;
+  let parsed: URL;
+  try {
+    const candidate = new URL(rawAppUrl);
+    if (
+      (candidate.protocol === "https:" || candidate.protocol === "http:") &&
+      candidate.origin !== "null"
+    ) {
+      parsed = candidate;
+    } else {
+      parsed = new URL(DEFAULT_APP_URL);
+    }
+  } catch {
+    parsed = new URL(DEFAULT_APP_URL);
+  }
+  const basePath = parsed.pathname.replace(/\/+$/, "");
+  const returnUrl = validateReturnUrl(
+    `${parsed.origin}${basePath}/settings?connected=linkedin`,
+    parsed.origin,
+  );
+  return { appOrigin: parsed.origin, returnUrl };
+}
+
+function validateReturnUrl(candidateUrl: string, allowedOrigin: string): string {
+  try {
+    const parsed = new URL(candidateUrl);
+    if (
+      (parsed.protocol === "https:" || parsed.protocol === "http:") &&
+      parsed.origin === allowedOrigin
+    ) {
+      return parsed.toString();
+    }
+  } catch {
+    // Fallback para URL seguro dentro da origem permitida.
+  }
+  return `${allowedOrigin}/settings?connected=linkedin`;
+}
+
+function htmlResponse(
+  title: string,
+  message: string,
+  isSuccess: boolean,
+  redirectUrl: string,
+  appOrigin: string,
+): Response {
   const brandColor = isSuccess ? "#0a66c2" : "#ef4444";
   const icon = isSuccess ? "&#10003;" : "&#10007;";
+  let safeOrigin = DEFAULT_APP_URL;
+  try {
+    const parsedOrigin = new URL(appOrigin);
+    if (
+      (parsedOrigin.protocol === "https:" || parsedOrigin.protocol === "http:") &&
+      parsedOrigin.origin !== "null"
+    ) {
+      safeOrigin = parsedOrigin.origin;
+    }
+  } catch {
+    safeOrigin = DEFAULT_APP_URL;
+  }
+  const safeRedirectUrl = validateReturnUrl(redirectUrl, safeOrigin);
+  const safeTitle = escapeHtml(title);
+  const safeMessage = escapeHtml(message);
+  const safeHref = escapeHtml(safeRedirectUrl);
+  const eventTypeLiteral = safeJsLiteral(isSuccess ? "LINKEDIN_AUTH_SUCCESS" : "LINKEDIN_AUTH_ERROR");
+  const targetOriginLiteral = safeJsLiteral(safeOrigin);
+  const redirectUrlLiteral = safeJsLiteral(safeRedirectUrl);
+
   const html = `<!DOCTYPE html>
 <html lang="pt">
 <head>
   <meta charset="utf-8">
-  <title>${title}</title>
+  <title>${safeTitle}</title>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <style>
     body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #0f172a; color: #f8fafc; display: flex; align-items: center; justify-content: center; height: 100vh; margin: 0; padding: 1rem; box-sizing: border-box; }
@@ -212,20 +312,20 @@ function htmlResponse(title: string, message: string, isSuccess: boolean, redire
 <body>
   <div class="card">
     <div class="icon">${icon}</div>
-    <h1>${title}</h1>
-    <p>${message}</p>
-    <a href="${redirectUrl}" class="btn" id="returnBtn">Voltar à Aplicação</a>
+    <h1>${safeTitle}</h1>
+    <p>${safeMessage}</p>
+    <a href="${safeHref}" class="btn" id="returnBtn">Voltar à Aplicação</a>
   </div>
   <script>
     try {
       if (window.opener) {
-        window.opener.postMessage({ type: 'LINKEDIN_AUTH_${isSuccess ? "SUCCESS" : "ERROR"}' }, '*');
+        window.opener.postMessage({ type: ${eventTypeLiteral} }, ${targetOriginLiteral});
         setTimeout(function() { window.close(); }, 1500);
       } else {
-        setTimeout(function() { window.location.href = "${redirectUrl}"; }, 2000);
+        setTimeout(function() { window.location.href = ${redirectUrlLiteral}; }, 2000);
       }
     } catch (e) {
-      setTimeout(function() { window.location.href = "${redirectUrl}"; }, 2500);
+      setTimeout(function() { window.location.href = ${redirectUrlLiteral}; }, 2500);
     }
   </script>
 </body>

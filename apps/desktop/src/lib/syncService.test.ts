@@ -4,10 +4,11 @@ import { MemoryStore } from "./store";
 import type { SessionUser } from "./appState";
 
 // mock appState para que o import dinâmico em syncService não falhe nos testes
+const setLastSyncMock = vi.fn();
 vi.mock("./appState", () => ({
   useAppStore: {
     getState: () => ({
-      setLastSync: vi.fn(),
+      setLastSync: setLastSyncMock,
     }),
   },
 }));
@@ -25,6 +26,7 @@ function makeContact(id: string, workspaceId: string, name: string) {
 
 describe("syncService (Fase 5 — Auto-Sync debounced & periódico)", () => {
   beforeEach(() => {
+    setLastSyncMock.mockClear();
     vi.useFakeTimers();
   });
 
@@ -161,5 +163,28 @@ describe("syncService (Fase 5 — Auto-Sync debounced & periódico)", () => {
     await vi.advanceTimersByTimeAsync(120_000);
     // Não sincronizou porque cleanup removeu os listeners
     expect(store.outboxCount).toBe(1);
+  });
+
+  it("P2-1: não aplica setLastSync se o utilizador ativo mudou durante o ciclo de sync", async () => {
+    const store = new MemoryStore();
+    await store.upsertContact(makeContact("c-race", "ws-1", "Race Contact"));
+
+    let activeUser: SessionUser | null = demoUser;
+    let callCount = 0;
+    const getUser = () => {
+      callCount += 1;
+      // 1ª chamada lê o user do início do ciclo; chamadas seguintes simulam troca de conta/logout
+      if (callCount > 1) {
+        activeUser = { ...realUser, id: "usr-other" };
+      }
+      return activeUser;
+    };
+
+    triggerDebouncedSync(store, getUser, 500);
+    await vi.advanceTimersByTimeAsync(600);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(setLastSyncMock).not.toHaveBeenCalled();
   });
 });

@@ -22,6 +22,10 @@
  * a referência ao File é descartada após o parse (GC automático).
  */
 
+import { PROFILE_LIMITS } from "./profileMerge";
+
+export type TruncatedProfileField = "headline" | "summary" | "industry" | "location";
+
 export interface LinkedInCsvImportResult {
   ok: true;
   headline: string;
@@ -30,6 +34,8 @@ export interface LinkedInCsvImportResult {
   location: string;
   /** Campos reconhecidos mas descartados intencionalmente (para transparência na UI). */
   discardedFields: string[];
+  /** Campos truncados para respeitar `PROFILE_LIMITS` (ProfileSchema). */
+  truncatedFields?: TruncatedProfileField[];
 }
 
 export interface LinkedInCsvImportError {
@@ -231,11 +237,27 @@ export async function parseLinkedInProfileCsv(
     return idx >= 0 ? (values[idx] ?? "").trim() : "";
   };
 
-  // 7. Extrair campos mapeados
-  const headline = get("headline");
-  const summary = get("summary");
-  const industry = get("industry");
-  const location = get("geo location");
+  // 7. Extrair e validar/truncar campos mapeados contra PROFILE_LIMITS (ProfileSchema)
+  const clampField = (
+    raw: string,
+    limit: number | undefined,
+  ): { value: string; truncated: boolean } => {
+    if (!limit || raw.length <= limit) {
+      return { value: raw, truncated: false };
+    }
+    return { value: raw.slice(0, limit).trimEnd(), truncated: true };
+  };
+
+  const headlineClamped = clampField(get("headline"), PROFILE_LIMITS.headline);
+  const summaryClamped = clampField(get("summary"), PROFILE_LIMITS.summary);
+  const industryClamped = clampField(get("industry"), PROFILE_LIMITS.industry);
+  const locationClamped = clampField(get("geo location"), PROFILE_LIMITS.location);
+
+  const truncatedFields: TruncatedProfileField[] = [];
+  if (headlineClamped.truncated) truncatedFields.push("headline");
+  if (summaryClamped.truncated) truncatedFields.push("summary");
+  if (industryClamped.truncated) truncatedFields.push("industry");
+  if (locationClamped.truncated) truncatedFields.push("location");
 
   // 8. Registar campos descartados que vieram preenchidos (para transparência)
   const discardedFields = ALL_DISCARDED.filter((field) => {
@@ -247,10 +269,11 @@ export async function parseLinkedInProfileCsv(
   // (não há referência a Address, Birth Date, Zip Code ou Maiden Name no objecto retornado)
   return {
     ok: true,
-    headline,
-    summary,
-    industry,
-    location,
+    headline: headlineClamped.value,
+    summary: summaryClamped.value,
+    industry: industryClamped.value,
+    location: locationClamped.value,
     discardedFields,
+    ...(truncatedFields.length > 0 ? { truncatedFields } : {}),
   };
 }

@@ -60,7 +60,7 @@ export const PLANS: Record<PlanTier, PlanConfig> = {
     priceKz: { monthly: 0, annual: 0 },
     totalAnnualKz: 0,
     features: [
-      "5 posts por mês",
+      "10 posts por mês",
       "Análise básica de perfil",
       "1 utilizador",
       "10 créditos IA",

@@ -337,4 +337,127 @@ describe("The Architect — persistência do rascunho", () => {
     // RF-05: "scheduled" é publicável pelo cron; a entrada nasce "draft".
     expect(entry!.status).toBe("draft");
   });
+
+  it("P0-9: não mostra métricas ou guardrails hardcoded e valida em tempo real via runGate + validateWriting", async () => {
+    await seedCloudWorkspace();
+    render(
+      <ToastProvider>
+        <ArchitectPage />
+      </ToastProvider>,
+    );
+
+    const editor = (await screen.findByPlaceholderText(/Escreve ou edita o rascunho/)) as HTMLTextAreaElement;
+
+    // Estado inicial vazio: honesto ("Por validar") e zero textos hardcoded
+    expect(screen.getByTestId("architect-gate-badge").textContent).toBe("Por validar");
+    expect(screen.queryByText(/Gate v0\.3\.0 · APROVADO/)).toBeNull();
+    expect(screen.queryByText(/0 clichês corporativos detetados/)).toBeNull();
+    expect(screen.queryByText(/Primeira linha tem exactamente 84 chars/)).toBeNull();
+    expect(screen.queryByText(/100% Validado/)).toBeNull();
+    expect(screen.queryByText(/Alto \(89% retenção > 3s\)/)).toBeNull();
+    expect(screen.queryByText(/Top 5% B2B/)).toBeNull();
+
+    // Escrever texto com palavra banida + travessão atualiza guardrails em tempo real
+    fireEvent.change(editor, {
+      target: { value: "Sinergias — entre equipas." },
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId("architect-gate-badge").textContent).toContain("Por rever");
+      expect(screen.getByTestId("architect-guardrails-card").textContent).toContain("Palavra banida");
+    });
+  });
+
+  it("P0-6: reseta draftBody/coreIdea/headlines/about/hashtags ao mudar ws.id e só hidrata draft do mesmo workspace", async () => {
+    const { store, ws } = await seedCloudWorkspace();
+    const ws2 = await store.createWorkspace({ name: "Conta B", persona: "P4" });
+
+    render(
+      <ToastProvider>
+        <ArchitectPage />
+      </ToastProvider>,
+    );
+
+    const editor = (await screen.findByPlaceholderText(/Escreve ou edita o rascunho/)) as HTMLTextAreaElement;
+    fireEvent.change(editor, { target: { value: "Texto exclusivo da Conta Ana." } });
+    expect(editor.value).toBe("Texto exclusivo da Conta Ana.");
+
+    // Coloca um draft do ws1 no estado global e troca para ws2
+    act(() => {
+      useAppStore.setState({
+        workspace: ws2,
+        draft: {
+          item: {
+            id: crypto.randomUUID(),
+            workspaceId: ws.id,
+            type: "post",
+            status: "draft",
+            topic: "Tópico de ws1",
+            body: "Corpo de ws1 que não pode vazar para ws2.",
+            hashtags: [],
+            keywordsUsed: [],
+            storyBankItemId: null,
+            source: "user_written",
+            aiRunId: null,
+            lastGateResultId: null,
+            scheduledFor: null,
+            publishedAt: null,
+            createdAt: now,
+            updatedAt: now,
+          },
+        },
+      });
+    });
+
+    await waitFor(() => {
+      expect(editor.value).toBe("");
+    });
+  });
+
+  it("P1-11/P1-12/P1-14: toolbar formata apenas a seleção, exige ConfirmDialog ao regenerar, propaga persona e alinha Estrutura 3 Atos", async () => {
+    const { store } = await seedCloudWorkspace();
+    const updateWsSpy = vi.spyOn(store, "updateWorkspace");
+    render(
+      <ToastProvider>
+        <ArchitectPage />
+      </ToastProvider>,
+    );
+
+    // Estrutura 3 Atos alinhada (sem 4 atos)
+    expect(screen.getByText("ESTRUTURA 3 ATOS")).toBeTruthy();
+    expect(screen.queryByText("ESTRUTURA 4 ATOS")).toBeNull();
+
+    // Botão "Gerar narrativa com IA" desativado quando coreIdea está vazio
+    const generateBtn = screen.getByRole("button", { name: /Gerar narrativa com IA/i }) as HTMLButtonElement;
+    expect(generateBtn.disabled).toBe(true);
+
+    // Mudar persona propaga para useAppStore.workspace
+    const personaSelect = screen.getByLabelText("Persona") as HTMLSelectElement;
+    fireEvent.change(personaSelect, { target: { value: "P4" } });
+    await waitFor(() => {
+      expect(updateWsSpy).toHaveBeenCalledWith(expect.any(String), { persona: "P4" });
+      expect(useAppStore.getState().workspace?.persona).toBe("P4");
+    });
+
+    // Formatação atua apenas na seleção do textarea sem corromper o resto
+    const editor = (await screen.findByPlaceholderText(/Escreve ou edita o rascunho/)) as HTMLTextAreaElement;
+    fireEvent.change(editor, { target: { value: "Antes importante depois" } });
+    editor.setSelectionRange(6, 16); // "importante"
+    fireEvent.click(screen.getByRole("button", { name: "Negrito" }));
+    expect(editor.value).toBe("Antes **importante** depois");
+
+    // Preenche coreIdea e testa confirmação ConfirmDialog ao regenerar com texto existente
+    const ideaInput = screen.getByLabelText(/Ideia Central/i);
+    fireEvent.change(ideaInput, { target: { value: "Decisão técnica sobre revisões assíncronas" } });
+    expect(generateBtn.disabled).toBe(false);
+
+    const regenBtn = screen.getByRole("button", { name: /Regenerar Parágrafo com IA/i });
+    fireEvent.click(regenBtn);
+
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent).toContain("Substituir rascunho atual?");
+    // Cancelar preserva o texto atual
+    fireEvent.click(screen.getByRole("button", { name: "Manter texto atual" }));
+    expect(editor.value).toBe("Antes **importante** depois");
+  });
 });

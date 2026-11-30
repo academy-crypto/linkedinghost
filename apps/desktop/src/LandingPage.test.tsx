@@ -22,17 +22,36 @@ describe("LandingPage", () => {
     expect(screen.getByRole("heading", { name: /O seu perfil está a contar uma versão antiga de si/ })).toBeTruthy();
   });
 
-  it("todos os CTAs de início chamam onStart (redireciona para o login)", () => {
+  it("todos os CTAs de início chamam onStart (redireciona para o login) sem conflito de data-testid", () => {
     const onStart = vi.fn();
     render(<LandingPage onStart={onStart} />);
-    // Contagem exacta para não deixar fugir um CTA desligado:
-    // nav, menu mobile, hero, oferta ("Começar agora") e rodapé.
-    const ctas = screen.getAllByTestId("landing-start");
-    expect(ctas).toHaveLength(5);
+    // O CTA principal do hero detém o data-testid canónico único (`landing-start`),
+    // enquanto os restantes 4 CTAs têm identificadores próprios (nav, mobile, oferta, rodapé).
+    const heroCta = screen.getByTestId("landing-start");
+    const allCtas = [
+      screen.getByTestId("landing-start-nav"),
+      screen.getByTestId("landing-start-mobile"),
+      heroCta,
+      screen.getByTestId("landing-start-offer"),
+      screen.getByTestId("landing-start-footer"),
+    ];
+    expect(allCtas).toHaveLength(5);
     fireEvent.click(screen.getByText("Começar agora"));
     expect(onStart).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByText("Testar gratuitamente — até 3 posts"));
     expect(onStart).toHaveBeenCalledTimes(2);
+    allCtas.forEach((cta) => fireEvent.click(cta));
+    expect(onStart).toHaveBeenCalledTimes(7);
+  });
+
+  it("mantém registo formal consistente (3.ª pessoa / você) em toda a landing", () => {
+    const { container } = render(<LandingPage onStart={() => undefined} />);
+    const text = container.textContent ?? "";
+    expect(text).not.toMatch(/\babrirás\b/i);
+    expect(text).not.toMatch(/\bescreves\b/i);
+    expect(text).not.toMatch(/\bpagas\b/i);
+    expect(text).not.toMatch(/\busas\b/i);
+    expect(text).toContain("Do que nunca abrirá mão — e nós também não.");
   });
 
   it("assume o título público da landing e restaura-o ao desmontar", () => {
@@ -51,10 +70,42 @@ describe("LandingPage", () => {
     // Caminho sem animação (jsdom/reduced-motion): os `.conta` visíveis também
     // ficam no valor final, além do `.sr-only` estático.
     expect(Array.from(container.querySelectorAll<HTMLElement>(".conta")).map((el) => el.textContent)).toEqual([
-      "38",
+      "3",
       "0",
       "100%",
       "1/1",
+    ]);
+  });
+
+  it("não exibe métricas fabricadas na consola nem nos indicadores (PRODUCT.md:78)", () => {
+    const { container } = render(<LandingPage onStart={() => undefined} />);
+    const text = container.textContent ?? "";
+    expect(text).not.toContain("+43%");
+    expect(text).not.toContain("+287");
+    expect(text).not.toContain("8 recebidos");
+    expect(text).not.toContain("38 min");
+    expect(text).toContain("evidence gate");
+    expect(text).toContain("content gate");
+  });
+
+  it("links do rodapé têm mailto válido e encaminham para páginas públicas", () => {
+    const onNavigatePublic = vi.fn();
+    render(<LandingPage onStart={() => undefined} onNavigatePublic={onNavigatePublic} />);
+    const mail = screen.getByRole("link", { name: "comercial@ghostprofile.app" });
+    expect(mail.getAttribute("href")).toBe("mailto:comercial@ghostprofile.app");
+
+    fireEvent.click(screen.getByRole("link", { name: "Marcar demonstração" }));
+    fireEvent.click(screen.getByRole("link", { name: "Suporte" }));
+    fireEvent.click(screen.getByRole("link", { name: "Termos" }));
+    fireEvent.click(screen.getByRole("link", { name: "Privacidade" }));
+    fireEvent.click(screen.getByRole("link", { name: "Tratamento de dados" }));
+
+    expect(onNavigatePublic.mock.calls.map((c) => c[0])).toEqual([
+      "support",
+      "support",
+      "terms",
+      "privacy",
+      "data-processing",
     ]);
   });
 

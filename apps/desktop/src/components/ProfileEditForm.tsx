@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { Briefcase, FileText, Plus, Save, Trash2, X } from "lucide-react";
 import type { ExperienceItem, Profile, RedactionRule, RedactableProfileFields } from "@ghost/domain";
 import { redactImportedProfile } from "@ghost/domain";
@@ -15,6 +15,8 @@ import ProfileCsvImport from "./ProfileCsvImport";
 interface ProfileEditFormProps {
   /** Notificado com o perfil gravado depois de cada gravação bem-sucedida. */
   onSaved?: (profile: Profile) => void;
+  /** Notificado sempre que existem alterações não guardadas no formulário. */
+  onDirtyChange?: (dirty: boolean) => void;
   /**
    * Mostra o import do `Profile.csv` junto ao formulário. Ligado por defeito:
    * estando o import aqui, um import recarrega logo os campos do formulário,
@@ -42,12 +44,14 @@ function emptyExperience(): ExperienceItem {
  * instintivamente nesta altura); Backspace num input vazio remove o último.
  */
 function ChipsEditor({
+  id,
   values,
   onChange,
   placeholder,
   maxLength,
   ariaLabel,
 }: {
+  id: string;
   values: string[];
   onChange: (next: string[]) => void;
   placeholder: string;
@@ -91,6 +95,7 @@ function ChipsEditor({
         )}
       </div>
       <input
+        id={id}
         type="text"
         value={draft}
         aria-label={ariaLabel}
@@ -107,28 +112,37 @@ function ChipsEditor({
           }
         }}
         onBlur={commit}
-        className="w-full rounded-xl border border-outline-variant bg-surface px-3 py-2 font-sans text-xs text-on-surface focus:border-primary focus:outline-none"
+        className="w-full rounded-xl border border-outline-variant bg-surface px-3 py-2 font-sans text-xs text-on-surface focus:border-primary"
       />
     </div>
   );
 }
 
+function serializeFormState(state: {
+  headline: string;
+  summary: string;
+  industry: string;
+  location: string;
+  experiences: ExperienceItem[];
+  skills: string[];
+  languages: string[];
+}): string {
+  return JSON.stringify(state);
+}
+
 /**
  * ProfileEditForm — preenchimento manual do perfil profissional.
- *
- * Até aqui a ÚNICA forma de preencher headline/About era importar o
- * `Profile.csv`; um utilizador sem o export (ou que prefere escrever) não
- * tinha onde. Este formulário cobre os quatro campos de texto mais
- * experiência, skills e idiomas — nenhum deles preenchível por CSV.
- *
- * Grava SEMPRE por merge (`applyProfilePatch`): parte do perfil existente e
- * só substitui os campos que o formulário toca. A identidade (nome, foto) e
- * a proveniência de um import anterior nunca são levadas por uma edição.
  */
-export default function ProfileEditForm({ onSaved, showCsvImport = true }: ProfileEditFormProps) {
-  const appState = useAppStore();
-  const ws = appState.workspace;
+export default function ProfileEditForm({
+  onSaved,
+  onDirtyChange,
+  showCsvImport = true,
+}: ProfileEditFormProps) {
+  const ws = useAppStore((s) => s.workspace);
+  const user = useAppStore((s) => s.user);
+  const store = useAppStore((s) => s.store);
   const toast = useToast();
+  const fieldPrefix = useId();
 
   const [fullName, setFullName] = useState("");
   const [headline, setHeadline] = useState("");
@@ -138,17 +152,43 @@ export default function ProfileEditForm({ onSaved, showCsvImport = true }: Profi
   const [experiences, setExperiences] = useState<ExperienceItem[]>([]);
   const [skills, setSkills] = useState<string[]>([]);
   const [languages, setLanguages] = useState<string[]>([]);
+  const [baseline, setBaseline] = useState<string | null>(null);
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Carregar o perfil existente para o formulário. Se não houver, os campos
-  // arrancam vazios e a primeira gravação cria-o a partir do base do workspace.
+  const currentSnapshot = useMemo(
+    () =>
+      serializeFormState({
+        headline,
+        summary,
+        industry,
+        location,
+        experiences,
+        skills,
+        languages,
+      }),
+    [headline, summary, industry, location, experiences, skills, languages],
+  );
+
+  const isDirty = baseline !== null && currentSnapshot !== baseline;
+
+  useEffect(() => {
+    onDirtyChange?.(isDirty);
+  }, [isDirty, onDirtyChange]);
+
+  useEffect(() => {
+    return () => {
+      onDirtyChange?.(false);
+    };
+  }, [onDirtyChange]);
+
+  // Carregar o perfil existente para o formulário.
   useEffect(() => {
     if (!ws) return;
     let cancelled = false;
-    void appState.store.getProfile(ws.id).then((profile) => {
+    void store.getProfile(ws.id).then((profile) => {
       if (cancelled) return;
       hydrateFrom(profile);
       setLoading(false);
@@ -156,17 +196,37 @@ export default function ProfileEditForm({ onSaved, showCsvImport = true }: Profi
     return () => {
       cancelled = true;
     };
-  }, [ws?.id]);
+  }, [ws?.id, store]);
 
   function hydrateFrom(profile: Profile | null) {
-    setFullName(profile?.fullName ?? "");
-    setHeadline(profile?.headline ?? "");
-    setSummary(profile?.summary ?? "");
-    setIndustry(profile?.industry ?? "");
-    setLocation(profile?.location ?? "");
-    setExperiences(profile?.experience?.length ? profile.experience : []);
-    setSkills(profile?.skills ?? []);
-    setLanguages(profile?.languages ?? []);
+    const nextFullName = profile?.fullName ?? "";
+    const nextHeadline = profile?.headline ?? "";
+    const nextSummary = profile?.summary ?? "";
+    const nextIndustry = profile?.industry ?? "";
+    const nextLocation = profile?.location ?? "";
+    const nextExperiences = profile?.experience?.length ? profile.experience : [];
+    const nextSkills = profile?.skills ?? [];
+    const nextLanguages = profile?.languages ?? [];
+
+    setFullName(nextFullName);
+    setHeadline(nextHeadline);
+    setSummary(nextSummary);
+    setIndustry(nextIndustry);
+    setLocation(nextLocation);
+    setExperiences(nextExperiences);
+    setSkills(nextSkills);
+    setLanguages(nextLanguages);
+    setBaseline(
+      serializeFormState({
+        headline: nextHeadline,
+        summary: nextSummary,
+        industry: nextIndustry,
+        location: nextLocation,
+        experiences: nextExperiences,
+        skills: nextSkills,
+        languages: nextLanguages,
+      }),
+    );
   }
 
   if (!ws) {
@@ -177,26 +237,19 @@ export default function ProfileEditForm({ onSaved, showCsvImport = true }: Profi
     );
   }
 
-  /**
-   * Guarda o estado do formulário no perfil do workspace.
-   *
-   * `incoming` distingue uma edição manual de um import: só quem chama sabe
-   * qual foi, e a regra de proveniência (`mergeProfileProvenance`) decide o
-   * badge a partir daí.
-   */
   const save = async (fields: Partial<Profile>, incoming: "manual" | "csv_import") => {
     setError(null);
     setSaving(true);
     try {
       const now = new Date().toISOString();
-      const current = await appState.store.getProfile(ws.id);
+      const current = await store.getProfile(ws.id);
       const base = emptyProfileFor(
         ws,
-        { fullName: appState.user?.name, photoUrl: appState.user?.avatarUrl },
+        { fullName: user?.name, photoUrl: user?.avatarUrl },
         now,
       );
       const next = applyProfilePatch(current, base, fields, incoming, now);
-      await appState.store.saveProfile(next);
+      await store.saveProfile(next);
       hydrateFrom(next);
       onSaved?.(next);
       return next;
@@ -211,9 +264,6 @@ export default function ProfileEditForm({ onSaved, showCsvImport = true }: Profi
   };
 
   const handleSave = async () => {
-    // Filtra experiências totalmente em branco — o utilizador pode ter
-    // adicionado uma linha a mais e deixado vazia; gravá-la seria ruído no
-    // cartão e falharia o `min(1)` do ExperienceItemSchema.
     const cleanExperience = experiences
       .map((x) => ({
         ...x,
@@ -241,15 +291,8 @@ export default function ProfileEditForm({ onSaved, showCsvImport = true }: Profi
     if (next) toast.success("Perfil profissional guardado.");
   };
 
-  /**
-   * Import do `Profile.csv` a partir do formulário: o texto importado passa
-   * pelas regras de redação do workspace (a mesma regra do onboarding — o
-   * `Summary` do export é onde o nome do empregador aparece com mais
-   * frequência) e o resultado recarrega ESTE formulário, para o utilizador
-   * não ficar a olhar para campos obsoletos.
-   */
   const handleCsvImported = async (fields: RedactableProfileFields) => {
-    const rules: RedactionRule[] = await appState.store.listRedactionRules(ws.id);
+    const rules: RedactionRule[] = await store.listRedactionRules(ws.id);
     const { profile: safe } = redactImportedProfile(fields, rules);
     const next = await save(
       {
@@ -273,7 +316,7 @@ export default function ProfileEditForm({ onSaved, showCsvImport = true }: Profi
         <div className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-outline-variant/40 bg-surface-container-low p-4">
           <div className="max-w-md">
             <p className="text-xs font-semibold text-on-surface">Importar do LinkedIn</p>
-            <p className="text-[11px] text-on-surface-variant mt-0.5 leading-relaxed">
+            <p className="text-xs text-on-surface-variant mt-0.5 leading-relaxed">
               Tens o export de dados? Importa o{" "}
               <code className="font-mono bg-surface-container px-1 py-0.5 rounded">Profile.csv</code> para
               preencher Headline, About, Industry e Localização de uma vez. As tuas regras de
@@ -285,9 +328,12 @@ export default function ProfileEditForm({ onSaved, showCsvImport = true }: Profi
       )}
 
       <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
-        <label className="block">
-          <span className="font-sans text-xs text-on-surface">Nome completo</span>
+        <div>
+          <label htmlFor={`${fieldPrefix}-fullName`} className="block font-sans text-xs text-on-surface">
+            Nome completo
+          </label>
           <input
+            id={`${fieldPrefix}-fullName`}
             type="text"
             value={fullName}
             maxLength={PROFILE_LIMITS.fullName}
@@ -295,66 +341,78 @@ export default function ProfileEditForm({ onSaved, showCsvImport = true }: Profi
             aria-label="Nome completo (vindo da tua sessão)"
             className="mt-1 w-full cursor-not-allowed rounded-xl border border-outline-variant/50 bg-surface-container/50 px-3 py-2 font-sans text-xs text-on-surface-variant"
           />
-          <span className="mt-1 block text-[10px] text-outline">Vem da tua sessão (login ou LinkedIn).</span>
-        </label>
+          <span className="mt-1 block text-xs text-outline">Vem da tua sessão (login ou LinkedIn).</span>
+        </div>
 
-        <label className="block">
-          <span className="font-sans text-xs text-on-surface">Localização</span>
+        <div>
+          <label htmlFor={`${fieldPrefix}-location`} className="block font-sans text-xs text-on-surface">
+            Localização
+          </label>
           <input
+            id={`${fieldPrefix}-location`}
             type="text"
             value={location}
             maxLength={PROFILE_LIMITS.location}
             onChange={(e) => setLocation(e.target.value)}
             placeholder="Ex: Lisbon, Portugal"
             aria-label="Localização"
-            className="mt-1 w-full rounded-xl border border-outline-variant bg-surface px-3 py-2 font-sans text-xs text-on-surface focus:border-primary focus:outline-none"
+            className="mt-1 w-full rounded-xl border border-outline-variant bg-surface px-3 py-2 font-sans text-xs text-on-surface focus:border-primary"
           />
-        </label>
+        </div>
 
-        <label className="block sm:col-span-2">
-          <span className="font-sans text-xs text-on-surface">Headline</span>
+        <div className="sm:col-span-2">
+          <label htmlFor={`${fieldPrefix}-headline`} className="block font-sans text-xs text-on-surface">
+            Headline
+          </label>
           <input
+            id={`${fieldPrefix}-headline`}
             type="text"
             value={headline}
             maxLength={PROFILE_LIMITS.headline}
             onChange={(e) => setHeadline(e.target.value)}
             placeholder="Ex: Founder & CEO · a escalar B2B SaaS de 0 a 1M ARR"
             aria-label="Headline"
-            className="mt-1 w-full rounded-xl border border-outline-variant bg-surface px-3 py-2 font-sans text-xs text-on-surface focus:border-primary focus:outline-none"
+            className="mt-1 w-full rounded-xl border border-outline-variant bg-surface px-3 py-2 font-sans text-xs text-on-surface focus:border-primary"
           />
-          <span className="mt-1 block text-[10px] text-outline">
+          <span className="mt-1 block font-mono text-xs tabular-nums text-outline">
             {headline.length}/{PROFILE_LIMITS.headline}
           </span>
-        </label>
+        </div>
 
-        <label className="block">
-          <span className="font-sans text-xs text-on-surface">Indústria</span>
+        <div>
+          <label htmlFor={`${fieldPrefix}-industry`} className="block font-sans text-xs text-on-surface">
+            Indústria
+          </label>
           <input
+            id={`${fieldPrefix}-industry`}
             type="text"
             value={industry}
             maxLength={PROFILE_LIMITS.industry}
             onChange={(e) => setIndustry(e.target.value)}
             placeholder="Ex: Computer Software"
             aria-label="Indústria"
-            className="mt-1 w-full rounded-xl border border-outline-variant bg-surface px-3 py-2 font-sans text-xs text-on-surface focus:border-primary focus:outline-none"
+            className="mt-1 w-full rounded-xl border border-outline-variant bg-surface px-3 py-2 font-sans text-xs text-on-surface focus:border-primary"
           />
-        </label>
+        </div>
 
-        <label className="block sm:col-span-2">
-          <span className="font-sans text-xs text-on-surface">About / Resumo</span>
+        <div className="sm:col-span-2">
+          <label htmlFor={`${fieldPrefix}-summary`} className="block font-sans text-xs text-on-surface">
+            About / Resumo
+          </label>
           <textarea
+            id={`${fieldPrefix}-summary`}
             value={summary}
             maxLength={PROFILE_LIMITS.summary}
             onChange={(e) => setSummary(e.target.value)}
             placeholder="A tua narrativa executiva em 1ª pessoa…"
             aria-label="About ou resumo"
             rows={5}
-            className="mt-1 w-full resize-y rounded-xl border border-outline-variant bg-surface px-3 py-2 font-sans text-xs leading-relaxed text-on-surface focus:border-primary focus:outline-none"
+            className="mt-1 w-full resize-y rounded-xl border border-outline-variant bg-surface px-3 py-2 font-sans text-xs leading-relaxed text-on-surface focus:border-primary"
           />
-          <span className="mt-1 block text-[10px] text-outline">
+          <span className="mt-1 block font-mono text-xs tabular-nums text-outline">
             {summary.length}/{PROFILE_LIMITS.summary}
           </span>
-        </label>
+        </div>
       </div>
 
       {/* ── Experiência ── */}
@@ -369,9 +427,15 @@ export default function ProfileEditForm({ onSaved, showCsvImport = true }: Profi
             className="space-y-3 rounded-xl border border-outline-variant/40 bg-surface-container-low p-4"
           >
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <label className="block">
-                <span className="font-sans text-[11px] text-on-surface-variant">Título</span>
+              <div>
+                <label
+                  htmlFor={`${fieldPrefix}-exp-${i}-title`}
+                  className="block font-sans text-xs text-on-surface-variant"
+                >
+                  Título
+                </label>
                 <input
+                  id={`${fieldPrefix}-exp-${i}-title`}
                   type="text"
                   value={exp.title}
                   maxLength={PROFILE_LIMITS.experienceTitle}
@@ -380,12 +444,18 @@ export default function ProfileEditForm({ onSaved, showCsvImport = true }: Profi
                   }
                   placeholder="Ex: VP of Sales"
                   aria-label={`Título da experiência ${i + 1}`}
-                  className="mt-1 w-full rounded-lg border border-outline-variant bg-surface px-2.5 py-1.5 font-sans text-xs text-on-surface focus:border-primary focus:outline-none"
+                  className="mt-1 w-full rounded-lg border border-outline-variant bg-surface px-2.5 py-1.5 font-sans text-xs text-on-surface focus:border-primary"
                 />
-              </label>
-              <label className="block">
-                <span className="font-sans text-[11px] text-on-surface-variant">Empresa</span>
+              </div>
+              <div>
+                <label
+                  htmlFor={`${fieldPrefix}-exp-${i}-company`}
+                  className="block font-sans text-xs text-on-surface-variant"
+                >
+                  Empresa
+                </label>
                 <input
+                  id={`${fieldPrefix}-exp-${i}-company`}
                   type="text"
                   value={exp.company}
                   maxLength={PROFILE_LIMITS.experienceCompany}
@@ -394,12 +464,18 @@ export default function ProfileEditForm({ onSaved, showCsvImport = true }: Profi
                   }
                   placeholder="Ex: Acme B2B"
                   aria-label={`Empresa da experiência ${i + 1}`}
-                  className="mt-1 w-full rounded-lg border border-outline-variant bg-surface px-2.5 py-1.5 font-sans text-xs text-on-surface focus:border-primary focus:outline-none"
+                  className="mt-1 w-full rounded-lg border border-outline-variant bg-surface px-2.5 py-1.5 font-sans text-xs text-on-surface focus:border-primary"
                 />
-              </label>
-              <label className="block">
-                <span className="font-sans text-[11px] text-on-surface-variant">Início</span>
+              </div>
+              <div>
+                <label
+                  htmlFor={`${fieldPrefix}-exp-${i}-start`}
+                  className="block font-sans text-xs text-on-surface-variant"
+                >
+                  Início
+                </label>
                 <input
+                  id={`${fieldPrefix}-exp-${i}-start`}
                   type="text"
                   value={exp.startDate}
                   maxLength={PROFILE_LIMITS.experienceDates}
@@ -408,12 +484,18 @@ export default function ProfileEditForm({ onSaved, showCsvImport = true }: Profi
                   }
                   placeholder="Ex: 2023-01"
                   aria-label={`Data de início da experiência ${i + 1}`}
-                  className="mt-1 w-full rounded-lg border border-outline-variant bg-surface px-2.5 py-1.5 font-sans text-xs text-on-surface focus:border-primary focus:outline-none"
+                  className="mt-1 w-full rounded-lg border border-outline-variant bg-surface px-2.5 py-1.5 font-sans text-xs text-on-surface focus:border-primary"
                 />
-              </label>
-              <label className="block">
-                <span className="font-sans text-[11px] text-on-surface-variant">Fim</span>
+              </div>
+              <div>
+                <label
+                  htmlFor={`${fieldPrefix}-exp-${i}-end`}
+                  className="block font-sans text-xs text-on-surface-variant"
+                >
+                  Fim
+                </label>
                 <input
+                  id={`${fieldPrefix}-exp-${i}-end`}
                   type="text"
                   value={exp.endDate ?? ""}
                   maxLength={PROFILE_LIMITS.experienceDates}
@@ -423,12 +505,18 @@ export default function ProfileEditForm({ onSaved, showCsvImport = true }: Profi
                   }
                   placeholder={exp.isCurrent ? "Cargo atual" : "Ex: 2025-06"}
                   aria-label={`Data de fim da experiência ${i + 1}`}
-                  className="mt-1 w-full rounded-lg border border-outline-variant bg-surface px-2.5 py-1.5 font-sans text-xs text-on-surface focus:border-primary focus:outline-none disabled:opacity-50"
+                  className="mt-1 w-full rounded-lg border border-outline-variant bg-surface px-2.5 py-1.5 font-sans text-xs text-on-surface focus:border-primary disabled:opacity-50"
                 />
-              </label>
-              <label className="block sm:col-span-2">
-                <span className="font-sans text-[11px] text-on-surface-variant">Local (opcional)</span>
+              </div>
+              <div className="sm:col-span-2">
+                <label
+                  htmlFor={`${fieldPrefix}-exp-${i}-location`}
+                  className="block font-sans text-xs text-on-surface-variant"
+                >
+                  Local (opcional)
+                </label>
                 <input
+                  id={`${fieldPrefix}-exp-${i}-location`}
                   type="text"
                   value={exp.location ?? ""}
                   maxLength={PROFILE_LIMITS.experienceLocation}
@@ -437,12 +525,18 @@ export default function ProfileEditForm({ onSaved, showCsvImport = true }: Profi
                   }
                   placeholder="Ex: Lisboa, Portugal"
                   aria-label={`Local da experiência ${i + 1}`}
-                  className="mt-1 w-full rounded-lg border border-outline-variant bg-surface px-2.5 py-1.5 font-sans text-xs text-on-surface focus:border-primary focus:outline-none"
+                  className="mt-1 w-full rounded-lg border border-outline-variant bg-surface px-2.5 py-1.5 font-sans text-xs text-on-surface focus:border-primary"
                 />
-              </label>
-              <label className="block sm:col-span-2">
-                <span className="font-sans text-[11px] text-on-surface-variant">Descrição (opcional)</span>
+              </div>
+              <div className="sm:col-span-2">
+                <label
+                  htmlFor={`${fieldPrefix}-exp-${i}-description`}
+                  className="block font-sans text-xs text-on-surface-variant"
+                >
+                  Descrição (opcional)
+                </label>
                 <textarea
+                  id={`${fieldPrefix}-exp-${i}-description`}
                   value={exp.description ?? ""}
                   maxLength={PROFILE_LIMITS.experienceDescription}
                   onChange={(e) =>
@@ -451,13 +545,17 @@ export default function ProfileEditForm({ onSaved, showCsvImport = true }: Profi
                   placeholder="O que fizeste, com que resultado…"
                   aria-label={`Descrição da experiência ${i + 1}`}
                   rows={3}
-                  className="mt-1 w-full resize-y rounded-lg border border-outline-variant bg-surface px-2.5 py-1.5 font-sans text-xs leading-relaxed text-on-surface focus:border-primary focus:outline-none"
+                  className="mt-1 w-full resize-y rounded-lg border border-outline-variant bg-surface px-2.5 py-1.5 font-sans text-xs leading-relaxed text-on-surface focus:border-primary"
                 />
-              </label>
+              </div>
             </div>
             <div className="flex items-center justify-between gap-3">
-              <label className="flex items-center gap-2 text-[11px] text-on-surface-variant">
+              <label
+                htmlFor={`${fieldPrefix}-exp-${i}-current`}
+                className="flex items-center gap-2 text-xs text-on-surface-variant cursor-pointer"
+              >
                 <input
+                  id={`${fieldPrefix}-exp-${i}-current`}
                   type="checkbox"
                   checked={exp.isCurrent}
                   onChange={(e) =>
@@ -476,10 +574,10 @@ export default function ProfileEditForm({ onSaved, showCsvImport = true }: Profi
               <button
                 type="button"
                 onClick={() => setExperiences(experiences.filter((_, j) => j !== i))}
-                className="flex items-center gap-1.5 text-[11px] text-outline hover:text-error transition-colors"
+                className="inline-flex min-h-[28px] items-center gap-1.5 rounded px-1.5 text-xs text-outline hover:text-error transition-colors"
                 aria-label={`Remover experiência ${i + 1}`}
               >
-                <Trash2 className="h-3 w-3" />
+                <Trash2 className="h-3.5 w-3.5" />
                 Remover
               </button>
             </div>
@@ -498,11 +596,15 @@ export default function ProfileEditForm({ onSaved, showCsvImport = true }: Profi
       {/* ── Skills & Idiomas ── */}
       <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
         <div>
-          <div className="mb-2 flex items-center gap-2">
+          <label
+            htmlFor={`${fieldPrefix}-skills`}
+            className="mb-2 flex items-center gap-2 font-serif text-base font-medium text-on-surface"
+          >
             <FileText className="h-4 w-4 text-primary" />
-            <h3 className="font-serif text-base font-medium text-on-surface">Competências</h3>
-          </div>
+            <span>Competências</span>
+          </label>
           <ChipsEditor
+            id={`${fieldPrefix}-skills`}
             values={skills}
             onChange={setSkills}
             placeholder="Escreve uma competência e prime Enter"
@@ -511,11 +613,15 @@ export default function ProfileEditForm({ onSaved, showCsvImport = true }: Profi
           />
         </div>
         <div>
-          <div className="mb-2 flex items-center gap-2">
+          <label
+            htmlFor={`${fieldPrefix}-languages`}
+            className="mb-2 flex items-center gap-2 font-serif text-base font-medium text-on-surface"
+          >
             <FileText className="h-4 w-4 text-primary" />
-            <h3 className="font-serif text-base font-medium text-on-surface">Idiomas</h3>
-          </div>
+            <span>Idiomas</span>
+          </label>
           <ChipsEditor
+            id={`${fieldPrefix}-languages`}
             values={languages}
             onChange={setLanguages}
             placeholder="Escreve um idioma e prime Enter"

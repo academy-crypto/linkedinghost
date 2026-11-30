@@ -57,6 +57,46 @@ describe("generateFirstDraft", () => {
     expect(result.item.body).toContain("um cliente do setor");
   });
 
+  it("P3-3: substituteTerm com $& ou $1 não reintroduz o termo proibido nem corrompe a substituição", () => {
+    const result = generateFirstDraft({
+      workspaceId: "22222222-2222-4222-8222-222222222222",
+      story: {
+        title: "Projeto AcmeCorp",
+        context: "Trabalhei com a AcmeCorp em auditoria",
+        fact: "reduzimos erros com a AcmeCorp",
+        categories: ["win"],
+      },
+      keywords: ["auditoria", "erros"],
+      voice,
+      redactionRules: [
+        { forbiddenTerm: "AcmeCorp", substituteTerm: "$& / US$1", isActive: true },
+      ],
+    });
+
+    expect(result.item.body).not.toContain("AcmeCorp");
+    expect(result.item.body).toContain("$& / US$1");
+  });
+
+  it("P3-3: quando evidence=[] explícito é passado, números sem evidência falham o gate", () => {
+    const result = generateFirstDraft({
+      workspaceId: "22222222-2222-4222-8222-222222222222",
+      story: {
+        title: "Resultados de equipa",
+        context: "No último trimestre",
+        fact: "aumentámos a entrega em 40%",
+        number: "+40%",
+        categories: ["win"],
+      },
+      keywords: ["entrega", "equipa"],
+      voice,
+      evidence: [],
+    });
+
+    expect(result.gateResult.status).toBe("failed");
+    const check = result.gateResult.checks.find((c) => c.key === "evidence_sourced");
+    expect(check?.passed).toBe(false);
+  });
+
   it("respeita a preferência de hook da voz", () => {
     const result = generateFirstDraft({
       workspaceId: "22222222-2222-4222-8222-222222222222",

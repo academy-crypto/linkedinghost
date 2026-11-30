@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { validateWriting, type WritingOutputType, type WritingViolation } from "@ghost/domain";
 import Icon from "./Icon";
 import { AlertTriangle, CheckCircle2 } from "lucide-react";
@@ -37,8 +37,14 @@ export function DraftEditor({
   label = "Rascunho",
   readOnly = false,
 }: DraftEditorProps) {
+  const textareaId = useId();
   const [text, setText] = useState(initialText);
   const [violations, setViolations] = useState<WritingViolation[]>([]);
+
+  // Sincroniza o estado interno quando o texto inicial muda externamente (ex.: troca de rascunho/workspace).
+  useEffect(() => {
+    setText(initialText);
+  }, [initialText]);
 
   // Validação com debounce (RF-1.3): só depois de 300ms sem escrita.
   useEffect(() => {
@@ -56,13 +62,12 @@ export function DraftEditor({
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between">
-        <label className="block text-sm font-medium text-on-surface">{label}</label>
+        <label htmlFor={textareaId} className="block text-sm font-medium text-on-surface">{label}</label>
         <span
           role="status"
           aria-live="polite"
-          className={`flex items-center gap-1.5 text-xs ${
-            blockingCount > 0 ? "text-warning" : "text-success"
-          }`}
+          className={`flex items-center gap-1.5 text-xs ${blockingCount > 0 ? "text-warning" : "text-success"
+            }`}
         >
           <Icon icon={blockingCount > 0 ? AlertTriangle : CheckCircle2} />
           {violations.length === 0
@@ -72,7 +77,8 @@ export function DraftEditor({
       </div>
 
       <textarea
-        className="w-full rounded-sm border border-outline-variant bg-surface p-2 text-sm text-on-surface whitespace-pre-wrap"
+        id={textareaId}
+        className="w-full rounded-sm border border-outline-variant bg-surface p-2 text-sm text-on-surface whitespace-pre-wrap transition-colors focus:border-primary"
         rows={10}
         value={text}
         readOnly={readOnly}
@@ -88,11 +94,10 @@ export function DraftEditor({
           {violations.map((v, i) => (
             <li
               key={`${v.position}-${i}`}
-              className={`flex items-start gap-2 rounded-sm border px-2 py-1 text-xs ${
-                v.blocking
+              className={`flex items-start gap-2 rounded-sm border px-2 py-1 text-xs ${v.blocking
                   ? "border-error/40 bg-error/10 text-on-surface"
                   : "border-warning/40 bg-warning/10 text-on-surface"
-              }`}
+                }`}
             >
               <Icon
                 icon={AlertTriangle}

@@ -9,8 +9,8 @@
  *  - CRM-08: a timeline já não tem evento hardcoded ("Reagiu e visualizou
  *    publicação...") nem o título "Histórico & Dwell Time".
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import LeadsPage from "./LeadsPage";
 import { ToastProvider } from "./components/ToastProvider";
 import { useAppStore } from "./lib/appState";
@@ -37,6 +37,11 @@ function renderPage() {
 
 beforeEach(() => {
   localStorage.clear();
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
 });
 
 describe("LeadsPage (CRM-10)", () => {
@@ -124,5 +129,20 @@ describe("LeadsPage (CRM-10)", () => {
     );
     const leads = await store.listLeads(ws.id);
     expect(leads.find((l) => l.id === lead.id)!.lastContactAt).not.toBe(null);
+  });
+
+  it("inputs do modal têm labels associadas via htmlFor/id e o drawer lateral fecha-se corretamente", async () => {
+    const { store, ws } = await seedWorkspace();
+    await store.createLead({ workspaceId: ws.id, name: "Ana Silva" });
+    renderPage();
+
+    const closeDrawerBtn = await screen.findByRole("button", { name: "Fechar painel do lead" });
+    fireEvent.click(closeDrawerBtn);
+    expect(screen.queryByRole("button", { name: "Fechar painel do lead" })).toBeNull();
+
+    fireEvent.click(screen.getByTestId("lead-add-btn"));
+    expect(screen.getByLabelText(/Nome Completo/i)).toBeDefined();
+    expect(screen.getByLabelText(/Origem do Lead/i)).toBeDefined();
+    expect(screen.getByLabelText(/Prioridade \(Tier\)/i)).toBeDefined();
   });
 });

@@ -15,7 +15,7 @@
  *  - Bloco 3/4 (via chat): "Inserir no Calendário" persiste o CONTEÚDO com
  *    weekKey derivado do scheduledFor (helper partilhado de dates.ts).
  */
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import ConciergePage from "./ConciergePage";
 import { ToastProvider } from "./components/ToastProvider";
@@ -167,6 +167,14 @@ describe("ConciergePage — Pacote em Bloco (Blocos 2 e 5)", () => {
 
     fireEvent.click(approveBtn);
 
+    // RF-05: exige confirmação via ConfirmDialog antes de persistir/aprovar o lote
+    const confirmDialog = await screen.findByRole("dialog");
+    expect(confirmDialog.textContent).toContain("Confirmar aprovação e agendamento do lote?");
+    expect(confirmDialog.textContent).toContain(`Custo total: ${approvedCount} crédito(s)`);
+    expect((await store.listContent(ws.id)).length).toBe(0);
+
+    fireEvent.click(screen.getByRole("button", { name: "Confirmar e agendar lote" }));
+
     await waitFor(
       // Banner de aprovação (distinto do toast, mesma frase em parte).
       () => expect(screen.getByText(/rascunhos guardados como aprovados/)).toBeTruthy(),
@@ -268,5 +276,180 @@ describe("ConciergePage — ações do chat (Blocos 3 e 4)", () => {
     expect(titles.length).toBe(3);
     const texts = titles.map((t) => t.textContent);
     expect(new Set(texts).size).toBe(3);
+  }, 15000);
+});
+
+describe("ConciergePage — P0-6 reset por workspace e P0-8 pacote expansível", () => {
+  it("na aba package permite expandir texto integral, exibe motivos do gate, datas reais e custo em créditos", async () => {
+    const { store, ws } = await seedWorkspace();
+    await store.createRedactionRule({
+      workspaceId: ws.id,
+      forbiddenTerm: "mentoria",
+      substituteTerm: "acompanhamento",
+    });
+    renderPage();
+
+    fireEvent.click(await screen.findByText("Pacote em Bloco"));
+    await screen.findByText(/Rascunhos Gerados em Bloco/, undefined, { timeout: 10000 });
+
+    // Custo total em créditos visível
+    expect(screen.getByTestId("package-credit-cost")).toBeTruthy();
+
+    // Motivos do gate por rascunho visíveis (regra de redação "mentoria" bloqueia pelo menos um)
+    expect(screen.getAllByText(/critérios do Gate/i).length).toBeGreaterThan(0);
+
+    // Texto expansível: por defeito tem "Ler texto integral", ao clicar remove line-clamp-3
+    const expandBtns = screen.getAllByRole("button", { name: "Ler texto integral" });
+    expect(expandBtns.length).toBeGreaterThan(0);
+    fireEvent.click(expandBtns[0]!);
+    expect(screen.getByRole("button", { name: "Recolher texto" }).getAttribute("aria-expanded")).toBe("true");
+  }, 15000);
+
+  it("reseta pkg, stories, selectedStoryId e ignora rascunho de outro workspace ao mudar ws.id", async () => {
+    const { store, ws } = await seedWorkspace();
+    const ws2 = await store.createWorkspace({ name: "Conta B", persona: "P4" });
+    const sB = await store.createStory({
+      workspaceId: ws2.id,
+      title: "História exclusiva da Conta B",
+      context: "Contexto B",
+      fact: "Facto B",
+      categories: ["decision"],
+    });
+
+    // Coloca um draft pertencente ao ws1 em memória
+    act(() => {
+      useAppStore.setState({
+        draft: {
+          item: {
+            id: crypto.randomUUID(),
+            workspaceId: ws.id,
+            type: "post",
+            status: "draft",
+            topic: "Rascunho privado de Conta Ana",
+            body: "Corpo de teste da Conta Ana.",
+            hashtags: [],
+            keywordsUsed: [],
+            storyBankItemId: null,
+            source: "user_written",
+            aiRunId: null,
+            lastGateResultId: null,
+            scheduledFor: null,
+            publishedAt: null,
+            createdAt: now,
+            updatedAt: now,
+          },
+        },
+      });
+    });
+
+    renderPage();
+    expect(await screen.findByText(/Rascunho privado de Conta Ana/)).toBeTruthy();
+
+    // Troca de workspace para ws2 mantendo draft antigo no store global
+    act(() => {
+      useAppStore.setState({ workspace: ws2 });
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByText(/Rascunho privado de Conta Ana/)).toBeNull();
+      expect(screen.getByText("História exclusiva da Conta B")).toBeTruthy();
+    });
+    const select = document.getElementById("concierge-story-select") as HTMLSelectElement;
+    expect(select.value).toBe(sB.id);
+  });
+});
+
+describe("ConciergePage — P1-5, P1-9, P2-1, P2-7, P2-8 resiliência e a11y", () => {
+  it("P1-9: handleResetSession descarta respostas assíncronas pendentes da sessão anterior", async () => {
+    await seedWorkspace();
+    renderPage();
+
+    const composer = screen.getByLabelText("Mensagem para o Concierge");
+    fireEvent.change(composer, { target: { value: "Mensagem antes do reset" } });
+    fireEvent.click(screen.getByLabelText("Enviar mensagem"));
+
+    // Reset imediato enquanto a resposta está pendente
+    fireEvent.click(screen.getByRole("button", { name: /Limpar conversa e iniciar nova sessão/i }));
+    expect(await screen.findByText(/Ainda não há conversa/)).toBeTruthy();
+
+    // Mesmo após o tempo da resposta simulada, nenhuma mensagem antiga deve reaparecer
+    await new Promise((r) => setTimeout(r, 1400));
+    expect(screen.queryByText(/Rascunho Editorial #1/)).toBeNull();
+    expect(screen.getByText(/Ainda não há conversa/)).toBeTruthy();
+  });
+
+  it("P1-5: bloqueia geração se getCreditBalance falhar e bloqueia aprovação se deductCredits falhar", async () => {
+    const { store, ws } = await seedWorkspace();
+
+    // 1. Falha ao ler saldo bloqueia geração do pacote (sem .catch(() => Infinity))
+    const balanceSpy = vi.spyOn(store, "getCreditBalance").mockRejectedValueOnce(new Error("RPC saldo offline"));
+    const firstRender = renderPage();
+    fireEvent.click(await screen.findByText("Pacote em Bloco"));
+
+    await waitFor(() => {
+      expect(balanceSpy).toHaveBeenCalledWith(ws.id);
+      expect(screen.queryByText(/Aprovar pacote em bloco/)).toBeNull();
+    });
+
+    // 2. Gera normalmente, mas falha em deductCredits bloqueia a aprovação (nenhum conteúdo guardado)
+    balanceSpy.mockRestore();
+    const deductSpy = vi.spyOn(store, "deductCredits").mockRejectedValueOnce(new Error("Créditos insuficientes"));
+
+    fireEvent.click(screen.getByRole("button", { name: /Regenerar Pacote/i }));
+    const approveBtn = await screen.findByText(/Aprovar pacote em bloco/, undefined, { timeout: 10000 });
+    fireEvent.click(approveBtn);
+    await screen.findByRole("dialog");
+    fireEvent.click(screen.getByRole("button", { name: "Confirmar e agendar lote" }));
+
+    await waitFor(() => {
+      expect(deductSpy).toHaveBeenCalledTimes(1);
+    });
+    expect(screen.queryByText(/rascunhos guardados como aprovados/)).toBeNull();
+    expect((await store.listContent(ws.id)).length).toBe(0);
+    firstRender.unmount();
+  }, 15000);
+
+  it("P2-8/P2-1: story cards são <button>, CrmTraceModal fecha com Escape e mostra toast de erro, e logout limpa chats", async () => {
+    const { store, ws } = await seedWorkspace();
+    const createLeadSpy = vi.spyOn(store, "createLead").mockRejectedValueOnce(new Error("Falha de rede CRM"));
+
+    renderPage();
+
+    // Story cards são botões nativos acessíveis por teclado
+    const storyBtn = await screen.findByRole("button", { name: /Como reduzimos o onboarding/i });
+    expect(storyBtn.tagName).toBe("BUTTON");
+
+    // Clica para gerar rascunho (double-click rápido só envia 1 vez graças ao guard síncrono)
+    fireEvent.click(storyBtn);
+    fireEvent.click(storyBtn);
+
+    const crmBtn = await screen.findByRole("button", { name: /^CRM$/i }, { timeout: 4000 });
+    // Brain na mensagem concluída não deve ter animate-spin
+    const details = document.querySelector("details");
+    expect(details?.querySelector(".animate-spin")).toBeNull();
+
+    // Abre CrmTraceModal e testa toast de erro real
+    fireEvent.click(crmBtn);
+    const modal = await screen.findByRole("dialog");
+    expect(modal.textContent).toContain("Registar no CRM");
+
+    fireEvent.change(screen.getByLabelText(/Nome \*/i), { target: { value: "João CEO" } });
+    fireEvent.click(screen.getByRole("button", { name: /Registar Lead/i }));
+
+    await waitFor(() => {
+      expect(createLeadSpy).toHaveBeenCalledTimes(1);
+      expect(screen.getByText(/Não foi possível registar no CRM/i)).toBeTruthy();
+    });
+
+    // Fecha CrmTraceModal com Escape a nível de document
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    // P2-1: purgeOnLogout limpa chaves ghost_concierge_chat_* do localStorage
+    localStorage.setItem(`ghost_concierge_chat_${ws.id}`, JSON.stringify([{ id: "1" }]));
+    store.purgeOnLogout();
+    expect(localStorage.getItem(`ghost_concierge_chat_${ws.id}`)).toBeNull();
   }, 15000);
 });

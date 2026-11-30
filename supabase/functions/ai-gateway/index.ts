@@ -21,8 +21,13 @@
 
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import {
+  applyRedactionRulesSafe,
   buildMessages,
+  findRedactionHitsSafe,
+  validatePromptVariables,
+  validateWritingServer,
   workspacePromptProfile,
+  writingOutputTypeForOperation,
   type AiOperation,
 } from "../../../packages/ai-gateway/src/index.deno.ts";
 // O gate de evidência vive no pacote (não no domínio) porque este ficheiro
@@ -108,15 +113,42 @@ Deno.serve(async (req: Request) => {
     );
   }
 
-  let body: { workspaceId: string; operation: string; variables: Record<string, string>; idempotencyKey?: string };
+  let body: {
+    workspaceId?: unknown;
+    operation?: unknown;
+    variables?: unknown;
+    idempotencyKey?: unknown;
+  };
   try {
     body = await req.json();
   } catch {
     return json({ error: "JSON inválido" }, 400, cors);
   }
-  if (!body.workspaceId || !body.operation || !body.variables) {
-    return json({ error: "faltam workspaceId/operation/variables" }, 400, cors);
+  if (
+    typeof body?.workspaceId !== "string" ||
+    !UUID_RE.test(body.workspaceId) ||
+    typeof body.operation !== "string" ||
+    body.variables === undefined
+  ) {
+    return json({ error: "workspaceId/operation/variables inválidos" }, 400, cors);
   }
+  if (
+    body.idempotencyKey !== undefined &&
+    (typeof body.idempotencyKey !== "string" ||
+      body.idempotencyKey.trim().length === 0 ||
+      body.idempotencyKey.length > 100)
+  ) {
+    return json({ error: "idempotencyKey inválida" }, 400, cors);
+  }
+  const varCheck = validatePromptVariables(body.operation, body.variables);
+  if (!varCheck.ok) {
+    return json({ error: varCheck.error }, 400, cors);
+  }
+  const validVariables = varCheck.variables;
+  const workspaceId = body.workspaceId;
+  const operationName = body.operation;
+  const idempotencyKey =
+    typeof body.idempotencyKey === "string" ? body.idempotencyKey.trim() : undefined;
 
   // Client autenticado como o utilizador (IA-08): todas as operações RLS
   // usam o JWT do utilizador, para auth.uid() refletir a identidade real.
@@ -126,9 +158,13 @@ Deno.serve(async (req: Request) => {
 
   // 2) Membro do workspace?
   const { data: member } = await userClient
-    .rpc("is_workspace_member", { ws: body.workspaceId });
+    .rpc("is_workspace_member", { ws: workspaceId });
   if (!member) {
     return json({ error: "não és membro deste workspace" }, 403, cors);
+  }
+
+  if (!adminClient) {
+    return json({ error: "erro interno: service_role não configurado para quota" }, 500, cors);
   }
 
   // 3) Quota ANTES do primeiro token, e perfil editorial na mesma leitura
@@ -138,7 +174,7 @@ Deno.serve(async (req: Request) => {
   const { data: ws } = await userClient
     .from("workspaces")
     .select("ai_quota_monthly_tokens, ai_quota_used_tokens, persona, voice, profile")
-    .eq("id", body.workspaceId)
+    .eq("id", workspaceId)
     .single();
   const monthly = Number(ws?.ai_quota_monthly_tokens ?? 0);
   const used = Number(ws?.ai_quota_used_tokens ?? 0);
@@ -146,25 +182,53 @@ Deno.serve(async (req: Request) => {
     return json({ error: "quota esgotada ou não configurada" }, 429, cors);
   }
 
-  // 3b) Banco de evidências do workspace (Fase 2). RLS de `workspace_evidence`
-  //     restringe ao membro; a leitura usa o JWT do utilizador, nunca service_role.
+  // 3a) Pré-validação de créditos antes de contactar o provedor LLM (P1-5).
+  //     Leitura com service_role já DEPOIS de confirmada a pertença ao workspace
+  //     (passo 2) e estritamente filtrada por workspace_id: o RLS do ledger
+  //     pode esconder linhas a um membro comum, o que falsearia o saldo.
+  const creditCheck = await hasAvailableWorkspaceCredits(adminClient, workspaceId);
+  if (!creditCheck.ok) {
+    return json({ error: creditCheck.error }, creditCheck.status, cors);
+  }
+
+  // 3b) Banco de evidências e regras de redação do workspace (Fase 2 / P1-6).
+  //     RLS restringe ao membro; a leitura usa sempre o JWT do utilizador.
   const { data: evidenceRows } = await userClient
     .from("workspace_evidence")
     .select("claim, number, source, occurred_on")
-    .eq("workspace_id", body.workspaceId)
+    .eq("workspace_id", workspaceId)
     .order("occurred_on", { ascending: false })
     .limit(50);
+
+  const { data: redactionRows, error: redactionError } = await userClient
+    .from("redaction_rules")
+    .select("forbidden_term, substitute_term, is_active")
+    .eq("workspace_id", workspaceId)
+    .eq("is_active", true);
+  if (redactionError) {
+    console.error("ai-gateway: erro ao carregar redaction_rules", redactionError);
+    return json({ error: "falha ao carregar regras de redação" }, 500, cors);
+  }
+  const activeRedactionRules = (redactionRows ?? []).map((r: {
+    forbidden_term?: string | null;
+    substitute_term?: string | null;
+    is_active?: boolean | null;
+  }) => ({
+    forbiddenTerm: String(r.forbidden_term ?? ""),
+    substituteTerm: String(r.substitute_term ?? ""),
+    isActive: r.is_active !== false,
+  }));
 
   const promptProfile = workspacePromptProfile(ws, evidenceRows);
 
   // 4) Idempotência por chave (persistida em ai_runs).
   let runId: string | null = null;
-  if (body.idempotencyKey) {
+  if (idempotencyKey) {
     const { data: existing } = await userClient
       .from("ai_runs")
       .select("id")
-      .eq("workspace_id", body.workspaceId)
-      .eq("idempotency_key", body.idempotencyKey)
+      .eq("workspace_id", workspaceId)
+      .eq("idempotency_key", idempotencyKey)
       .maybeSingle();
     if (existing?.id) {
       return json({ error: "operação já processada", runId: existing.id }, 409, cors);
@@ -228,11 +292,11 @@ Deno.serve(async (req: Request) => {
     // Fase 2: o perfil lido do workspace entra no system do prompt. Sem isto,
     // o `GENERATION_SYSTEM` continuaria a pedir "tom definido pelo utilizador"
     // sem que nada do utilizador chegasse ao modelo.
-    messages = buildMessages(body.operation as AiOperation, body.variables, {
+    messages = buildMessages(body.operation as AiOperation, validVariables, {
       profile: promptProfile.context,
     });
   } catch {
-    return json({ error: `operação desconhecida ou inválida: ${body.operation}` }, 400, cors);
+    return json({ error: `operação desconhecida ou inválida: ${operationName}` }, 400, cors);
   }
 
   // 5b) Registar AiRun com status inicial 'running' ANTES do primeiro token (Fase 1 / F1).
@@ -241,14 +305,14 @@ Deno.serve(async (req: Request) => {
   const startedAt = new Date().toISOString();
   const { error: insertError } = await userClient.from("ai_runs").insert({
     id: runId,
-    workspace_id: body.workspaceId,
-    operation: body.operation,
+    workspace_id: workspaceId,
+    operation: operationName,
     model: model,
     prompt_version: messages.version,
     input_tokens: 0,
     output_tokens: 0,
     status: "running",
-    idempotency_key: body.idempotencyKey ?? null,
+    idempotency_key: idempotencyKey ?? null,
     started_at: startedAt,
   });
   if (insertError) {
@@ -273,27 +337,66 @@ Deno.serve(async (req: Request) => {
     return json({ error: "provedor de IA indisponível" }, 502, cors);
   }
 
-  // 6) Atualizar AiRun com o resultado real e aplicar quota.
+  // 6) Validar output server-side (redação + escrita + evidência) e aplicar quota/créditos.
   const completedAt = new Date().toISOString();
 
-  // 5d) Gate de evidência (Fase 2): recusar números citados sem evidência
-  //     registada. É a defesa que não depende da boa vontade do modelo — o
-  //     prompt diz-lhe para só usar números do banco de evidências, mas um
-  //     prompt é uma instrução, não uma garantia, e o modelo produz um número
-  //     plausível sempre que lhe pedem um.
-  //
-  //     A decisão vive em `evaluateEvidence` (pacote) e não aqui, para poder
-  //     ser provada em CI sem Deno nem base de dados: verifica o texto do modelo
-  //     E o que o cliente enviou nas `variables` — um número inventado a
-  //     montante do modelo é igualmente inventado quando aparece no post.
-  //
-  //     O AiRun é fechado ANTES de recusar, com os tokens reais: a chamada ao
-  //     provedor aconteceu e a quota tem de a refletir. Um run queimado em
-  //     silêncio já foi um bug real deste repositório (ver a migration
-  //     20260912000000) e não se repete aqui.
+  // 5d-1) Redação e regras de escrita server-side (P1-6).
+  const outputText = applyRedactionRulesSafe(completion.text, activeRedactionRules);
+  const redactionHits = findRedactionHitsSafe(outputText, activeRedactionRules);
+  if (redactionHits.length > 0) {
+    const errMsg = `Termos confidenciais proibidos no output: ${redactionHits.join(", ")}`;
+    await userClient
+      .from("ai_runs")
+      .update({
+        status: "failed",
+        input_tokens: completion.inputTokens,
+        output_tokens: completion.outputTokens,
+        completed_at: completedAt,
+        error: errMsg,
+      })
+      .eq("id", runId);
+    return json(
+      { error: errMsg, code: "redaction_violation", redactionHits, runId },
+      422,
+      cors,
+    );
+  }
+
+  const writingType = writingOutputTypeForOperation(operationName);
+  if (writingType !== null) {
+    const blockingViolations = validateWritingServer(outputText, writingType).filter(
+      (v) => v.blocking,
+    );
+    if (blockingViolations.length > 0) {
+      const errMsg = `Regras de escrita violadas: ${blockingViolations.map((v) => v.message).join("; ")}`;
+      await userClient
+        .from("ai_runs")
+        .update({
+          status: "failed",
+          input_tokens: completion.inputTokens,
+          output_tokens: completion.outputTokens,
+          completed_at: completedAt,
+          error: errMsg,
+        })
+        .eq("id", runId);
+      return json(
+        {
+          error: errMsg,
+          code: "writing_validation_failed",
+          violations: blockingViolations,
+          runId,
+        },
+        422,
+        cors,
+      );
+    }
+  }
+
+  // 5d-2) Gate de evidência (Fase 2): recusar números citados sem evidência
+  //       registada. Verifica o texto redigido do modelo E as `variables` do cliente.
   const verdict = evaluateEvidence(
-    completion.text,
-    body.variables,
+    outputText,
+    validVariables,
     promptProfile.evidence,
   );
   const unsupportedNumbers = verdict.unsupportedNumbers;
@@ -336,41 +439,70 @@ Deno.serve(async (req: Request) => {
     })
     .eq("id", runId);
 
-  if (!adminClient) {
-    return json({ error: "erro interno: service_role não configurado para quota" }, 500, cors);
-  }
   const newUsed = used + completion.inputTokens + completion.outputTokens;
   const { error: updateError } = await adminClient
     .from("workspaces")
     .update({ ai_quota_used_tokens: newUsed })
-    .eq("id", body.workspaceId);
+    .eq("id", workspaceId);
   if (updateError) {
     return json({ error: "falha ao aplicar a quota" }, 500, cors);
   }
 
-  // B-001: Dedução server-side de créditos de IA com lock e idempotência (1 crédito por operação)
+  // B-001 / P1-5: Dedução server-side de créditos de IA com lock, UUID
+  // determinístico derivado de idempotencyKey e verificação estrita de `{ error }`.
+  const creditOperationId = idempotencyKey
+    ? await deterministicUuid(`${workspaceId}:${idempotencyKey}`)
+    : runId;
+  let creditError: { message?: string } | null = null;
   try {
-    await adminClient.rpc("deduct_workspace_credits", {
-      p_workspace_id: body.workspaceId,
+    const rpcRes = await adminClient.rpc("deduct_workspace_credits", {
+      p_workspace_id: workspaceId,
       p_amount: 1,
-      p_reason: `ai_run:${body.operation}`,
-      p_client_operation_id: body.idempotencyKey ? crypto.randomUUID() : null,
+      p_reason: `ai_run:${operationName}`,
+      p_client_operation_id: creditOperationId,
       p_user_id: user.id,
     });
-  } catch (creditErr) {
-    console.warn("ai-gateway: aviso ao debitar créditos server-side:", creditErr);
+    creditError = rpcRes.error;
+  } catch (err) {
+    creditError = { message: err instanceof Error ? err.message : String(err) };
+  }
+  if (creditError) {
+    console.error("ai-gateway: falha ao debitar créditos server-side:", creditError);
+    await userClient
+      .from("ai_runs")
+      .update({
+        status: "failed",
+        input_tokens: completion.inputTokens,
+        output_tokens: completion.outputTokens,
+        completed_at: completedAt,
+        error: creditError.message ?? "falha ao debitar créditos",
+      })
+      .eq("id", runId);
+    const isInsufficient = /cr[eé]ditos insuficientes|insufficient/i.test(
+      creditError.message ?? "",
+    );
+    return json(
+      {
+        error: isInsufficient
+          ? "créditos insuficientes para esta operação"
+          : "falha ao debitar créditos do workspace",
+        runId,
+      },
+      isInsufficient ? 402 : 500,
+      cors,
+    );
   }
 
   // Avisos do perfil: uma voz ou evidência malformada não impede a geração,
   // mas fica registada. Sem isto, o utilizador (e quem depurar) nunca saberia
   // que a personalização não foi aplicada — falharia em silêncio.
   if (promptProfile.warnings.length > 0) {
-    console.warn(`ai-gateway: avisos de perfil (ws ${body.workspaceId}):`, promptProfile.warnings);
+    console.warn(`ai-gateway: avisos de perfil (ws ${workspaceId}):`, promptProfile.warnings);
   }
 
   return json(
     {
-      text: completion.text,
+      text: outputText,
       runId,
       model,
       promptVersion: messages.version,
@@ -451,6 +583,85 @@ function stripReasoning(text: string): string {
     .replace(/<think>[\s\S]*?<\/think>/gi, "")
     .replace(/<thinking>[\s\S]*?<\/thinking>/gi, "")
     .trim();
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const PLAN_BASE_CREDITS: Readonly<Record<string, number>> = {
+  free: 10,
+  bronze: 50,
+  silver: 200,
+  gold: 500,
+  platinum: 999_999,
+};
+
+async function deterministicUuid(seed: string): Promise<string> {
+  const bytes = new TextEncoder().encode(seed);
+  const hashBuffer = await crypto.subtle.digest("SHA-256", bytes);
+  const hash = new Uint8Array(hashBuffer).slice(0, 16);
+  hash[6] = (hash[6]! & 0x0f) | 0x50;
+  hash[8] = (hash[8]! & 0x3f) | 0x80;
+  const hex = Array.from(hash, (b) => b.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
+}
+
+async function hasAvailableWorkspaceCredits(
+  client: ReturnType<typeof createClient>,
+  workspaceId: string,
+): Promise<{ ok: true } | { ok: false; status: number; error: string }> {
+  const { data: billingRows, error: billingErr } = await client
+    .from("billing_requests")
+    .select("plan, decided_at, created_at")
+    .eq("workspace_id", workspaceId)
+    .eq("status", "approved");
+  if (billingErr) {
+    console.error("ai-gateway: erro ao ler billing_requests", billingErr);
+    return { ok: false, status: 500, error: "falha ao validar saldo de créditos" };
+  }
+
+  let activePlan: string | null = null;
+  if (billingRows && billingRows.length > 0) {
+    const sorted = [...billingRows].sort((a, b) =>
+      String(b.decided_at ?? b.created_at ?? "").localeCompare(
+        String(a.decided_at ?? a.created_at ?? ""),
+      ),
+    );
+    activePlan = typeof sorted[0]?.plan === "string" ? sorted[0].plan : null;
+  }
+
+  if (!activePlan) {
+    const { data: subRow, error: subErr } = await client
+      .from("subscriptions")
+      .select("plan")
+      .eq("workspace_id", workspaceId)
+      .eq("status", "active")
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (subErr) {
+      console.error("ai-gateway: erro ao ler subscriptions", subErr);
+      return { ok: false, status: 500, error: "falha ao validar saldo de créditos" };
+    }
+    activePlan = typeof subRow?.plan === "string" ? subRow.plan : null;
+  }
+
+  const baseCredits = PLAN_BASE_CREDITS[activePlan ?? "free"] ?? PLAN_BASE_CREDITS.free!;
+  const { data: txRows, error: txErr } = await client
+    .from("credit_transactions")
+    .select("amount")
+    .eq("workspace_id", workspaceId);
+  if (txErr) {
+    console.error("ai-gateway: erro ao ler credit_transactions", txErr);
+    return { ok: false, status: 500, error: "falha ao validar saldo de créditos" };
+  }
+  const totalTx = (txRows ?? []).reduce(
+    (sum: number, row: { amount?: number | string | null }) => sum + Number(row.amount ?? 0),
+    0,
+  );
+  if (baseCredits + totalTx < 1) {
+    return { ok: false, status: 402, error: "créditos insuficientes para esta operação" };
+  }
+  return { ok: true };
 }
 
 function json(payload: unknown, status: number, headers: Record<string, string>): Response {

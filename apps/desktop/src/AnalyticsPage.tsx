@@ -439,8 +439,9 @@ function SsiCard({ workspaceId }: { workspaceId: string }) {
 // ─── Página ───────────────────────────────────────────────────────────────────
 
 export default function AnalyticsPage() {
-  const appState = useAppStore();
-  const ws = appState.workspace;
+  const ws = useAppStore((s) => s.workspace);
+  const store = useAppStore((s) => s.store);
+  const setPage = useAppStore((s) => s.setPage);
   const toast = useToast();
 
   const [data, setData] = useState<WorkspaceAnalytics | null>(null);
@@ -457,9 +458,9 @@ export default function AnalyticsPage() {
     setError(null);
     try {
       const [analyticsData, allPosts, allEngagements] = await Promise.all([
-        appState.store.getAnalytics(ws.id, days),
-        appState.store.listContent(ws.id),
-        appState.store.listEngagements(ws.id),
+        store.getAnalytics(ws.id, days),
+        store.listContent(ws.id),
+        store.listEngagements(ws.id),
       ]);
       setData(analyticsData);
       setPosts(allPosts);
@@ -742,7 +743,7 @@ export default function AnalyticsPage() {
       {activeTab === "overview" && (
         <div className="space-y-6">
           {cadenceAlert && (
-            <div className="flex items-start gap-3 rounded-xl border border-warning/40 bg-warning/8 px-4 py-3">
+            <div className="flex items-start gap-3 rounded-xl border border-warning/40 bg-warning/[0.08] px-4 py-3">
               <TrendingDown className="h-4 w-4 text-warning shrink-0 mt-0.5" />
               <div className="flex-1 min-w-0">
                 <p className="font-sans text-xs font-semibold text-warning">Alerta de Cadência Editorial</p>
@@ -752,7 +753,8 @@ export default function AnalyticsPage() {
                 </p>
               </div>
               <button
-                onClick={() => appState.setPage("calendar")}
+                type="button"
+                onClick={() => setPage("calendar")}
                 className="shrink-0 font-sans text-xs font-semibold text-warning hover:text-warning/80 underline transition-colors"
               >
                 Ver Calendário
@@ -1026,7 +1028,7 @@ export default function AnalyticsPage() {
               <div className="mt-4 pt-3 flex items-center justify-end border-t border-outline-variant/40 text-xs">
                 <button
                   type="button"
-                  onClick={() => appState.setPage("architect")}
+                  onClick={() => setPage("architect")}
                   className="inline-flex items-center gap-1 font-sans text-xs font-semibold text-primary hover:underline"
                 >
                   <span>Analisar no The Architect</span>
@@ -1073,7 +1075,7 @@ export default function AnalyticsPage() {
               <div className="mt-4 pt-3 flex items-center justify-end border-t border-outline-variant/40 text-xs">
                 <button
                   type="button"
-                  onClick={() => appState.setPage("calendar")}
+                  onClick={() => setPage("calendar")}
                   className="rounded-lg bg-surface-container-high px-3.5 py-1.5 font-sans text-xs font-semibold text-primary hover:bg-primary hover:text-primary-foreground border border-outline-variant transition-colors"
                 >
                   Abrir calendário editorial

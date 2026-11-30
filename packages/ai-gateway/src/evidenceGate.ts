@@ -43,16 +43,17 @@ const SIGN = "[+−~]";
  */
 const SYMBOL_UNIT = "%|€|\\$|M€|k€|EUR|USD|R\\$|×";
 const ALPHA_UNIT = "por cento|pp|p\\.p\\.|x|mil|milh(?:ão|ões|ao|oes)";
+const SHORT_MULTIPLIER = "K|M|B";
 const WORD =
   "dias?|semanas?|meses|mês|horas?|minutos?|anos?|pessoas|clientes|utilizadores|reuniões|reunioes|projetos|equipas|leads|conversões|conversoes|vendas|pontos|NPS|SSI|vagas|candidatos|contratações|contratacoes|quilos|kg|km|GB|TB";
 
 const CITED_NUMBER = new RegExp(
-  `(${SIGN})?\\d[\\d.,]*\\s*(?:(?:${SYMBOL_UNIT})|(?:${ALPHA_UNIT}|${WORD})\\b)` + // 35%, +3 dias
-    `|(?:${SYMBOL_UNIT})\\s*(${SIGN})?\\d[\\d.,]*` + // €5.000, %12
-    `|(?:${ALPHA_UNIT})\\b\\s*(${SIGN})?\\d[\\d.,]*` + // mil 3, x2
-    `|(${SIGN})\\s*\\d[\\d.,]*` + // +35, ~12 (sinal explícito)
-    `|\\d{1,3}(?:\\.\\d{3})+` + // 1.500 — separador de milhar inequívoco
-    `|\\d{1,3}(?:,\\d{3})+`, // 1,500 (variante inglesa do mesmo separador)
+  `(${SIGN})?\\d[\\d.,]*\\s*(?:(?:${SYMBOL_UNIT})|(?:${ALPHA_UNIT}|${SHORT_MULTIPLIER}|${WORD})\\b)` + // 35%, +3 dias, 10M, 500K
+  `|(?:${SYMBOL_UNIT})\\s*(${SIGN})?\\d[\\d.,]*` + // €5.000, %12
+  `|(?:${ALPHA_UNIT})\\b\\s*(${SIGN})?\\d[\\d.,]*` + // mil 3, x2
+  `|(${SIGN})\\s*\\d[\\d.,]*` + // +35, ~12 (sinal explícito)
+  `|\\d{1,3}(?:\\.\\d{3})+` + // 1.500 — separador de milhar inequívoco
+  `|\\d{1,3}(?:,\\d{3})+`, // 1,500 (variante inglesa do mesmo separador)
   "gi",
 );
 
@@ -65,16 +66,19 @@ export interface EvidenceRef {
  * Verdadeiro para números que claramente não são métricas do texto:
  *  - códigos precedidos de letra ("ISO27001", "COVID19");
  *  - anos (1900–2099), que em prosa profissional são datas, não resultados;
- *  - inteiros de 5+ dígitos sem separador ("27001"): um resultado escrito sem
- *    separador de milhar nem unidade é indistinguível de um código de norma, e
- *    o custo de o deixar passar é muito menor do que o de bloquear conteúdo
- *    legítimo. Uma métrica a sério traz unidade ("12.500 clientes"), separador
- *    ("12.500") ou percentagem — e essas continuam a ser apanhadas.
+ *  - inteiros de 5+ dígitos sem separador ("27001"): verificado sobre o token
+ *    bruto (`raw.trim()`) ANTES de `canonicalNumber`, para não descartar
+ *    métricas reais como "10.000€", "25.000 clientes", "50000%", "1,5 milhões",
+ *    "10M" ou "500K".
  */
 function isNonMetricOccurrence(raw: string, precededByLetter: boolean): boolean {
   if (precededByLetter) return true;
-  const canonical = canonicalNumber(raw);
-  if (/^\d+$/.test(canonical) && canonical.length >= 5) return true;
+  const trimmed = raw.trim();
+  if (/^\d{5,}$/.test(trimmed)) return true;
+  // "5m", "3 b": sufixo minúsculo de uma só letra é "metros"/"b" solto, não um
+  // multiplicador. Só "K"/"k" e "M"/"B" maiúsculos contam como abreviatura.
+  if (/^[+−~]?\d[\d.,]*\s*[mb]$/.test(trimmed)) return true;
+  const canonical = canonicalNumber(trimmed);
   if (!/^\d{4}$/.test(canonical)) return false;
   const year = Number(canonical);
   return year >= 1900 && year <= 2099;
@@ -113,11 +117,14 @@ export function canonicalNumber(raw: string): string {
   const trimmedInt = intPart.replace(/^0+(?=\d)/, "");
   const value = decPart ? `${trimmedInt}.${decPart}` : trimmedInt;
 
-  // Multiplicador por extenso adjacente ("1,5 mil" = 1500).
-  if (/\bmilh(?:ão|ões|ao|oes)\b/i.test(raw)) {
+  // Multiplicador por extenso ou abreviado adjacente ("1,5 mil" = 1500, "10M" = 10000000).
+  if (/\bmilh(?:ão|ões|ao|oes)\b/i.test(raw) || /\d[\d.,]*\s*M\b/.test(raw)) {
     return String(Math.round(Number(value) * 1_000_000));
   }
-  if (/\bmil\b/i.test(raw)) {
+  if (/\d[\d.,]*\s*B\b/.test(raw)) {
+    return String(Math.round(Number(value) * 1_000_000_000));
+  }
+  if (/\bmil\b/i.test(raw) || /\d[\d.,]*\s*[Kk]\b/.test(raw)) {
     return String(Math.round(Number(value) * 1_000));
   }
   return value;

@@ -69,3 +69,52 @@ export function formatDateLocal(input: Date | string): string {
   return `${year}-${month}-${day}`;
 }
 
+/**
+ * Devolve a segunda-feira da semana da data dada na hora local (00:00 local).
+ * Evita o desfasamento de -1 dia em fusos negativos causado por `mondayOfWeek` (UTC)
+ * quando convertido depois para hora local.
+ */
+export function mondayOfLocalWeek(date: Date = new Date()): Date {
+  const y = date.getFullYear();
+  const m = date.getMonth();
+  const d = date.getDate();
+  const localDay = date.getDay(); // 0=domingo … 6=sábado
+  const diff = (localDay + 6) % 7; // domingo → 6, segunda → 0
+  return new Date(y, m, d - diff);
+}
+
+/**
+ * Chave da semana (`YYYY-MM-DD` da segunda-feira) calculada a partir da data
+ * civil local, sem passar por meia-noite UTC. Evita perder a última semana do
+ * mês em fusos positivos (onde segunda 00:00 local equivale a domingo UTC).
+ */
+export function formatWeekKeyLocal(date: Date = new Date()): string {
+  return formatDateLocal(mondayOfLocalWeek(date));
+}
+
+/**
+ * Calcula a chave da semana (`YYYY-MM-DD` da segunda-feira) diretamente a partir
+ * de uma data civil `YYYY-MM-DD`, de forma independente do fuso horário local.
+ */
+export function weekKeyFromDateStr(dateStr: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr);
+  if (!match) return dateStr;
+  const utcMidday = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]), 12, 0, 0));
+  return formatWeekKey(utcMidday);
+}
+
+/**
+ * Constrói os 7 dias civis locais (Segunda..Domingo) da semana que contém `date`,
+ * cada um com `Date` às 00:00 locais e `dateStr` no formato `YYYY-MM-DD`.
+ */
+export function buildLocalWeekDays(date: Date = new Date()): { date: Date; dateStr: string }[] {
+  const monday = mondayOfLocalWeek(date);
+  const y = monday.getFullYear();
+  const m = monday.getMonth();
+  const d = monday.getDate();
+  return Array.from({ length: 7 }, (_, i) => {
+    const day = new Date(y, m, d + i);
+    return { date: day, dateStr: formatDateLocal(day) };
+  });
+}
+

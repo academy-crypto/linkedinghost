@@ -1,17 +1,18 @@
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useAppStore } from "./lib/appState";
+import { registerSessionResetHook } from "./lib/store";
+import ConfirmDialog from "./components/ConfirmDialog";
 import { useToast } from "./components/ToastProvider";
 import {
   generateConciergePackage,
   type ConciergePackage,
   type PackageDraft,
-  type PackageCalendarSuggestion,
 } from "@ghost/concierge";
 import { runGate, type StoryBankItem, type ContentItem } from "@ghost/domain";
 import { isConciergeAiConnected } from "./lib/conciergeEngine";
 import { generateWithAiBridge } from "./lib/aiBridge";
 import { refreshWorkspaceQuota } from "./lib/authService";
-import { estadoGate, mensagemDeErro } from "./lib/copy";
+import { estadoGate, mensagemDeErro, rotuloGate } from "./lib/copy";
 import {
   artifactToContentItem,
   hookVariationArtifacts,
@@ -112,11 +113,41 @@ const initialsOf = (value: string): string => {
  */
 const errMsg = (e: unknown) => mensagemDeErro(e, "algo correu mal");
 
+const CONCIERGE_CHAT_PREFIX = "ghost_concierge_chat_";
+
+/**
+ * Limpa todas as chaves `ghost_concierge_chat_*` do localStorage.
+ * Registado no ciclo de logout e troca de utilizador para evitar fuga entre contas (P2-1).
+ */
+export function clearConciergeChatStorage(): void {
+  if (typeof localStorage === "undefined") return;
+  try {
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const key = localStorage.key(i);
+      if (key && key.startsWith(CONCIERGE_CHAT_PREFIX)) {
+        keysToRemove.push(key);
+      }
+    }
+    for (const key of keysToRemove) {
+      localStorage.removeItem(key);
+    }
+  } catch (e) {
+    console.warn("[ConciergePage] falha ao limpar chats na troca de sessão:", e);
+  }
+}
+
+registerSessionResetHook(clearConciergeChatStorage);
+
 export default function ConciergePage() {
-  const appState = useAppStore();
-  const ws = appState.workspace;
+  const store = useAppStore((s) => s.store);
+  const ws = useAppStore((s) => s.workspace);
+  const user = useAppStore((s) => s.user);
+  const draft = useAppStore((s) => s.draft);
+  const setDraft = useAppStore((s) => s.setDraft);
+  const setPage = useAppStore((s) => s.setPage);
   const toast = useToast();
-  const isEngineConnected = isConciergeAiConnected(appState.user);
+  const isEngineConnected = isConciergeAiConnected(user);
 
   // Visualização ativa: Chat Conversacional vs Pacote Mensal em Bloco
   const [activeTab, setActiveTab] = useState<"chat" | "package">("chat");
@@ -137,6 +168,15 @@ export default function ConciergePage() {
   const [scheduledId, setScheduledId] = useState<string | null>(null);
   const chatBottomRef = useRef<HTMLDivElement>(null);
 
+  // Época da sessão do chat: incrementada em handleResetSession, troca de workspace
+  // e unmount para descartar respostas assíncronas antigas (P1-9).
+  const sessionEpochRef = useRef(0);
+  // Guards síncronos anti double-submit nos cards e ações (P2-7).
+  const sendingRef = useRef(false);
+  const insertingCalendarRef = useRef<Set<string>>(new Set());
+  const openingArchitectRef = useRef(false);
+  const approvingRef = useRef(false);
+
   // Rastro Automático (Fase 3) — modal de registo no CRM
   const [crmTraceModal, setCrmTraceModal] = useState<{
     draftHook: string;
@@ -148,19 +188,21 @@ export default function ConciergePage() {
   const replyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(
     () => () => {
+      sessionEpochRef.current += 1;
+      sendingRef.current = false;
       if (replyTimerRef.current) clearTimeout(replyTimerRef.current);
     },
     [],
   );
 
   // Persistência de chat por workspace no localStorage (não se perde no F5 / refresh)
-  const storageKey = ws?.id ? `ghost_concierge_chat_${ws.id}` : null;
+  const storageKey = ws?.id ? `${CONCIERGE_CHAT_PREFIX}${ws.id}` : null;
 
   const [messages, setMessages] = useState<ChatMessage[]>(() => {
     if (typeof window === "undefined") return [];
     try {
       const activeWs = useAppStore.getState().workspace;
-      const key = activeWs?.id ? `ghost_concierge_chat_${activeWs.id}` : null;
+      const key = activeWs?.id ? `${CONCIERGE_CHAT_PREFIX}${activeWs.id}` : null;
       const saved = key ? localStorage.getItem(key) : null;
       if (saved) {
         const parsed = JSON.parse(saved);
@@ -188,7 +230,10 @@ export default function ConciergePage() {
 
   // Se o workspace mudar, restaura o chat respetivo
   useEffect(() => {
-    if (!storageKey) return;
+    if (!storageKey) {
+      setMessages([]);
+      return;
+    }
     try {
       const saved = localStorage.getItem(storageKey);
       if (saved) {
@@ -206,6 +251,7 @@ export default function ConciergePage() {
 
   // Estado do Pacote Mensal em Bloco
   const [pkg, setPkg] = useState<ConciergePackage | null>(null);
+  const [pkgWorkspaceId, setPkgWorkspaceId] = useState<string | null>(null);
   const [pkgLoading, setPkgLoading] = useState(false);
   /**
    * CONC-05: progresso multi-etapa em vez do spinner binário.
@@ -216,38 +262,71 @@ export default function ConciergePage() {
     "idle" | "checking" | "auditing" | "calendar" | "drafting" | "gating" | "done"
   >("idle");
   const [approving, setApproving] = useState(false);
+  const [approveConfirmOpen, setApproveConfirmOpen] = useState(false);
+  const [expandedPackageDrafts, setExpandedPackageDrafts] = useState<Record<string, boolean>>({});
   const [pkgApproval, setPkgApproval] = useState<{ draftsSaved: number; calendarLinked: number } | null>(null);
 
+  // P0-6: reseta todo o estado específico de workspace sempre que ws?.id mudar.
+  useEffect(() => {
+    sessionEpochRef.current += 1;
+    sendingRef.current = false;
+    insertingCalendarRef.current.clear();
+    openingArchitectRef.current = false;
+    approvingRef.current = false;
+    if (replyTimerRef.current) {
+      clearTimeout(replyTimerRef.current);
+      replyTimerRef.current = null;
+    }
+    setIsGenerating(false);
+    setPkg(null);
+    setPkgWorkspaceId(null);
+    setPkgApproval(null);
+    setPkgStep("idle");
+    setPkgLoading(false);
+    setStories([]);
+    setSelectedStoryId("");
+    setCrmTraceModal(null);
+    setPausedDraft(null);
+    setApproveConfirmOpen(false);
+    setExpandedPackageDrafts({});
+  }, [ws?.id]);
+
   const nowLabel = () =>
-    `Hoje às ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
+    `Hoje às ${new Date().toLocaleTimeString("pt-PT", { hour: "2-digit", minute: "2-digit" })}`;
 
   // Identidade real da sessão (corrige o "Luciano"/"LA" hardcoded, Bloco 1)
-  const displayName = appState.user?.name?.trim() || ws?.name?.trim() || "";
+  const displayName = user?.name?.trim() || ws?.name?.trim() || "";
   const userInitials =
-    initialsOf(appState.user?.name ?? "") ||
-    initialsOf(appState.user?.email ?? "") ||
+    initialsOf(user?.name ?? "") ||
+    initialsOf(user?.email ?? "") ||
     "·"; // neutro quando a sessão não tem nome nem email
 
   // Carrega histórias reais do workspace
   useEffect(() => {
     if (!ws) return;
+    let cancelled = false;
     void (async () => {
       try {
-        const list = await appState.store.listStories(ws.id);
+        const list = await store.listStories(ws.id);
+        if (cancelled) return;
         setStories(list);
-        if (list.length > 0 && !selectedStoryId) {
+        if (list.length > 0) {
           const first = list[0];
           if (first) {
-            setSelectedStoryId(first.id);
+            setSelectedStoryId((prev) => prev || first.id);
           }
         }
       } catch (e) {
+        if (cancelled) return;
         // Bloco 6: nada de catch silencioso — o utilizador precisa de saber
         // que o contexto real falhou, senão o chat corre sem histórias.
         toast.error(`Não foi possível carregar o Banco de Histórias: ${errMsg(e)}`);
       }
     })();
-  }, [ws?.id]);
+    return () => {
+      cancelled = true;
+    };
+  }, [ws?.id, store]);
 
   // Carrega rascunho em pausa real do workspace (se existir)
   useEffect(() => {
@@ -255,21 +334,30 @@ export default function ConciergePage() {
       setPausedDraft(null);
       return;
     }
+    let cancelled = false;
     void (async () => {
       try {
-        const drafts = await appState.store.listContent(ws.id, "draft");
+        const drafts = await store.listContent(ws.id, "draft");
+        if (cancelled) return;
         if (drafts.length > 0 && drafts[0]) {
           setPausedDraft(drafts[0]);
-        } else if (appState.draft && appState.draft.item.status === "draft") {
-          setPausedDraft(appState.draft.item);
+        } else if (
+          draft &&
+          draft.item.workspaceId === ws.id &&
+          draft.item.status === "draft"
+        ) {
+          setPausedDraft(draft.item);
         } else {
           setPausedDraft(null);
         }
       } catch {
-        setPausedDraft(null);
+        if (!cancelled) setPausedDraft(null);
       }
     })();
-  }, [ws?.id, appState.draft]);
+    return () => {
+      cancelled = true;
+    };
+  }, [ws?.id, draft, store]);
 
   // Semana corrente — cálculo partilhado com a vista Semana do Calendário
   // (dates.ts; corrige a duplicação local auditoria 09/15, Bloco 4).
@@ -278,43 +366,47 @@ export default function ConciergePage() {
   // Gerar pacote mensal
   const generatePackage = async () => {
     if (!ws) return;
+    const targetWorkspaceId = ws.id;
     setPkgLoading(true);
     setPkgStep("checking");
     try {
-      // CONC-02: verificação de créditos ANTES da geração (soft-block client-side).
-      // O custo estimado é 1 crédito por rascunho (motor local determinístico).
-      // A RPC server-side aplica o lock real na dedução posterior (CONC-N1).
+      // CONC-02 / P1-5: verificação de créditos ANTES da geração (fail-closed:
+      // erro ao consultar saldo bloqueia a geração em vez de devolver Infinity).
       const draftCount = 5; // padrão do motor (ConciergePackageInput.draftCount ?? 5)
-      const balance = await appState.store.getCreditBalance(ws.id).catch(() => Infinity);
+      const balance = await store.getCreditBalance(targetWorkspaceId);
+      if (useAppStore.getState().workspace?.id !== targetWorkspaceId) return;
       if (balance < draftCount) {
         toast.error(
           `Não tens créditos suficientes para este pacote (precisas de ${draftCount}, tens ${balance}). ` +
           "Abre Planos & Upgrade, no menu lateral, para recarregar.",
         );
         setPkg(null);
+        setPkgWorkspaceId(null);
         return;
       }
 
       setPkgStep("auditing");
-      const profile = await appState.store.getProfile(ws.id);
-      const keywordProfile = await appState.store.getKeywordProfile(ws.id);
+      const profile = await store.getProfile(targetWorkspaceId);
+      const keywordProfile = await store.getKeywordProfile(targetWorkspaceId);
 
       setPkgStep("calendar");
-      const currentStories = await appState.store.listStories(ws.id);
-      const redactionRules = await appState.store.listRedactionRules(ws.id);
+      const currentStories = await store.listStories(targetWorkspaceId);
+      const redactionRules = await store.listRedactionRules(targetWorkspaceId);
       // Fase 2: o gate de números do pacote corre com o mesmo banco que o
       // servidor usa. Uma leitura falhada degrada para [] (decisão explícita
       // "sem evidências") em vez de desligar o check por omissão.
-      const evidence = await appState.store
-        .listEvidence(ws.id)
+      const evidence = await store
+        .listEvidence(targetWorkspaceId)
         .then((rows) => rows.map((e) => ({ claim: e.claim, number: e.number, source: e.source, date: e.date })))
         .catch((err) => {
           console.warn("[ConciergePage] banco de evidências indisponível no pacote:", err);
           return [];
         });
 
+      if (useAppStore.getState().workspace?.id !== targetWorkspaceId) return;
       if (!profile || !keywordProfile || currentStories.length === 0) {
         setPkg(null);
+        setPkgWorkspaceId(null);
         return;
       }
 
@@ -322,9 +414,10 @@ export default function ConciergePage() {
       // Pequena pausa assíncrona para que o React renderize o passo "drafting"
       // antes do motor síncrono bloquear o event loop durante a geração.
       await new Promise<void>((r) => setTimeout(r, 0));
+      if (useAppStore.getState().workspace?.id !== targetWorkspaceId) return;
 
       const result = generateConciergePackage({
-        workspaceId: ws.id,
+        workspaceId: targetWorkspaceId,
         profile,
         keywordProfile,
         stories: currentStories.map((s) => ({
@@ -350,27 +443,43 @@ export default function ConciergePage() {
       // O gate já foi corrido síncronamente dentro de generateConciergePackage;
       // este passo é visual para dar feedback ao utilizador do resultado.
       await new Promise<void>((r) => setTimeout(r, 80));
+      if (useAppStore.getState().workspace?.id !== targetWorkspaceId) return;
 
       setPkg(result);
+      setPkgWorkspaceId(targetWorkspaceId);
       setPkgApproval(null);
+      setExpandedPackageDrafts({});
       setPkgStep("done");
       // NOTA RF-06: abrir o separador/regenerar NÃO regista uso — o momento
       // canónico é a aprovação única do pacote (handleApprovePackage).
     } catch (e) {
+      if (useAppStore.getState().workspace?.id !== targetWorkspaceId) return;
       // Bloco 6: a geração deixa de falhar em silêncio.
       setPkg(null);
+      setPkgWorkspaceId(null);
       setPkgStep("idle");
       toast.error(`Não foi possível gerar o pacote: ${errMsg(e)}`);
     } finally {
-      setPkgLoading(false);
+      if (useAppStore.getState().workspace?.id === targetWorkspaceId) {
+        setPkgLoading(false);
+      }
     }
   };
 
   useEffect(() => {
-    if (activeTab === "package" && !pkg) {
+    if (activeTab === "package" && ws?.id && (!pkg || pkgWorkspaceId !== ws.id)) {
       void generatePackage();
     }
-  }, [activeTab, ws?.id]);
+  }, [activeTab, ws?.id, pkgWorkspaceId]);
+
+  const packageScheduledSlots = useMemo(() => {
+    if (!pkg) return [];
+    const baseDate = new Date();
+    return pkg.calendar.map((entry, idx) => ({
+      entry,
+      slot: computeScheduledSlot(baseDate, idx + 1),
+    }));
+  }, [pkg]);
 
   // Rolar suavemente para a última mensagem
   useEffect(() => {
@@ -390,13 +499,13 @@ export default function ConciergePage() {
    * (saveDraft); "Abrir no Architect" usa-o só como rascunho de trabalho
    * (Blocos 3) — persistir em cada clique duplicava conteúdo no Dashboard.
    */
-  const buildDraftWithGate = async (draft: DraftArtifact) => {
+  const buildDraftWithGate = async (draftArtifact: DraftArtifact) => {
     if (!ws) throw new Error("sem workspace ativo");
-    const item = artifactToContentItem(draft, ws.id);
+    const item = artifactToContentItem(draftArtifact, ws.id);
     const [kw, rules, rawEvidence] = await Promise.all([
-      appState.store.getKeywordProfile(ws.id),
-      appState.store.listRedactionRules(ws.id),
-      appState.store.listEvidence(ws.id).catch((err) => {
+      store.getKeywordProfile(ws.id),
+      store.listRedactionRules(ws.id),
+      store.listEvidence(ws.id).catch((err) => {
         console.warn("[ConciergePage] banco de evidências indisponível no gate:", err);
         return [];
       }),
@@ -420,21 +529,22 @@ export default function ConciergePage() {
     return { item, gateResult };
   };
 
-  const persistArtifactDraft = async (draft: DraftArtifact) => {
-    const { item, gateResult } = await buildDraftWithGate(draft);
-    return appState.store.saveDraft({ item, gateResult, correctionIterations: 0 });
+  const persistArtifactDraft = async (draftArtifact: DraftArtifact) => {
+    const { item, gateResult } = await buildDraftWithGate(draftArtifact);
+    return store.saveDraft({ item, gateResult, correctionIterations: 0 });
   };
 
   // Inserir rascunho no Calendário Editorial — persiste o CONTEÚDO (novo
   // ContentItem ligado via contentItemId) e deriva o weekKey do scheduledFor
   // com o helper partilhado (Blocos 3+4; auditoria 09/15 pontos 4 e 10).
-  const handleInsertInCalendar = async (draft: DraftArtifact, id: string) => {
-    if (!ws) return;
+  const handleInsertInCalendar = async (draftArtifact: DraftArtifact, id: string) => {
+    if (!ws || insertingCalendarRef.current.has(id)) return;
+    insertingCalendarRef.current.add(id);
     try {
-      const saved = await persistArtifactDraft(draft);
+      const saved = await persistArtifactDraft(draftArtifact);
       const slot = computeScheduledSlot(new Date(), 2);
 
-      await appState.store.upsertCalendarEntry({
+      await store.upsertCalendarEntry({
         id: crypto.randomUUID(),
         workspaceId: ws.id,
         scheduledFor: slot.scheduledFor,
@@ -458,22 +568,27 @@ export default function ConciergePage() {
     } catch (e) {
       // Bloco 6: feedback visível; nunca mostrar "Agendado" sobre falha.
       toast.error(`Falha ao agendar no Calendário: ${errMsg(e)}`);
+    } finally {
+      insertingCalendarRef.current.delete(id);
     }
   };
 
   // "Abrir no Architect" — salva no rascunho de trabalho e navega, conforme
   // implementation_plan_corcierg.md (Bloco 3; deixou de ser copy para o
   // clipboard sem navegação). Não persiste ContentItem: o Architect trabalha
-  // sobre appState.draft e é lá que o conteúdo é guardado/approvado.
-  const handleOpenInArchitect = async (draft: DraftArtifact) => {
-    if (!ws) return;
+  // sobre draft e é lá que o conteúdo é guardado/aprovado.
+  const handleOpenInArchitect = async (draftArtifact: DraftArtifact) => {
+    if (!ws || openingArchitectRef.current) return;
+    openingArchitectRef.current = true;
     try {
-      const built = await buildDraftWithGate(draft);
-      appState.setDraft({ item: built.item, gate: built.gateResult });
+      const built = await buildDraftWithGate(draftArtifact);
+      setDraft({ item: built.item, gate: built.gateResult });
       toast.success("Rascunho aberto no The Architect (rascunho de trabalho).");
-      appState.setPage("architect");
+      setPage("architect");
     } catch (e) {
       toast.error(`Não foi possível abrir no The Architect: ${errMsg(e)}`);
+    } finally {
+      openingArchitectRef.current = false;
     }
   };
 
@@ -485,7 +600,9 @@ export default function ConciergePage() {
    * (Bloco 3, auditoria 09/15 ponto 6).
    */
   const handleHookVariations = async (source: DraftArtifact) => {
-    if (!ws || isGenerating) return;
+    if (!ws || isGenerating || sendingRef.current) return;
+    sendingRef.current = true;
+    const requestEpoch = sessionEpochRef.current;
     const attached = stories.find((s) => s.id === selectedStoryId);
 
     setMessages((prev) => [
@@ -501,27 +618,29 @@ export default function ConciergePage() {
     setIsGenerating(true);
 
     try {
-      const kw = await appState.store.getKeywordProfile(ws.id);
-      const rules = await appState.store.listRedactionRules(ws.id);
-      const variationEvidence = await appState.store
+      const kw = await store.getKeywordProfile(ws.id);
+      const rules = await store.listRedactionRules(ws.id);
+      const variationEvidence = await store
         .listEvidence(ws.id)
         .then((rows) => rows.map((e) => ({ claim: e.claim, number: e.number, source: e.source, date: e.date })))
         .catch((err) => {
           console.warn("[ConciergePage] banco de evidências indisponível nas variações:", err);
           return [];
         });
+      if (sessionEpochRef.current !== requestEpoch) return;
+
       const priority = kw?.priorityKeywords ?? [];
       const keywords = [...priority, ...(kw?.differentiationKeywords ?? [])].slice(0, 6);
       const variations = hookVariationArtifacts({
         workspaceId: ws.id,
         story: attached
           ? {
-              title: attached.title,
-              context: attached.context,
-              fact: attached.fact,
-              number: attached.number,
-              categories: attached.categories,
-            }
+            title: attached.title,
+            context: attached.context,
+            fact: attached.fact,
+            number: attached.number,
+            categories: attached.categories,
+          }
           : storyFromArtifact(source),
         keywords: keywords.length ? keywords : ["liderança", "estratégia"],
         voice: ws.voice,
@@ -548,9 +667,13 @@ export default function ConciergePage() {
         },
       ]);
     } catch (e) {
+      if (sessionEpochRef.current !== requestEpoch) return;
       toast.error(`Não foi possível gerar variações: ${errMsg(e)}`);
     } finally {
-      setIsGenerating(false);
+      if (sessionEpochRef.current === requestEpoch) {
+        sendingRef.current = false;
+        setIsGenerating(false);
+      }
     }
   };
 
@@ -559,7 +682,9 @@ export default function ConciergePage() {
   // - Modo demo / sem token / offline: fallback gracioso para o catálogo determinístico local
   const handleSendMessage = (textToSend?: string) => {
     const text = (textToSend ?? inputMessage).trim();
-    if (!text || isGenerating) return;
+    if (!text || isGenerating || sendingRef.current) return;
+    sendingRef.current = true;
+    const requestEpoch = sessionEpochRef.current;
 
     const userMsg: ChatMessage = {
       id: `msg-${Date.now()}`,
@@ -577,6 +702,7 @@ export default function ConciergePage() {
       if (replyTimerRef.current) clearTimeout(replyTimerRef.current);
       replyTimerRef.current = setTimeout(() => {
         replyTimerRef.current = null;
+        if (sessionEpochRef.current !== requestEpoch) return;
         const firstName = displayName ? displayName.split(" ")[0] : "";
         const cleanLower = text.trim().toLowerCase();
         const greetingWord = cleanLower.includes("bom dia")
@@ -604,6 +730,7 @@ export default function ConciergePage() {
         };
 
         setMessages((prev) => [...prev, welcomeReply]);
+        sendingRef.current = false;
         setIsGenerating(false);
       }, 350);
       return;
@@ -616,11 +743,13 @@ export default function ConciergePage() {
     const draftNumber = messages.filter((m) => m.draft).length + 1;
 
     const runCannedFallback = () => {
+      if (sessionEpochRef.current !== requestEpoch) return;
       if (replyTimerRef.current) clearTimeout(replyTimerRef.current);
       replyTimerRef.current = setTimeout(() => {
         replyTimerRef.current = null;
+        if (sessionEpochRef.current !== requestEpoch) return;
         let responseContent = "";
-        let draft: DraftArtifact | undefined;
+        let draftCard: DraftArtifact | undefined;
         const thoughts: string[] = [];
 
         if (mode === "audit") {
@@ -637,7 +766,7 @@ export default function ConciergePage() {
           ];
           const cta = "Qual foi o cliente que vos ensinou a dizer 'não'?";
           const tags = ["#estrategia", "#founders", "#escala", "#saas"];
-          draft = {
+          draftCard = {
             title: "Auditoria & Refinamento de Gancho",
             format: "Gancho Editorial de Alto Dwell Time",
             viralScore: null, // FIXTURE-01: sem motor, sem número
@@ -669,7 +798,7 @@ export default function ConciergePage() {
           ];
           const cta = "Como partilhas os números da empresa com a tua equipa técnica?";
           const tags = ["#lideranca", "#engenharia", "#cultura", "#scaleup"];
-          draft = {
+          draftCard = {
             title: `Rascunho Editorial #${draftNumber}`,
             format: "LinkedIn Post",
             viralScore: null, // FIXTURE-01: sem motor, sem número
@@ -687,22 +816,27 @@ export default function ConciergePage() {
           timestamp: nowLabel(),
           content: responseContent,
           thoughtItems: thoughts,
-          draft,
+          draft: draftCard,
         };
 
         setMessages((prev) => [...prev, conciergeMsg]);
+        sendingRef.current = false;
         setIsGenerating(false);
       }, 1200);
     };
 
-    if (isEngineConnected && ws && appState.user?.accessToken) {
+    if (isEngineConnected && ws && user?.accessToken) {
+      const accessToken = user.accessToken;
+      const targetWs = ws;
       void (async () => {
         try {
           const [kw, rules, rawEvidence] = await Promise.all([
-            appState.store.getKeywordProfile(ws.id),
-            appState.store.listRedactionRules(ws.id),
-            appState.store.listEvidence(ws.id).catch(() => []),
+            store.getKeywordProfile(targetWs.id),
+            store.listRedactionRules(targetWs.id),
+            store.listEvidence(targetWs.id).catch(() => []),
           ]);
+          if (sessionEpochRef.current !== requestEpoch) return;
+
           const keywords = kw?.priorityKeywords?.length
             ? kw.priorityKeywords
             : ["liderança", "estratégia"];
@@ -728,8 +862,8 @@ export default function ConciergePage() {
           }
 
           const bridgeRes = await generateWithAiBridge({
-            accessToken: appState.user!.accessToken!,
-            workspaceId: ws.id,
+            accessToken,
+            workspaceId: targetWs.id,
             operation: "generate_content",
             variables: {
               topic: promptTopic,
@@ -738,6 +872,7 @@ export default function ConciergePage() {
               redaction: redactionText || "—",
             },
           });
+          if (sessionEpochRef.current !== requestEpoch) return;
 
           if (bridgeRes.status === "ok") {
             const rawText = bridgeRes.text.trim();
@@ -771,14 +906,14 @@ export default function ConciergePage() {
                 rawText,
                 provenance,
               },
-              ws.id,
+              targetWs.id,
             );
 
             const gateResult = runGate({
               content: candidateItem,
               keywordProfile: { priorityKeywords: keywords },
               redactionRules: rules.filter((r) => r.isActive),
-              language: ws.voice.language ?? "pt-PT",
+              language: targetWs.voice.language ?? "pt-PT",
               evidence: rawEvidence.map((e) => ({
                 claim: e.claim,
                 number: e.number,
@@ -787,7 +922,7 @@ export default function ConciergePage() {
               })),
             });
 
-            void refreshWorkspaceQuota(ws.id);
+            void refreshWorkspaceQuota(targetWs.id);
 
             const passedChecks = gateResult.checks.filter((c) => c.passed).length;
             const totalChecks = gateResult.checks.length;
@@ -828,6 +963,7 @@ export default function ConciergePage() {
             };
 
             setMessages((prev) => [...prev, conciergeMsg]);
+            sendingRef.current = false;
             setIsGenerating(false);
             return;
           } else {
@@ -842,10 +978,12 @@ export default function ConciergePage() {
             }
           }
         } catch (err) {
+          if (sessionEpochRef.current !== requestEpoch) return;
           console.warn("[ConciergePage] erro ao chamar ai-gateway:", err);
           toast.error(`Não foi possível falar com a IA: ${errMsg(err)}`);
         }
 
+        if (sessionEpochRef.current !== requestEpoch) return;
         runCannedFallback();
       })();
       return;
@@ -863,6 +1001,8 @@ export default function ConciergePage() {
   };
 
   const handleResetSession = () => {
+    sessionEpochRef.current += 1;
+    sendingRef.current = false;
     if (replyTimerRef.current) {
       clearTimeout(replyTimerRef.current);
       replyTimerRef.current = null;
@@ -885,42 +1025,56 @@ export default function ConciergePage() {
    * da mesma história (metadata storyId ↔ storyBankItemId). Bloco 2 da
    * auditoria 09/15 — regressão CO1/R4 encerrada.
    *
-   * CONC-N1: após guardar rascunhos, deduz créditos no ledger.
+   * CONC-N1 / P1-5: deduz créditos no ledger ANTES de persistir/aprovar.
    * Idempotência: chave = `pkg.metadata.generatedAt + ws.id` — re-aprovação
-   * do mesmo pacote não gera dupla dedução.
-   * Degradação graciosa: falha na dedução não bloqueia a aprovação.
+   * do mesmo pacote não gera dupla dedução. Se a dedução falhar, a aprovação
+   * é bloqueada.
    */
   const handleApprovePackage = async () => {
-    if (!ws || !pkg) return;
+    if (!ws || !pkg || approvingRef.current) return;
+    approvingRef.current = true;
     setApproving(true);
     try {
       const approvedDrafts = pkg.drafts.filter((d: PackageDraft) => d.gateResult.status === "approved");
+
+      // P1-5: dedução obrigatória ANTES de guardar/aprovar rascunhos.
+      // Se falhar (ex: saldo insuficiente ou erro no servidor), bloqueia a aprovação.
+      if (approvedDrafts.length > 0) {
+        const opId = `concierge_pkg_${ws.id}_${pkg.metadata.generatedAt}`;
+        await store.deductCredits(
+          ws.id,
+          approvedDrafts.length,
+          `concierge_package (${approvedDrafts.length} rascunhos aprovados)`,
+          user?.id,
+          opId,
+        );
+      }
+
       const contentIdByStory = new Map<string, string>();
       for (const d of approvedDrafts) {
-        const saved = await appState.store.saveDraft({
+        const saved = await store.saveDraft({
           item: d.item,
           gateResult: d.gateResult,
           correctionIterations: d.correctionIterations,
         });
         // RF-05: aprovação explícita do utilizador, depois do gate RF-03.
-        await appState.store.updateContentStatus(saved.item.id, "approved");
+        await store.updateContentStatus(saved.item.id, "approved");
         if (d.item.storyBankItemId) {
           contentIdByStory.set(d.item.storyBankItemId, saved.item.id);
         }
       }
 
       let linked = 0;
-      // Code-review (spec c2): os slots do motor caem na semana de geração —
-      // frequentemente 00:00 UTC de dias JÁ PASSADOS. Com conteúdo aprovado +
-      // entrada "scheduled", o ciclo de publicação (App.tsx, 60s) dispararia
-      // tudo no minuto seguinte. Ao aprovar, o pacote é reposicionado no
-      // futuro (amanhã em diante, 09:30) pelo mesmo helper partilhado (Bloco 4).
-      let slotIndex = 0;
-      for (const entry of pkg.calendar) {
+      const slotsToSchedule =
+        packageScheduledSlots.length === pkg.calendar.length
+          ? packageScheduledSlots
+          : pkg.calendar.map((entry, idx) => ({
+            entry,
+            slot: computeScheduledSlot(new Date(), idx + 1),
+          }));
+      for (const { entry, slot } of slotsToSchedule) {
         const contentItemId = entry.storyId ? contentIdByStory.get(entry.storyId) ?? null : null;
-        const slot = computeScheduledSlot(new Date(), slotIndex + 1);
-        slotIndex += 1;
-        await appState.store.upsertCalendarEntry({
+        await store.upsertCalendarEntry({
           id: entry.id,
           workspaceId: ws.id,
           scheduledFor: slot.scheduledFor,
@@ -934,36 +1088,14 @@ export default function ConciergePage() {
         if (contentItemId) linked += 1;
       }
 
-      // CONC-N1: dedução de créditos no ledger após aprovação do pacote.
-      // Custo = número de rascunhos aprovados (1 crédito por item aprovado).
-      // clientOperationId derivado de generatedAt+workspaceId garante idempotência:
-      // re-aprovar o mesmo pacote não gera uma segunda dedução.
-      if (approvedDrafts.length > 0) {
-        try {
-          const opId = `concierge_pkg_${ws.id}_${pkg.metadata.generatedAt}`;
-          await appState.store.deductCredits(
-            ws.id,
-            approvedDrafts.length,
-            `concierge_package (${approvedDrafts.length} rascunhos aprovados)`,
-            appState.user?.id,
-            opId,
-          );
-        } catch (creditErr) {
-          // Degradação graciosa: o pacote fica aprovado mesmo se a dedução falhar
-          // (ex: offline, créditos já esgotados no servidor). O utilizador é avisado.
-          console.warn("[ConciergePage] CONC-N1: falha ao deduzir créditos após aprovação:", creditErr);
-          toast.error(`Pacote aprovado, mas não foi possível registar ${approvedDrafts.length} créditos consumidos. Verifica o saldo em Faturação.`);
-        }
-      }
-
       // RF-06 no momento canónico: o uso conta quando a aprovação ÚNICA liberta
       // o pacote para agendamento — abrir o separador ou regenerar não pode
       // inflacionar a rotação de histórias (code-review spec c4).
       try {
         for (const storyId of pkg.metadata.usedStoryIds) {
-          await appState.store.registerStoryUse(storyId);
+          await store.registerStoryUse(storyId);
         }
-        setStories(await appState.store.listStories(ws.id));
+        setStories(await store.listStories(ws.id));
       } catch {
         toast.error("Pacote aprovado, mas não foi possível registar o uso das histórias. Confere o Banco de Histórias.");
       }
@@ -975,6 +1107,7 @@ export default function ConciergePage() {
     } catch (e) {
       toast.error(`Falha ao aprovar o pacote: ${errMsg(e)}`);
     } finally {
+      approvingRef.current = false;
       setApproving(false);
     }
   };
@@ -1003,11 +1136,10 @@ export default function ConciergePage() {
             </span>
             {draft.gateStatus && (
               <span
-                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border font-semibold ${
-                  draft.gateStatus === "approved"
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border font-semibold ${draft.gateStatus === "approved"
                     ? "bg-success/15 text-success border-success/30"
                     : "bg-warning/15 text-warning border-warning/30"
-                }`}
+                  }`}
               >
                 Gate editorial: {draft.gateStatus === "approved" ? "aprovado" : "por rever"}
               </span>
@@ -1126,11 +1258,10 @@ export default function ConciergePage() {
             <button
               type="button"
               onClick={() => setActiveTab("chat")}
-              className={`px-3 py-1.5 rounded-md text-xs font-medium flex items-center gap-1.5 transition-all cursor-pointer ${
-                activeTab === "chat"
+              className={`px-3 py-1.5 rounded-md text-xs font-medium flex items-center gap-1.5 transition-all cursor-pointer ${activeTab === "chat"
                   ? "bg-surface-container-high text-on-surface shadow-sm"
                   : "text-on-surface-variant hover:text-on-surface hover:bg-surface-container"
-              }`}
+                }`}
             >
               <Sparkles className={`h-3.5 w-3.5 ${activeTab === "chat" ? "text-primary fill-primary" : "text-primary"}`} />
               <span>Chat Copiloto</span>
@@ -1138,11 +1269,10 @@ export default function ConciergePage() {
             <button
               type="button"
               onClick={() => setActiveTab("package")}
-              className={`px-3 py-1.5 rounded-md text-xs font-medium flex items-center gap-1.5 transition-all cursor-pointer ${
-                activeTab === "package"
+              className={`px-3 py-1.5 rounded-md text-xs font-medium flex items-center gap-1.5 transition-all cursor-pointer ${activeTab === "package"
                   ? "bg-surface-container-high text-on-surface shadow-sm"
                   : "text-on-surface-variant hover:text-on-surface hover:bg-surface-container"
-              }`}
+                }`}
             >
               <Layers className="h-3.5 w-3.5" />
               <span className="sr-only">Pacote em Bloco</span>
@@ -1308,7 +1438,7 @@ export default function ConciergePage() {
                       </div>
                       <button
                         type="button"
-                        onClick={() => appState.setPage("stories")}
+                        onClick={() => setPage("stories")}
                         className="text-xs text-on-surface-variant hover:text-on-surface cursor-pointer transition-colors font-sans whitespace-nowrap ml-2"
                       >
                         Ver todas ({stories.length}) →
@@ -1322,7 +1452,7 @@ export default function ConciergePage() {
                         </p>
                         <button
                           type="button"
-                          onClick={() => appState.setPage("stories")}
+                          onClick={() => setPage("stories")}
                           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-container-high border border-outline-variant hover:border-primary text-primary text-xs font-medium transition-colors cursor-pointer"
                         >
                           <span>Adicionar histórias ao banco</span>
@@ -1339,23 +1469,24 @@ export default function ConciergePage() {
                           const isFirst = idx === 0;
 
                           return (
-                            <div
+                            <button
                               key={story.id}
+                              type="button"
+                              disabled={isGenerating}
                               onClick={() => {
                                 setSelectedStoryId(story.id);
                                 handleSendMessage(
                                   `Destilar a história "${story.title}" num post executivo de alto impacto`,
                                 );
                               }}
-                              className="p-3 rounded-lg bg-surface-container-high border border-outline-variant hover:border-primary cursor-pointer transition-all duration-200 group min-w-0"
+                              className="w-full text-left p-3 rounded-lg bg-surface-container-high border border-outline-variant hover:border-primary cursor-pointer transition-all duration-200 group min-w-0 disabled:opacity-50"
                             >
                               <div className="flex items-center justify-between gap-2 mb-1.5 min-w-0">
                                 <span
-                                  className={`text-xs font-mono font-medium uppercase tracking-wider px-1.5 py-0.5 rounded border whitespace-nowrap shrink-0 ${
-                                    isFirst
+                                  className={`text-xs font-mono font-medium uppercase tracking-wider px-1.5 py-0.5 rounded border whitespace-nowrap shrink-0 ${isFirst
                                       ? "text-accent bg-accent/10 border-accent/20"
                                       : "text-secondary bg-secondary/10 border-secondary/20"
-                                  }`}
+                                    }`}
                                 >
                                   {category}
                                 </span>
@@ -1367,7 +1498,7 @@ export default function ConciergePage() {
                               <p className="text-xs text-on-surface font-normal leading-snug line-clamp-2">
                                 {story.title}
                               </p>
-                            </div>
+                            </button>
                           );
                         })}
                       </div>
@@ -1412,7 +1543,7 @@ export default function ConciergePage() {
                         <details className="group bg-surface-container-lowest/80 rounded-xl border border-outline-variant/40 overflow-hidden" open>
                           <summary className="flex items-center justify-between px-3.5 py-2.5 cursor-pointer text-xs font-mono text-accent select-none hover:bg-surface-container/40 transition-colors">
                             <div className="flex items-center gap-2">
-                              <Brain className="h-4 w-4 animate-spin text-accent" style={{ animationDuration: "6s" }} />
+                              <Brain className="h-4 w-4 text-accent" />
                               <span className="font-semibold">Raciocínio Concierge &amp; Contexto Recuperado</span>
                             </div>
                             <ChevronDown className="h-4 w-4 text-outline transition-transform group-open:rotate-180" />
@@ -1483,11 +1614,10 @@ export default function ConciergePage() {
                     <button
                       type="button"
                       onClick={() => setMode("ghostwriting")}
-                      className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium transition-all cursor-pointer ${
-                        mode === "ghostwriting"
+                      className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium transition-all cursor-pointer ${mode === "ghostwriting"
                           ? "bg-primary text-primary-foreground shadow-sm"
                           : "border border-outline-variant bg-surface-container-low text-on-surface-variant hover:text-on-surface hover:border-outline"
-                      }`}
+                        }`}
                     >
                       <span className={`w-1.5 h-1.5 rounded-full ${mode === "ghostwriting" ? "bg-primary-foreground" : "bg-outline"}`} />
                       <span>Ghostwriting</span>
@@ -1495,11 +1625,10 @@ export default function ConciergePage() {
                     <button
                       type="button"
                       onClick={() => setMode("strategy")}
-                      className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium transition-all cursor-pointer ${
-                        mode === "strategy"
+                      className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium transition-all cursor-pointer ${mode === "strategy"
                           ? "bg-primary text-primary-foreground shadow-sm"
                           : "border border-outline-variant bg-surface-container-low text-on-surface-variant hover:text-on-surface hover:border-outline"
-                      }`}
+                        }`}
                     >
                       <span className={`w-1.5 h-1.5 rounded-full ${mode === "strategy" ? "bg-primary-foreground" : "bg-outline"}`} />
                       <span>Estratégia &amp; Teses</span>
@@ -1507,11 +1636,10 @@ export default function ConciergePage() {
                     <button
                       type="button"
                       onClick={() => setMode("audit")}
-                      className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium transition-all cursor-pointer ${
-                        mode === "audit"
+                      className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium transition-all cursor-pointer ${mode === "audit"
                           ? "bg-primary text-primary-foreground shadow-sm"
                           : "border border-outline-variant bg-surface-container-low text-on-surface-variant hover:text-on-surface hover:border-outline"
-                      }`}
+                        }`}
                     >
                       <span className={`w-1.5 h-1.5 rounded-full ${mode === "audit" ? "bg-primary-foreground" : "bg-outline"}`} />
                       <span>Auditoria de Hook</span>
@@ -1586,13 +1714,21 @@ export default function ConciergePage() {
           <div className="flex items-center justify-between flex-wrap gap-3">
             <div>
               <h2 className="font-serif text-xl font-bold text-on-surface">Pacote Editorial Mensal</h2>
-              <p className="font-mono text-xs text-on-surface-variant">Semana de {formatDate(weekKey)}</p>
+              <p className="font-mono text-xs text-on-surface-variant">
+                Semana de {formatDate(weekKey)}
+                {pkg && (
+                  <>
+                    {" · "}Custo total: {pkg.metadata.draftsApproved} crédito(s)
+                  </>
+                )}
+              </p>
             </div>
             <div className="flex items-center gap-2.5">
-              {/* Jornada 3: aprovação única libera o pacote para agendamento */}
+              {/* Jornada 3: aprovação única exige confirmação explícita (RF-05) */}
               {pkg && !pkgApproval && (
                 <button
-                  onClick={() => void handleApprovePackage()}
+                  type="button"
+                  onClick={() => setApproveConfirmOpen(true)}
                   disabled={approving || pkg.metadata.draftsApproved === 0}
                   title={pkg.metadata.draftsApproved === 0 ? "Nenhum rascunho passou no gate — regenera o pacote" : undefined}
                   className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-primary-foreground font-sans text-xs font-semibold hover:bg-primary-active transition-colors disabled:opacity-50"
@@ -1602,6 +1738,7 @@ export default function ConciergePage() {
                 </button>
               )}
               <button
+                type="button"
                 onClick={() => void generatePackage()}
                 disabled={pkgLoading}
                 className="flex items-center gap-1.5 px-4 py-2 rounded-xl border border-outline-variant bg-surface-container text-on-surface font-sans text-xs font-semibold hover:bg-surface-container-high transition-colors disabled:opacity-50"
@@ -1637,16 +1774,15 @@ export default function ConciergePage() {
                     {(["checking", "auditing", "calendar", "drafting", "gating"] as const).map((step) => (
                       <div
                         key={step}
-                        className={`h-1.5 w-8 rounded-full transition-all duration-300 ${
-                          pkgStep === step
+                        className={`h-1.5 w-8 rounded-full transition-all duration-300 ${pkgStep === step
                             ? "bg-primary"
                             : (["checking", "auditing", "calendar", "drafting", "gating"] as const).indexOf(step) <
                               (["checking", "auditing", "calendar", "drafting", "gating"] as const).indexOf(
                                 pkgStep as "checking" | "auditing" | "calendar" | "drafting" | "gating",
                               )
-                            ? "bg-primary/50"
-                            : "bg-outline-variant/40"
-                        }`}
+                              ? "bg-primary/50"
+                              : "bg-outline-variant/40"
+                          }`}
                       />
                     ))}
                   </div>
@@ -1666,26 +1802,33 @@ export default function ConciergePage() {
 
           {pkg && !pkgLoading && (
             <div className="space-y-6">
-              {/* 4 Bento Metrics Cards */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+              {/* Resumo de métricas e custo do lote */}
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-4">
                 <div className="rounded-2xl border border-outline-variant/30 bg-surface-container p-4">
-                  <div className="font-serif text-3xl font-bold text-primary">{pkg.audit.completenessScore}%</div>
+                  <div className="font-serif text-3xl font-bold tabular-nums text-primary">{pkg.audit.completenessScore}%</div>
                   <div className="font-mono text-xs uppercase tracking-wider text-on-surface-variant mt-1">Score Auditoria</div>
                 </div>
 
                 <div className="rounded-2xl border border-outline-variant/30 bg-surface-container p-4">
-                  <div className="font-serif text-3xl font-bold text-primary">{pkg.metadata.draftsApproved}</div>
+                  <div className="font-serif text-3xl font-bold tabular-nums text-primary">{pkg.metadata.draftsApproved}</div>
                   <div className="font-mono text-xs uppercase tracking-wider text-on-surface-variant mt-1">Rascunhos Aprovados</div>
                 </div>
 
                 <div className="rounded-2xl border border-outline-variant/30 bg-surface-container p-4">
-                  <div className="font-serif text-3xl font-bold text-accent">{pkg.metadata.draftsFailed}</div>
+                  <div className="font-serif text-3xl font-bold tabular-nums text-accent">{pkg.metadata.draftsFailed}</div>
                   <div className="font-mono text-xs uppercase tracking-wider text-on-surface-variant mt-1">Com Falhas no Gate</div>
                 </div>
 
                 <div className="rounded-2xl border border-outline-variant/30 bg-surface-container p-4">
-                  <div className="font-serif text-3xl font-bold text-primary">{pkg.calendar.length}</div>
+                  <div className="font-serif text-3xl font-bold tabular-nums text-primary">{pkg.calendar.length}</div>
                   <div className="font-mono text-xs uppercase tracking-wider text-on-surface-variant mt-1">Temas no Calendário</div>
+                </div>
+
+                <div className="rounded-2xl border border-outline-variant/30 bg-surface-container p-4 col-span-2 sm:col-span-1">
+                  <div className="font-serif text-3xl font-bold tabular-nums text-on-surface" data-testid="package-credit-cost">
+                    {pkg.metadata.draftsApproved}
+                  </div>
+                  <div className="font-mono text-xs uppercase tracking-wider text-on-surface-variant mt-1">Créditos do Lote</div>
                 </div>
               </div>
 
@@ -1720,9 +1863,9 @@ export default function ConciergePage() {
                 )}
               </div>
 
-              {/* Calendário da Semana */}
+              {/* Calendário da Semana com datas reais de computeScheduledSlot */}
               <div className="rounded-2xl border border-outline-variant/30 bg-surface-container p-6">
-                <div className="flex items-center justify-between mb-4">
+                <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
                   <h3 className="font-serif text-lg font-semibold text-on-surface">Temas Sugeridos para o Calendário</h3>
                   {pkgApproval && (
                     <span className="font-mono text-xs uppercase tracking-wider text-success">
@@ -1731,11 +1874,11 @@ export default function ConciergePage() {
                   )}
                 </div>
                 <div className="divide-y divide-outline-variant/20">
-                  {pkg.calendar.map((c: PackageCalendarSuggestion) => (
-                    <div key={c.id} className="py-3 flex items-center justify-between text-sm">
-                      <span className="text-on-surface font-medium">{c.topic}</span>
-                      <span className="font-mono text-xs text-on-surface-variant">
-                        {formatDate(c.scheduledFor)}
+                  {packageScheduledSlots.map(({ entry, slot }) => (
+                    <div key={entry.id} className="py-3 flex items-center justify-between gap-3 text-sm">
+                      <span className="text-on-surface font-medium">{entry.topic}</span>
+                      <span className="font-mono text-xs tabular-nums text-on-surface-variant shrink-0">
+                        {formatDate(slot.scheduledFor)} · 09:30
                       </span>
                     </div>
                   ))}
@@ -1756,32 +1899,85 @@ export default function ConciergePage() {
                 <div className="space-y-4">
                   {pkg.drafts.map((d: PackageDraft) => {
                     const approved = d.gateResult.status === "approved";
+                    const isExpanded = Boolean(expandedPackageDrafts[d.item.id]);
+                    const failedChecks = d.gateResult.checks.filter((c) => !c.passed && c.blocking !== false);
+                    const warningChecks = d.gateResult.checks.filter((c) => !c.passed && c.blocking === false);
+                    const passedCount = d.gateResult.checks.filter((c) => c.passed).length;
+                    const linkedSlot = d.item.storyBankItemId
+                      ? packageScheduledSlots.find((s) => s.entry.storyId === d.item.storyBankItemId)?.slot
+                      : undefined;
+
                     return (
                       <div
                         key={d.item.id}
-                        className="rounded-xl border border-outline-variant/30 bg-surface-container-low p-4 space-y-2"
+                        className="rounded-xl border border-outline-variant/30 bg-surface-container-low p-4 space-y-2.5"
                       >
                         <div className="flex items-center justify-between flex-wrap gap-2">
-                          <span className="font-serif font-semibold text-on-surface">{d.item.topic}</span>
+                          <div className="min-w-0">
+                            <span className="font-serif font-semibold text-on-surface block">{d.item.topic}</span>
+                            {linkedSlot && (
+                              <span className="font-mono text-xs tabular-nums text-on-surface-variant">
+                                Agendamento previsto: {formatDate(linkedSlot.scheduledFor)} · 09:30
+                              </span>
+                            )}
+                          </div>
                           <span className="flex items-center gap-2">
                             {pkgApproval && approved && (
                               <span className="font-mono text-xs uppercase tracking-wider text-success">✓ guardado</span>
                             )}
                             <span
-                              className={`inline-flex items-center gap-1 font-mono text-xs uppercase tracking-wider px-2 py-0.5 rounded-full font-bold ${
-                                approved
+                              className={`inline-flex items-center gap-1 font-mono text-xs uppercase tracking-wider px-2 py-0.5 rounded-full font-bold ${approved
                                   ? "bg-success/15 text-success border border-success/30"
-                                  : "bg-accent/15 text-accent border border-accent/30"
-                              }`}
+                                  : "bg-error/15 text-error border border-error/30"
+                                }`}
                             >
                               {approved ? <CheckCircle2 className="h-3 w-3" /> : <AlertTriangle className="h-3 w-3" />}
                               Gate editorial: {estadoGate(d.gateResult.status)}
                             </span>
                           </span>
                         </div>
-                        <p className="font-sans text-xs text-on-surface-variant leading-relaxed line-clamp-3">
+
+                        <p
+                          className={`font-sans text-xs text-on-surface-variant leading-relaxed whitespace-pre-line ${isExpanded ? "" : "line-clamp-3"
+                            }`}
+                        >
                           {d.item.body}
                         </p>
+
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                          <button
+                            type="button"
+                            aria-expanded={isExpanded}
+                            onClick={() =>
+                              setExpandedPackageDrafts((prev) => ({
+                                ...prev,
+                                [d.item.id]: !isExpanded,
+                              }))
+                            }
+                            className="inline-flex items-center gap-1 font-sans text-xs font-medium text-primary hover:underline cursor-pointer"
+                          >
+                            {isExpanded ? "Recolher texto" : "Ler texto integral"}
+                          </button>
+
+                          <span className="font-mono text-xs tabular-nums text-on-surface-variant">
+                            {passedCount}/{d.gateResult.checks.length} critérios do Gate
+                          </span>
+                        </div>
+
+                        {(!approved || warningChecks.length > 0) && (
+                          <ul className="space-y-1 rounded-lg border border-outline-variant/40 bg-surface p-2.5 text-xs">
+                            {failedChecks.map((chk) => (
+                              <li key={chk.key} className="text-error">
+                                <strong>{rotuloGate(chk.key)}:</strong> {chk.message}
+                              </li>
+                            ))}
+                            {warningChecks.map((chk) => (
+                              <li key={chk.key} className="text-warning">
+                                <strong>Aviso · {rotuloGate(chk.key)}:</strong> {chk.message}
+                              </li>
+                            ))}
+                          </ul>
+                        )}
                       </div>
                     );
                   })}
@@ -1790,6 +1986,29 @@ export default function ConciergePage() {
             </div>
           )}
         </div>
+      )}
+
+      {/* Confirmação explícita (RF-05) antes de aprovar/agendar o lote */}
+      {pkg && (
+        <ConfirmDialog
+          open={approveConfirmOpen}
+          title="Confirmar aprovação e agendamento do lote?"
+          description={
+            `Vais aprovar ${pkg.metadata.draftsApproved} rascunho(s) validado(s) pelo Gate e agendar ${packageScheduledSlots.length} tema(s) no Calendário Editorial` +
+            (packageScheduledSlots.length > 0
+              ? ` (de ${formatDate(packageScheduledSlots[0]!.slot.scheduledFor)} a ${formatDate(packageScheduledSlots[packageScheduledSlots.length - 1]!.slot.scheduledFor)} às 09:30)`
+              : "") +
+            `. Custo total: ${pkg.metadata.draftsApproved} crédito(s).`
+          }
+          variant="warning"
+          confirmLabel="Confirmar e agendar lote"
+          cancelLabel="Rever"
+          onConfirm={() => {
+            setApproveConfirmOpen(false);
+            void handleApprovePackage();
+          }}
+          onCancel={() => setApproveConfirmOpen(false)}
+        />
       )}
 
       {/* Rastro Automático — Modal de registo no CRM */}
@@ -1826,21 +2045,35 @@ interface CrmTraceModalProps {
 }
 
 function CrmTraceModal({ draftHook, draftTitle, workspaceId, onClose, onSaved }: CrmTraceModalProps) {
-  const appState = useAppStore();
+  const store = useAppStore((s) => s.store);
+  const toast = useToast();
   const [type, setType] = useState<"lead" | "contact">("lead");
   const [name, setName] = useState("");
   const [company, setCompany] = useState("");
   const [linkedinUrl, setLinkedinUrl] = useState("");
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
+
+  // Fechar com Escape a nível de document enquanto o modal estiver aberto
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !saving) {
+        onClose();
+      }
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [onClose, saving]);
 
   const autoNotes = `[Gerado via Editorial Concierge]\nRascunho: "${draftTitle}"\nGancho: ${draftHook.slice(0, 200)}${draftHook.length > 200 ? "…" : ""}`;
 
   const handleSave = async () => {
-    if (!name.trim()) return;
+    if (!name.trim() || savingRef.current) return;
+    savingRef.current = true;
     setSaving(true);
     try {
       if (type === "lead") {
-        await appState.store.createLead({
+        await store.createLead({
           workspaceId,
           name: name.trim(),
           company: company.trim() || undefined,
@@ -1850,7 +2083,7 @@ function CrmTraceModal({ draftHook, draftTitle, workspaceId, onClose, onSaved }:
           notes: autoNotes,
         });
       } else {
-        await appState.store.upsertContact({
+        await store.upsertContact({
           id: crypto.randomUUID(),
           workspaceId,
           name: name.trim(),
@@ -1862,9 +2095,10 @@ function CrmTraceModal({ draftHook, draftTitle, workspaceId, onClose, onSaved }:
         });
       }
       onSaved(type);
-    } catch {
-      // Erros tratados pelo toast do componente pai
+    } catch (e) {
+      toast.error(`Não foi possível registar no CRM: ${errMsg(e)}`);
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };
@@ -1909,16 +2143,16 @@ function CrmTraceModal({ draftHook, draftTitle, workspaceId, onClose, onSaved }:
         </div>
         <div className="px-5 py-4 space-y-3">
           <div>
-            <label className="block font-mono text-xs uppercase tracking-wider text-on-surface-variant mb-1.5">Nome *</label>
-            <input type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder="Nome do contacto" className="w-full bg-surface-container-low border border-outline-variant/60 rounded-xl px-3.5 py-2 text-on-surface placeholder:text-outline focus:border-primary focus:ring-1 focus:ring-primary font-sans text-xs" autoFocus />
+            <label htmlFor="crm-trace-name" className="block font-mono text-xs uppercase tracking-wider text-on-surface-variant mb-1.5">Nome *</label>
+            <input id="crm-trace-name" type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder="Nome do contacto" className="w-full bg-surface-container-low border border-outline-variant/60 rounded-xl px-3.5 py-2 text-on-surface placeholder:text-outline focus:border-primary focus:ring-1 focus:ring-primary font-sans text-xs" autoFocus />
           </div>
           <div>
-            <label className="block font-mono text-xs uppercase tracking-wider text-on-surface-variant mb-1.5">Empresa</label>
-            <input type="text" value={company} onChange={(e) => setCompany(e.target.value)} placeholder="Empresa (opcional)" className="w-full bg-surface-container-low border border-outline-variant/60 rounded-xl px-3.5 py-2 text-on-surface placeholder:text-outline focus:border-primary focus:ring-1 focus:ring-primary font-sans text-xs" />
+            <label htmlFor="crm-trace-company" className="block font-mono text-xs uppercase tracking-wider text-on-surface-variant mb-1.5">Empresa</label>
+            <input id="crm-trace-company" type="text" value={company} onChange={(e) => setCompany(e.target.value)} placeholder="Empresa (opcional)" className="w-full bg-surface-container-low border border-outline-variant/60 rounded-xl px-3.5 py-2 text-on-surface placeholder:text-outline focus:border-primary focus:ring-1 focus:ring-primary font-sans text-xs" />
           </div>
           <div>
-            <label className="block font-mono text-xs uppercase tracking-wider text-on-surface-variant mb-1.5">URL LinkedIn</label>
-            <input type="url" value={linkedinUrl} onChange={(e) => setLinkedinUrl(e.target.value)} placeholder="https://linkedin.com/in/..." className="w-full bg-surface-container-low border border-outline-variant/60 rounded-xl px-3.5 py-2 text-on-surface placeholder:text-outline focus:border-primary focus:ring-1 focus:ring-primary font-sans text-xs" />
+            <label htmlFor="crm-trace-linkedin" className="block font-mono text-xs uppercase tracking-wider text-on-surface-variant mb-1.5">URL LinkedIn</label>
+            <input id="crm-trace-linkedin" type="url" value={linkedinUrl} onChange={(e) => setLinkedinUrl(e.target.value)} placeholder="https://linkedin.com/in/..." className="w-full bg-surface-container-low border border-outline-variant/60 rounded-xl px-3.5 py-2 text-on-surface placeholder:text-outline focus:border-primary focus:ring-1 focus:ring-primary font-sans text-xs" />
           </div>
           <p className="font-sans text-xs text-on-surface-variant">As notas do rascunho serão registadas automaticamente como contexto.</p>
         </div>

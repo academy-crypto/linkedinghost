@@ -10,8 +10,8 @@
  *  - CONTACTS-01: "Promover a Lead" usa o mapeamento explícito de tiers.
  *  - Alerta de inatividade de 7 dias (com a constante, CONTACTS-04).
  */
-import { beforeEach, describe, expect, it } from "vitest";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import ContactsPage from "./ContactsPage";
 import { ToastProvider } from "./components/ToastProvider";
 import { useAppStore } from "./lib/appState";
@@ -62,6 +62,11 @@ function renderPage() {
 
 beforeEach(() => {
   localStorage.clear();
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
 });
 
 describe("ContactsPage (CRM-10)", () => {
@@ -161,5 +166,56 @@ describe("ContactsPage (CRM-10)", () => {
       expect(ana!.tier).toBe(1);
       expect(bruno!.tier).toBe(3);
     });
+  });
+
+  it("RF-4.2 (criação): bloqueia criar contacto novo Tier 1/2 diretamente em connect_requested", async () => {
+    const { store, ws } = await seedWorkspace();
+    renderPage();
+
+    fireEvent.click(await screen.findByTestId("contact-add-btn"));
+    fireEvent.change(screen.getByTestId("contact-name"), { target: { value: "Carlos Elite" } });
+    fireEvent.change(screen.getByTestId("contact-tier"), { target: { value: "1" } });
+    fireEvent.change(screen.getByTestId("contact-phase"), { target: { value: "connect_requested" } });
+    fireEvent.click(screen.getByText("Guardar Contacto"));
+
+    expect(await screen.findByText(/Não é possível pedir conexão/)).toBeDefined();
+    const list = await store.listContacts(ws.id);
+    expect(list.some((c) => c.name === "Carlos Elite")).toBe(false);
+  });
+
+  it("RF-4.2 (criação): permite criar contacto novo Tier 3 em connect_requested", async () => {
+    const { store, ws } = await seedWorkspace();
+    renderPage();
+
+    fireEvent.click(await screen.findByTestId("contact-add-btn"));
+    fireEvent.change(screen.getByTestId("contact-name"), { target: { value: "Diana Suporte" } });
+    fireEvent.change(screen.getByTestId("contact-tier"), { target: { value: "3" } });
+    fireEvent.change(screen.getByTestId("contact-phase"), { target: { value: "connect_requested" } });
+    fireEvent.click(screen.getByText("Guardar Contacto"));
+
+    await waitFor(async () => {
+      const list = await store.listContacts(ws.id);
+      const created = list.find((c) => c.name === "Diana Suporte");
+      expect(created).toBeDefined();
+      expect(created!.connectionPhase).toBe("connect_requested");
+    });
+  });
+
+  it("mostra estado de erro com botão de retry quando listContacts falha", async () => {
+    const { store } = await seedWorkspace();
+    const spy = vi
+      .spyOn(store, "listContacts")
+      .mockRejectedValueOnce(new Error("Falha de rede"))
+      .mockResolvedValueOnce([]);
+
+    renderPage();
+
+    const retryBtn = await screen.findByRole("button", { name: /Tentar novamente/i });
+    fireEvent.click(retryBtn);
+
+    await waitFor(() => {
+      expect(spy).toHaveBeenCalledTimes(2);
+    });
+    expect(screen.queryByRole("button", { name: /Tentar novamente/i })).toBeNull();
   });
 });

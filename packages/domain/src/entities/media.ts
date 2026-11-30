@@ -29,10 +29,14 @@ export const MediaItemSchema = z.object({
 });
 export type MediaItem = z.infer<typeof MediaItemSchema>;
 
+export const MediaStorageProviderSchema = z.enum(["supabase", "r2"]);
+export type MediaStorageProvider = z.infer<typeof MediaStorageProviderSchema>;
+
 /**
  * Linha de junção post↔media — galeria/carrossel (decisão 15/09: um post
  * leva várias imagens, com ordem de apresentação). `position` é 0-based e a
  * ordem efetiva é gerida por `setPostMedia` (reescreve o conjunto).
+ * Campos opcionais alinhados com `20260923000000_multichannel_publishing_foundation.sql`.
  */
 export const PostMediaSchema = z.object({
   id: z.string().uuid(),
@@ -40,6 +44,22 @@ export const PostMediaSchema = z.object({
   postId: z.string().uuid(),
   mediaId: z.string().uuid(),
   position: z.number().int().nonnegative(),
+  /** Índice do segmento em threads (0-based; default BD = 0). */
+  segmentIndex: z.number().int().nonnegative().optional(),
+  /** Texto alternativo para acessibilidade (limite BD <= 4086 caracteres). */
+  altText: z.string().max(4086).nullable().optional(),
+  /** Largura em pixels (> 0 quando preenchida). */
+  width: z.number().int().positive().nullable().optional(),
+  /** Altura em pixels (> 0 quando preenchida). */
+  height: z.number().int().positive().nullable().optional(),
+  /** Provedor de armazenamento (`supabase` ou `r2`). */
+  storageProvider: MediaStorageProviderSchema.optional(),
+  /** Chave do objeto no bucket/provedor externo (ex.: Cloudflare R2). */
+  storageKey: z.string().max(1000).nullable().optional(),
+  /** Chave da imagem de capa (para vídeos). */
+  coverStorageKey: z.string().max(1000).nullable().optional(),
+  /** Metadados de vídeo (duração, codec, etc. — alinhado com `video_meta_json`). */
+  videoMetaJson: z.record(z.unknown()).nullable().optional(),
   createdAt: z.string().datetime(),
   updatedAt: z.string().datetime(),
 });

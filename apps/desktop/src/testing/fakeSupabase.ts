@@ -83,7 +83,7 @@ export function fakeSupabaseModule(state: FakeSupabaseState) {
           return qb;
         },
         rpc: async () => ({ data: null, error: null }),
-        channel: (name: string) => {
+        channel: (_name: string) => {
           return {
             on: (_event: string, _filter: Record<string, unknown>, _callback: () => void) => ({ subscribe: () => ({}) }),
           };

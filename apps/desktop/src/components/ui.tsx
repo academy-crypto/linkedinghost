@@ -1,9 +1,9 @@
 import { type ReactNode } from "react";
 
 /**
- * Primitivas de UI partilhadas (Bloco 6.3 — design system GHOST).
- * Sem shadcn/ui: componente local com Tailwind, consistentes em toda a app.
- * Paleta dark-only grafite/ouro/oliva, cantos retos (radius 0), flat sem sombra.
+ * Primitivas de UI partilhadas (Editorial Instrument — ver docs/DESIGN.md).
+ * Componentes locais com Tailwind e tokens semânticos consistentes em toda a app:
+ * Light Editorial por defeito + Dark Studio (.dark), raios contidos e hairlines de 1px.
  */
 
 // ─── Variants de marca (Editorial Instrument) ─────────────────────────────

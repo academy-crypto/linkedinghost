@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   WorkspaceSchema,
+  WorkspaceMemberSchema,
   PersonaTypeSchema,
   ProfileSchema,
   ContentItemSchema,
@@ -11,6 +12,7 @@ import {
   CalendarEntrySchema,
   AiOperationSchema,
   AiRunSchema,
+  IntegrationProviderSchema,
   IntegrationConnectionSchema,
   SubscriptionSchema,
   AuditEventSchema,
@@ -18,6 +20,9 @@ import {
   ContactPrioritySchema,
   MaturitySnapshotSchema,
   PostEngagementSchema,
+  PostMediaSchema,
+  BillingRequestSchema,
+  PLANS,
 } from "../src/index.js";
 
 const UUID = "00000000-0000-4000-8000-000000000000";
@@ -298,7 +303,7 @@ describe("AiRunSchema", () => {
 });
 
 describe("IntegrationConnectionSchema", () => {
-  it("aceita ligação LinkedIn", () => {
+  it("aceita ligação LinkedIn sem campos multi-canal (retrocompatibilidade)", () => {
     expect(
       IntegrationConnectionSchema.parse({
         id: UUID,
@@ -313,6 +318,125 @@ describe("IntegrationConnectionSchema", () => {
         updatedAt: DATE,
       }),
     ).toBeDefined();
+  });
+
+  it("aceita todos os provedores multi-canal da BD e metadados opcionais", () => {
+    const providers = ["linkedin", "x", "threads", "bluesky", "mastodon"] as const;
+    for (const provider of providers) {
+      expect(IntegrationProviderSchema.parse(provider)).toBe(provider);
+      const parsed = IntegrationConnectionSchema.parse({
+        id: UUID,
+        workspaceId: UUID,
+        provider,
+        status: "connected",
+        transport: provider === "linkedin" ? "direct" : "zernio",
+        handle: `@conta_${provider}`,
+        displayName: `Conta ${provider}`,
+        avatarUrl: "https://cdn.example.com/avatar.png",
+        instanceUrl: provider === "mastodon" ? "https://mastodon.social" : null,
+        metaJson: { accountId: "ext-123" },
+        createdAt: DATE,
+        updatedAt: DATE,
+      });
+      expect(parsed.provider).toBe(provider);
+      expect(parsed.handle).toBe(`@conta_${provider}`);
+      expect(parsed.metaJson).toEqual({ accountId: "ext-123" });
+    }
+    expect(() => IntegrationProviderSchema.parse("tiktok")).toThrow();
+  });
+});
+
+describe("PostMediaSchema (P2-6 multi-canal)", () => {
+  const base = {
+    id: UUID,
+    workspaceId: UUID,
+    postId: UUID,
+    mediaId: UUID,
+    position: 0,
+    createdAt: DATE,
+    updatedAt: DATE,
+  };
+
+  it("mantém retrocompatibilidade sem campos multi-canal", () => {
+    expect(PostMediaSchema.parse(base)).toMatchObject(base);
+  });
+
+  it("aceita campos opcionais de thread, acessibilidade, dimensões e R2", () => {
+    const parsed = PostMediaSchema.parse({
+      ...base,
+      segmentIndex: 2,
+      altText: "Gráfico de evolução trimestral",
+      width: 1200,
+      height: 675,
+      storageProvider: "r2",
+      storageKey: "ws/video.mp4",
+      coverStorageKey: "ws/cover.jpg",
+      videoMetaJson: { durationSec: 45, codec: "h264" },
+    });
+    expect(parsed.segmentIndex).toBe(2);
+    expect(parsed.storageProvider).toBe("r2");
+    expect(parsed.width).toBe(1200);
+    expect(parsed.videoMetaJson).toEqual({ durationSec: 45, codec: "h264" });
+  });
+
+  it("rejeita dimensões não-positivas ou altText acima de 4086 caracteres", () => {
+    expect(() => PostMediaSchema.parse({ ...base, width: 0 })).toThrow();
+    expect(() => PostMediaSchema.parse({ ...base, height: -10 })).toThrow();
+    expect(() => PostMediaSchema.parse({ ...base, segmentIndex: -1 })).toThrow();
+    expect(() => PostMediaSchema.parse({ ...base, altText: "a".repeat(4087) })).toThrow();
+  });
+});
+
+describe("BillingRequestSchema & PLANS (P2-6)", () => {
+  const base = {
+    id: UUID,
+    workspaceId: UUID,
+    plan: "bronze" as const,
+    paymentMethod: "multicaixa_express" as const,
+    paymentRef: "GP-TEST-0001",
+    amountKz: 4900,
+    createdAt: DATE,
+    updatedAt: DATE,
+  };
+
+  it("aceita BillingRequest sem requestedBy, com UUID ou com null", () => {
+    expect(BillingRequestSchema.parse(base).requestedBy).toBeUndefined();
+    expect(BillingRequestSchema.parse({ ...base, requestedBy: UUID }).requestedBy).toBe(UUID);
+    expect(BillingRequestSchema.parse({ ...base, requestedBy: null }).requestedBy).toBeNull();
+  });
+
+  it("mantém consistência entre copy e limite maxPosts do plano free", () => {
+    expect(PLANS.free.limits.maxPosts).toBe(10);
+    expect(PLANS.free.features).toContain("10 posts por mês");
+    expect(PLANS.free.features).not.toContain("5 posts por mês");
+  });
+});
+
+describe("WorkspaceMemberSchema (P2-6)", () => {
+  it("aceita linha da BD sem id e sem updatedAt", () => {
+    const parsed = WorkspaceMemberSchema.parse({
+      workspaceId: UUID,
+      userId: UUID,
+      role: "member",
+      createdAt: DATE,
+    });
+    expect(parsed.id).toMatch(/^[0-9a-f-]{36}$/i);
+    expect(parsed.updatedAt).toBeUndefined();
+    expect(WorkspaceMemberSchema.shape.id.isOptional()).toBe(true);
+    expect(WorkspaceMemberSchema.shape.updatedAt.isOptional()).toBe(true);
+  });
+
+  it("preserva id e updatedAt quando fornecidos", () => {
+    const parsed = WorkspaceMemberSchema.parse({
+      id: UUID,
+      workspaceId: UUID,
+      userId: UUID,
+      role: "owner",
+      createdAt: DATE,
+      updatedAt: DATE,
+    });
+    expect(parsed.id).toBe(UUID);
+    expect(parsed.updatedAt).toBe(DATE);
   });
 });
 

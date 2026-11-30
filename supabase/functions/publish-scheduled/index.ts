@@ -34,7 +34,11 @@
 /// <reference path="../ambient.d.ts" />
 
 import { createClient } from "jsr:@supabase/supabase-js@2";
-import { PUBLISHABLE_STATUSES, publishContentItem } from "../_shared/publish.ts";
+import {
+  markContentItemPublished,
+  PUBLISHABLE_STATUSES,
+  publishContentItem,
+} from "../_shared/publish.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
@@ -199,7 +203,7 @@ async function processEntry(admin: any, entry: ClaimedEntry): Promise<EntryRepor
   // estabelece o tenant.
   const { data: item, error: itemError } = await admin
     .from("content_items")
-    .select("id, workspace_id, status, body")
+    .select("id, workspace_id, status, body, published_at")
     .eq("id", entry.content_item_id)
     .maybeSingle();
 
@@ -281,6 +285,12 @@ async function processEntry(admin: any, entry: ClaimedEntry): Promise<EntryRepor
 
   switch (outcome.status) {
     case "succeeded":
+      await markContentItemPublished(
+        admin,
+        entry.workspace_id,
+        entry.content_item_id,
+        (item.published_at as string | null) ?? null,
+      );
       await finish(true, null);
       return { entryId, outcome: "published", restliId: outcome.restliId };
 
@@ -288,6 +298,12 @@ async function processEntry(admin: any, entry: ClaimedEntry): Promise<EntryRepor
       // O post já existia (recuperação de uma passagem anterior). A entrada é
       // fechada como publicada SEM nova chamada ao LinkedIn — é exactamente o
       // que impede o post duplicado depois de um processo morrer a meio.
+      await markContentItemPublished(
+        admin,
+        entry.workspace_id,
+        entry.content_item_id,
+        (item.published_at as string | null) ?? null,
+      );
       await finish(true, null);
       return { entryId, outcome: "published", restliId: outcome.restliId };
 

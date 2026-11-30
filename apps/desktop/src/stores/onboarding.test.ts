@@ -380,7 +380,7 @@ describe("onboarding store", () => {
     expect(useOnboardingStore.getState().goals).toBe("público da conta");
   });
 
-  it("recalibração de P5 (sem cartão na grelha): nenhum arquétipo aparece aceso", () => {
+  it("recalibração de P5 seleciona o cartão explícito de Porta-voz Institucional", () => {
     const ws = {
       id: "44444444-4444-4444-8444-444444444444",
       name: "Conta Porta-voz",
@@ -401,7 +401,7 @@ describe("onboarding store", () => {
 
     useOnboardingStore.getState().preloadFromWorkspace(ws);
     expect(useOnboardingStore.getState().persona).toBe("P5");
-    expect(useOnboardingStore.getState().archetypeId).toBeNull();
+    expect(useOnboardingStore.getState().archetypeId).toBe("institutional_spokesperson");
   });
 
   it("resetOnboarding limpa a escolha do arquétipo e volta aos defaults", () => {

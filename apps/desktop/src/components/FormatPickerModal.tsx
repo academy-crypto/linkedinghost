@@ -172,13 +172,13 @@ export default function FormatPickerModal({ story, onClose }: FormatPickerModalP
     >
       {/* Backdrop */}
       <div
-        className="absolute inset-0 bg-black/70 backdrop-blur-sm"
+        className="absolute inset-0 bg-black/70"
         onClick={onClose}
         aria-hidden="true"
       />
 
       {/* Panel */}
-      <div className="relative w-full max-w-2xl rounded-2xl border border-outline-variant/60 bg-surface-container shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+      <div className="relative w-full max-w-2xl rounded-xl border border-outline-variant bg-surface-container shadow-lg overflow-hidden flex flex-col max-h-[90vh]">
         {/* Header */}
         <div className="px-6 pt-6 pb-4 border-b border-outline-variant/30 bg-surface-container-low shrink-0">
           <div className="flex items-start justify-between gap-4">
@@ -193,7 +193,7 @@ export default function FormatPickerModal({ story, onClose }: FormatPickerModalP
                 >
                   Motor 1→7
                 </h2>
-                <p className="font-mono text-[10px] text-outline uppercase tracking-widest mt-0.5">
+                <p className="font-mono text-xs text-on-surface-variant uppercase tracking-widest mt-0.5">
                   Uma história · Sete formatos
                 </p>
               </div>
@@ -209,8 +209,8 @@ export default function FormatPickerModal({ story, onClose }: FormatPickerModalP
           </div>
 
           {/* Story anchor summary */}
-          <div className="mt-4 p-3 rounded-xl bg-surface-container border border-outline-variant/30">
-            <p className="font-mono text-[10px] uppercase tracking-widest text-outline mb-1">
+          <div className="mt-4 p-3 rounded-xl bg-surface-container border border-outline-variant">
+            <p className="font-mono text-xs uppercase tracking-widest text-on-surface-variant mb-1">
               Âncora
             </p>
             <p className="font-sans text-sm font-semibold text-on-surface leading-tight truncate">
@@ -237,8 +237,8 @@ export default function FormatPickerModal({ story, onClose }: FormatPickerModalP
                   onClick={() => toggle(fmt.id)}
                   className={`group text-left p-4 rounded-xl border transition-all duration-150 ${
                     isSelected
-                      ? "bg-primary/8 border-primary/40 shadow-[0_0_12px_rgba(204,120,92,0.08)]"
-                      : "bg-surface-container-low border-outline-variant/40 hover:border-primary/25 hover:bg-primary/4"
+                      ? "bg-primary/[0.08] border-primary/40"
+                      : "bg-surface-container-low border-outline-variant hover:border-primary/30 hover:bg-primary/[0.04]"
                   }`}
                 >
                   <div className="flex items-start gap-3">
@@ -258,10 +258,10 @@ export default function FormatPickerModal({ story, onClose }: FormatPickerModalP
                           <Icon icon={CheckCircle2} size={14} className="text-primary shrink-0" />
                         )}
                       </div>
-                      <p className="font-mono text-[10px] text-outline mt-0.5 truncate">
+                      <p className="font-mono text-xs text-on-surface-variant mt-0.5 truncate">
                         Hook: {fmt.hookFamily}
                       </p>
-                      <p className="font-sans text-[11px] text-on-surface-variant mt-1.5 leading-relaxed line-clamp-2">
+                      <p className="font-sans text-xs text-on-surface-variant mt-1.5 leading-relaxed line-clamp-2">
                         {fmt.description}
                       </p>
                     </div>
@@ -275,7 +275,7 @@ export default function FormatPickerModal({ story, onClose }: FormatPickerModalP
         {/* Footer */}
         <div className="px-6 pb-6 pt-4 border-t border-outline-variant/30 bg-surface-container-low shrink-0">
           <div className="flex items-center justify-between gap-4">
-            <p className="font-mono text-[10px] text-outline uppercase tracking-widest">
+            <p className="font-mono text-xs text-on-surface-variant uppercase tracking-widest">
               {selected.size === 0
                 ? "Nenhum formato selecionado"
                 : `${selected.size} formato${selected.size > 1 ? "s" : ""} selecionado${selected.size > 1 ? "s" : ""}`}
@@ -284,7 +284,7 @@ export default function FormatPickerModal({ story, onClose }: FormatPickerModalP
               <button
                 type="button"
                 onClick={onClose}
-                className="px-4 py-2 rounded-xl font-sans text-xs font-medium text-on-surface-variant bg-surface-container-high border border-outline-variant/40 hover:bg-surface-container-highest transition-colors"
+                className="px-4 py-2 rounded-xl font-sans text-xs font-medium text-on-surface-variant bg-surface-container-high border border-outline-variant hover:bg-surface-container-highest transition-colors"
               >
                 Cancelar
               </button>
@@ -292,7 +292,7 @@ export default function FormatPickerModal({ story, onClose }: FormatPickerModalP
                 type="button"
                 onClick={() => void handleAddToCalendar()}
                 disabled={selected.size === 0 || adding || done}
-                className="flex items-center gap-2 px-4 py-2 rounded-xl font-sans text-xs font-semibold bg-primary text-on-primary hover:bg-primary/90 disabled:opacity-50 transition-all duration-150 shadow-sm"
+                className="flex items-center gap-2 px-4 py-2 rounded-xl font-sans text-xs font-semibold bg-primary text-primary-foreground hover:bg-primary-active disabled:opacity-50 transition-all duration-150 shadow-sm"
               >
                 {done ? (
                   <>

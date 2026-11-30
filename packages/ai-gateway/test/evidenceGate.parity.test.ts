@@ -60,6 +60,13 @@ const CORPUS = [
   "Taxa de conversão de 2,75%.",
   "%12 de margem.",
   "€5.000 de receita.",
+  "Poupámos 10.000€ no trimestre.",
+  "Servimos 25.000 clientes ativos.",
+  "Cresceu 50000% desde o início.",
+  "Foram 1,5 milhões de impressões.",
+  "Levantámos 10M na ronda.",
+  "Chegámos a 500K leitores.",
+  "Faturámos 2B no acumulado.",
   // não-métricas (falsos positivos a evitar)
   "O D. João VI teve um papel curioso.",
   "1. Primeiro ponto da narrativa.",
@@ -67,6 +74,9 @@ const CORPUS = [
   "Trabalhei nos 3 eixos do modelo.",
   "Entre 2024 e 2026 mudei de função.",
   "Seguimos a norma ISO 27001 sem exceções.",
+  "Código postal 12345 em Luanda.",
+  "A parede tem 5m de altura.",
+  "Medimos 3 Mbps de ligação.",
   "Horas 9-18, todos os dias.",
   "O intervalo 2024-2026 foi decisivo.",
   "Certificação COVID19 no histórico.",
@@ -97,6 +107,13 @@ describe("paridade do gate de evidência (domínio ↔ ai-gateway/Deno)", () => 
       "0,5",
       "007",
       "3 semanas",
+      "10.000€",
+      "25.000 clientes",
+      "50000%",
+      "1,5 milhões",
+      "10M",
+      "500K",
+      "2B",
     ];
     for (const raw of raws) {
       expect(canonicalNumber(raw), `valor: ${raw}`).toBe(domainCanonicalNumber(raw));

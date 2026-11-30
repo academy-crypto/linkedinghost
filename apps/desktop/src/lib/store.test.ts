@@ -1,6 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { MemoryStore } from "./store";
+import {
+  listChannelConnections,
+  listPublishTargets,
+  listWorkspaceApiKeys,
+  seedMemoryPublishTargets,
+  upsertChannelConnection,
+  createWorkspaceApiKey,
+  resetMultichannelMemoryStore,
+} from "./multichannelService";
+import { useAppStore } from "./appState";
 import type { AiRun, Profile, Workspace } from "@ghost/domain";
 import * as authService from "./authService";
 import { setStorageAdapter } from "./workspaceStorage";
@@ -1243,6 +1253,38 @@ describe("MemoryStore", () => {
       expect(txs[0]!.id).toBe("tx-cloud-1");
     });
 
+    it("P1-5: com cliente Supabase, deductCredits não cai no ledger local em erro de saldo ou permissão da RPC", async () => {
+      const store = new MemoryStore();
+      const ws = await store.createWorkspace({ name: "Conta Cloud", persona: "P1" });
+
+      const rpcInsufficient = vi.fn().mockResolvedValue({
+        data: null,
+        error: { code: "P0001", message: "Créditos insuficientes (saldo atual: 0, pedido: 1)" },
+      });
+      vi.spyOn(authService, "getSupabaseClient").mockReturnValue({
+        rpc: rpcInsufficient,
+      } as unknown as SupabaseClient);
+
+      await expect(store.deductCredits(ws.id, 1, "ai_run:generate_content")).rejects.toThrow(
+        /Créditos insuficientes/,
+      );
+      expect(store.pendingOutbox.some((o) => o.entity === "credit_transaction")).toBe(false);
+      expect(await store.listCreditTransactions(ws.id)).toHaveLength(0);
+
+      const rpcDenied = vi.fn().mockResolvedValue({
+        data: null,
+        error: { code: "42501", message: "Acesso negado: não és membro deste workspace" },
+      });
+      vi.spyOn(authService, "getSupabaseClient").mockReturnValue({
+        rpc: rpcDenied,
+      } as unknown as SupabaseClient);
+
+      await expect(store.deductCredits(ws.id, 1, "ai_run:generate_content")).rejects.toThrow(
+        /Acesso negado/,
+      );
+      expect(store.pendingOutbox.some((o) => o.entity === "credit_transaction")).toBe(false);
+    });
+
     it("createMediaItem e removeMediaItem disparam enqueue de upsert e delete", async () => {
       const store = new MemoryStore();
       const ws = await store.createWorkspace({ name: "Conta Media", persona: "P1" });
@@ -1746,7 +1788,7 @@ describe("MemoryStore", () => {
         filters.push(`${col}=${val}`);
         return { eq: eqUpdate2 };
       });
-      const update = vi.fn().mockImplementation((payload: Record<string, unknown>) => ({ eq: eqUpdate1 }));
+      const update = vi.fn().mockImplementation((_payload: Record<string, unknown>) => ({ eq: eqUpdate1 }));
       const eqSelect = vi.fn().mockImplementation((col: string, _val: string) =>
         Promise.resolve({
           data: col === "workspace_id" ? [{ workspace_id: WS, user_id: MEMBER, role: "member", created_at: "2026-01-01T00:00:00Z" }] : [],
@@ -1785,6 +1827,108 @@ describe("MemoryStore", () => {
       expect(updated.role).toBe("admin");
       const again = await store.listWorkspaceMembers(ws.id);
       expect(again.find((m) => m.id === owner.id)?.role).toBe("admin");
+    });
+  });
+
+  describe("Isolamento de memória em purgeOnLogout e bindUser (P0-6)", () => {
+    it("clearMemory limpa evidence em purgeOnLogout e na troca de utilizador via bindUser", async () => {
+      vi.spyOn(authService, "getSupabaseClient").mockReturnValue(null);
+      const store = new MemoryStore();
+      store.bindUser("user-a");
+
+      const ws = await store.createWorkspace({ name: "Conta A", persona: "P2", ownerId: "user-a" });
+      await store.createEvidence({
+        workspaceId: ws.id,
+        claim: "Reduzi churn em 20%",
+        number: "20%",
+        source: "Relatório Q2",
+        date: "2026-06-01",
+      });
+      expect(await store.listEvidence(ws.id)).toHaveLength(1);
+
+      // Troca para outro utilizador: clearMemory tem de limpar evidence
+      store.bindUser("user-b");
+      expect(await store.listEvidence(ws.id)).toEqual([]);
+
+      // Novo dado no user-b, depois purgeOnLogout
+      const wsB = await store.createWorkspace({ name: "Conta B", persona: "P3", ownerId: "user-b" });
+      await store.createEvidence({
+        workspaceId: wsB.id,
+        claim: "Aumentei retenção para 95%",
+        number: "95%",
+        source: "Board Q3",
+        date: "2026-09-01",
+      });
+      expect(await store.listEvidence(wsB.id)).toHaveLength(1);
+
+      store.purgeOnLogout();
+      expect(await store.listEvidence(wsB.id)).toEqual([]);
+    });
+
+    it("purgeOnLogout e bindUser (troca de utilizador) limpam multichannelService em memória", async () => {
+      vi.spyOn(authService, "getSupabaseClient").mockReturnValue(null);
+      resetMultichannelMemoryStore();
+      useAppStore.setState({ user: { id: "user-a", email: "a@teste.pt", demo: true } });
+
+      const store = new MemoryStore();
+      store.bindUser("user-a");
+      const wsA = await store.createWorkspace({ name: "WS A", persona: "P2", ownerId: "user-a" });
+
+      await upsertChannelConnection(wsA.id, {
+        provider: "x",
+        transport: "direct",
+        handle: "@user_a",
+      });
+      await createWorkspaceApiKey(wsA.id, "user-a", { name: "Key A", scopes: ["read"] });
+      seedMemoryPublishTargets([
+        {
+          id: "target-a-1",
+          workspaceId: wsA.id,
+          contentItemId: "content-a-1",
+          calendarEntryId: null,
+          connectionId: "conn-a-1",
+          variantId: null,
+          platform: "x",
+          transport: "direct",
+          handle: "@user_a",
+          displayName: "User A",
+          contentTopic: "Tópico A",
+          contentBody: "Corpo A",
+          status: "scheduled",
+          scheduledFor: "2026-12-01T10:00:00.000Z",
+          nextRetryAt: null,
+          attemptCount: 0,
+          remotePostId: null,
+          remoteUrl: null,
+          errorCode: null,
+          errorMessage: null,
+          createdAt: "2026-11-30T00:00:00.000Z",
+          updatedAt: "2026-11-30T00:00:00.000Z",
+        },
+      ]);
+
+      // Mesmo utilizador -> no-op, mantém dados em memória
+      store.bindUser("user-a");
+      expect(await listChannelConnections(wsA.id)).toHaveLength(1);
+      expect(await listWorkspaceApiKeys(wsA.id)).toHaveLength(1);
+      expect(await listPublishTargets(wsA.id)).toHaveLength(1);
+
+      // Troca de utilizador -> limpa memória multicanal
+      store.bindUser("user-b");
+      expect(await listChannelConnections(wsA.id)).toEqual([]);
+      expect(await listWorkspaceApiKeys(wsA.id)).toEqual([]);
+      expect(await listPublishTargets(wsA.id)).toEqual([]);
+
+      // Volta a popular e testa purgeOnLogout
+      await upsertChannelConnection(wsA.id, {
+        provider: "threads",
+        transport: "direct",
+        handle: "@user_b",
+      });
+      expect(await listChannelConnections(wsA.id)).toHaveLength(1);
+
+      store.purgeOnLogout();
+      expect(await listChannelConnections(wsA.id)).toEqual([]);
     });
   });
 });

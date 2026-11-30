@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useAppStore } from "./lib/appState";
 import { useToast } from "./components/ToastProvider";
 import { suggestCalendarTopics } from "@ghost/content-engine";
-import { formatWeekKey, formatDateLocal, mondayOfWeek } from "./lib/dates";
+import { buildLocalWeekDays, formatDateLocal, formatWeekKeyLocal, weekKeyFromDateStr } from "./lib/dates";
 import { generateDraftWithAI } from "./lib/generateAi";
 import { PublishDialog } from "./components/PublishDialog";
 import { AmbiguousPublishNotice } from "./components/AmbiguousPublishNotice";
@@ -85,11 +85,9 @@ function matchesFilter(status: ItemStatus, filter: StatusFilter): boolean {
   return status === filter;
 }
 
-/** Horário padrão de agendamento num dado dia. */
+/** Horário padrão de agendamento num dado dia (hora local). */
 function slotForDay(day: Date): Date {
-  const d = new Date(day);
-  d.setHours(SLOT_HOUR, SLOT_MINUTE, 0, 0);
-  return d;
+  return new Date(day.getFullYear(), day.getMonth(), day.getDate(), SLOT_HOUR, SLOT_MINUTE, 0, 0);
 }
 
 /** Próximo horário livre: hoje às 09:30 se ainda não passou, senão amanhã. */
@@ -168,9 +166,9 @@ function PostDrawer({
   onEdit: () => void;
   onAnalytics: () => void;
 }) {
-  const appState = useAppStore();
-  const ws = appState.workspace;
-  const user = appState.user;
+  const store = useAppStore((s) => s.store);
+  const ws = useAppStore((s) => s.workspace);
+  const user = useAppStore((s) => s.user);
   const toast = useToast();
   const [media, setMedia] = useState<MediaItem[]>([]);
   const contentId = post.contentItem?.id;
@@ -184,8 +182,8 @@ function PostDrawer({
     let cancelled = false;
     void (async () => {
       try {
-        const rows = await appState.store.listPostMedia(contentId);
-        const all = await appState.store.listMediaItems(ws.id);
+        const rows = await store.listPostMedia(contentId);
+        const all = await store.listMediaItems(ws.id);
         if (cancelled) return;
         const byId = new Map(all.map((m) => [m.id, m]));
         setMedia(rows.map((r) => byId.get(r.mediaId)).filter((m): m is MediaItem => !!m));
@@ -196,7 +194,7 @@ function PostDrawer({
     return () => {
       cancelled = true;
     };
-  }, [contentId, ws?.id]);
+  }, [contentId, ws?.id, store]);
 
   /**
    * Estado INCERTO: a última tentativa (cron ou app) não confirmou se o post saiu.
@@ -221,7 +219,9 @@ function PostDrawer({
     day: "numeric",
     month: "long",
   });
-  const canPublish = !!post.contentItem && post.status !== "published";
+  const hasApprovedGate = Boolean(post.contentItem?.lastGateResultId);
+  const isUnvalidatedDraft = post.status === "draft" && !hasApprovedGate;
+  const canPublish = !!post.contentItem && post.status !== "published" && !isUnvalidatedDraft;
 
   const copyText = async () => {
     try {
@@ -355,7 +355,7 @@ function PostDrawer({
             <button
               type="button"
               onClick={() => void copyText()}
-              className="flex items-center justify-center gap-1.5 self-start rounded-lg border border-outline-variant/60 px-3 py-1.5 font-sans text-xs text-on-surface-variant transition-colors hover:border-primary/40 hover:text-on-surface"
+              className="flex min-h-[36px] items-center justify-center gap-1.5 self-start rounded-lg border border-outline-variant/60 px-3 py-1.5 font-sans text-xs text-on-surface-variant transition-colors hover:border-primary/40 hover:text-on-surface"
             >
               <Copy className="h-3.5 w-3.5" /> Copiar texto
             </button>
@@ -373,24 +373,38 @@ function PostDrawer({
 
           <div className="flex items-center gap-2">
             <button
+              type="button"
               onClick={onEdit}
-              className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-outline-variant bg-surface-container-high px-3 py-2.5 font-sans text-xs font-semibold text-on-surface transition-colors hover:border-primary/40"
+              className="flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-outline-variant bg-surface-container-high px-3 py-2.5 font-sans text-xs font-semibold text-on-surface transition-colors hover:border-primary/40 md:min-h-[38px]"
             >
               <Edit3 className="h-4 w-4" />
               <span>Editar conteúdo</span>
             </button>
             {post.status !== "published" && (
               <button
+                type="button"
                 onClick={() => onPublish(post)}
                 disabled={!canPublish}
-                title={canPublish ? undefined : "Este agendamento não tem conteúdo associado."}
-                className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-primary px-3 py-2.5 font-sans text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary-active disabled:cursor-not-allowed disabled:opacity-50"
+                title={
+                  !post.contentItem
+                    ? "Este agendamento não tem conteúdo associado."
+                    : isUnvalidatedDraft
+                      ? "Rascunho sem gate editorial aprovado. Revê antes de publicar."
+                      : undefined
+                }
+                className="flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-primary px-3 py-2.5 font-sans text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary-active disabled:cursor-not-allowed disabled:opacity-50 md:min-h-[38px]"
               >
                 <Send className="h-4 w-4" />
                 <span>Publicar agora</span>
               </button>
             )}
           </div>
+
+          {isUnvalidatedDraft && (
+            <p role="status" className="text-center font-mono text-xs leading-tight text-warning">
+              Rascunho sem gate editorial aprovado — revê o conteúdo antes de publicar.
+            </p>
+          )}
 
           {post.status === "scheduled" && (
             <p className="text-center font-mono text-xs leading-tight text-on-surface-variant">
@@ -401,7 +415,7 @@ function PostDrawer({
           <button
             type="button"
             onClick={onAnalytics}
-            className="w-full text-center font-sans text-xs text-on-surface-variant underline-offset-2 transition-colors hover:text-on-surface hover:underline"
+            className="min-h-[36px] w-full text-center font-sans text-xs text-on-surface-variant underline-offset-2 transition-colors hover:text-on-surface hover:underline"
           >
             Ver o desempenho das publicações já feitas
           </button>
@@ -414,9 +428,11 @@ function PostDrawer({
 // ─── Página ───────────────────────────────────────────────────────────────────
 
 export default function CalendarPage() {
-  const appState = useAppStore();
-  const ws = appState.workspace;
-  const user = appState.user;
+  const store = useAppStore((s) => s.store);
+  const ws = useAppStore((s) => s.workspace);
+  const user = useAppStore((s) => s.user);
+  const setDraft = useAppStore((s) => s.setDraft);
+  const setPage = useAppStore((s) => s.setPage);
   const toast = useToast();
 
   const [currentDate, setCurrentDate] = useState(() => new Date());
@@ -458,25 +474,27 @@ export default function CalendarPage() {
   }, [currentDate]);
 
   const weekDays = useMemo(() => {
-    const monday = mondayOfWeek(currentDate);
-    return WEEKDAY_NAMES.map((dayName, i) => {
-      const d = new Date(monday);
-      d.setDate(d.getDate() + i);
-      return { date: d, dateStr: formatDateLocal(d), dayName };
-    });
+    return buildLocalWeekDays(currentDate).map((day, i) => ({
+      ...day,
+      dayName: WEEKDAY_NAMES[i]!,
+    }));
   }, [currentDate]);
 
   // Semanas a carregar. O mês mostra ~5 semanas, por isso carregamos todas,
-  // não só a da data atual. Chave igual à usada para escrever (formatWeekKey).
+  // não só a da data atual. Derivado de YYYY-MM-DD local (sem passar por
+  // meia-noite UTC) para não perder a última semana em fusos positivos.
   const visibleWeekKeys = useMemo(() => {
-    if (viewMode === "week") return [formatWeekKey(currentDate)];
+    if (viewMode === "week") {
+      const first = weekDays[0];
+      return [first ? weekKeyFromDateStr(first.dateStr) : formatWeekKeyLocal(currentDate)];
+    }
     const keys = new Set<string>();
     for (let i = 0; i < monthDays.length; i += 7) {
       const monday = monthDays[i];
-      if (monday) keys.add(formatWeekKey(monday.date));
+      if (monday) keys.add(weekKeyFromDateStr(monday.dateStr));
     }
     return [...keys];
-  }, [viewMode, currentDate, monthDays]);
+  }, [viewMode, currentDate, monthDays, weekDays]);
   const weekKeysSignature = visibleWeekKeys.join(",");
 
   const rangeLabel = useMemo(() => {
@@ -494,14 +512,22 @@ export default function CalendarPage() {
   // ─── Dados ────────────────────────────────────────────────────────────────
 
   useEffect(() => {
+    setSelectedId(null);
+    setPublishing(null);
+    setEntries([]);
+    setContentIndex({});
+    setError(null);
+  }, [ws?.id]);
+
+  useEffect(() => {
     if (!ws) return;
     let cancelled = false;
     setLoadingEntries(true);
     void (async () => {
       try {
         const [weeks, items] = await Promise.all([
-          Promise.all(visibleWeekKeys.map((k) => appState.store.listCalendarWeek(ws.id, k))),
-          appState.store.listContent(ws.id),
+          Promise.all(visibleWeekKeys.map((k) => store.listCalendarWeek(ws.id, k))),
+          store.listContent(ws.id),
         ]);
         if (cancelled) return;
         setEntries(weeks.flat());
@@ -515,9 +541,9 @@ export default function CalendarPage() {
     return () => {
       cancelled = true;
     };
-  }, [ws?.id, weekKeysSignature]);
+  }, [ws?.id, weekKeysSignature, store]);
 
-  const suggestionsWeekKey = useMemo(() => formatWeekKey(currentDate), [currentDate]);
+  const suggestionsWeekKey = useMemo(() => formatWeekKeyLocal(currentDate), [currentDate]);
   useEffect(() => {
     if (!ws) return;
     let cancelled = false;
@@ -525,8 +551,8 @@ export default function CalendarPage() {
     void (async () => {
       try {
         const [stories, kw] = await Promise.all([
-          appState.store.listStories(ws.id),
-          appState.store.getKeywordProfile(ws.id),
+          store.listStories(ws.id),
+          store.getKeywordProfile(ws.id),
         ]);
         if (cancelled) return;
         if (!kw) {
@@ -556,7 +582,7 @@ export default function CalendarPage() {
     return () => {
       cancelled = true;
     };
-  }, [ws?.id, suggestionsWeekKey]);
+  }, [ws?.id, suggestionsWeekKey, store]);
 
   const allCalendarItems: CalendarDayItem[] = useMemo(
     () =>
@@ -622,7 +648,7 @@ export default function CalendarPage() {
     setEntries((prev) => prev.map((e) => (e.id === updated.id ? updated : e)));
 
   const handleRetry = async (entry: CalendarEntry) => {
-    const updated = await appState.store.reopenCalendarEntry(entry.id);
+    const updated = await store.reopenCalendarEntry(entry.id);
     if (!updated) return;
     replaceEntry(updated);
     toast.info("Entrada reaberta: tentativas repostas a zero e pronta para novo ciclo de publicação.");
@@ -631,7 +657,7 @@ export default function CalendarPage() {
   // O utilizador viu o post no LinkedIn: mesma operação que uma resposta
   // confirmada da API, com outra origem de confiança.
   const handleConfirmPublished = async (entry: CalendarEntry) => {
-    const updated = await appState.store.markCalendarPublished(entry.id, new Date().toISOString(), null);
+    const updated = await store.markCalendarPublished(entry.id, new Date().toISOString(), null);
     if (!updated) return;
     replaceEntry(updated);
     toast.success("Marcado como publicado por confirmação tua.");
@@ -639,9 +665,9 @@ export default function CalendarPage() {
 
   // Usado tanto pela publicação real como pela confirmação manual do diálogo.
   const handlePublished = async (contentId: string) => {
-    await appState.store.updateContentStatus(contentId, "published");
+    await store.updateContentStatus(contentId, "published");
     if (publishing?.entryId) {
-      const updated = await appState.store.markCalendarPublished(publishing.entryId, new Date().toISOString(), null);
+      const updated = await store.markCalendarPublished(publishing.entryId, new Date().toISOString(), null);
       if (updated) replaceEntry(updated);
     }
     setContentIndex((prev) => {
@@ -652,7 +678,12 @@ export default function CalendarPage() {
   };
 
   const requestPublish = (p: CalendarDayItem) => {
-    if (p.contentItem) setPublishing({ item: p.contentItem, entryId: p.entry.id });
+    if (!p.contentItem) return;
+    if (p.status === "draft" && !p.contentItem.lastGateResultId) {
+      toast.error("Rascunho sem gate editorial aprovado. Revê e valida antes de publicar.");
+      return;
+    }
+    setPublishing({ item: p.contentItem, entryId: p.entry.id });
   };
 
   const handleGenerateTopic = async (topic: string, storyId: string | null, slot: Date) => {
@@ -661,11 +692,11 @@ export default function CalendarPage() {
     setError(null);
     try {
       let story: StoryBankItem | null = null;
-      if (storyId) story = (await appState.store.listStories(ws.id)).find((s) => s.id === storyId) ?? null;
-      const rules = await appState.store.listRedactionRules(ws.id);
-      const kw = await appState.store.getKeywordProfile(ws.id);
+      if (storyId) story = (await store.listStories(ws.id)).find((s) => s.id === storyId) ?? null;
+      const rules = await store.listRedactionRules(ws.id);
+      const kw = await store.getKeywordProfile(ws.id);
       const gen = await generateDraftWithAI(
-        appState.store,
+        store,
         ws,
         {
           workspaceId: ws.id,
@@ -682,35 +713,37 @@ export default function CalendarPage() {
       if ("source" in gen && gen.source === "ai") toast.success("Rascunho gerado com IA.");
       else toast.info("Gerado com o motor de reserva, sem IA.");
 
-      const saved = await appState.store.saveDraft(gen);
-
-      if (gen.gateResult.status !== "approved") {
-        toast.info(
-          "O rascunho foi guardado mas ainda não passou no gate editorial, por isso não foi agendado. Revê-o no The Architect.",
-        );
-        return;
-      }
-
-      // Aprovado: passa a "approved" para ser publicável pelo cron server-side.
-      await appState.store.updateContentStatus(saved.item.id, "approved");
-      const entry = await appState.store.upsertCalendarEntry({
+      // RF-05: grava conteúdo e entrada do calendário SEMPRE com status "draft"
+      // para revisão humana obrigatória antes de qualquer aprovação/agendamento.
+      const saved = await store.saveDraft(gen);
+      const entry = await store.upsertCalendarEntry({
         id: crypto.randomUUID(),
         workspaceId: ws.id,
         scheduledFor: slot.toISOString(),
-        weekKey: formatWeekKey(slot),
+        weekKey: formatWeekKeyLocal(slot),
         topic,
-        status: "scheduled",
+        status: "draft",
         contentItemId: saved.item.id,
         publishedAt: null,
         publishError: null,
       });
 
       setEntries((prev) => [...prev, entry]);
-      setContentIndex((prev) => ({ ...prev, [saved.item.id]: { ...saved.item, status: "approved" } }));
-      // Se o dia agendado está fora do período visível, leva o utilizador até lá.
+      setContentIndex((prev) => ({ ...prev, [saved.item.id]: saved.item }));
+      setDraft({ item: saved.item, gate: saved.gate });
+      // Se o dia alvo está fora do período visível, leva o utilizador até lá e abre o rascunho para revisão.
       if (!visibleWeekKeys.includes(entry.weekKey)) setCurrentDate(slot);
       setSelectedId(entry.id);
-      toast.success(`Agendado para ${formatSlot(slot)}.`);
+
+      if (saved.gate.status === "approved") {
+        toast.info(
+          `Rascunho guardado para ${formatSlot(slot)} (Gate aprovado). Revê antes de aprovar ou publicar.`,
+        );
+      } else {
+        toast.info(
+          `Rascunho guardado para ${formatSlot(slot)} com critérios do Gate por cumprir. Revê antes de publicar.`,
+        );
+      }
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -721,7 +754,7 @@ export default function CalendarPage() {
   const scheduleFirstSuggestion = (slot: Date) => {
     const first = suggestions[0];
     if (first) void handleGenerateTopic(first.topic, first.storyId, slot);
-    else appState.setPage("architect");
+    else setPage("architect");
   };
 
   // Botão "+" de um dia futuro: agenda o primeiro tema sugerido nesse dia.
@@ -741,8 +774,8 @@ export default function CalendarPage() {
         aria-label={`Agendar tema sugerido para ${formatSlot(slot)}`}
         className={
           label === "icon"
-            ? "rounded p-0.5 text-on-surface-variant opacity-0 transition-opacity hover:text-primary focus:opacity-100 group-hover:opacity-100 disabled:cursor-not-allowed"
-            : "flex items-center justify-center gap-1 rounded-lg border border-dashed border-outline-variant/60 py-2 font-sans text-xs text-on-surface-variant transition-colors hover:border-primary/50 hover:text-primary disabled:cursor-not-allowed"
+            ? "flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md text-on-surface-variant opacity-0 transition-opacity hover:bg-surface-container-high hover:text-primary focus:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100 md:min-h-[28px] md:min-w-[28px] disabled:cursor-not-allowed"
+            : "flex min-h-[44px] items-center justify-center gap-1 rounded-lg border border-dashed border-outline-variant/60 px-3 py-2 font-sans text-xs text-on-surface-variant transition-colors hover:border-primary/50 hover:text-primary md:min-h-[32px] disabled:cursor-not-allowed"
         }
       >
         <Plus className="h-3.5 w-3.5" />
@@ -828,9 +861,10 @@ export default function CalendarPage() {
                 {VIEW_MODES.map((m) => (
                   <button
                     key={m.id}
+                    type="button"
                     onClick={() => setViewMode(m.id)}
                     aria-pressed={viewMode === m.id}
-                    className={`whitespace-nowrap rounded-lg px-3 py-1.5 font-sans text-xs font-semibold transition-colors ${viewMode === m.id
+                    className={`min-h-[44px] whitespace-nowrap rounded-lg px-3 py-1.5 font-sans text-xs font-semibold transition-colors md:min-h-[32px] ${viewMode === m.id
                         ? "bg-surface-container-high text-on-surface"
                         : "text-on-surface-variant hover:text-on-surface"
                       }`}
@@ -842,22 +876,25 @@ export default function CalendarPage() {
 
               <div className="flex items-center gap-1 rounded-xl border border-outline-variant/60 bg-surface-container-low p-1">
                 <button
+                  type="button"
                   onClick={handlePrev}
-                  className="rounded-lg p-1 text-on-surface-variant transition-colors hover:bg-surface-container-high hover:text-on-surface"
+                  className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg p-1.5 text-on-surface-variant transition-colors hover:bg-surface-container-high hover:text-on-surface md:min-h-[28px] md:min-w-[28px]"
                   title="Período anterior"
                   aria-label="Período anterior"
                 >
                   <ChevronLeft className="h-4 w-4" />
                 </button>
                 <button
+                  type="button"
                   onClick={() => setCurrentDate(new Date())}
-                  className="whitespace-nowrap rounded-lg px-2.5 py-1 font-sans text-xs font-medium text-on-surface transition-colors hover:bg-surface-container-high"
+                  className="min-h-[44px] whitespace-nowrap rounded-lg px-2.5 py-1 font-sans text-xs font-medium text-on-surface transition-colors hover:bg-surface-container-high md:min-h-[28px]"
                 >
                   Hoje
                 </button>
                 <button
+                  type="button"
                   onClick={handleNext}
-                  className="rounded-lg p-1 text-on-surface-variant transition-colors hover:bg-surface-container-high hover:text-on-surface"
+                  className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg p-1.5 text-on-surface-variant transition-colors hover:bg-surface-container-high hover:text-on-surface md:min-h-[28px] md:min-w-[28px]"
                   title="Próximo período"
                   aria-label="Próximo período"
                 >
@@ -865,11 +902,15 @@ export default function CalendarPage() {
                 </button>
               </div>
 
+              <label htmlFor="calendar-status-filter" className="sr-only">
+                Filtrar por estado
+              </label>
               <select
+                id="calendar-status-filter"
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value as StatusFilter)}
                 aria-label="Filtrar por estado"
-                className="cursor-pointer rounded-xl border border-outline-variant/60 bg-surface-container-low px-3 py-1.5 font-sans text-xs font-semibold text-on-surface-variant transition-colors hover:border-outline-variant hover:text-on-surface focus:outline-none"
+                className="min-h-[44px] cursor-pointer rounded-xl border border-outline-variant/60 bg-surface-container-low px-3 py-1.5 font-sans text-xs font-semibold text-on-surface-variant transition-colors hover:border-outline-variant hover:text-on-surface md:min-h-[36px]"
               >
                 <option value="all">Todos os estados ({allCalendarItems.length})</option>
                 {attentionCount > 0 && <option value="attention">A precisar de atenção ({attentionCount})</option>}
@@ -881,9 +922,10 @@ export default function CalendarPage() {
               </select>
 
               <button
+                type="button"
                 onClick={() => scheduleFirstSuggestion(nextSlot())}
                 disabled={generating}
-                className="flex shrink-0 items-center gap-2 whitespace-nowrap rounded-xl bg-primary px-4 py-2 font-sans text-xs font-semibold text-primary-foreground transition-colors duration-150 hover:bg-primary-active disabled:opacity-60"
+                className="flex min-h-[44px] shrink-0 items-center gap-2 whitespace-nowrap rounded-xl bg-primary px-4 py-2 font-sans text-xs font-semibold text-primary-foreground transition-colors duration-150 hover:bg-primary-active disabled:opacity-60 md:min-h-[36px]"
               >
                 <Plus className="h-4 w-4 shrink-0" />
                 <span>{primaryLabel}</span>
@@ -908,7 +950,7 @@ export default function CalendarPage() {
                       disabled={generating}
                       onClick={() => void handleGenerateTopic(s.topic, s.storyId, slot)}
                       title={`Gerar rascunho e agendar para ${formatSlot(slot)}`}
-                      className="max-w-[260px] truncate rounded-full border border-primary/25 bg-primary/10 px-3 py-1 font-sans text-xs text-primary transition-colors hover:bg-primary/20 disabled:cursor-not-allowed disabled:opacity-50"
+                      className="min-h-[32px] max-w-[260px] truncate rounded-full border border-primary/25 bg-primary/10 px-3 py-1 font-sans text-xs text-primary transition-colors hover:bg-primary/20 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       {s.topic}
                     </button>
@@ -925,128 +967,150 @@ export default function CalendarPage() {
             className="flex items-start justify-between gap-3 rounded-lg border border-error/40 bg-error/10 p-3 font-sans text-xs text-error"
           >
             <span>{error}</span>
-            <button onClick={() => setError(null)} aria-label="Fechar aviso" className="shrink-0 hover:opacity-70">
+            <button
+              type="button"
+              onClick={() => setError(null)}
+              aria-label="Fechar aviso"
+              className="flex min-h-[28px] min-w-[28px] shrink-0 items-center justify-center rounded hover:opacity-70"
+            >
               <X className="h-4 w-4" />
             </button>
           </div>
         )}
 
-        <div className="flex flex-col">
+        <section aria-labelledby="calendar-period-heading" className="flex flex-col">
+          <h2 id="calendar-period-heading" className="sr-only">
+            Publicações do período — {rangeLabel}
+          </h2>
           {emptyNotice}
 
-          {/* Mês */}
+          {/* Mês — lista/agenda empilhada em mobile (<768px), grelha de 7 colunas em md:/lg: */}
           {viewMode === "month" && (
-            <div className="overflow-x-auto pb-4">
-              <div className="min-w-[700px]">
-                <div className="mb-2 grid grid-cols-7 gap-2">
-                  {WEEKDAYS_SHORT.map((d, i) => (
+            <div className="pb-4">
+              <div className="mb-2 hidden grid-cols-7 gap-2 md:grid">
+                {WEEKDAYS_SHORT.map((d, i) => (
+                  <div
+                    key={d}
+                    className={`py-1 text-center font-mono text-xs font-medium tracking-widest ${i >= 5 ? "text-primary/80" : "text-on-surface-variant"
+                      }`}
+                  >
+                    {d}
+                  </div>
+                ))}
+              </div>
+
+              <div className="grid flex-1 grid-cols-1 gap-2.5 md:min-h-[640px] md:grid-cols-7">
+                {monthDays.map((cell) => {
+                  const items = itemsByDay.get(cell.dateStr) ?? [];
+                  const shown = items.slice(0, MAX_PER_DAY);
+                  const hidden = items.length - shown.length;
+                  const isToday = cell.dateStr === todayStr;
+                  const dayNumber = cell.date.getDate();
+                  const showInMobileAgenda = cell.isCurrentMonth && (items.length > 0 || isToday);
+                  const mobileDayLabel = cell.date.toLocaleDateString("pt-PT", {
+                    weekday: "short",
+                    day: "2-digit",
+                    month: "short",
+                  });
+
+                  return (
                     <div
-                      key={d}
-                      className={`py-1 text-center font-mono text-xs font-medium tracking-widest ${i >= 5 ? "text-primary/80" : "text-on-surface-variant"
+                      key={cell.dateStr}
+                      className={`group relative flex-col gap-1.5 rounded-xl p-3 transition-all md:min-h-[125px] md:p-2 ${showInMobileAgenda ? "flex" : "hidden md:flex"} ${isToday
+                          ? "border-2 border-primary bg-surface-container-high/90"
+                          : cell.isCurrentMonth
+                            ? "border border-outline-variant/50 bg-surface-container-low hover:border-outline-variant"
+                            : "border border-outline-variant/30 bg-surface-container-lowest/40 opacity-40"
                         }`}
                     >
-                      {d}
-                    </div>
-                  ))}
-                </div>
-
-                <div className="grid min-h-[640px] flex-1 grid-cols-7 gap-2.5">
-                  {monthDays.map((cell) => {
-                    const items = itemsByDay.get(cell.dateStr) ?? [];
-                    const shown = items.slice(0, MAX_PER_DAY);
-                    const hidden = items.length - shown.length;
-                    const isToday = cell.dateStr === todayStr;
-                    const dayNumber = cell.date.getDate();
-
-                    return (
-                      <div
-                        key={cell.dateStr}
-                        className={`group relative flex min-h-[125px] flex-col gap-1.5 rounded-xl p-2 transition-all ${isToday
-                            ? "border-2 border-primary bg-surface-container-high/90"
-                            : cell.isCurrentMonth
-                              ? "border border-outline-variant/50 bg-surface-container-low hover:border-outline-variant"
-                              : "border border-outline-variant/30 bg-surface-container-lowest/40 opacity-40"
-                          }`}
-                      >
-                        <div className="flex items-center justify-between">
-                          {isToday ? (
-                            <div className="flex items-center gap-1.5">
-                              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-primary font-serif text-xs font-bold text-primary-foreground">
-                                {dayNumber}
-                              </span>
-                              <span className="font-mono text-xs font-bold uppercase tracking-wider text-primary">
-                                Hoje
-                              </span>
-                            </div>
-                          ) : (
+                      <div className="flex items-center justify-between gap-2">
+                        {isToday ? (
+                          <div className="flex items-center gap-1.5">
+                            <span className="flex h-6 w-6 items-center justify-center rounded-full bg-primary font-serif text-xs font-bold text-primary-foreground">
+                              {dayNumber}
+                            </span>
+                            <span className="font-mono text-xs font-bold uppercase tracking-wider text-primary">
+                              Hoje
+                            </span>
+                            <span className="font-mono text-xs capitalize text-on-surface-variant md:hidden">
+                              · {mobileDayLabel}
+                            </span>
+                          </div>
+                        ) : (
+                          <>
+                            <span className="font-serif text-sm capitalize text-on-surface md:hidden">
+                              {mobileDayLabel}
+                            </span>
                             <span
-                              className={`font-serif text-sm ${cell.isCurrentMonth ? "text-on-surface" : "text-on-surface-variant"}`}
+                              className={`hidden font-serif text-sm md:inline ${cell.isCurrentMonth ? "text-on-surface" : "text-on-surface-variant"}`}
                             >
                               {String(dayNumber).padStart(2, "0")}
                             </span>
-                          )}
-                          {cell.isCurrentMonth && renderAddButton(cell.date, "icon")}
-                        </div>
-
-                        {shown.map((post) => (
-                          <PostCard key={post.id} post={post} selected={selectedId === post.id} onOpen={openPost} />
-                        ))}
-
-                        {hidden > 0 && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setCurrentDate(cell.date);
-                              setViewMode("week");
-                            }}
-                            className="rounded-md px-1 py-0.5 text-left font-mono text-xs text-on-surface-variant hover:text-primary"
-                          >
-                            +{hidden} {hidden === 1 ? "publicação" : "publicações"} · ver semana
-                          </button>
+                          </>
                         )}
+                        {cell.isCurrentMonth && renderAddButton(cell.date, "icon")}
                       </div>
-                    );
-                  })}
-                </div>
+
+                      {shown.map((post) => (
+                        <PostCard key={post.id} post={post} selected={selectedId === post.id} onOpen={openPost} />
+                      ))}
+
+                      {isToday && items.length === 0 && (
+                        <p className="font-mono text-xs text-on-surface-variant md:hidden">Sem publicações agendadas hoje.</p>
+                      )}
+
+                      {hidden > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCurrentDate(cell.date);
+                            setViewMode("week");
+                          }}
+                          className="min-h-[28px] rounded-md px-1 py-0.5 text-left font-mono text-xs text-on-surface-variant hover:text-primary"
+                        >
+                          +{hidden} {hidden === 1 ? "publicação" : "publicações"} · ver semana
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             </div>
           )}
 
-          {/* Semana */}
+          {/* Semana — lista empilhada em mobile (<768px), grelha de 7 colunas em md:/lg: */}
           {viewMode === "week" && (
-            <div className="overflow-x-auto pb-4">
-              <div className="min-w-[700px]">
-                <div className="grid grid-cols-7 gap-3">
-                  {weekDays.map((col) => {
-                    const dayPosts = itemsByDay.get(col.dateStr) ?? [];
-                    const isToday = col.dateStr === todayStr;
-                    return (
-                      <div
-                        key={col.dateStr}
-                        className={`flex min-h-[500px] flex-col rounded-xl border p-3 ${isToday
-                            ? "border-primary bg-surface-container-high"
-                            : "border-outline-variant/40 bg-surface-container-low"
-                          }`}
-                      >
-                        <div className="mb-3 border-b border-outline-variant/20 pb-2 text-center">
-                          <span className="font-mono text-xs font-semibold text-on-surface-variant">{col.dayName}</span>
-                          <span className="block font-serif text-xs text-on-surface/80">
-                            {col.dateStr.slice(8, 10)}/{col.dateStr.slice(5, 7)}
-                          </span>
-                        </div>
-                        <div className="flex flex-col gap-2">
-                          {dayPosts.map((p) => (
-                            <PostCard key={p.id} post={p} selected={selectedId === p.id} onOpen={openPost} />
-                          ))}
-                          {dayPosts.length === 0 && (
-                            <p className="py-6 text-center font-mono text-xs text-on-surface-variant">Livre</p>
-                          )}
-                          {renderAddButton(col.date, "text")}
-                        </div>
+            <div className="pb-4">
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-7">
+                {weekDays.map((col) => {
+                  const dayPosts = itemsByDay.get(col.dateStr) ?? [];
+                  const isToday = col.dateStr === todayStr;
+                  return (
+                    <div
+                      key={col.dateStr}
+                      className={`flex flex-col rounded-xl border p-3 md:min-h-[500px] ${isToday
+                          ? "border-primary bg-surface-container-high"
+                          : "border-outline-variant/40 bg-surface-container-low"
+                        }`}
+                    >
+                      <div className="mb-3 flex items-center justify-between border-b border-outline-variant/20 pb-2 md:block md:text-center">
+                        <span className="font-mono text-xs font-semibold text-on-surface-variant">{col.dayName}</span>
+                        <span className="block font-serif text-xs tabular-nums text-on-surface/80">
+                          {col.dateStr.slice(8, 10)}/{col.dateStr.slice(5, 7)}
+                        </span>
                       </div>
-                    );
-                  })}
-                </div>
+                      <div className="flex flex-col gap-2">
+                        {dayPosts.map((p) => (
+                          <PostCard key={p.id} post={p} selected={selectedId === p.id} onOpen={openPost} />
+                        ))}
+                        {dayPosts.length === 0 && (
+                          <p className="py-3 text-center font-mono text-xs text-on-surface-variant md:py-6">Livre</p>
+                        )}
+                        {renderAddButton(col.date, "text")}
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             </div>
           )}
@@ -1057,12 +1121,12 @@ export default function CalendarPage() {
               {filteredItems.map((p) => (
                 <div
                   key={p.id}
-                  className={`flex items-center justify-between gap-3 rounded-xl border bg-surface-container-low p-4 transition-colors ${selectedId === p.id ? "border-secondary/60" : "border-outline-variant/40 hover:border-primary"
+                  className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-surface-container-low p-4 transition-colors ${selectedId === p.id ? "border-secondary/60" : "border-outline-variant/40 hover:border-primary"
                     }`}
                 >
                   <button type="button" onClick={() => openPost(p)} className="min-w-0 flex-1 space-y-1 text-left">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono text-xs text-secondary">
+                      <span className="font-mono text-xs tabular-nums text-secondary">
                         {new Date(p.entry.scheduledFor).toLocaleDateString("pt-PT", {
                           weekday: "short",
                           day: "2-digit",
@@ -1079,19 +1143,29 @@ export default function CalendarPage() {
                     </div>
                     <h3 className="truncate font-serif text-base text-on-surface">{p.title}</h3>
                   </button>
-                  {p.status !== "published" && p.contentItem && (
-                    <button
-                      onClick={() => requestPublish(p)}
-                      className="flex shrink-0 items-center gap-1.5 rounded-lg border border-outline-variant bg-surface-container px-3 py-1.5 font-sans text-xs font-semibold text-primary hover:bg-surface-container-high"
-                    >
-                      <Send className="h-3.5 w-3.5" /> Publicar agora
-                    </button>
-                  )}
+                  {p.status !== "published" && p.contentItem && (() => {
+                    const isUnvalidatedDraft = p.status === "draft" && !p.contentItem.lastGateResultId;
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => requestPublish(p)}
+                        disabled={isUnvalidatedDraft}
+                        title={
+                          isUnvalidatedDraft
+                            ? "Rascunho sem gate editorial aprovado. Revê antes de publicar."
+                            : undefined
+                        }
+                        className="flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-lg border border-outline-variant bg-surface-container px-3 py-1.5 font-sans text-xs font-semibold text-primary hover:bg-surface-container-high disabled:cursor-not-allowed disabled:opacity-50 md:min-h-[32px]"
+                      >
+                        <Send className="h-3.5 w-3.5" /> Publicar agora
+                      </button>
+                    );
+                  })()}
                 </div>
               ))}
             </div>
           )}
-        </div>
+        </section>
       </div>
 
       {/* ─── Painel de detalhes ──────────────────────────────────────────── */}
@@ -1102,18 +1176,24 @@ export default function CalendarPage() {
           onPublish={requestPublish}
           onRetry={(entry) => void handleRetry(entry)}
           onConfirmPublished={(entry) => void handleConfirmPublished(entry)}
-          onEdit={() => appState.setPage("architect")}
-          onAnalytics={() => appState.setPage("analytics")}
+          onEdit={() => {
+            if (selectedPost.contentItem) {
+              setDraft({ item: selectedPost.contentItem });
+            }
+            setPage("architect");
+          }}
+          onAnalytics={() => setPage("analytics")}
         />
       )}
 
-      {publishing && (
+      {publishing && !(publishing.item.status === "draft" && !publishing.item.lastGateResultId) && (
         <PublishDialog
           item={publishing.item}
           accessToken={user?.accessToken}
           onClose={() => setPublishing(null)}
           onPublishedReal={handlePublished}
           onConfirmedManual={handlePublished}
+          onGoToSettings={() => setPage("settings")}
         />
       )}
     </div>

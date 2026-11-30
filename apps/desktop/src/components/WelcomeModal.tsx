@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { X, Sparkles, Library, ChevronRight } from "lucide-react";
 import Icon from "./Icon";
 import { useAppStore, type Page } from "../lib/appState";
@@ -8,22 +8,27 @@ interface WelcomeModalProps {
   onClose: () => void;
 }
 
-type Step = "concierge" | "storyBank" | "draft";
-
 export default function WelcomeModal({ workspaceId, onClose }: WelcomeModalProps) {
-  const [step, setStep] = useState<Step>("concierge");
   const [welcomeStep, setWelcomeStep] = useState(1);
   const store = useAppStore((s) => s.store);
   const nextStep = useAppStore((s) => s.setPage);
 
   const confirmRef = useRef<HTMLButtonElement>(null);
 
+  const markWelcomed = useCallback(async () => {
+    const { error } = await store.rpc("mark_welcomed", { p_workspace_id: workspaceId });
+    if (error) {
+      console.warn("[WelcomeModal] mark_welcomed RPC failed:", error);
+    }
+  }, [store, workspaceId]);
+
   // Focus trap
   useEffect(() => {
-    setTimeout(() => confirmRef.current?.focus(), 50);
+    const timer = setTimeout(() => confirmRef.current?.focus(), 50);
+    return () => clearTimeout(timer);
   }, []);
 
-  // Close with Escape
+  // Close with Escape at document level
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -33,14 +38,7 @@ export default function WelcomeModal({ workspaceId, onClose }: WelcomeModalProps
     };
     document.addEventListener("keydown", handler);
     return () => document.removeEventListener("keydown", handler);
-  }, []);
-
-  const markWelcomed = async () => {
-    const { error } = await store.rpc("mark_welcomed", { p_workspace_id: workspaceId });
-    if (error) {
-      console.warn("[WelcomeModal] mark_welcomed RPC failed:", error);
-    }
-  };
+  }, [markWelcomed, onClose]);
 
   const goToDashboard = () => {
     void markWelcomed();
@@ -63,13 +61,13 @@ export default function WelcomeModal({ workspaceId, onClose }: WelcomeModalProps
     >
       {/* Backdrop */}
       <div
-        className="absolute inset-0 bg-black/70 backdrop-blur-sm"
+        className="absolute inset-0 bg-black/70"
         onClick={goToDashboard}
         aria-hidden="true"
       />
 
       {/* Panel */}
-      <div className="relative w-full max-w-lg rounded-2xl border border-outline-variant/60 bg-surface-container shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+      <div className="relative w-full max-w-lg rounded-2xl border border-outline-variant/60 bg-surface-container shadow-lg overflow-hidden animate-in fade-in zoom-in-95 duration-200">
         {/* Header */}
         <div className="px-6 pt-6 pb-4 bg-surface-container-low border-b border-outline-variant/40 flex items-center justify-between">
           <div className="flex items-center gap-3">
@@ -87,7 +85,7 @@ export default function WelcomeModal({ workspaceId, onClose }: WelcomeModalProps
             type="button"
             onClick={goToDashboard}
             aria-label="Fechar"
-            className="shrink-0 p-1.5 rounded-lg text-outline hover:text-on-surface hover:bg-surface-container-high transition-colors"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-outline hover:text-on-surface hover:bg-surface-container-high transition-colors"
           >
             <Icon icon={X} size={16} />
           </button>

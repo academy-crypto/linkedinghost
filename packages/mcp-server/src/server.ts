@@ -86,6 +86,16 @@ function assertWorkspaceMatch(
   }
 }
 
+function assertConfirmed(confirmed: unknown, action: string): void {
+  if (confirmed !== true) {
+    throw new McpOperationError(
+      `RF-05 blocked ${action}: explicit confirmation (confirmed: true) is required.`,
+      400,
+      { code: "RF05_CONFIRMATION_REQUIRED" },
+    );
+  }
+}
+
 function assertRf05Publishable(draft: McpDraft, action: "publish" | "schedule"): void {
   if (!PUBLISHABLE_DRAFT_STATUSES.has(draft.status)) {
     throw new McpOperationError(
@@ -99,14 +109,15 @@ function assertRf05Publishable(draft: McpDraft, action: "publish" | "schedule"):
       },
     );
   }
-  if (draft.gateStatus === "failed" || draft.gateStatus === "pending") {
+  if (draft.gateStatus !== "approved") {
+    const gateStatus = draft.gateStatus ?? "pending";
     throw new McpOperationError(
-      `RF-05 / Content Gate blocked ${action}: Content Gate status is '${draft.gateStatus}' (must be 'approved').`,
+      `RF-05 / Content Gate blocked ${action}: Content Gate status is '${gateStatus}' (must be 'approved').`,
       409,
       {
         code: "CONTENT_GATE_REQUIRED",
         draftId: draft.id,
-        gateStatus: draft.gateStatus,
+        gateStatus,
       },
     );
   }
@@ -339,6 +350,7 @@ function buildToolSpecs(): InternalToolSpec[] {
         "Publish an RF-05 approved draft to selected connected accounts in the workspace.",
       inputSchema: mcpInputSchemas.publish_draft,
       run: async (input, ctx, backend) => {
+        assertConfirmed(input.confirmed, "publish_draft");
         const existing = await backend.getDraft(ctx, input.draftId);
         if (!existing) throw new McpOperationError("Not found", 404);
         assertWorkspaceMatch(existing.draft.workspaceId, ctx.workspaceId);
@@ -356,6 +368,7 @@ function buildToolSpecs(): InternalToolSpec[] {
         "Schedule an RF-05 approved draft for selected connected accounts in the workspace.",
       inputSchema: mcpInputSchemas.schedule_draft,
       run: async (input, ctx, backend) => {
+        assertConfirmed(input.confirmed, "schedule_draft");
         const existing = await backend.getDraft(ctx, input.draftId);
         if (!existing) throw new McpOperationError("Not found", 404);
         assertWorkspaceMatch(existing.draft.workspaceId, ctx.workspaceId);
@@ -397,11 +410,53 @@ function buildToolSpecs(): InternalToolSpec[] {
     },
     {
       name: "retry_delivery",
-      scope: "schedule:write",
+      scope: "publish:approved",
       annotations: toolAnnotations.publish,
-      description: "Retry a delivery target in the workspace.",
+      description: "Retry a failed or canceled delivery target in the workspace (RF-05 guarded).",
       inputSchema: mcpInputSchemas.retry_delivery,
-      run: async (input, ctx, backend) => backend.retryDelivery(ctx, input.targetId),
+      run: async (input, ctx, backend) => {
+        assertConfirmed(input.confirmed, "retry_delivery");
+
+        let targetWorkspaceId: string | undefined;
+        let targetStatus: string;
+        let draftId: string;
+
+        if (backend.getTarget) {
+          const found = await backend.getTarget(ctx, input.targetId);
+          if (!found) throw new McpOperationError("Not found", 404);
+          targetWorkspaceId = found.target.workspaceId;
+          targetStatus = found.target.status;
+          draftId = found.target.draftId;
+        } else {
+          const queue = await backend.listQueue(ctx, 100);
+          const found = queue.targets.find((t) => t.id === input.targetId);
+          if (!found) throw new McpOperationError("Not found", 404);
+          targetWorkspaceId = found.workspaceId;
+          targetStatus = found.status;
+          draftId = found.draft.id;
+        }
+
+        assertWorkspaceMatch(targetWorkspaceId, ctx.workspaceId);
+
+        if (targetStatus === "ambiguous") {
+          throw new McpOperationError(
+            "Cannot retry delivery target in 'ambiguous' state: manual verification is required to avoid duplicate posts.",
+            409,
+            {
+              code: "AMBIGUOUS_TARGET",
+              targetId: input.targetId,
+              targetStatus,
+            },
+          );
+        }
+
+        const existingDraft = await backend.getDraft(ctx, draftId);
+        if (!existingDraft) throw new McpOperationError("Not found", 404);
+        assertWorkspaceMatch(existingDraft.draft.workspaceId, ctx.workspaceId);
+        assertRf05Publishable(existingDraft.draft, "publish");
+
+        return backend.retryDelivery(ctx, input.targetId);
+      },
     },
     {
       name: "reschedule_delivery",

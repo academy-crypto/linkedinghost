@@ -176,6 +176,9 @@ export async function generateDraftWithAI(
           ...safeStoryBlocked,
           categories: safeStoryBlocked.categories ?? ["learning" as const],
         },
+        // P3-3: o fallback também passa pelo gate de evidência (lista vazia =
+        // verificação ativa e nenhum número autorizado, nunca `undefined`).
+        evidence,
       });
       return {
         item: offlineBlocked.item,
@@ -199,6 +202,8 @@ export async function generateDraftWithAI(
         ...safeStory,
         categories: safeStory.categories ?? ["learning" as const],
       },
+      // P3-3: idem — evidência explícita em todos os fallbacks.
+      evidence,
     });
     return {
       item: offline.item,

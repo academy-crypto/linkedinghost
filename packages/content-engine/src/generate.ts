@@ -9,6 +9,7 @@ import {
   type ThreeActStructure,
   type StoryCategory,
   type PromptEvidence,
+  applyRedactionRules,
 } from "@ghost/domain";
 import { HOOK_STRUCTURES, type HookStructure } from "@ghost/domain";
 
@@ -119,18 +120,30 @@ function deriveTopic(story: FirstDraftInput["story"]): string {
   return story.title.trim();
 }
 
-/** Aplica as regras de redação: substitui termos proibidos por substitutos. */
+/**
+ * Aplica as regras de redação delegando em `applyRedactionRules` do domínio
+ * (fonte única, P3-3). Só as regras ativas contam: uma regra com `isActive`
+ * indefinido seria tratada como ativa pelo domínio, por isso filtra-se aqui
+ * para manter a semântica anterior deste motor.
+ *
+ * O substituto é protegido contra os padrões especiais de
+ * `String.prototype.replace` (`$&`, `$1`, `$$`): um `substituteTerm` literal
+ * como "US$&" tem de aparecer tal e qual no texto, não ser expandido.
+ */
 function applyRedaction(
   text: string,
   rules: Pick<RedactionRule, "forbiddenTerm" | "substituteTerm" | "isActive">[],
 ): string {
-  let out = text;
-  for (const rule of rules) {
-    if (!rule.isActive || !rule.forbiddenTerm.trim()) continue;
-    const re = new RegExp(rule.forbiddenTerm.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi");
-    out = out.replace(re, rule.substituteTerm.trim());
-  }
-  return out;
+  return applyRedactionRules(
+    text,
+    rules
+      .filter((r) => r.isActive)
+      .map((r) => ({
+        forbiddenTerm: r.forbiddenTerm,
+        substituteTerm: (r.substituteTerm ?? "").replace(/\$/g, "$$$$"),
+        isActive: true,
+      })),
+  );
 }
 
 /** Gera hashtags a partir das keywords (máx. 3, alinhado com o limite de 5). */

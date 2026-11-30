@@ -123,9 +123,15 @@ function makeTestHarness(
     vault: new Map(),
     usersByToken: new Map([
       ["jwt-user-1", { id: "user-1" }],
+      ["jwt-admin-1", { id: "user-admin" }],
+      ["jwt-member-1", { id: "user-member" }],
       ["jwt-outsider", { id: "user-2" }],
     ]),
-    memberships: [{ user_id: "user-1", workspace_id: "ws-1", role: "owner" }],
+    memberships: [
+      { user_id: "user-1", workspace_id: "ws-1", role: "owner" },
+      { user_id: "user-admin", workspace_id: "ws-1", role: "admin" },
+      { user_id: "user-member", workspace_id: "ws-1", role: "member" },
+    ],
   };
 
   const fetchImpl = createMockSupabaseFetch(state, externalFetch);
@@ -606,5 +612,174 @@ describe("connections-routes + supabase-bridge", () => {
       headers: { Authorization: "Bearer jwt-user-1" },
     });
     expect(missingDel?.status).toBe(404);
+  });
+
+  it("P0-5: never falls back to env.ZERNIO_API_KEY when workspace has no Vault key", async () => {
+    const externalUrls: string[] = [];
+    const { state, env, bridge } = makeTestHarness(async (url) => {
+      externalUrls.push(url);
+      return Response.json({ profiles: [], accounts: [] });
+    });
+    const envWithGlobalKey: ConnectionsEnv = {
+      ...env,
+      ZERNIO_API_KEY: "global-shared-zernio-key",
+    };
+
+    const callWithGlobalKey = (path: string, init?: RequestInit) => {
+      const req = new Request(`https://worker.example${path}`, init);
+      return handleConnectionsRoute(req, envWithGlobalKey, new URL(req.url), bridge);
+    };
+
+    // Another workspace has a key, ws-1 does not
+    state.vault.set("zernio_api_key_ws-other", "other-ws-key");
+    expect(await bridge.getZernioApiKey("ws-1")).toBeNull();
+
+    const accountsRes = await callWithGlobalKey("/api/connections/zernio/accounts?workspaceId=ws-1", {
+      headers: { Authorization: "Bearer jwt-user-1" },
+    });
+    expect(accountsRes?.status).toBe(200);
+    expect(await accountsRes?.json()).toEqual({ hasKey: false, profiles: [], accounts: [] });
+
+    const connectRes = await callWithGlobalKey("/api/connections/zernio/connect", {
+      method: "POST",
+      headers: { Authorization: "Bearer jwt-user-1", "Content-Type": "application/json" },
+      body: JSON.stringify({ workspaceId: "ws-1", channel: "threads" }),
+    });
+    expect(connectRes?.status).toBe(400);
+    expect(await connectRes?.json()).toEqual({ error: "A Zernio API key is required" });
+
+    const importRes = await callWithGlobalKey("/api/connections/zernio/import", {
+      method: "POST",
+      headers: { Authorization: "Bearer jwt-user-1", "Content-Type": "application/json" },
+      body: JSON.stringify({ workspaceId: "ws-1" }),
+    });
+    expect(importRes?.status).toBe(400);
+    expect(await importRes?.json()).toEqual({ error: "A Zernio API key is required" });
+
+    const pendingState = await sealOAuthState(
+      {
+        channel: "zernio",
+        targetChannel: "threads",
+        workspaceId: "ws-1",
+        userId: "user-1",
+        profileId: "prof-1",
+        returnTo: "https://app.example/settings",
+        exp: env.now!() + 60_000,
+      },
+      env.MEDIA_SIGNING_SECRET!,
+    );
+    const cbRes = await callWithGlobalKey(
+      `/api/connections/zernio/callback?accountId=z-1&pending=${encodeURIComponent(pendingState)}`,
+    );
+    expect(cbRes?.status).toBe(302);
+    expect(cbRes?.headers.get("Location")).toContain("oauth_error=");
+    expect(externalUrls).toEqual([]);
+  });
+
+  it("P1-7: allows member read routes, rejects member on mutable routes, and allows admin/owner", async () => {
+    const { state, call } = makeTestHarness(async (url) => {
+      if (url === "https://bsky.social/xrpc/com.atproto.server.createSession") {
+        return Response.json({
+          accessJwt: "bsky-access-jwt",
+          refreshJwt: "bsky-refresh-jwt",
+          did: "did:plc:admin123",
+          handle: "admin.bsky.social",
+        });
+      }
+      if (url.startsWith("https://bsky.social/xrpc/app.bsky.actor.getProfile")) {
+        return Response.json({
+          did: "did:plc:admin123",
+          handle: "admin.bsky.social",
+          displayName: "Admin",
+        });
+      }
+      return new Response("Not found", { status: 404 });
+    });
+
+    // Member can read connections and zernio accounts
+    const memberList = await call("/api/connections?workspaceId=ws-1", {
+      headers: { Authorization: "Bearer jwt-member-1" },
+    });
+    expect(memberList?.status).toBe(200);
+
+    const memberZernioAccounts = await call("/api/connections/zernio/accounts?workspaceId=ws-1", {
+      headers: { Authorization: "Bearer jwt-member-1" },
+    });
+    expect(memberZernioAccounts?.status).toBe(200);
+
+    // Member is blocked (403) on every mutable /api/connections/* route
+    const mutableCalls: Array<Promise<Response | null>> = [
+      call("/api/connections/bluesky", {
+        method: "POST",
+        headers: { Authorization: "Bearer jwt-member-1", "Content-Type": "application/json" },
+        body: JSON.stringify({ workspaceId: "ws-1", handle: "a.bsky.social", appPassword: "pw" }),
+      }),
+      call("/api/connections/x/start?workspaceId=ws-1&mode=json", {
+        headers: { Authorization: "Bearer jwt-member-1" },
+      }),
+      call("/api/connections/threads/start?workspaceId=ws-1&mode=json", {
+        headers: { Authorization: "Bearer jwt-member-1" },
+      }),
+      call("/api/connections/mastodon/start", {
+        method: "POST",
+        headers: { Authorization: "Bearer jwt-member-1", "Content-Type": "application/json" },
+        body: JSON.stringify({ workspaceId: "ws-1", instanceUrl: "https://mastodon.social" }),
+      }),
+      call(
+        "/api/connections/mastodon/start?workspaceId=ws-1&instanceUrl=https%3A%2F%2Fmastodon.social",
+        {
+          headers: { Authorization: "Bearer jwt-member-1" },
+        },
+      ),
+      call("/api/connections/zernio/key", {
+        method: "POST",
+        headers: { Authorization: "Bearer jwt-member-1", "Content-Type": "application/json" },
+        body: JSON.stringify({ workspaceId: "ws-1", apiKey: "k" }),
+      }),
+      call("/api/connections/zernio/connect", {
+        method: "POST",
+        headers: { Authorization: "Bearer jwt-member-1", "Content-Type": "application/json" },
+        body: JSON.stringify({ workspaceId: "ws-1", channel: "threads" }),
+      }),
+      call("/api/connections/zernio/import", {
+        method: "POST",
+        headers: { Authorization: "Bearer jwt-member-1", "Content-Type": "application/json" },
+        body: JSON.stringify({ workspaceId: "ws-1" }),
+      }),
+      call("/api/connections/conn-1?workspaceId=ws-1", {
+        method: "DELETE",
+        headers: { Authorization: "Bearer jwt-member-1" },
+      }),
+    ];
+
+    const memberResponses = await Promise.all(mutableCalls);
+    for (const res of memberResponses) {
+      expect(res?.status).toBe(403);
+      expect(await res?.json()).toMatchObject({ code: "forbidden" });
+    }
+
+    // Admin is allowed on mutable routes
+    const adminBsky = await call("/api/connections/bluesky", {
+      method: "POST",
+      headers: { Authorization: "Bearer jwt-admin-1", "Content-Type": "application/json" },
+      body: JSON.stringify({
+        workspaceId: "ws-1",
+        handle: "admin.bsky.social",
+        appPassword: "abcd-efgh-ijkl-mnop",
+      }),
+    });
+    expect(adminBsky?.status).toBe(200);
+    const connId = state.connections[0]!.id;
+
+    const adminXStart = await call("/api/connections/x/start?workspaceId=ws-1&mode=json", {
+      headers: { Authorization: "Bearer jwt-admin-1" },
+    });
+    expect(adminXStart?.status).toBe(200);
+
+    const adminDelete = await call(`/api/connections/${connId}?workspaceId=ws-1`, {
+      method: "DELETE",
+      headers: { Authorization: "Bearer jwt-admin-1" },
+    });
+    expect(adminDelete?.status).toBe(200);
   });
 });

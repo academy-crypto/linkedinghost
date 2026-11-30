@@ -105,7 +105,7 @@ const PHASE_COLORS: Record<string, string> = {
   relationship: "#16a34a",
 };
 
-const OPERATION_LABELS: Record<string, string> = {
+const OPERATION_LABELS: Record<AiOperation, string> = {
   audit_profile: "Auditoria de perfil",
   generate_content: "Gerar conteúdo",
   suggest_story: "Sugerir história",
@@ -120,6 +120,7 @@ const OPERATION_LABELS: Record<string, string> = {
   generate_headline: "Gerar headline",
   generate_about: "Gerar about",
   generate_hashtags: "Gerar hashtags",
+  adapt_platform_variant: "Adaptar variante de plataforma",
 };
 
 /** Converte um mapa key→count em Distributions ordenadas (só valores > 0). */
@@ -285,7 +286,7 @@ export function computeAiAnalytics(input: AnalyticsInput): AiAnalytics {
   const byOperation = countBy<{ operation: AiOperation }, "operation">(input.aiRuns, "operation");
   const withLabels: Distribution[] = Object.entries(byOperation)
     .map(([op, value]) => ({
-      label: OPERATION_LABELS[op] ?? op,
+      label: OPERATION_LABELS[op as AiOperation] ?? op,
       value,
       color: "#6366f1",
     }))

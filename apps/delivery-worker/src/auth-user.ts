@@ -242,3 +242,28 @@ export async function authenticateWorkspaceUser(
     role: first.role,
   };
 }
+
+export function isWorkspaceAdminRole(role: string | undefined): boolean {
+  return role === "owner" || role === "admin";
+}
+
+export function requireWorkspaceAdmin(
+  auth: AuthenticatedWorkspaceUser,
+): AuthenticatedWorkspaceUser {
+  if (!isWorkspaceAdminRole(auth.role)) {
+    throw new HttpAuthError(
+      403,
+      "Only workspace owners or admins can manage channel connections",
+    );
+  }
+  return auth;
+}
+
+export async function authenticateWorkspaceAdmin(
+  request: Request,
+  env: MediaUploadEnv & { SUPABASE_URL?: string; SUPABASE_SERVICE_ROLE_KEY?: string },
+  explicitWorkspaceId?: string | null,
+): Promise<AuthenticatedWorkspaceUser> {
+  const auth = await authenticateWorkspaceUser(request, env, explicitWorkspaceId);
+  return requireWorkspaceAdmin(auth);
+}

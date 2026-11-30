@@ -40,7 +40,11 @@ import {
   type PlatformId,
   type ZernioAccount,
 } from "@ghost/publishers";
-import { authenticateWorkspaceUser, isHttpAuthError } from "./auth-user.js";
+import {
+  authenticateWorkspaceAdmin,
+  authenticateWorkspaceUser,
+  isHttpAuthError,
+} from "./auth-user.js";
 import { hmacSha256Hex, timingSafeEqualStrings } from "./media-store.js";
 import type { MediaUploadEnv } from "./media-uploads.js";
 import type { ConnectionsBridge, PublicChannelConnection } from "./supabase-bridge.js";
@@ -393,7 +397,7 @@ export async function handleConnectionsRoute(
       if (request.method !== "POST") {
         return jsonError(405, "Method not allowed");
       }
-      const auth = await authenticateWorkspaceUser(request, env);
+      const auth = await authenticateWorkspaceAdmin(request, env);
       const body = await readJsonBody<{
         workspaceId?: string;
         handle?: string;
@@ -455,7 +459,7 @@ export async function handleConnectionsRoute(
       if (request.method !== "GET") {
         return jsonError(405, "Method not allowed");
       }
-      const auth = await authenticateWorkspaceUser(request, env);
+      const auth = await authenticateWorkspaceAdmin(request, env);
       const clientId = env.X_CLIENT_ID?.trim();
       if (!clientId) {
         return jsonError(501, "X OAuth is not configured (X_CLIENT_ID missing)");
@@ -565,7 +569,7 @@ export async function handleConnectionsRoute(
       if (request.method !== "GET") {
         return jsonError(405, "Method not allowed");
       }
-      const auth = await authenticateWorkspaceUser(request, env);
+      const auth = await authenticateWorkspaceAdmin(request, env);
       const appId = env.THREADS_APP_ID?.trim();
       const appSecret = env.THREADS_APP_SECRET?.trim();
       if (!appId || !appSecret) {
@@ -678,7 +682,7 @@ export async function handleConnectionsRoute(
       if (request.method !== "POST" && request.method !== "GET") {
         return jsonError(405, "Method not allowed");
       }
-      const auth = await authenticateWorkspaceUser(request, env);
+      const auth = await authenticateWorkspaceAdmin(request, env);
       const stateSecret = resolveStateSecret(env);
       if (!stateSecret) {
         return jsonError(500, "OAuth state signing secret is not configured");
@@ -846,7 +850,7 @@ export async function handleConnectionsRoute(
         return jsonError(405, "Method not allowed");
       }
       const auth = await authenticateWorkspaceUser(request, env);
-      const apiKey = await bridge.getZernioApiKey(auth.workspaceId, env.ZERNIO_API_KEY);
+      const apiKey = await bridge.getZernioApiKey(auth.workspaceId);
       if (!apiKey) {
         return Response.json({ hasKey: false, profiles: [], accounts: [] });
       }
@@ -889,7 +893,7 @@ export async function handleConnectionsRoute(
       if (request.method !== "POST") {
         return jsonError(405, "Method not allowed");
       }
-      const auth = await authenticateWorkspaceUser(request, env);
+      const auth = await authenticateWorkspaceAdmin(request, env);
       const body = await readJsonBody<{ workspaceId?: string; apiKey?: string }>(request);
       if (!body) {
         return jsonError(400, "Invalid JSON body");
@@ -917,7 +921,7 @@ export async function handleConnectionsRoute(
       if (request.method !== "POST") {
         return jsonError(405, "Method not allowed");
       }
-      const auth = await authenticateWorkspaceUser(request, env);
+      const auth = await authenticateWorkspaceAdmin(request, env);
       const body = await readJsonBody<{
         workspaceId?: string;
         channel?: string;
@@ -949,7 +953,7 @@ export async function handleConnectionsRoute(
       }
 
       const givenKey = typeof body.apiKey === "string" ? body.apiKey.trim() : "";
-      const apiKey = givenKey || (await bridge.getZernioApiKey(auth.workspaceId, env.ZERNIO_API_KEY));
+      const apiKey = givenKey || (await bridge.getZernioApiKey(auth.workspaceId));
       if (!apiKey) {
         return jsonError(400, "A Zernio API key is required");
       }
@@ -1026,7 +1030,7 @@ export async function handleConnectionsRoute(
       }
 
       try {
-        const apiKey = await bridge.getZernioApiKey(statePayload.workspaceId, env.ZERNIO_API_KEY);
+        const apiKey = await bridge.getZernioApiKey(statePayload.workspaceId);
         if (!apiKey) {
           return errorRedirect(returnTo, "Zernio API key is no longer configured");
         }
@@ -1061,7 +1065,7 @@ export async function handleConnectionsRoute(
       if (request.method !== "POST") {
         return jsonError(405, "Method not allowed");
       }
-      const auth = await authenticateWorkspaceUser(request, env);
+      const auth = await authenticateWorkspaceAdmin(request, env);
       const body =
         (await readJsonBody<{
           workspaceId?: string;
@@ -1070,7 +1074,7 @@ export async function handleConnectionsRoute(
         }>(request)) ?? {};
 
       const givenKey = typeof body.apiKey === "string" ? body.apiKey.trim() : "";
-      const apiKey = givenKey || (await bridge.getZernioApiKey(auth.workspaceId, env.ZERNIO_API_KEY));
+      const apiKey = givenKey || (await bridge.getZernioApiKey(auth.workspaceId));
       if (!apiKey) {
         return jsonError(400, "A Zernio API key is required");
       }
@@ -1138,7 +1142,7 @@ export async function handleConnectionsRoute(
       if (request.method !== "DELETE") {
         return jsonError(405, "Method not allowed");
       }
-      const auth = await authenticateWorkspaceUser(request, env);
+      const auth = await authenticateWorkspaceAdmin(request, env);
       const connectionId = decodeURIComponent(deleteMatch[1]!);
       const removed = await bridge.disconnectConnection(auth.workspaceId, connectionId);
       if (!removed) {

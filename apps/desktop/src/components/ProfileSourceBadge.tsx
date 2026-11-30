@@ -28,11 +28,11 @@ export default function ProfileSourceBadge({ profile, className }: ProfileSource
     >
       {isCsv ? (
         <>
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-tertiary/30 bg-tertiary/10 px-2.5 py-0.5 font-mono text-[11px] text-tertiary">
+          <span className="inline-flex items-center gap-1.5 rounded-xs border border-success/30 bg-success/10 px-2.5 py-0.5 font-mono text-xs text-success">
             ✓ Importado do LinkedIn
           </span>
           {profile.profileImportedAt && (
-            <span className="font-sans text-[11px] text-on-surface-variant">
+            <span className="font-sans text-xs text-on-surface-variant">
               em{" "}
               {new Date(profile.profileImportedAt).toLocaleDateString("pt-PT", {
                 day: "2-digit",
@@ -43,7 +43,7 @@ export default function ProfileSourceBadge({ profile, className }: ProfileSource
           )}
         </>
       ) : (
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-outline-variant/60 bg-surface-container px-2.5 py-0.5 font-mono text-[11px] text-outline">
+        <span className="inline-flex items-center gap-1.5 rounded-xs border border-outline-variant/60 bg-surface-container px-2.5 py-0.5 font-mono text-xs text-outline">
           Preenchido manualmente
         </span>
       )}

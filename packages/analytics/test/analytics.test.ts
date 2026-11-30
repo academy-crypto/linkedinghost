@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { AiOperationSchema } from "@ghost/domain";
 import {
   computeAiAnalytics,
   computeContactsAnalytics,
@@ -178,6 +179,33 @@ describe("computeAiAnalytics", () => {
     expect(a.byOperation[0]?.label).toBe("Auditoria de perfil");
     expect(a.byOperation[0]?.value).toBe(2);
     expect(a.totalTokens).toBe(30);
+  });
+
+  it("mapeia adapt_platform_variant e todas as operações de AiOperationSchema para labels legíveis", () => {
+    const ws = crypto.randomUUID();
+    const input: AnalyticsInput = {
+      contents: [],
+      engagements: [],
+      contacts: [],
+      leads: [],
+      aiRuns: AiOperationSchema.options.map((operation) => ({
+        id: crypto.randomUUID(),
+        workspaceId: ws,
+        operation,
+        status: "succeeded",
+        inputTokens: 10,
+        outputTokens: 5,
+        createdAt: iso(1),
+      })) as never,
+    };
+    const a = computeAiAnalytics(input);
+    expect(a.totalRuns).toBe(AiOperationSchema.options.length);
+    const labels = a.byOperation.map((d) => d.label);
+    expect(labels).toContain("Adaptar variante de plataforma");
+    expect(labels).not.toContain("adapt_platform_variant");
+    for (const op of AiOperationSchema.options) {
+      expect(labels).not.toContain(op);
+    }
   });
 });
 

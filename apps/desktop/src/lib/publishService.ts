@@ -238,6 +238,7 @@ export async function publishToLinkedIn(
         workspaceId: item.workspaceId,
         contentItemId: item.id,
         calendarEntryId: options.calendarEntryId,
+        confirmed: true,
       }),
     });
 

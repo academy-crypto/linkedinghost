@@ -181,14 +181,20 @@ export const WorkspaceRoleSchema = z.enum(["owner", "admin", "member"]);
 export type WorkspaceRole = z.infer<typeof WorkspaceRoleSchema>;
 
 export const WorkspaceMemberSchema = z.object({
-  id: z.string().uuid(),
+  /**
+   * Opcional no parse porque `workspace_members` na BD usa PK composta
+   * `(workspace_id, user_id)` sem coluna `id`. Gera UUID local por omissão
+   * para manter retrocompatibilidade com consumidores React/store.
+   */
+  id: z.string().uuid().default(() => crypto.randomUUID()),
   workspaceId: z.string().uuid(),
   userId: z.string().uuid(),
   email: z.string().email().optional(),
   name: z.string().optional(),
   role: WorkspaceRoleSchema,
   createdAt: z.string().datetime(),
-  updatedAt: z.string().datetime(),
+  /** Opcional porque `workspace_members` na BD só persiste `created_at`. */
+  updatedAt: z.string().datetime().optional(),
 });
 export type WorkspaceMember = z.infer<typeof WorkspaceMemberSchema>;
 

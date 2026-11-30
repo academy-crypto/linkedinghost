@@ -193,4 +193,23 @@ describe("QueuePage", () => {
     const card = screen.getByTestId("queue-target-target-ambiguous");
     expect(within(card).getByText("Publicado")).toBeTruthy();
   });
+
+  it("P1-10: carrega o item no draft antes de navegar para o Compositor Multi-Canal", async () => {
+    renderQueue();
+
+    const scheduledCard = await screen.findByTestId("queue-target-target-scheduled");
+    fireEvent.click(within(scheduledCard).getByRole("button", { name: /Ver post/i }));
+    fireEvent.click(
+      within(screen.getByTestId("post-detail-target-scheduled")).getByRole("button", {
+        name: /Abrir no Compositor Multi-Canal/i,
+      }),
+    );
+
+    await waitFor(() => {
+      expect(useAppStore.getState().page).toBe("composer");
+    });
+    const loadedDraft = useAppStore.getState().draft;
+    expect(loadedDraft?.item.topic).toBe("Post Agendado LinkedIn");
+    expect(loadedDraft?.item.body).toContain("Texto completo do post agendado");
+  });
 });

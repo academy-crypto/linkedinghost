@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Workspace } from "@ghost/domain";
 import SettingsPage from "./SettingsPage";
@@ -74,6 +74,7 @@ describe("SettingsPage — Multi-Canal & Workspace API Keys", () => {
 
   it("liga e desliga um canal multi-canal com confirmação explícita em modo manual/demo", async () => {
     renderSettings();
+    fireEvent.click(screen.getByRole("tab", { name: /Canais & OAuth/i }));
 
     const xRow = await screen.findByTestId("channel-row-x");
     expect(within(xRow).getByText("Desligado")).toBeTruthy();
@@ -107,6 +108,7 @@ describe("SettingsPage — Multi-Canal & Workspace API Keys", () => {
   it("restringe visualmente a gestão de chaves API quando o papel é member", async () => {
     useAppStore.setState({ currentUserRole: "member" });
     renderSettings();
+    fireEvent.click(screen.getByRole("tab", { name: /API & MCP/i }));
 
     const restricted = await screen.findByTestId("api-keys-role-restricted");
     expect(restricted.textContent).toContain("proprietários e administradores");
@@ -115,6 +117,7 @@ describe("SettingsPage — Multi-Canal & Workspace API Keys", () => {
 
   it("cria chave API com aviso RF-05, exibe rawKey uma vez, atualiza JSON MCP e revoga com confirmação", async () => {
     renderSettings();
+    fireEvent.click(screen.getByRole("tab", { name: /API & MCP/i }));
 
     const nameInput = await screen.findByLabelText("Nome da chave");
     fireEvent.change(nameInput, { target: { value: "Claude Desktop" } });
@@ -244,6 +247,7 @@ describe("SettingsPage — Multi-Canal & Workspace API Keys", () => {
       vi.stubGlobal("fetch", fetchMock);
 
       renderSettings();
+      fireEvent.click(screen.getByRole("tab", { name: /Canais & OAuth/i }));
 
       // 1. X tem botão "Conectar via OAuth"
       const xRow = await screen.findByTestId("channel-row-x");
@@ -350,6 +354,62 @@ describe("SettingsPage — Multi-Canal & Workspace API Keys", () => {
       const errorBanner = await screen.findByTestId("oauth-error-banner");
       expect(errorBanner.textContent).toContain("access_denied");
       expect(replaceSpy).toHaveBeenCalledWith({}, document.title, "/settings");
+    });
+  });
+
+  it("alterna workspace null -> ws -> null sem crash de Rules of Hooks (P0-7)", async () => {
+    act(() => {
+      useAppStore.setState({ workspace: null });
+    });
+
+    renderSettings();
+    expect(
+      screen.getByText(/Completa o onboarding para aceder às definições e governação/i),
+    ).toBeTruthy();
+
+    act(() => {
+      useAppStore.setState({ workspace: BASE_WORKSPACE });
+    });
+
+    fireEvent.click(screen.getByRole("tab", { name: /Canais & OAuth/i }));
+    expect(await screen.findByTestId("channel-row-x")).toBeTruthy();
+
+    act(() => {
+      useAppStore.setState({ workspace: null });
+    });
+
+    expect(
+      screen.getByText(/Completa o onboarding para aceder às definições e governação/i),
+    ).toBeTruthy();
+  });
+
+  it("particiona definições em 5 separadores e expõe toggle NDA acessível com role=switch", async () => {
+    await store.createRedactionRule({
+      workspaceId: WS_ID,
+      forbiddenTerm: "ACME Corp",
+      substituteTerm: "Empresa Parceira",
+    });
+
+    renderSettings();
+
+    expect(screen.getByRole("tab", { name: /Conta & Voz/i })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: /Canais & OAuth/i })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: /API & MCP/i })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: /NDA & Referências/i })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: /Equipa/i })).toBeTruthy();
+
+    // Na aba Conta & Voz, os campos editáveis têm labels associadas via htmlFor/id
+    expect((screen.getByLabelText(/Nome do Workspace/i) as HTMLInputElement).value).toBe("Estúdio Editorial");
+
+    // Muda para NDA & Referências e valida role="switch" + aria-checked
+    fireEvent.click(screen.getByRole("tab", { name: /NDA & Referências/i }));
+    const sw = await screen.findByRole("switch", { name: /Desativar regra ACME Corp/i });
+    expect(sw.getAttribute("aria-checked")).toBe("true");
+    expect(sw.className).not.toContain("focus:outline-none");
+
+    fireEvent.click(sw);
+    await waitFor(() => {
+      expect(sw.getAttribute("aria-checked")).toBe("false");
     });
   });
 });

@@ -10,6 +10,11 @@ import {
   signMediaPaths,
   uploadMediaFile,
 } from "./lib/mediaStorage";
+import {
+  readMediaAltTexts,
+  removeMediaAltText,
+  setMediaAltText,
+} from "./components/MediaGalleryPicker";
 
 /**
  * Media — registo local de ficheiros (avatar, imagens de posts, comprovativos).
@@ -76,12 +81,17 @@ const FIELD_CLASS =
   "h-10 w-full rounded-sm border border-outline-variant bg-surface px-3 py-1.5 text-sm text-on-surface placeholder:text-on-surface-variant";
 
 export default function MediaPage() {
-  const appState = useAppStore();
-  const ws = appState.workspace;
+  const store = useAppStore((s) => s.store);
+  const ws = useAppStore((s) => s.workspace);
+  const lastSync = useAppStore((s) => s.lastSync);
   const [items, setItems] = useState<MediaItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [kind, setKind] = useState<MediaKind>("post_image");
   const [file, setFile] = useState<File | null>(null);
+  const [uploadAltText, setUploadAltText] = useState("");
+  const [altTexts, setAltTexts] = useState<Record<string, string>>(() =>
+    ws ? readMediaAltTexts(ws.id) : {},
+  );
   const [error, setError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   // Bloco 5: confirmação inline para a ação destrutiva (o repo não tinha
@@ -91,6 +101,10 @@ export default function MediaPage() {
   // Bloco 3: preview real via signed URLs (bucket privada, expira 120s).
   const [signedUrls, setSignedUrls] = useState<Map<string, string>>(new Map());
   const cloud = mediaCloudAvailable();
+
+  useEffect(() => {
+    setAltTexts(ws ? readMediaAltTexts(ws.id) : {});
+  }, [ws?.id]);
 
   useEffect(() => {
     if (!cloud) return;
@@ -108,16 +122,29 @@ export default function MediaPage() {
     };
   }, [items, cloud]);
 
-  const lastSync = appState.lastSync;
-
   useEffect(() => {
-    if (!ws) return;
-    appState.store
+    if (!ws) {
+      setItems([]);
+      setLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setLoading(true);
+    store
       .listMediaItems(ws.id)
-      .then((list) => setItems(list))
-      .catch((e) => setError(`Falha ao listar ficheiros: ${(e as Error).message}`))
-      .finally(() => setLoading(false));
-  }, [ws?.id]);
+      .then((list) => {
+        if (!cancelled) setItems(list);
+      })
+      .catch((e) => {
+        if (!cancelled) setError(`Falha ao listar ficheiros: ${(e as Error).message}`);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [ws?.id, store]);
 
   useEffect(() => () => { if (confirmTimer.current) clearTimeout(confirmTimer.current); }, []);
 
@@ -137,7 +164,7 @@ export default function MediaPage() {
     setUploading(true);
     try {
       // MEDIA-02: nenhum FileReader, nenhum data URL — só metadados no registo.
-      const item = await appState.store.createMediaItem({
+      const item = await store.createMediaItem({
         workspaceId: ws.id,
         kind,
         mime: file.type,
@@ -150,14 +177,18 @@ export default function MediaPage() {
         // Falha de upload não perde o registo: metadado fica, erro é visível.
         try {
           const path = await uploadMediaFile(item, file);
-          appState.store.setMediaRemoteUrl(item.id, path);
+          store.setMediaRemoteUrl(item.id, path);
           record = { ...item, remoteUrl: path };
         } catch (e) {
           setError(`Registado como metadado, mas o envio para o armazenamento falhou: ${(e as Error).message}`);
         }
       }
+      if (uploadAltText.trim()) {
+        setAltTexts(setMediaAltText(ws.id, record.id, uploadAltText));
+      }
       setItems((prev) => [record, ...prev]);
       setFile(null);
+      setUploadAltText("");
       // O browser mantém o nome selecionado no input; sem limpar, o utilizador
       // não pode escolher o mesmo ficheiro duas vezes.
       const input = document.getElementById("media-file-input") as HTMLInputElement | null;
@@ -169,9 +200,15 @@ export default function MediaPage() {
     }
   };
 
+  const handleAltChange = (mediaId: string, value: string) => {
+    const updated = setMediaAltText(ws.id, mediaId, value);
+    setAltTexts({ ...updated, [mediaId]: value });
+  };
+
   const handleRemove = (id: string) => {
     const item = items.find((m) => m.id === id);
-    appState.store.removeMediaItem(id);
+    store.removeMediaItem(id);
+    setAltTexts(removeMediaAltText(ws.id, id));
     setItems((prev) => prev.filter((m) => m.id !== id));
     setConfirmingId(null);
     // Bloco 2: limpar também o objeto no Storage (melhor-esforço, nunca lança).
@@ -184,7 +221,7 @@ export default function MediaPage() {
     confirmTimer.current = setTimeout(() => setConfirmingId(null), 6000);
   };
 
-  const deadOutbox = appState.store.deadOutbox;
+  const deadOutbox = store.deadOutbox;
 
   return (
     <div className="space-y-6">
@@ -207,53 +244,81 @@ export default function MediaPage() {
 
       <Card>
         <CardHeader>Novo upload</CardHeader>
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-          <select
-            value={kind}
-            onChange={(e) => {
-              setKind(e.target.value as MediaKind);
-              // Bloco 4: se o ficheiro já escolhido não vale para o novo tipo,
-              // avisa já em vez de deixar falhar no Carregar.
-              if (file) {
-                const invalid = validateFile(e.target.value as MediaKind, file);
-                setError(invalid);
-              }
-            }}
-            aria-label="Tipo de ficheiro"
-            data-testid="media-kind"
-            className={`${FIELD_CLASS} sm:w-48 shrink-0`}
-          >
-            {(Object.keys(KIND_LABELS) as MediaKind[]).map((k) => (
-              <option key={k} value={k}>{KIND_LABELS[k]}</option>
-            ))}
-          </select>
-          <input
-            id="media-file-input"
-            type="file"
-            accept={acceptFor(kind)}
-            onChange={(e) => {
-              const f = e.target.files?.[0] ?? null;
-              setFile(f);
-              if (f) {
-                const invalid = validateFile(kind, f);
-                setError(invalid);
-              } else {
-                setError(null);
-              }
-            }}
-            aria-label="Ficheiro a carregar"
-            data-testid="media-file"
-            className="h-10 min-w-0 flex-1 rounded-sm border border-outline-variant bg-surface px-3 py-1.5 text-sm text-on-surface file:mr-2 file:rounded-xs file:border-0 file:bg-surface-container file:px-2.5 file:py-1 file:text-xs file:font-medium file:text-on-surface"
-          />
-          <Button
-            variant="primary"
-            onClick={() => void handleUpload()}
-            disabled={!file || uploading}
-            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 shrink-0"
-          >
-            <Icon icon={Upload} size={14} className="shrink-0" />
-            <span>{uploading ? "A guardar…" : "Carregar"}</span>
-          </Button>
+        <div className="space-y-3">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+            <div className="sm:w-48 shrink-0 space-y-1">
+              <label htmlFor="media-kind" className="block text-xs font-medium text-on-surface-variant">
+                Tipo de ficheiro
+              </label>
+              <select
+                id="media-kind"
+                value={kind}
+                onChange={(e) => {
+                  setKind(e.target.value as MediaKind);
+                  // Bloco 4: se o ficheiro já escolhido não vale para o novo tipo,
+                  // avisa já em vez de deixar falhar no Carregar.
+                  if (file) {
+                    const invalid = validateFile(e.target.value as MediaKind, file);
+                    setError(invalid);
+                  }
+                }}
+                aria-label="Tipo de ficheiro"
+                data-testid="media-kind"
+                className={FIELD_CLASS}
+              >
+                {(Object.keys(KIND_LABELS) as MediaKind[]).map((k) => (
+                  <option key={k} value={k}>{KIND_LABELS[k]}</option>
+                ))}
+              </select>
+            </div>
+            <div className="min-w-0 flex-1 space-y-1">
+              <label htmlFor="media-file-input" className="block text-xs font-medium text-on-surface-variant">
+                Ficheiro
+              </label>
+              <input
+                id="media-file-input"
+                type="file"
+                accept={acceptFor(kind)}
+                onChange={(e) => {
+                  const f = e.target.files?.[0] ?? null;
+                  setFile(f);
+                  if (f) {
+                    const invalid = validateFile(kind, f);
+                    setError(invalid);
+                  } else {
+                    setError(null);
+                  }
+                }}
+                aria-label="Ficheiro a carregar"
+                data-testid="media-file"
+                className="h-10 w-full min-w-0 rounded-sm border border-outline-variant bg-surface px-3 py-1.5 text-sm text-on-surface file:mr-2 file:rounded-xs file:border-0 file:bg-surface-container file:px-2.5 file:py-1 file:text-xs file:font-medium file:text-on-surface"
+              />
+            </div>
+            <Button
+              variant="primary"
+              onClick={() => void handleUpload()}
+              disabled={!file || uploading}
+              className="inline-flex min-h-[40px] items-center justify-center gap-2 px-4 py-2.5 shrink-0"
+            >
+              <Icon icon={Upload} size={14} className="shrink-0" />
+              <span>{uploading ? "A guardar…" : "Carregar"}</span>
+            </Button>
+          </div>
+          <div className="space-y-1">
+            <label htmlFor="media-alt-input" className="block text-xs font-medium text-on-surface-variant">
+              Texto alternativo (alt text · acessibilidade)
+            </label>
+            <input
+              id="media-alt-input"
+              type="text"
+              maxLength={300}
+              value={uploadAltText}
+              onChange={(e) => setUploadAltText(e.target.value)}
+              placeholder="Descreve a imagem para leitores de ecrã e redes de destino (opcional)"
+              data-testid="media-alt"
+              className={FIELD_CLASS}
+            />
+          </div>
         </div>
         <p className="mt-2 text-xs text-on-surface-variant">
           Formatos aceites: PNG, JPEG, WebP, GIF{kind === "comprovativo" || kind === "other" ? " e PDF" : ""} · máximo {formatSize(MAX_BYTES)}.
@@ -275,60 +340,85 @@ export default function MediaPage() {
         ) : items.length === 0 ? (
           <EmptyState message="Nenhum ficheiro ainda. Carrega uma imagem acima." icon={<Icon icon={FileText} />} />
         ) : (
-          <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-            {items.map((m) => (
-              <li key={m.id} className="border border-outline-variant bg-surface p-2" data-testid={`media-card-${m.id}`}>
+          <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
+            {items.map((m) => {
+              const isImage = m.mime.startsWith("image/");
+              const altValue = altTexts[m.id] ?? "";
+              return (
+              <li key={m.id} className="space-y-1.5 rounded-sm border border-outline-variant bg-surface p-2.5" data-testid={`media-card-${m.id}`}>
                 {/* Bloco 3 (MEDIA-03): preview real quando há objeto no Storage;
                     sem ele (demo/antes do upload) mantém-se o ícone. */}
-                <div className="mb-1 flex h-20 items-center justify-center bg-surface-container overflow-hidden">
+                <div className="mb-1 flex h-24 items-center justify-center bg-surface-container overflow-hidden rounded-xs">
                   {m.remoteUrl && signedUrls.get(m.remoteUrl) ? (
                     <img
                       src={signedUrls.get(m.remoteUrl)}
-                      alt={m.originalName}
+                      alt={altValue.trim() || m.originalName}
+                      loading="lazy"
+                      decoding="async"
                       className="h-full w-full object-cover"
                     />
                   ) : (
-                    <Icon icon={m.mime.startsWith("image/") ? ImageIcon : FileText} size={28} className="text-on-surface-variant" />
+                    <Icon icon={isImage ? ImageIcon : FileText} size={28} className="text-on-surface-variant" />
                   )}
                 </div>
                 <div className="truncate text-xs font-medium text-on-surface" title={m.originalName}>
                   {m.originalName}
                 </div>
-                <div className="text-xs text-on-surface-variant">
+                <div className="font-mono text-xs tabular-nums text-on-surface-variant">
                   {KIND_LABELS[m.kind]} · {formatSize(m.size)}
-                  {m.remoteUrl ? " · ☁ storage" : ""}
+                  {m.remoteUrl ? " · cloud" : ""}
                 </div>
-                <div className="mt-1 flex items-center justify-between">
-                  <span className="rounded-xs bg-surface-container px-1.5 py-0.5 text-xs text-on-surface-variant">{m.mime.split("/")[1] ?? m.mime}</span>
+                {isImage && (
+                  <div className="pt-1">
+                    <label htmlFor={`media-alt-${m.id}`} className="sr-only">
+                      Texto alternativo de {m.originalName}
+                    </label>
+                    <input
+                      id={`media-alt-${m.id}`}
+                      type="text"
+                      maxLength={300}
+                      value={altValue}
+                      onChange={(e) => handleAltChange(m.id, e.target.value)}
+                      placeholder="Texto alternativo (alt text)..."
+                      className="w-full rounded-xs border border-outline-variant bg-surface-container-low px-2 py-1.5 text-xs text-on-surface placeholder:text-on-surface-variant focus:border-primary"
+                    />
+                  </div>
+                )}
+                <div className="mt-1 flex items-center justify-between gap-2">
+                  <span className="rounded-xs bg-surface-container px-1.5 py-0.5 font-mono text-xs text-on-surface-variant">{m.mime.split("/")[1] ?? m.mime}</span>
                   {confirmingId === m.id ? (
-                    <span className="flex items-center gap-2">
+                    <span className="flex items-center gap-1">
                       <button
+                        type="button"
                         onClick={() => handleRemove(m.id)}
                         aria-label={`Confirmar remoção de ${m.originalName}`}
-                        className="text-xs font-medium text-error hover:underline"
+                        className="min-h-[32px] rounded-xs px-2 py-1 text-xs font-medium text-error hover:bg-error/10"
                       >
                         Confirmar?
                       </button>
                       <button
+                        type="button"
                         onClick={() => setConfirmingId(null)}
                         aria-label={`Cancelar remoção de ${m.originalName}`}
-                        className="text-xs text-on-surface-variant hover:underline"
+                        className="min-h-[32px] rounded-xs px-2 py-1 text-xs text-on-surface-variant hover:bg-surface-container"
                       >
                         Cancelar
                       </button>
                     </span>
                   ) : (
                     <button
+                      type="button"
                       onClick={() => askRemove(m.id)}
                       aria-label={`Remover ${m.originalName}`}
-                      className="text-xs text-error hover:underline"
+                      className="min-h-[32px] rounded-xs px-2 py-1 text-xs text-error hover:bg-error/10"
                     >
                       Remover
                     </button>
                   )}
                 </div>
               </li>
-            ))}
+              );
+            })}
           </ul>
         )}
       </Card>

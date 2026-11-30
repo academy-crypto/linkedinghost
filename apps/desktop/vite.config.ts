@@ -24,6 +24,30 @@ export default defineConfig(({ mode }) => ({
       ignored: ["**/*.tmp*", "**/*.tmpdir/**", "**/.tmp/**"],
     },
   },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (!id.includes("node_modules")) return;
+          if (id.includes("react-dom") || /[/\\]react[/\\]/.test(id) || id.includes("scheduler")) {
+            return "vendor-react";
+          }
+          if (id.includes("@supabase/")) {
+            return "vendor-supabase";
+          }
+          if (id.includes("lucide-react")) {
+            return "vendor-icons";
+          }
+          if (id.includes("zustand") || id.includes("@tanstack/")) {
+            return "vendor-state";
+          }
+          if (id.includes("zod")) {
+            return "vendor-zod";
+          }
+        },
+      },
+    },
+  },
   test: {
     globals: true,
     environment: "node",

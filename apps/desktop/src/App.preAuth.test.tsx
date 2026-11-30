@@ -79,4 +79,47 @@ describe("AppShell: landing → login → landing sem sessão", () => {
     expect(landingVisivel(container)).toBe(false);
     unmount();
   });
+
+  it("permite navegação pré-login da landing para páginas legais e suporte sem placeholders", async () => {
+    const { container, getByText, unmount } = await bootFreshApp();
+    await waitFor(() => expect(landingVisivel(container)).toBe(true));
+
+    fireEvent.click(getByText("Privacidade"));
+    await waitFor(() => expect(container.textContent).toContain("Política de Privacidade"));
+    expect(container.textContent).not.toContain("[DATA]");
+
+    fireEvent.click(getByText("Voltar ao site"));
+    await waitFor(() => expect(landingVisivel(container)).toBe(true));
+
+    fireEvent.click(getByText("Termos"));
+    await waitFor(() => expect(container.textContent).toContain("Termos de Uso"));
+    expect(container.textContent).not.toContain("e, por a,, renuncia");
+    expect(container.textContent).not.toContain("[DATA]");
+
+    fireEvent.click(getByText("Voltar ao site"));
+    await waitFor(() => expect(landingVisivel(container)).toBe(true));
+
+    fireEvent.click(getByText("Tratamento de dados"));
+    await waitFor(() => expect(container.textContent).toContain("Tratamento de Dados"));
+    expect(container.textContent).not.toContain("dpo@ghostprofile.example");
+
+    fireEvent.click(getByText("Voltar ao site"));
+    await waitFor(() => expect(landingVisivel(container)).toBe(true));
+
+    fireEvent.click(getByText("Suporte"));
+    await waitFor(() => expect(container.textContent).toContain("comercial@ghostprofile.app"));
+    unmount();
+  });
+
+  it("permite navegação pré-login a partir do ecrã de login e voltar ao login", async () => {
+    const { container, getByText, unmount } = await bootFreshApp();
+    await abrirLogin(container, getByText);
+
+    fireEvent.click(getByText("Privacidade"));
+    await waitFor(() => expect(container.textContent).toContain("Política de Privacidade"));
+
+    fireEvent.click(getByText("Voltar ao login"));
+    await waitFor(() => expect(container.querySelector('[data-testid="login-email"]')).toBeTruthy());
+    unmount();
+  });
 });

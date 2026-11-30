@@ -75,10 +75,18 @@ export interface ContentItemRow {
   body: string;
   hashtags?: string[];
   cta?: string | null;
+  last_gate_result_id?: string | null;
   scheduled_for: string | null;
   published_at: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface ContentGateResultRow {
+  id: string;
+  content_item_id: string;
+  status: "approved" | "failed";
+  created_at: string;
 }
 
 export interface ContentVariantRow {
@@ -183,7 +191,7 @@ export interface UpsertChannelConnectionParams {
 export interface ConnectionsBridge {
   listConnections(workspaceId: string): Promise<PublicChannelConnection[]>;
   upsertChannelConnection(params: UpsertChannelConnectionParams): Promise<PublicChannelConnection>;
-  getZernioApiKey(workspaceId: string, fallbackEnvKey?: string): Promise<string | null>;
+  getZernioApiKey(workspaceId: string): Promise<string | null>;
   saveZernioApiKey(workspaceId: string, apiKey: string): Promise<void>;
   disconnectConnection(workspaceId: string, connectionId: string): Promise<boolean>;
 }
@@ -497,6 +505,9 @@ export function createSupabaseBridge(config: SupabaseBridgeConfig): FullSupabase
     now: Date,
     staleBeforeIso: string,
   ): Promise<PublishTargetRow | null> {
+    if (row.status === "ambiguous") {
+      return null;
+    }
     const claimId = crypto.randomUUID();
     const nowIso = now.toISOString();
     const nextAttempt = row.attempt_count + 1;
@@ -549,7 +560,13 @@ export function createSupabaseBridge(config: SupabaseBridgeConfig): FullSupabase
         `publish_targets?id=eq.${encodeURIComponent(targetId)}&limit=1`,
       );
       const row = rows[0];
-      if (!row || row.remote_post_id || row.status === "published" || row.status === "canceled") {
+      if (
+        !row ||
+        row.remote_post_id ||
+        row.status === "published" ||
+        row.status === "canceled" ||
+        row.status === "ambiguous"
+      ) {
         return null;
       }
       const nowMs = now.getTime();
@@ -828,21 +845,29 @@ export function createSupabaseBridge(config: SupabaseBridgeConfig): FullSupabase
     },
 
     async getMediaMetaByKey(storageKey) {
+      const encodedKey = encodeURIComponent(storageKey);
       const rows = await rest<
         Array<{
           workspace_id: string;
+          storage_key: string | null;
+          cover_storage_key: string | null;
           media_items?: { mime: string } | null;
         }>
       >(
-        `post_media?storage_key=eq.${encodeURIComponent(
-          storageKey,
-        )}&select=workspace_id,media_items(mime)&limit=1`,
+        `post_media?or=(storage_key.eq.${encodedKey},cover_storage_key.eq.${encodedKey})&select=workspace_id,storage_key,cover_storage_key,media_items(mime)&limit=1`,
       );
       const row = rows[0];
       if (!row) return null;
+      const isCover = row.cover_storage_key === storageKey && row.storage_key !== storageKey;
+      const lower = storageKey.toLowerCase();
+      const coverMime = lower.endsWith(".png")
+        ? "image/png"
+        : lower.endsWith(".webp")
+          ? "image/webp"
+          : "image/jpeg";
       return {
         workspaceId: row.workspace_id,
-        mime: row.media_items?.mime ?? "application/octet-stream",
+        mime: isCover ? coverMime : (row.media_items?.mime ?? "application/octet-stream"),
       };
     },
 
@@ -935,32 +960,89 @@ export function createSupabaseBridge(config: SupabaseBridgeConfig): FullSupabase
         variants: ContentVariantRow[],
         media: PostMediaRow[],
         targets: PublishTargetRow[],
-      ): McpDraft => ({
-        id: item.id,
-        workspaceId: item.workspace_id,
-        userId: item.workspace_id,
-        title: item.topic,
-        baseBody: item.body,
-        selectedConnectionIds: null,
-        status: item.status,
-        createdAt: item.created_at,
-        updatedAt: item.updated_at,
-        variants: variants.map(toMcpVariant),
-        media: media.map((m) => ({
-          id: m.id,
-          draftId: m.post_id,
-          storageKey: m.storage_key ?? "",
-          mime: m.media_items?.mime ?? "application/octet-stream",
-          size: m.media_items?.size ?? 0,
-          width: m.width,
-          height: m.height,
-          altText: m.alt_text,
-          sortOrder: m.position,
-          segmentIndex: m.segment_index,
-          createdAt: m.created_at,
-        })),
-        targets: targets.map(toMcpTarget),
-      });
+        gateResults: ContentGateResultRow[] = [],
+      ): McpDraft => {
+        const matchedGate =
+          (item.last_gate_result_id
+            ? gateResults.find((g) => g.id === item.last_gate_result_id)
+            : undefined) ?? gateResults[0];
+        const gateStatus: McpDraft["gateStatus"] =
+          matchedGate?.status === "approved"
+            ? "approved"
+            : matchedGate?.status === "failed"
+              ? "failed"
+              : "pending";
+        return {
+          id: item.id,
+          workspaceId: item.workspace_id,
+          userId: item.workspace_id,
+          title: item.topic,
+          baseBody: item.body,
+          selectedConnectionIds: null,
+          status: item.status,
+          gateStatus,
+          createdAt: item.created_at,
+          updatedAt: item.updated_at,
+          variants: variants.map(toMcpVariant),
+          media: media.map((m) => ({
+            id: m.id,
+            draftId: m.post_id,
+            storageKey: m.storage_key ?? "",
+            mime: m.media_items?.mime ?? "application/octet-stream",
+            size: m.media_items?.size ?? 0,
+            width: m.width,
+            height: m.height,
+            altText: m.alt_text,
+            sortOrder: m.position,
+            segmentIndex: m.segment_index,
+            createdAt: m.created_at,
+          })),
+          targets: targets.map(toMcpTarget),
+        };
+      };
+
+      const findExistingManualTarget = async (
+        workspaceId: string,
+        contentItemId: string,
+        connectionId: string,
+      ): Promise<PublishTargetRow | null> => {
+        const existing = await rest<PublishTargetRow[]>(
+          `publish_targets?workspace_id=eq.${encodeURIComponent(
+            workspaceId,
+          )}&content_item_id=eq.${encodeURIComponent(
+            contentItemId,
+          )}&connection_id=eq.${encodeURIComponent(
+            connectionId,
+          )}&calendar_entry_id=is.null&order=created_at.desc&limit=1`,
+        );
+        return existing[0] ?? null;
+      };
+
+      const loadDraftRelations = async (workspaceId: string, itemId: string) =>
+        Promise.all([
+          rest<ContentVariantRow[]>(
+            `content_variants?content_item_id=eq.${encodeURIComponent(
+              itemId,
+            )}&workspace_id=eq.${encodeURIComponent(workspaceId)}`,
+          ),
+          rest<PostMediaRow[]>(
+            `post_media?post_id=eq.${encodeURIComponent(
+              itemId,
+            )}&workspace_id=eq.${encodeURIComponent(
+              workspaceId,
+            )}&select=*,media_items(mime,size,remote_url)&order=position.asc`,
+          ),
+          rest<PublishTargetRow[]>(
+            `publish_targets?content_item_id=eq.${encodeURIComponent(
+              itemId,
+            )}&workspace_id=eq.${encodeURIComponent(workspaceId)}`,
+          ),
+          rest<ContentGateResultRow[]>(
+            `content_gate_results?content_item_id=eq.${encodeURIComponent(
+              itemId,
+            )}&select=id,content_item_id,status,created_at&order=created_at.desc&limit=1`,
+          ),
+        ]);
 
       return {
         async listConnections(ctx: McpAuthContext) {
@@ -994,26 +1076,11 @@ export function createSupabaseBridge(config: SupabaseBridgeConfig): FullSupabase
           const page = hasMore ? items.slice(0, safeLimit) : items;
           const drafts = await Promise.all(
             page.map(async (item) => {
-              const [variants, media, targets] = await Promise.all([
-                rest<ContentVariantRow[]>(
-                  `content_variants?content_item_id=eq.${encodeURIComponent(
-                    item.id,
-                  )}&workspace_id=eq.${encodeURIComponent(ctx.workspaceId)}`,
-                ),
-                rest<PostMediaRow[]>(
-                  `post_media?post_id=eq.${encodeURIComponent(
-                    item.id,
-                  )}&workspace_id=eq.${encodeURIComponent(
-                    ctx.workspaceId,
-                  )}&select=*,media_items(mime,size,remote_url)&order=position.asc`,
-                ),
-                rest<PublishTargetRow[]>(
-                  `publish_targets?content_item_id=eq.${encodeURIComponent(
-                    item.id,
-                  )}&workspace_id=eq.${encodeURIComponent(ctx.workspaceId)}`,
-                ),
-              ]);
-              return toMcpDraft(item, variants, media, targets);
+              const [variants, media, targets, gateResults] = await loadDraftRelations(
+                ctx.workspaceId,
+                item.id,
+              );
+              return toMcpDraft(item, variants, media, targets, gateResults);
             }),
           );
           return { drafts, hasMore };
@@ -1027,26 +1094,11 @@ export function createSupabaseBridge(config: SupabaseBridgeConfig): FullSupabase
           );
           const item = items[0];
           if (!item) return null;
-          const [variants, media, targets] = await Promise.all([
-            rest<ContentVariantRow[]>(
-              `content_variants?content_item_id=eq.${encodeURIComponent(
-                item.id,
-              )}&workspace_id=eq.${encodeURIComponent(ctx.workspaceId)}`,
-            ),
-            rest<PostMediaRow[]>(
-              `post_media?post_id=eq.${encodeURIComponent(
-                item.id,
-              )}&workspace_id=eq.${encodeURIComponent(
-                ctx.workspaceId,
-              )}&select=*,media_items(mime,size,remote_url)&order=position.asc`,
-            ),
-            rest<PublishTargetRow[]>(
-              `publish_targets?content_item_id=eq.${encodeURIComponent(
-                item.id,
-              )}&workspace_id=eq.${encodeURIComponent(ctx.workspaceId)}`,
-            ),
-          ]);
-          return { draft: toMcpDraft(item, variants, media, targets) };
+          const [variants, media, targets, gateResults] = await loadDraftRelations(
+            ctx.workspaceId,
+            item.id,
+          );
+          return { draft: toMcpDraft(item, variants, media, targets, gateResults) };
         },
 
         async createDraft(ctx: McpAuthContext, input) {
@@ -1071,11 +1123,19 @@ export function createSupabaseBridge(config: SupabaseBridgeConfig): FullSupabase
           const bodyPatch: Record<string, unknown> = {
             updated_at: new Date().toISOString(),
           };
+          let contentModified = false;
           if (patch.title !== undefined && patch.title !== null) {
             bodyPatch.topic = patch.title.slice(0, 300);
+            contentModified = true;
           }
           if (patch.baseBody !== undefined) {
             bodyPatch.body = patch.baseBody;
+            contentModified = true;
+          }
+          if (contentModified) {
+            // RF-05 / Content Gate: editing text invalidates prior approval/gate.
+            bodyPatch.status = "draft";
+            bodyPatch.last_gate_result_id = null;
           }
           const updated = await rest<ContentItemRow[]>(
             `content_items?id=eq.${encodeURIComponent(
@@ -1120,6 +1180,7 @@ export function createSupabaseBridge(config: SupabaseBridgeConfig): FullSupabase
         },
 
         async setDraftVariant(ctx: McpAuthContext, draftId, input) {
+          const nowIso = new Date().toISOString();
           const rows = await rest<ContentVariantRow[]>(
             "content_variants?on_conflict=content_item_id,platform",
             {
@@ -1131,12 +1192,26 @@ export function createSupabaseBridge(config: SupabaseBridgeConfig): FullSupabase
                 platform: input.platform,
                 body: input.body ?? null,
                 options_json: input.options ?? {},
-                updated_at: new Date().toISOString(),
+                updated_at: nowIso,
               }),
             },
           );
           const variant = rows[0];
           if (!variant) throw new McpOperationError("Failed to save variant", 500);
+          // RF-05 / Content Gate: modifying a variant resets parent item back to draft.
+          await rest<ContentItemRow[]>(
+            `content_items?id=eq.${encodeURIComponent(
+              draftId,
+            )}&workspace_id=eq.${encodeURIComponent(ctx.workspaceId)}`,
+            {
+              method: "PATCH",
+              body: JSON.stringify({
+                status: "draft",
+                last_gate_result_id: null,
+                updated_at: nowIso,
+              }),
+            },
+          );
           return { variant: toMcpVariant(variant) };
         },
 
@@ -1159,21 +1234,97 @@ export function createSupabaseBridge(config: SupabaseBridgeConfig): FullSupabase
             )}&status=eq.connected`,
           );
           const connById = new Map(conns.map((c) => [c.id, c]));
+          const uniqueConnectionIds = [...new Set(input.connectionIds)];
           const results = [];
-          for (const connectionId of input.connectionIds) {
+          for (const connectionId of uniqueConnectionIds) {
             const conn = connById.get(connectionId);
             if (!conn) throw new McpOperationError("Connection not found", 404);
-            const inserted = await rest<PublishTargetRow[]>("publish_targets", {
-              method: "POST",
-              prefer: "return=representation",
-              body: JSON.stringify({
-                workspace_id: ctx.workspaceId,
-                content_item_id: draftId,
-                connection_id: connectionId,
-                status: "pending",
-              }),
-            });
-            const target = inserted[0];
+
+            const existing = await findExistingManualTarget(ctx.workspaceId, draftId, connectionId);
+            if (existing) {
+              if (existing.status === "published" || Boolean(existing.remote_post_id)) {
+                results.push({
+                  targetId: existing.id,
+                  connectionId: conn.id,
+                  platform: conn.provider,
+                  handle: conn.handle,
+                  displayName: conn.display_name,
+                  status: existing.status,
+                  permalink: existing.remote_url ?? null,
+                  error: existing.error_message ?? null,
+                  skipped: true,
+                });
+                continue;
+              }
+              if (existing.status === "ambiguous") {
+                results.push({
+                  targetId: existing.id,
+                  connectionId: conn.id,
+                  platform: conn.provider,
+                  handle: conn.handle,
+                  displayName: conn.display_name,
+                  status: "ambiguous",
+                  permalink: existing.remote_url ?? null,
+                  error:
+                    existing.error_message ??
+                    "Ambiguous delivery state requires manual verification",
+                  skipped: true,
+                });
+                continue;
+              }
+              if (existing.status === "publishing" || existing.status === "processing_media") {
+                results.push({
+                  targetId: existing.id,
+                  connectionId: conn.id,
+                  platform: conn.provider,
+                  handle: conn.handle,
+                  displayName: conn.display_name,
+                  status: existing.status,
+                  permalink: existing.remote_url ?? null,
+                  error: existing.error_message ?? null,
+                  skipped: true,
+                  inFlight: true,
+                });
+                continue;
+              }
+            }
+
+            let target: PublishTargetRow | undefined;
+            if (existing) {
+              const patched = await rest<PublishTargetRow[]>(
+                `publish_targets?id=eq.${encodeURIComponent(
+                  existing.id,
+                )}&workspace_id=eq.${encodeURIComponent(ctx.workspaceId)}`,
+                {
+                  method: "PATCH",
+                  prefer: "return=representation",
+                  body: JSON.stringify({
+                    status: "pending",
+                    scheduled_for: null,
+                    next_retry_at: null,
+                    error_code: null,
+                    error_message: null,
+                    claim_id: null,
+                    claimed_at: null,
+                    updated_at: new Date().toISOString(),
+                  }),
+                },
+              );
+              target = patched[0] ?? existing;
+            } else {
+              const inserted = await rest<PublishTargetRow[]>("publish_targets", {
+                method: "POST",
+                prefer: "return=representation",
+                body: JSON.stringify({
+                  workspace_id: ctx.workspaceId,
+                  content_item_id: draftId,
+                  connection_id: connectionId,
+                  status: "pending",
+                }),
+              });
+              target = inserted[0];
+            }
+
             if (target && opts.onScheduleOrPublishTarget) {
               await opts.onScheduleOrPublishTarget(target.id);
             }
@@ -1203,8 +1354,89 @@ export function createSupabaseBridge(config: SupabaseBridgeConfig): FullSupabase
         },
 
         async scheduleDraft(ctx: McpAuthContext, draftId, input) {
-          const inserted = await Promise.all(
-            input.connectionIds.map(async (connectionId) => {
+          const conns = await rest<IntegrationConnectionRow[]>(
+            `integration_connections?workspace_id=eq.${encodeURIComponent(
+              ctx.workspaceId,
+            )}&status=eq.connected`,
+          );
+          const connIds = new Set(conns.map((c) => c.id));
+          const uniqueConnectionIds = [...new Set(input.connectionIds)];
+          for (const connectionId of uniqueConnectionIds) {
+            if (!connIds.has(connectionId)) {
+              throw new McpOperationError("Connection not found", 404);
+            }
+          }
+
+          if (input.cancelOthers) {
+            const existingTargets = await rest<PublishTargetRow[]>(
+              `publish_targets?workspace_id=eq.${encodeURIComponent(
+                ctx.workspaceId,
+              )}&content_item_id=eq.${encodeURIComponent(
+                draftId,
+              )}&remote_post_id=is.null&status=in.(pending,scheduled)`,
+            );
+            const selectedSet = new Set(uniqueConnectionIds);
+            await Promise.all(
+              existingTargets
+                .filter((t) => !selectedSet.has(t.connection_id))
+                .map((t) =>
+                  rest(
+                    `publish_targets?id=eq.${encodeURIComponent(
+                      t.id,
+                    )}&workspace_id=eq.${encodeURIComponent(ctx.workspaceId)}`,
+                    {
+                      method: "PATCH",
+                      body: JSON.stringify({
+                        status: "canceled",
+                        scheduled_for: null,
+                        next_retry_at: null,
+                        claim_id: null,
+                        claimed_at: null,
+                      }),
+                    },
+                  ),
+                ),
+            );
+          }
+
+          const scheduledTargets = await Promise.all(
+            uniqueConnectionIds.map(async (connectionId) => {
+              const existing = await findExistingManualTarget(
+                ctx.workspaceId,
+                draftId,
+                connectionId,
+              );
+              if (existing) {
+                if (
+                  existing.status === "published" ||
+                  Boolean(existing.remote_post_id) ||
+                  existing.status === "ambiguous" ||
+                  existing.status === "publishing" ||
+                  existing.status === "processing_media"
+                ) {
+                  return existing;
+                }
+                const patched = await rest<PublishTargetRow[]>(
+                  `publish_targets?id=eq.${encodeURIComponent(
+                    existing.id,
+                  )}&workspace_id=eq.${encodeURIComponent(ctx.workspaceId)}`,
+                  {
+                    method: "PATCH",
+                    prefer: "return=representation",
+                    body: JSON.stringify({
+                      status: "scheduled",
+                      scheduled_for: input.runAt,
+                      next_retry_at: null,
+                      error_code: null,
+                      error_message: null,
+                      claim_id: null,
+                      claimed_at: null,
+                      updated_at: new Date().toISOString(),
+                    }),
+                  },
+                );
+                return patched[0] ?? existing;
+              }
               const rows = await rest<PublishTargetRow[]>("publish_targets", {
                 method: "POST",
                 prefer: "return=representation",
@@ -1220,7 +1452,7 @@ export function createSupabaseBridge(config: SupabaseBridgeConfig): FullSupabase
             }),
           );
           return {
-            targets: inserted.map(toMcpTarget),
+            targets: scheduledTargets.map(toMcpTarget),
             scheduledFor: input.runAt,
           };
         },
@@ -1279,6 +1511,17 @@ export function createSupabaseBridge(config: SupabaseBridgeConfig): FullSupabase
           return { targets: items, hasMore };
         },
 
+        async getTarget(ctx: McpAuthContext, targetId: string) {
+          const rows = await rest<PublishTargetRow[]>(
+            `publish_targets?id=eq.${encodeURIComponent(
+              targetId,
+            )}&workspace_id=eq.${encodeURIComponent(ctx.workspaceId)}&limit=1`,
+          );
+          const row = rows[0];
+          if (!row) return null;
+          return { target: toMcpTarget(row) };
+        },
+
         async cancelDelivery(ctx: McpAuthContext, targetId: string) {
           const rows = await rest<PublishTargetRow[]>(
             `publish_targets?id=eq.${encodeURIComponent(
@@ -1308,8 +1551,48 @@ export function createSupabaseBridge(config: SupabaseBridgeConfig): FullSupabase
           );
           const existing = rows[0];
           if (!existing) throw new McpOperationError("Not found", 404);
-          if (existing.remote_post_id) {
-            return { status: "published", remotePostId: existing.remote_post_id, skipped: true };
+          if (existing.status === "ambiguous") {
+            throw new McpOperationError(
+              "Cannot retry delivery target in 'ambiguous' state: manual verification is required.",
+              409,
+              {
+                code: "AMBIGUOUS_TARGET",
+                targetId: existing.id,
+                targetStatus: existing.status,
+              },
+            );
+          }
+          if (existing.remote_post_id || existing.status === "published") {
+            return {
+              status: "published",
+              remotePostId: existing.remote_post_id ?? undefined,
+              skipped: true,
+            };
+          }
+          const draftRes = await this.getDraft(ctx, existing.content_item_id);
+          if (!draftRes) throw new McpOperationError("Not found", 404);
+          if (!["approved", "scheduled"].includes(draftRes.draft.status)) {
+            throw new McpOperationError(
+              `RF-05 blocked retry: draft '${draftRes.draft.id}' has status '${draftRes.draft.status}'.`,
+              409,
+              {
+                code: "RF05_APPROVAL_REQUIRED",
+                draftId: draftRes.draft.id,
+                draftStatus: draftRes.draft.status,
+              },
+            );
+          }
+          if (draftRes.draft.gateStatus !== "approved") {
+            const gateStatus = draftRes.draft.gateStatus ?? "pending";
+            throw new McpOperationError(
+              `RF-05 / Content Gate blocked retry: gate status is '${gateStatus}'.`,
+              409,
+              {
+                code: "CONTENT_GATE_REQUIRED",
+                draftId: draftRes.draft.id,
+                gateStatus,
+              },
+            );
           }
           await rest(
             `publish_targets?id=eq.${encodeURIComponent(
@@ -1523,11 +1806,8 @@ export function createSupabaseBridge(config: SupabaseBridgeConfig): FullSupabase
       return serializePublicConnection(saved);
     },
 
-    async getZernioApiKey(workspaceId, fallbackEnvKey) {
-      const stored = await readVaultSecret(zernioWorkspaceSecretName(workspaceId));
-      if (stored) return stored;
-      const envKey = fallbackEnvKey?.trim();
-      return envKey ? envKey : null;
+    async getZernioApiKey(workspaceId) {
+      return readVaultSecret(zernioWorkspaceSecretName(workspaceId));
     },
 
     async saveZernioApiKey(workspaceId, apiKey) {

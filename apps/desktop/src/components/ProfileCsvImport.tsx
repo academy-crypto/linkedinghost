@@ -76,7 +76,7 @@ export default function ProfileCsvImport({
         type="button"
         onClick={() => inputRef.current?.click()}
         disabled={disabled || importing}
-        className="flex items-center gap-2 rounded-lg border border-primary/40 bg-primary/8 px-4 py-2 text-xs font-semibold text-primary hover:bg-primary/15 transition-colors disabled:opacity-50"
+        className="flex items-center gap-2 rounded-lg border border-primary/40 bg-primary/[0.08] px-4 py-2 text-xs font-semibold text-primary hover:bg-primary/15 transition-colors disabled:opacity-50"
       >
         <Upload className="h-3.5 w-3.5" />
         {importing ? "A importar..." : label}
@@ -91,9 +91,9 @@ export default function ProfileCsvImport({
       />
       {feedback && (
         <div
-          className={`mt-2 flex items-start gap-2 rounded-lg px-3 py-2 text-[11px] ${
+          className={`mt-2 flex items-start gap-2 rounded-lg px-3 py-2 text-xs ${
             feedback.ok
-              ? "bg-tertiary/10 border border-tertiary/30 text-tertiary"
+              ? "bg-success/10 border border-success/30 text-success"
               : "bg-error/10 border border-error/30 text-error"
           }`}
           role="status"

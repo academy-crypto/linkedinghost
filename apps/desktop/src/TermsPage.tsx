@@ -1,53 +1,77 @@
 /**
  * Página de Termos de Uso
- *
- * Placeholder para conteúdo jurídico. Substituir por texto aprovado.
  */
 export default function TermsPage() {
   return (
-    <div className="max-w-3xl mx-auto">
-      <h1 className="text-2xl font-serif font-bold text-on-surface mb-6">Termos de Uso</h1>
-      <p className="text-corpo mb-6">
-        Último actualização: [DATA]
-      </p>
-      <div className="prose prose-invert max-w-none">
-        <h2>1. Termos</h2>
-        <p>
-          Ao aceder ao Ghost Profile, concorda em ser vinculado por estes Termos de Serviço, todas as leis e regulamentos aplicáveis.
+    <article className="max-w-3xl mx-auto space-y-6">
+      <header className="border-b border-outline-variant pb-4">
+        <h1 className="font-serif text-2xl font-medium text-on-surface tracking-tight">
+          Termos de Uso
+        </h1>
+        <p className="mt-1 font-mono text-xs text-on-surface-variant">
+          Última atualização: Setembro de 2026
         </p>
+      </header>
 
-        <h2>2. Uso Licenciado</h2>
-        <p>
-          É concedida permissão para utilizar temporariamente uma cópia transitória dos materiais no Ghost Profile apenas para visualização temporária pessoal e não comercial. Esta é a concessão de uma licença, não uma transferência de título, e sob esta licença você não pode:
+      <section className="space-y-3">
+        <h2 className="font-serif text-lg font-medium text-on-surface">
+          1. Aceitação dos Termos
+        </h2>
+        <p className="font-sans text-sm leading-relaxed text-on-surface-variant max-w-[70ch]">
+          Ao criar conta ou aceder ao Ghost Profile, o utilizador e a respetiva organização concordam com estes Termos de Uso e com toda a legislação aplicável à utilização do serviço SaaS.
         </p>
-        <ul>
-          <li>Modificar ou copiar os materiais;</li>
-          <li>Usar os materiais para qualquer finalidade comercial ou exibição pública;</li>
-          <li>Tentar descompilar ou fazer engenharia reversa do software;</li>
-          <li>Remover qualquer direito de propriedade nos materiais;</li>
-          <li>Transferir os materiais para outra pessoa ou «mirror» em qualquer outro servidor.</li>
+      </section>
+
+      <section className="space-y-3">
+        <h2 className="font-serif text-lg font-medium text-on-surface">
+          2. Licença de Utilização Comercial
+        </h2>
+        <p className="font-sans text-sm leading-relaxed text-on-surface-variant max-w-[70ch]">
+          É concedida uma licença limitada, não exclusiva e intransmissível para utilizar a plataforma Ghost Profile em nome próprio ou da sua organização, de acordo com o plano subscrito e para gestão editorial autorizada dos respetivos perfis. Sob esta licença, não é permitido:
+        </p>
+        <ul className="list-disc pl-5 space-y-2 font-sans text-sm leading-relaxed text-on-surface-variant max-w-[70ch]">
+          <li>Copiar, redistribuir ou revender o software ou a interface da plataforma como produto autónomo;</li>
+          <li>Descompilar, efetuar engenharia reversa ou contornar mecanismos de controlo de acesso e isolamento RLS;</li>
+          <li>Utilizar a plataforma para automação abusiva, spam ou scraping fora das APIs oficiais autorizadas;</li>
+          <li>Remover avisos de propriedade intelectual ou partilhar credenciais de acesso fora dos membros autorizados do workspace.</li>
         </ul>
+      </section>
 
-        <h2>3. Isenção de responsabilidade</h2>
-        <p>
-          Os materiais no Ghost Profile são fornecidos «tal como estão». O Ghost Profile não oferece garantias, expressas ou implícitas, e, por a,, renuncia e nega outras garantias, incluindo, sem limitação, garantias ou condições implícitas ou de comerciabilidade, adequação a um fim específico, ou não violação de propriedade intelectual ou outra violação de direitos.
+      <section className="space-y-3">
+        <h2 className="font-serif text-lg font-medium text-on-surface">
+          3. Aprovação Humana e Isenção de Garantias
+        </h2>
+        <p className="font-sans text-sm leading-relaxed text-on-surface-variant max-w-[70ch]">
+          O utilizador mantém responsabilidade integral pela revisão final e aprovação explícita de todo o conteúdo publicado através da sua conta. Na extensão máxima permitida pela lei aplicável, o Ghost Profile é fornecido «tal como está», pelo que renuncia a garantias implícitas de adequação a um fim específico ou resultados comerciais de terceiros nas redes sociais ligadas.
         </p>
+      </section>
 
-        <h2>4. Limitações</h2>
-        <p>
-          Em nenhum caso o Ghost Profile ou os seus fornecedores serão responsáveis por quaisquer danos (incluindo, sem limitação, danos por perda de dados ou lucro, ou devido a interrupção dos negócios) decorrentes do uso ou da incapacidade de usar os materiais no Ghost Profile.
+      <section className="space-y-3">
+        <h2 className="font-serif text-lg font-medium text-on-surface">
+          4. Limitação de Responsabilidade
+        </h2>
+        <p className="font-sans text-sm leading-relaxed text-on-surface-variant max-w-[70ch]">
+          Em nenhum caso o Ghost Profile ou os seus fornecedores serão responsáveis por danos indiretos, perda de lucros, perda de dados ou interrupção de negócio decorrentes da utilização ou indisponibilidade temporária de APIs externas de terceiros.
         </p>
+      </section>
 
-        <h2>5. Precisão dos materiais</h2>
-        <p>
-          Os materiais exibidos no site do Ghost Profile podem incluir erros técnicos, tipográficos ou fotográficos. O Ghost Profile não garante que qualquer material no seu site seja preciso, completo ou actual.
+      <section className="space-y-3">
+        <h2 className="font-serif text-lg font-medium text-on-surface">
+          5. Precisão e Disponibilidade
+        </h2>
+        <p className="font-sans text-sm leading-relaxed text-on-surface-variant max-w-[70ch]">
+          Estimativas operacionais apresentadas na aplicação (como tendência estimada de SSI) baseiam-se exclusivamente na atividade registada no workspace e não substituem métricas oficiais das plataformas externas.
         </p>
+      </section>
 
-        <h2>6. Modificações</h2>
-        <p>
-          O Ghost Profile pode rever estes termos de serviço do seu site a qualquer momento sem aviso prévio. Ao utilizar este site, você concorda em ficar vinculado à versão atual destes termos de serviço.
+      <section className="space-y-3">
+        <h2 className="font-serif text-lg font-medium text-on-surface">
+          6. Modificações
+        </h2>
+        <p className="font-sans text-sm leading-relaxed text-on-surface-variant max-w-[70ch]">
+          Estes termos podem ser atualizados para refletir alterações legais ou evoluções do serviço, sendo a data de atualização indicada no topo desta página.
         </p>
-      </div>
-    </div>
+      </section>
+    </article>
   );
 }

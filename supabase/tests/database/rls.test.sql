@@ -8,7 +8,7 @@
 
 begin;
 
-select plan(70);
+select plan(109);
 
 truncate auth.users cascade;
 truncate public.workspaces cascade;
@@ -1032,6 +1032,755 @@ select is(
   (select count(*)::int from public.billing_requests where payment_ref = 'REF-TEST-PLANO-E' and status = 'approved'),
   1,
   'positivo: platform admin aprova pedido de workspace alheio (PLANO E)'
+);
+select tests.clear_authentication();
+
+-- ------------------------------------------------------------
+-- P0-1 & P1-5 (RPC): credit_transactions & deduct_workspace_credits
+-- ------------------------------------------------------------
+select tests.authenticate_as('alice@example.com');
+select set_config(
+  'tests.ws_alice_id',
+  (select id::text from public.workspaces where name = 'ws-alice'),
+  true
+);
+select set_config('tests.credit_op_id', gen_random_uuid()::text, true);
+
+-- 73) Negativo (P0-1): membro/owner não pode inserir diretamente em credit_transactions.
+do $$
+declare
+  v_denied boolean := false;
+begin
+  begin
+    insert into public.credit_transactions (workspace_id, amount, balance_after, reason)
+    values (current_setting('tests.ws_alice_id')::uuid, 1000000, 1000000, 'forged-direct-insert');
+  exception
+    when insufficient_privilege then
+      v_denied := true;
+  end;
+  perform set_config('tests.last_denied', v_denied::text, true);
+end;
+$$;
+select is(
+  current_setting('tests.last_denied')::boolean
+    and (select count(*)::int from public.credit_transactions where reason = 'forged-direct-insert') = 0,
+  true,
+  'negativo (P0-1): owner não pode inserir diretamente em credit_transactions'
+);
+
+-- 74) Negativo (P0-1): owner não pode atualizar diretamente credit_transactions.
+update public.credit_transactions
+   set amount = 999999, balance_after = 999999
+ where reason = 'initial_grant';
+select is(
+  (select amount from public.credit_transactions where reason = 'initial_grant'),
+  100,
+  'negativo (P0-1): update direto em credit_transactions é recusado pela RLS'
+);
+select tests.clear_authentication();
+
+-- 75) Negativo (P0-1): anon não tem EXECUTE em deduct_workspace_credits.
+select is(
+  has_function_privilege('anon', 'public.deduct_workspace_credits(uuid, integer, text, uuid, uuid)', 'execute'),
+  false,
+  'negativo (P0-1): anon não tem execute em deduct_workspace_credits'
+);
+
+-- 76) Positivo (P0-1 / P1-5): membro deduz via RPC e p_user_id é forçado a auth.uid().
+select tests.authenticate_as('alice@example.com');
+select set_config(
+  'tests.rpc_tx_user',
+  (
+    select (public.deduct_workspace_credits(
+      current_setting('tests.ws_alice_id')::uuid,
+      5,
+      'test_rpc_deduct',
+      current_setting('tests.credit_op_id')::uuid,
+      tests.get_supabase_uid('bob@example.com')
+    )).user_id::text
+  ),
+  true
+);
+select is(
+  current_setting('tests.rpc_tx_user')::uuid = tests.get_supabase_uid('alice@example.com')
+    and (select amount from public.credit_transactions where client_operation_id = current_setting('tests.credit_op_id')::uuid) = -5,
+  true,
+  'positivo (P0-1/P1-5): deduct_workspace_credits força user_id = auth.uid() e debita -5'
+);
+
+-- 77) Positivo (P1-5): idempotência por (workspace_id, client_operation_id) no mesmo workspace.
+select is(
+  (select (public.deduct_workspace_credits(
+    current_setting('tests.ws_alice_id')::uuid,
+    5,
+    'test_rpc_deduct',
+    current_setting('tests.credit_op_id')::uuid
+  )).amount) = -5
+    and (select count(*)::int from public.credit_transactions where client_operation_id = current_setting('tests.credit_op_id')::uuid) = 1,
+  true,
+  'positivo (P1-5): retry com mesmo client_operation_id no mesmo workspace é idempotente'
+);
+select tests.clear_authentication();
+
+-- 78) Negativo (P1-5): reutilizar client_operation_id de outro workspace não devolve nem duplica a transação.
+select tests.authenticate_as('bob@example.com');
+select set_config(
+  'tests.ws_bob_id',
+  (select id::text from public.workspaces where name = 'ws-bob'),
+  true
+);
+do $$
+declare
+  v_rejected boolean := false;
+begin
+  begin
+    perform public.deduct_workspace_credits(
+      current_setting('tests.ws_bob_id')::uuid,
+      1,
+      'cross_tenant_op',
+      current_setting('tests.credit_op_id')::uuid
+    );
+  exception
+    when unique_violation then
+      v_rejected := true;
+  end;
+  perform set_config('tests.last_denied', v_rejected::text, true);
+end;
+$$;
+select is(
+  current_setting('tests.last_denied')::boolean
+    and (select count(*)::int from public.credit_transactions where workspace_id = current_setting('tests.ws_bob_id')::uuid) = 0,
+  true,
+  'negativo (P1-5): client_operation_id de ws-alice não é devolvido a ws-bob'
+);
+
+-- 79) Negativo (P0-1): não-membro (bob) não pode deduzir créditos de ws-alice.
+do $$
+declare
+  v_denied boolean := false;
+begin
+  begin
+    perform public.deduct_workspace_credits(
+      current_setting('tests.ws_alice_id')::uuid,
+      1,
+      'cross_tenant_steal'
+    );
+  exception
+    when insufficient_privilege then
+      v_denied := true;
+  end;
+  perform set_config('tests.last_denied', v_denied::text, true);
+end;
+$$;
+select is(
+  current_setting('tests.last_denied')::boolean,
+  true,
+  'negativo (P0-1): não-membro é bloqueado em deduct_workspace_credits'
+);
+select tests.clear_authentication();
+
+-- ------------------------------------------------------------
+-- P0-2: billing_requests (insert pending + update só platform_admin) & workspaces
+-- ------------------------------------------------------------
+select tests.authenticate_as('carol@example.com');
+
+-- 80) Negativo (P0-2): membro não pode inserir billing_request já 'approved'.
+do $$
+declare
+  v_denied boolean := false;
+begin
+  begin
+    insert into public.billing_requests (
+      workspace_id, plan, billing_cycle, payment_method, payment_ref, amount_kz, status
+    ) values (
+      current_setting('tests.ws_alice_id')::uuid,
+      'platinum', 'monthly', 'transferencia', 'REF-FORGED-APPROVED', 0, 'approved'
+    );
+  exception
+    when insufficient_privilege then
+      v_denied := true;
+  end;
+  perform set_config('tests.last_denied', v_denied::text, true);
+end;
+$$;
+select is(
+  current_setting('tests.last_denied')::boolean,
+  true,
+  'negativo (P0-2): membro não pode inserir billing_request já aprovado'
+);
+
+-- 81) Negativo (P0-2): membro não pode inserir billing_request com decided_by preenchido.
+do $$
+declare
+  v_denied boolean := false;
+begin
+  begin
+    insert into public.billing_requests (
+      workspace_id, plan, billing_cycle, payment_method, payment_ref, amount_kz, status, decided_by, decided_at
+    ) values (
+      current_setting('tests.ws_alice_id')::uuid,
+      'platinum', 'monthly', 'transferencia', 'REF-FORGED-DECIDED', 0, 'pending', auth.uid(), now()
+    );
+  exception
+    when insufficient_privilege then
+      v_denied := true;
+  end;
+  perform set_config('tests.last_denied', v_denied::text, true);
+end;
+$$;
+select is(
+  current_setting('tests.last_denied')::boolean,
+  true,
+  'negativo (P0-2): membro não pode inserir billing_request com decided_by/decided_at'
+);
+
+-- 82) Positivo (P0-2): membro pode submeter billing_request 'pending' sem decisão.
+insert into public.billing_requests (
+  workspace_id, plan, billing_cycle, payment_method, payment_ref, amount_kz, status
+) values (
+  current_setting('tests.ws_alice_id')::uuid,
+  'bronze', 'monthly', 'multicaixa_express', 'REF-CAROL-PENDING', 15000, 'pending'
+);
+select tests.clear_authentication();
+
+select tests.authenticate_as('alice@example.com');
+select is(
+  (select count(*)::int from public.billing_requests where payment_ref = 'REF-CAROL-PENDING' and status = 'pending'),
+  1,
+  'positivo (P0-2): membro insere billing_request pending com sucesso'
+);
+
+-- 83) Negativo (P0-2): owner do próprio workspace não pode aprovar o próprio billing_request.
+update public.billing_requests
+   set status = 'approved'
+ where payment_ref = 'REF-CAROL-PENDING';
+select is(
+  (select status from public.billing_requests where payment_ref = 'REF-CAROL-PENDING'),
+  'pending',
+  'negativo (P0-2): owner do workspace não pode auto-aprovar billing_request'
+);
+
+-- Promover Carol a admin para testar proteção de owner_id em workspaces.
+update public.workspace_members
+   set role = 'admin'
+ where workspace_id = current_setting('tests.ws_alice_id')::uuid
+   and user_id = tests.get_supabase_uid('carol@example.com');
+select tests.clear_authentication();
+
+-- 84) Negativo (P0-2): admin do workspace não pode tomar posse alterando workspaces.owner_id.
+select tests.authenticate_as('carol@example.com');
+do $$
+declare
+  v_denied boolean := false;
+begin
+  begin
+    update public.workspaces
+       set owner_id = auth.uid()
+     where id = current_setting('tests.ws_alice_id')::uuid;
+  exception
+    when insufficient_privilege then
+      v_denied := true;
+  end;
+  perform set_config('tests.last_denied', v_denied::text, true);
+end;
+$$;
+select is(
+  current_setting('tests.last_denied')::boolean
+    and (select owner_id from public.workspaces where id = current_setting('tests.ws_alice_id')::uuid) = tests.get_supabase_uid('alice@example.com'),
+  true,
+  'negativo (P0-2): admin não pode alterar workspaces.owner_id'
+);
+select tests.clear_authentication();
+
+-- 85) Negativo (P0-2): owner não pode alterar ai_quota_monthly_tokens nem ai_quota_used_tokens.
+select tests.authenticate_as('alice@example.com');
+do $$
+declare
+  v_denied_monthly boolean := false;
+  v_denied_used boolean := false;
+begin
+  begin
+    update public.workspaces
+       set ai_quota_monthly_tokens = 9999999
+     where id = current_setting('tests.ws_alice_id')::uuid;
+  exception
+    when insufficient_privilege then
+      v_denied_monthly := true;
+  end;
+  begin
+    update public.workspaces
+       set ai_quota_used_tokens = 0
+     where id = current_setting('tests.ws_alice_id')::uuid;
+  exception
+    when insufficient_privilege then
+      v_denied_used := true;
+  end;
+  perform set_config('tests.last_denied', (v_denied_monthly and v_denied_used)::text, true);
+end;
+$$;
+select is(
+  current_setting('tests.last_denied')::boolean
+    and (select ai_quota_monthly_tokens from public.workspaces where id = current_setting('tests.ws_alice_id')::uuid) = 100000,
+  true,
+  'negativo (P0-2): owner não pode alterar ai_quota_monthly_tokens nem ai_quota_used_tokens'
+);
+select tests.clear_authentication();
+
+-- 86) Positivo (P0-2): service_role pode atualizar ai_quota_used_tokens.
+select tests.authenticate_as_service_role();
+update public.workspaces
+   set ai_quota_used_tokens = 42
+ where id = current_setting('tests.ws_alice_id')::uuid;
+select is(
+  (select ai_quota_used_tokens from public.workspaces where id = current_setting('tests.ws_alice_id')::uuid),
+  42,
+  'positivo (P0-2): service_role atualiza ai_quota_used_tokens'
+);
+select tests.clear_authentication();
+
+-- 87) Positivo (P0-2): owner continua a poder atualizar campos não protegidos do workspace.
+select tests.authenticate_as('alice@example.com');
+update public.workspaces
+   set persona = 'P2'
+ where id = current_setting('tests.ws_alice_id')::uuid;
+select is(
+  (select persona from public.workspaces where id = current_setting('tests.ws_alice_id')::uuid),
+  'P2',
+  'positivo (P0-2): owner atualiza colunas normais do workspace sem bloqueio'
+);
+select tests.clear_authentication();
+
+-- ------------------------------------------------------------
+-- P0-3: RPCs SECURITY DEFINER do calendário (REVOKE anon + fail-closed)
+-- ------------------------------------------------------------
+-- 88)-90) Negativo (P0-3): anon não tem EXECUTE nas 3 RPCs do calendário.
+select is(
+  has_function_privilege('anon', 'public.claim_due_calendar_entry(uuid, interval, integer)', 'execute'),
+  false,
+  'negativo (P0-3): anon não tem execute em claim_due_calendar_entry'
+);
+select is(
+  has_function_privilege('anon', 'public.finish_calendar_publish(uuid, uuid, boolean, text)', 'execute'),
+  false,
+  'negativo (P0-3): anon não tem execute em finish_calendar_publish'
+);
+select is(
+  has_function_privilege('anon', 'public.reopen_calendar_entry(uuid)', 'execute'),
+  false,
+  'negativo (P0-3): anon não tem execute em reopen_calendar_entry'
+);
+
+-- Setup: Alice cria entrada agendada vencida em ws-alice.
+select tests.authenticate_as('alice@example.com');
+with ins as (
+  insert into public.calendar_entries (workspace_id, content_item_id, scheduled_for, week_key, topic, status)
+  values (
+    current_setting('tests.ws_alice_id')::uuid,
+    (select id from public.content_items where topic = 'Liderança em equipas'),
+    now() - interval '1 hour',
+    '2026-03-16',
+    'Post Agendado P0-3',
+    'scheduled'
+  )
+  returning id
+)
+select set_config('tests.alice_entry_id', (select id::text from ins), true);
+select tests.clear_authentication();
+
+-- 91)-93) Negativo (P0-3): utilizador autenticado de outro workspace (bob) recebe forbidden nas 3 RPCs.
+select tests.authenticate_as('bob@example.com');
+do $$
+declare
+  v_denied boolean := false;
+begin
+  begin
+    perform public.claim_due_calendar_entry(current_setting('tests.alice_entry_id')::uuid);
+  exception
+    when insufficient_privilege then
+      v_denied := true;
+  end;
+  perform set_config('tests.last_denied', v_denied::text, true);
+end;
+$$;
+select is(
+  current_setting('tests.last_denied')::boolean,
+  true,
+  'negativo (P0-3): bob recebe forbidden ao chamar claim_due_calendar_entry de alice'
+);
+
+do $$
+declare
+  v_denied boolean := false;
+begin
+  begin
+    perform public.finish_calendar_publish(current_setting('tests.alice_entry_id')::uuid, gen_random_uuid(), true, null);
+  exception
+    when insufficient_privilege then
+      v_denied := true;
+  end;
+  perform set_config('tests.last_denied', v_denied::text, true);
+end;
+$$;
+select is(
+  current_setting('tests.last_denied')::boolean,
+  true,
+  'negativo (P0-3): bob recebe forbidden ao chamar finish_calendar_publish de alice'
+);
+
+do $$
+declare
+  v_denied boolean := false;
+begin
+  begin
+    perform public.reopen_calendar_entry(current_setting('tests.alice_entry_id')::uuid);
+  exception
+    when insufficient_privilege then
+      v_denied := true;
+  end;
+  perform set_config('tests.last_denied', v_denied::text, true);
+end;
+$$;
+select is(
+  current_setting('tests.last_denied')::boolean,
+  true,
+  'negativo (P0-3): bob recebe forbidden ao chamar reopen_calendar_entry de alice'
+);
+select tests.clear_authentication();
+
+-- 94)-95) Positivo (P0-3): membro do workspace (alice) consegue reclamar, fechar com erro e reabrir.
+select tests.authenticate_as('alice@example.com');
+select set_config(
+  'tests.alice_claim_id',
+  public.claim_due_calendar_entry(current_setting('tests.alice_entry_id')::uuid)::text,
+  true
+);
+select is(
+  nullif(current_setting('tests.alice_claim_id', true), '') is not null
+    and public.finish_calendar_publish(
+      current_setting('tests.alice_entry_id')::uuid,
+      current_setting('tests.alice_claim_id')::uuid,
+      false,
+      'erro simulado'
+    ),
+  true,
+  'positivo (P0-3): membro reclama entrada e fecha publicação com erro via RPC'
+);
+
+select is(
+  public.reopen_calendar_entry(current_setting('tests.alice_entry_id')::uuid)
+    and (select publish_attempt_count = 0 and publish_error is null from public.calendar_entries where id = current_setting('tests.alice_entry_id')::uuid),
+  true,
+  'positivo (P0-3): membro reabre entrada de calendário via reopen_calendar_entry'
+);
+select tests.clear_authentication();
+
+-- 96) Positivo (P0-3): service_role consegue reclamar e finalizar publicação com sucesso.
+select tests.authenticate_as_service_role();
+select set_config(
+  'tests.service_claim_id',
+  public.claim_due_calendar_entry(current_setting('tests.alice_entry_id')::uuid)::text,
+  true
+);
+select is(
+  nullif(current_setting('tests.service_claim_id', true), '') is not null
+    and public.finish_calendar_publish(
+      current_setting('tests.alice_entry_id')::uuid,
+      current_setting('tests.service_claim_id')::uuid,
+      true,
+      null
+    )
+    and (select status = 'published' from public.calendar_entries where id = current_setting('tests.alice_entry_id')::uuid),
+  true,
+  'positivo (P0-3): service_role reclama e finaliza publicação no calendário'
+);
+select tests.clear_authentication();
+
+-- ------------------------------------------------------------
+-- P2-4: content_gate_guard (last_gate_result_id rigoroso + reset ao editar body)
+-- ------------------------------------------------------------
+select tests.authenticate_as('alice@example.com');
+with ins_a as (
+  insert into public.content_items (workspace_id, topic, body, status)
+  values (
+    current_setting('tests.ws_alice_id')::uuid,
+    'Gate Hardening Item A',
+    'Corpo inicial validado.',
+    'draft'
+  )
+  returning id
+),
+ins_b as (
+  insert into public.content_items (workspace_id, topic, body, status)
+  values (
+    current_setting('tests.ws_alice_id')::uuid,
+    'Gate Hardening Item B',
+    'Corpo do item B.',
+    'draft'
+  )
+  returning id
+),
+gate_a_ok as (
+  insert into public.content_gate_results (content_item_id, status, checks)
+  select id, 'approved', '[]'::jsonb from ins_a
+  returning id
+),
+gate_a_fail as (
+  insert into public.content_gate_results (content_item_id, status, checks, failed_reasons)
+  select id, 'failed', '[]'::jsonb, array['hook_missing'] from ins_a
+  returning id
+),
+gate_b_ok as (
+  insert into public.content_gate_results (content_item_id, status, checks)
+  select id, 'approved', '[]'::jsonb from ins_b
+  returning id
+)
+select
+  set_config('tests.gate_item_a', (select id::text from ins_a), true),
+  set_config('tests.gate_item_b', (select id::text from ins_b), true),
+  set_config('tests.gate_a_ok', (select id::text from gate_a_ok), true),
+  set_config('tests.gate_a_fail', (select id::text from gate_a_fail), true),
+  set_config('tests.gate_b_ok', (select id::text from gate_b_ok), true);
+
+-- 97) Negativo (P2-4): mesmo existindo aprovação histórica, status != draft exige last_gate_result_id preenchido.
+do $$
+declare
+  v_rejected boolean := false;
+begin
+  begin
+    update public.content_items
+       set status = 'ready',
+           last_gate_result_id = null
+     where id = current_setting('tests.gate_item_a')::uuid;
+  exception
+    when raise_exception then
+      v_rejected := true;
+  end;
+  perform set_config('tests.last_denied', v_rejected::text, true);
+end;
+$$;
+select is(
+  current_setting('tests.last_denied')::boolean,
+  true,
+  'negativo (P2-4): transição sem last_gate_result_id é bloqueada mesmo havendo aprovação histórica'
+);
+
+-- 98) Negativo (P2-4): last_gate_result_id apontando para resultado failed é rejeitado.
+do $$
+declare
+  v_rejected boolean := false;
+begin
+  begin
+    update public.content_items
+       set status = 'approved',
+           last_gate_result_id = current_setting('tests.gate_a_fail')::uuid
+     where id = current_setting('tests.gate_item_a')::uuid;
+  exception
+    when raise_exception then
+      v_rejected := true;
+  end;
+  perform set_config('tests.last_denied', v_rejected::text, true);
+end;
+$$;
+select is(
+  current_setting('tests.last_denied')::boolean,
+  true,
+  'negativo (P2-4): last_gate_result_id com status failed é rejeitado'
+);
+
+-- 99) Negativo (P2-4): last_gate_result_id aprovado de OUTRO content_item é rejeitado.
+do $$
+declare
+  v_rejected boolean := false;
+begin
+  begin
+    update public.content_items
+       set status = 'approved',
+           last_gate_result_id = current_setting('tests.gate_b_ok')::uuid
+     where id = current_setting('tests.gate_item_a')::uuid;
+  exception
+    when raise_exception then
+      v_rejected := true;
+  end;
+  perform set_config('tests.last_denied', v_rejected::text, true);
+end;
+$$;
+select is(
+  current_setting('tests.last_denied')::boolean,
+  true,
+  'negativo (P2-4): last_gate_result_id de outro content_item é rejeitado'
+);
+
+-- 100) Positivo (P2-4): transição válida com last_gate_result_id aprovado do próprio item (approved -> scheduled).
+update public.content_items
+   set status = 'approved',
+       last_gate_result_id = current_setting('tests.gate_a_ok')::uuid
+ where id = current_setting('tests.gate_item_a')::uuid;
+
+update public.content_items
+   set status = 'scheduled'
+ where id = current_setting('tests.gate_item_a')::uuid;
+
+select is(
+  (select status = 'scheduled' and last_gate_result_id = current_setting('tests.gate_a_ok')::uuid
+     from public.content_items
+    where id = current_setting('tests.gate_item_a')::uuid),
+  true,
+  'positivo (P2-4): transições válidas approved->scheduled funcionam com last_gate_result_id aprovado'
+);
+
+-- 101) Positivo (P2-4): alterar o body num item scheduled sem novo gate result repõe status=draft e last_gate_result_id=null.
+update public.content_items
+   set body = 'Corpo editado após agendamento.'
+ where id = current_setting('tests.gate_item_a')::uuid;
+
+select is(
+  (select status = 'draft' and last_gate_result_id is null
+     from public.content_items
+    where id = current_setting('tests.gate_item_a')::uuid),
+  true,
+  'positivo (P2-4): editar body em item agendado repõe status=draft e last_gate_result_id=null'
+);
+
+-- 102) Positivo (P2-4): editar body fornecendo um NOVO last_gate_result_id aprovado no mesmo update funciona sem bloqueio.
+with g2 as (
+  insert into public.content_gate_results (content_item_id, status, checks)
+  values (current_setting('tests.gate_item_a')::uuid, 'approved', '[]'::jsonb)
+  returning id
+),
+g3 as (
+  insert into public.content_gate_results (content_item_id, status, checks)
+  values (current_setting('tests.gate_item_a')::uuid, 'approved', '[]'::jsonb)
+  returning id
+)
+select
+  set_config('tests.gate_a_ok2', (select id::text from g2), true),
+  set_config('tests.gate_a_ok3', (select id::text from g3), true);
+
+update public.content_items
+   set status = 'approved',
+       last_gate_result_id = current_setting('tests.gate_a_ok2')::uuid
+ where id = current_setting('tests.gate_item_a')::uuid;
+
+update public.content_items
+   set body = 'Corpo revisto já revalidado.',
+       status = 'ready',
+       last_gate_result_id = current_setting('tests.gate_a_ok3')::uuid
+ where id = current_setting('tests.gate_item_a')::uuid;
+
+select is(
+  (select status = 'ready' and last_gate_result_id = current_setting('tests.gate_a_ok3')::uuid
+     from public.content_items
+    where id = current_setting('tests.gate_item_a')::uuid),
+  true,
+  'positivo (P2-4): editar body com novo last_gate_result_id aprovado mantém transição válida'
+);
+select tests.clear_authentication();
+
+-- ------------------------------------------------------------
+-- P2-4: ai_runs_idempotency_idx — índice UNIQUE parcial por (workspace_id, idempotency_key)
+-- ------------------------------------------------------------
+-- 103) Metadados: ai_runs_idempotency_idx é um índice UNIQUE parcial em public.ai_runs.
+select is(
+  (select i.indisunique and i.indpred is not null
+     from pg_class c
+     join pg_index i on i.indexrelid = c.oid
+     join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = 'public'
+      and c.relname = 'ai_runs_idempotency_idx'),
+  true,
+  'P2-4: ai_runs_idempotency_idx é índice UNIQUE parcial'
+);
+
+-- 104) Negativo (P2-4): duplicar (workspace_id, idempotency_key) em ai_runs falha com unique_violation.
+select tests.authenticate_as('alice@example.com');
+insert into public.ai_runs (workspace_id, operation, model, idempotency_key)
+values (current_setting('tests.ws_alice_id')::uuid, 'generate_content', 'gpt-test', 'idem-p2-4-key');
+
+do $$
+declare
+  v_rejected boolean := false;
+begin
+  begin
+    insert into public.ai_runs (workspace_id, operation, model, idempotency_key)
+    values (current_setting('tests.ws_alice_id')::uuid, 'generate_content', 'gpt-test', 'idem-p2-4-key');
+  exception
+    when unique_violation then
+      v_rejected := true;
+  end;
+  perform set_config('tests.last_denied', v_rejected::text, true);
+end;
+$$;
+select is(
+  current_setting('tests.last_denied')::boolean,
+  true,
+  'negativo (P2-4): ai_runs rejeita (workspace_id, idempotency_key) duplicado'
+);
+
+-- 105) Positivo (P2-4): múltiplos ai_runs com idempotency_key NULL são permitidos no mesmo workspace.
+insert into public.ai_runs (workspace_id, operation, model, idempotency_key)
+values
+  (current_setting('tests.ws_alice_id')::uuid, 'generate_content', 'gpt-test', null),
+  (current_setting('tests.ws_alice_id')::uuid, 'generate_content', 'gpt-test', null);
+select is(
+  (select count(*)::int from public.ai_runs
+    where workspace_id = current_setting('tests.ws_alice_id')::uuid
+      and idempotency_key is null) >= 2,
+  true,
+  'positivo (P2-4): índice parcial permite múltiplos ai_runs com idempotency_key NULL'
+);
+select tests.clear_authentication();
+
+-- 106) Positivo (P2-4): outro workspace (ws-bob) pode usar a mesma idempotency_key sem colisão.
+select tests.authenticate_as('bob@example.com');
+insert into public.ai_runs (workspace_id, operation, model, idempotency_key)
+values (current_setting('tests.ws_bob_id')::uuid, 'generate_content', 'gpt-test', 'idem-p2-4-key');
+select is(
+  (select count(*)::int from public.ai_runs
+    where workspace_id = current_setting('tests.ws_bob_id')::uuid
+      and idempotency_key = 'idem-p2-4-key'),
+  1,
+  'positivo (P2-4): idempotency_key é isolada por workspace_id'
+);
+select tests.clear_authentication();
+
+-- ------------------------------------------------------------
+-- P3-4: support_requests — policy admin_can_view_all_requests para is_platform_admin()
+-- ------------------------------------------------------------
+select tests.authenticate_as('alice@example.com');
+insert into public.support_requests (user_id, email, name, type, message)
+values (auth.uid(), 'alice@example.com', 'Alice', 'suporte', 'Preciso de ajuda com o agendamento.');
+
+-- 107) Positivo (P3-4): utilizador vê o próprio pedido de suporte.
+select is(
+  (select count(*)::int from public.support_requests where email = 'alice@example.com'),
+  1,
+  'positivo (P3-4): utilizador vê o próprio pedido em support_requests'
+);
+select tests.clear_authentication();
+
+-- 108) Negativo (P3-4): utilizador comum (bob, não platform_admin) não vê pedidos alheios.
+select tests.authenticate_as('bob@example.com');
+select is(
+  (select count(*)::int from public.support_requests where email = 'alice@example.com'),
+  0,
+  'negativo (P3-4): utilizador não-admin não vê pedidos de suporte alheios'
+);
+select tests.clear_authentication();
+
+-- 109) Positivo (P3-4): platform admin vê todos os pedidos de suporte via admin_can_view_all_requests.
+select tests.authenticate_as('plataforma@example.com');
+select is(
+  (select count(*)::int from public.support_requests where email = 'alice@example.com') = 1
+    and exists (
+      select 1
+      from pg_policies p
+      where p.schemaname = 'public'
+        and p.tablename = 'support_requests'
+        and p.policyname = 'admin_can_view_all_requests'
+        and 'authenticated' = any(p.roles)
+    ),
+  true,
+  'positivo (P3-4): platform admin lê todos os support_requests via admin_can_view_all_requests'
 );
 select tests.clear_authentication();
 

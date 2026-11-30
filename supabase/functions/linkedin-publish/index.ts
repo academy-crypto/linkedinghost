@@ -55,7 +55,11 @@
 /// <reference path="../ambient.d.ts" />
 
 import { createClient } from "jsr:@supabase/supabase-js@2";
-import { PUBLISHABLE_STATUSES, publishContentItem } from "../_shared/publish.ts";
+import {
+  markContentItemPublished,
+  PUBLISHABLE_STATUSES,
+  publishContentItem,
+} from "../_shared/publish.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SUPABASE_ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY")!;
@@ -88,7 +92,13 @@ Deno.serve(async (req: Request) => {
   if (authError || !user) return json({ error: "token inválido" }, 401, cors);
 
   // 2) Corpo. Fase 0.2: `contentItemId` substitui `text` (ver invariante 7).
-  let body: { workspaceId?: string; contentItemId?: string; calendarEntryId?: string };
+  //    P1-2: exige confirmação explícita humana (`confirmed === true`, RF-05).
+  let body: {
+    workspaceId?: string;
+    contentItemId?: string;
+    calendarEntryId?: string;
+    confirmed?: unknown;
+  };
   try {
     body = await req.json();
   } catch {
@@ -96,6 +106,13 @@ Deno.serve(async (req: Request) => {
   }
   if (!body.workspaceId || !body.contentItemId) {
     return json({ error: "faltam workspaceId/contentItemId" }, 400, cors);
+  }
+  if (body.confirmed !== true) {
+    return json(
+      { error: "publicação exige confirmação explícita (confirmed: true, RF-05)" },
+      400,
+      cors,
+    );
   }
 
   // Chave de idempotência: header preferido, corpo aceite por conveniência.
@@ -123,7 +140,7 @@ Deno.serve(async (req: Request) => {
   //    não deixar ver a linha, não há publicação. Não há `text` do cliente.
   const { data: item, error: itemError } = await userClient
     .from("content_items")
-    .select("id, workspace_id, status, body, topic")
+    .select("id, workspace_id, status, body, topic, published_at")
     .eq("id", body.contentItemId)
     .maybeSingle();
 
@@ -158,6 +175,50 @@ Deno.serve(async (req: Request) => {
     return json({ success: false, error: "conteúdo vazio — nada a publicar" }, 200, cors);
   }
 
+  // 4b) P1-2 — se a publicação está associada a uma entrada do calendário,
+  //     adquirir o claim exclusivo via `claim_due_calendar_entry` para eliminar
+  //     corrida com `publish-scheduled` (e fechá-lo em todos os desfechos).
+  let calendarClaimId: string | null = null;
+  if (body.calendarEntryId) {
+    const { data: claimData, error: claimError } = await userClient.rpc(
+      "claim_due_calendar_entry",
+      { entry_id: body.calendarEntryId },
+    );
+    if (claimError) {
+      console.error("linkedin-publish: erro ao reclamar entrada do calendário", claimError);
+      return json(
+        { success: false, error: "não foi possível adquirir o lock da entrada do calendário" },
+        500,
+        cors,
+      );
+    }
+    if (typeof claimData !== "string" || !claimData) {
+      return json(
+        {
+          success: false,
+          inProgress: true,
+          error: "entrada do calendário já está em publicação ou não está elegível",
+        },
+        200,
+        cors,
+      );
+    }
+    calendarClaimId = claimData;
+  }
+
+  const finishCalendarClaim = async (success: boolean, errorMessage?: string | null) => {
+    if (!body.calendarEntryId || !calendarClaimId) return;
+    const { error } = await userClient.rpc("finish_calendar_publish", {
+      entry_id: body.calendarEntryId,
+      claim_id: calendarClaimId,
+      p_success: success,
+      p_error: errorMessage ?? null,
+    });
+    if (error) {
+      console.error("linkedin-publish: erro ao fechar claim do calendário", error);
+    }
+  };
+
   // 5a) Vencimento da ligação, lido com o JWT do utilizador (logo sob RLS).
   //
   //     Não é usado para decidir nada — quem decide o refresh é o SQL, sob lock.
@@ -189,21 +250,29 @@ Deno.serve(async (req: Request) => {
   //    em `refresh_linkedin_token`, sob advisory lock por workspace, porque é o
   //    único sítio que pode renovar sem arriscar consumir o mesmo refresh_token
   //    em paralelo com a cron.
-  const outcome = await publishContentItem(
-    { client: userClient, admin: adminClient },
-    {
-      workspaceId: body.workspaceId,
-      contentItemId: item.id,
-      calendarEntryId: body.calendarEntryId ?? null,
-      idempotencyKey,
-      triggeredBy: "interactive",
-      actorUserId: user.id,
-      text,
-      // O módulo partilhado lê a ligação; passar o vencimento aqui é o que
-      // preserva a distinção de mensagens que esta função já tinha.
-      connectionExpiresAt: (conn?.expires_at as string | null) ?? null,
-    },
-  );
+  let outcome;
+  try {
+    outcome = await publishContentItem(
+      { client: userClient, admin: adminClient },
+      {
+        workspaceId: body.workspaceId,
+        contentItemId: item.id,
+        calendarEntryId: body.calendarEntryId ?? null,
+        idempotencyKey,
+        triggeredBy: "interactive",
+        actorUserId: user.id,
+        text,
+        // O módulo partilhado lê a ligação; passar o vencimento aqui é o que
+        // preserva a distinção de mensagens que esta função já tinha.
+        connectionExpiresAt: (conn?.expires_at as string | null) ?? null,
+      },
+    );
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e);
+    console.error("linkedin-publish: excepção inesperada ao publicar", e);
+    await finishCalendarClaim(false, `falha inesperada: ${message}`.slice(0, 1000));
+    return json({ success: false, error: "erro interno ao publicar no LinkedIn" }, 500, cors);
+  }
 
   // O mapeamento preserva exactamente as respostas que já existiam. Não é
   // cosmético: o cliente desktop e os testes de regressão da Fase 0.2 dependem
@@ -211,16 +280,26 @@ Deno.serve(async (req: Request) => {
   switch (outcome.status) {
     case "succeeded":
     case "already_done":
+      await markContentItemPublished(
+        userClient,
+        body.workspaceId,
+        item.id,
+        (item.published_at as string | null) ?? null,
+      );
+      await finishCalendarClaim(true, null);
       return json(
         { success: true, id: outcome.restliId, idempotent: outcome.status === "already_done" },
         200,
         cors,
       );
     case "ambiguous":
+      await finishCalendarClaim(false, outcome.error ?? "estado incerto na publicação");
       return json({ success: false, ambiguous: true, error: outcome.error }, 200, cors);
     case "in_progress":
+      await finishCalendarClaim(false, outcome.error ?? "já existe uma publicação em curso");
       return json({ success: false, inProgress: true, error: outcome.error }, 200, cors);
     default:
+      await finishCalendarClaim(false, outcome.error ?? "falha na publicação");
       console.error("linkedin-publish: publicação falhou:", outcome.detail ?? outcome.error);
       // AUDITORIA 2026-09-19 — fecho do contrato. `failureKind` existia no
       // `PublishOutcome` desde a passagem anterior mas morria aqui: o cliente

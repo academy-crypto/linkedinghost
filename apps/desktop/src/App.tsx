@@ -1,27 +1,19 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { useAppStore } from "./lib/appState";
-import { signOut, restoreSession, subscribeAuth, handleOAuthCallback, fetchWorkspaceFromCloud, hydrateFromCloud } from "./lib/authService";
+import {
+  signOut,
+  restoreSession,
+  subscribeAuth,
+  handleOAuthCallback,
+  fetchWorkspaceFromCloud,
+  hydrateFromCloud,
+  hasSupabaseConfig,
+} from "./lib/authService";
 import { startAutoSync } from "./lib/syncService";
-import { Menu } from "lucide-react";
+import { ArrowLeft, Menu } from "lucide-react";
 import Sidebar from "./components/Sidebar";
-import LandingPage from "./LandingPage";
+import LandingPage, { type PublicLandingPage } from "./LandingPage";
 import LoginPage from "./LoginPage";
-import OnboardingPage from "./OnboardingPage";
-import DashboardPage from "./DashboardPage";
-import ComposerPage from "./ComposerPage";
-import QueuePage from "./QueuePage";
-import CalendarPage from "./CalendarPage";
-import StoriesPage from "./StoriesPage";
-import ContactsPage from "./ContactsPage";
-import LeadsPage from "./LeadsPage";
-import AnalyticsPage from "./AnalyticsPage";
-import ArchitectPage from "./ArchitectPage";
-import BillingPage from "./BillingPage";
-import AdminPage from "./AdminPage";
-import MediaPage from "./MediaPage";
-import ConciergePage from "./ConciergePage";
-import SettingsPage from "./SettingsPage";
-import ProgressPage from "./ProgressPage";
 import TermsPage from "./TermsPage";
 import PrivacyPage from "./PrivacyPage";
 import DataProcessingPage from "./DataProcessingPage";
@@ -30,9 +22,28 @@ import SupportPage from "./SupportPage";
 import { useOnboardingStore } from "./stores/onboarding";
 import { ToastProvider } from "./components/ToastProvider";
 import WelcomeModal from "./components/WelcomeModal";
+import { Button, LoadingState } from "./components/ui";
+
+// P1-14: code-splitting das páginas pós-login (evita carregar todo o shell na landing/login).
+const OnboardingPage = lazy(() => import("./OnboardingPage"));
+const DashboardPage = lazy(() => import("./DashboardPage"));
+const ComposerPage = lazy(() => import("./ComposerPage"));
+const QueuePage = lazy(() => import("./QueuePage"));
+const CalendarPage = lazy(() => import("./CalendarPage"));
+const StoriesPage = lazy(() => import("./StoriesPage"));
+const ContactsPage = lazy(() => import("./ContactsPage"));
+const LeadsPage = lazy(() => import("./LeadsPage"));
+const AnalyticsPage = lazy(() => import("./AnalyticsPage"));
+const ArchitectPage = lazy(() => import("./ArchitectPage"));
+const BillingPage = lazy(() => import("./BillingPage"));
+const AdminPage = lazy(() => import("./AdminPage"));
+const MediaPage = lazy(() => import("./MediaPage"));
+const ConciergePage = lazy(() => import("./ConciergePage"));
+const SettingsPage = lazy(() => import("./SettingsPage"));
+const ProgressPage = lazy(() => import("./ProgressPage"));
 
 /**
- * Shell da aplicação (dark-only GHOST).
+ * Shell da aplicação (Editorial Instrument — Light Editorial por defeito + Dark Studio).
  * RF-01: nenhum dado é mostrado sem sessão autenticada.
  * - Sem utilizador → LandingPage pública (primeiro ecrã da plataforma);
  *   "Começar agora"/"Testar grátis" → LoginPage. O ecrã pré-login é só
@@ -65,7 +76,8 @@ function AppShell() {
   // ("Começar agora" / "Testar grátis") é que se abre o login. Após um
   // sign-out explícito mantém-se o ecrã de login (utilizador já pediu
   // entrar nesta visita) — a landing volta a ser a porta num boot novo.
-  const [preAuthScreen, setPreAuthScreen] = useState<"landing" | "login">("landing");
+  const [preAuthScreen, setPreAuthScreen] = useState<"landing" | "login" | PublicLandingPage>("landing");
+  const [preAuthReturn, setPreAuthReturn] = useState<"landing" | "login">("landing");
   // Primeira verificação assíncrona de sessão terminada (OAuth/restore).
   // Sem ela, um F5 com sessão válida pintaria a landing antes do dashboard.
   const [sessaoVerificada, setSessaoVerificada] = useState(false);
@@ -143,7 +155,18 @@ function AppShell() {
         // 2. Valida/atualiza sessão Supabase existente (token pode ter expirado).
         const restored = await restoreSession();
         if (cancelled) return;
-        if (restored && (!user || user.id !== restored.id || !user.accessToken)) {
+        const currentUser = useAppStore.getState().user;
+        if (hasSupabaseConfig() && currentUser && !currentUser.demo && restored === null) {
+          // P2-1: sessão local expirada/revogada no Supabase — purgar estado residual.
+          setUser(null);
+          store.purgeOnLogout();
+          useOnboardingStore.getState().resetOnboarding();
+          setWorkspace(null);
+          setCurrentUserRole(null);
+          setIsPlatformAdmin(false);
+          return;
+        }
+        if (restored && (!currentUser || currentUser.id !== restored.id || !currentUser.accessToken)) {
           setUser(restored);
           store.bindUser(restored.id); // LEAK-01 (mesma razão do caminho OAuth)
           try {
@@ -262,15 +285,111 @@ function AppShell() {
   }, [user?.id, workspace?.id]);
 
   // RF-01: exigir autenticação antes de mostrar qualquer dado.
-  // Sem sessão, o ecrã é sempre público: landing → (CTA) → login.
+  // Sem sessão, o ecrã é sempre público: landing / páginas públicas / login.
   if (!user) {
-    if (!sessaoVerificada) return null; // ainda a verificar sessão no arranque
-    if (preAuthScreen === "landing") {
-      return <LandingPage onStart={() => setPreAuthScreen("login")} />;
+    if (!sessaoVerificada) {
+      return (
+        <div className="flex min-h-dvh items-center justify-center bg-surface text-on-surface p-6">
+          <LoadingState message="A verificar sessão..." />
+        </div>
+      );
     }
+
+    const openPublicPage = (from: "landing" | "login", target: PublicLandingPage) => {
+      setPreAuthReturn(from);
+      setPreAuthScreen(target);
+    };
+
+    if (preAuthScreen === "landing") {
+      return (
+        <LandingPage
+          onStart={() => setPreAuthScreen("login")}
+          onNavigatePublic={(target) => openPublicPage("landing", target)}
+        />
+      );
+    }
+
+    if (
+      preAuthScreen === "privacy" ||
+      preAuthScreen === "terms" ||
+      preAuthScreen === "data-processing" ||
+      preAuthScreen === "support"
+    ) {
+      return (
+        <div className="min-h-dvh bg-surface text-on-surface flex flex-col">
+          <header className="border-b border-outline-variant bg-surface-container-lowest">
+            <div className="max-w-3xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
+              <button
+                type="button"
+                onClick={() => setPreAuthScreen(preAuthReturn)}
+                data-testid="public-back"
+                className="inline-flex min-h-[36px] items-center gap-1.5 px-2 -ml-2 rounded-md font-mono text-xs uppercase tracking-widest text-on-surface-variant hover:text-primary transition-colors"
+              >
+                <ArrowLeft size={14} aria-hidden="true" />
+                {preAuthReturn === "login" ? "Voltar ao login" : "Voltar ao site"}
+              </button>
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                onClick={() => setPreAuthScreen("login")}
+              >
+                Entrar
+              </Button>
+            </div>
+          </header>
+          <main id="main-content" className="flex-1 px-4 sm:px-6 py-8">
+            {preAuthScreen === "privacy" && <PrivacyPage />}
+            {preAuthScreen === "terms" && <TermsPage />}
+            {preAuthScreen === "data-processing" && <DataProcessingPage />}
+            {preAuthScreen === "support" && (
+              <SupportPage onGoToLogin={() => setPreAuthScreen("login")} />
+            )}
+          </main>
+        </div>
+      );
+    }
+
     return (
-      <div className="min-h-screen bg-surface text-on-surface">
-        <LoginPage onBackToLanding={() => setPreAuthScreen("landing")} />
+      <div className="min-h-dvh bg-surface text-on-surface flex flex-col">
+        <div className="flex-1">
+          <LoginPage onBackToLanding={() => setPreAuthScreen("landing")} />
+        </div>
+        <footer className="border-t border-outline-variant bg-surface-container-lowest py-3 px-4">
+          <nav
+            aria-label="Links públicos"
+            className="max-w-md mx-auto flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs text-on-surface-variant"
+          >
+            <button
+              type="button"
+              onClick={() => openPublicPage("login", "support")}
+              className="inline-flex min-h-[32px] items-center px-2 rounded hover:text-primary transition-colors"
+            >
+              Suporte
+            </button>
+            <button
+              type="button"
+              onClick={() => openPublicPage("login", "terms")}
+              className="inline-flex min-h-[32px] items-center px-2 rounded hover:text-primary transition-colors"
+            >
+              Termos
+            </button>
+            <button
+              type="button"
+              onClick={() => openPublicPage("login", "privacy")}
+              className="inline-flex min-h-[32px] items-center px-2 rounded hover:text-primary transition-colors"
+            >
+              Privacidade
+            </button>
+            <button
+              type="button"
+              onClick={() => openPublicPage("login", "data-processing")}
+              className="inline-flex min-h-[32px] items-center px-2 rounded hover:text-primary transition-colors"
+            >
+              Tratamento de dados
+            </button>
+          </nav>
+        </footer>
       </div>
     );
   }
@@ -279,8 +398,16 @@ function AppShell() {
   // Só sai do onboarding quando o utilizador clica "Ir para o dashboard".
   if (page === "onboarding") {
     return (
-      <div className="min-h-screen bg-surface text-on-surface">
-        <OnboardingPage />
+      <div className="min-h-dvh bg-surface text-on-surface">
+        <Suspense
+          fallback={
+            <div className="flex min-h-dvh items-center justify-center p-6">
+              <LoadingState message="A carregar configuração inicial..." />
+            </div>
+          }
+        >
+          <OnboardingPage />
+        </Suspense>
       </div>
     );
   }
@@ -317,7 +444,13 @@ function AppShell() {
   };
 
   return (
-    <div className="flex flex-col lg:flex-row h-screen overflow-hidden bg-surface text-on-surface">
+    <div className="flex flex-col lg:flex-row h-dvh overflow-hidden bg-surface text-on-surface">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[200] focus:rounded-md focus:bg-primary focus:px-4 focus:py-2 focus:text-xs focus:font-semibold focus:text-primary-foreground focus:shadow-md"
+      >
+        Saltar para o conteúdo principal
+      </a>
       {/* Barra de Topo Móvel (< 1024px) com Touch Target Mínimo 44x44px */}
       <header className="lg:hidden flex items-center justify-between px-3 h-14 bg-surface-container-lowest border-b border-outline-variant/60 shrink-0 z-30">
         <div className="flex items-center gap-2.5 min-w-0">
@@ -330,7 +463,7 @@ function AppShell() {
             <Menu className="w-5 h-5 text-primary" />
           </button>
           <div className="flex items-center gap-2 min-w-0">
-            <div className="w-8 h-8 rounded-lg bg-secondary-container/60 border border-primary-container/40 flex items-center justify-center shrink-0">
+            <div className="w-8 h-8 rounded-lg bg-surface-container-low border border-outline-variant flex items-center justify-center shrink-0">
               <span className="font-serif font-bold text-primary text-sm">GP</span>
             </div>
             <span className="font-serif font-bold text-primary text-sm tracking-tight truncate">
@@ -353,7 +486,7 @@ function AppShell() {
       {/* Backdrop para fechar o drawer móvel da sidebar */}
       {mobileSidebarOpen && (
         <div
-          className="fixed inset-0 bg-black/60 backdrop-blur-xs z-40 lg:hidden transition-opacity duration-300"
+          className="fixed inset-0 bg-black/60 z-40 lg:hidden transition-opacity duration-300"
           onClick={() => setMobileSidebarOpen(false)}
           aria-hidden="true"
         />
@@ -375,32 +508,34 @@ function AppShell() {
         mobileOpen={mobileSidebarOpen}
         onCloseMobile={() => setMobileSidebarOpen(false)}
       />
-      <main className="flex-1 overflow-y-auto w-full min-w-0">
+      <main id="main-content" tabIndex={-1} className="flex-1 overflow-y-auto w-full min-w-0">
         <div className="px-3 py-4 sm:px-6 sm:py-6 max-w-7xl mx-auto w-full">
-          {page === "dashboard" && <DashboardPage />}
-          {page === "composer" && <ComposerPage />}
-          {page === "queue" && <QueuePage />}
-          {page === "calendar" && <CalendarPage />}
-          {page === "stories" && <StoriesPage />}
-          {page === "contacts" && (
-            <ContactsPage
-              onConvertToLead={() => setPage("leads")}
-              onNavigateToLeads={() => setPage("leads")}
-            />
-          )}
-          {page === "leads" && <LeadsPage />}
-          {page === "analytics" && <AnalyticsPage />}
-          {page === "architect" && <ArchitectPage />}
-          {page === "billing" && <BillingPage />}
-          {page === "admin" && isPlatformAdmin && <AdminPage />}
-          {page === "media" && <MediaPage />}
-          {page === "concierge" && <ConciergePage />}
-          {page === "progress" && <ProgressPage />}
-          {page === "settings" && <SettingsPage />}
-          {page === "termos" && <TermsPage />}
-          {page === "privacidade" && <PrivacyPage />}
-          {page === "tratamento" && <DataProcessingPage />}
-          {page === "suporte" && <SupportPage />}
+          <Suspense fallback={<LoadingState message="A carregar vista..." />}>
+            {page === "dashboard" && <DashboardPage />}
+            {page === "composer" && <ComposerPage />}
+            {page === "queue" && <QueuePage />}
+            {page === "calendar" && <CalendarPage />}
+            {page === "stories" && <StoriesPage />}
+            {page === "contacts" && (
+              <ContactsPage
+                onConvertToLead={() => setPage("leads")}
+                onNavigateToLeads={() => setPage("leads")}
+              />
+            )}
+            {page === "leads" && <LeadsPage />}
+            {page === "analytics" && <AnalyticsPage />}
+            {page === "architect" && <ArchitectPage />}
+            {page === "billing" && <BillingPage />}
+            {page === "admin" && isPlatformAdmin && <AdminPage />}
+            {page === "media" && <MediaPage />}
+            {page === "concierge" && <ConciergePage />}
+            {page === "progress" && <ProgressPage />}
+            {page === "settings" && <SettingsPage />}
+            {page === "termos" && <TermsPage />}
+            {page === "privacidade" && <PrivacyPage />}
+            {page === "tratamento" && <DataProcessingPage />}
+            {page === "suporte" && <SupportPage />}
+          </Suspense>
         </div>
       </main>
       {needsWelcome && workspace && <WelcomeModal workspaceId={workspace.id} onClose={() => setNeedsWelcome(false)} />}

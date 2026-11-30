@@ -1,13 +1,19 @@
 import { describe, expect, it, vi } from "vitest";
-import { executeClaimedTarget, runDeliveryTick, SubrequestBudget } from "../src/delivery.js";
+import {
+  consumePublishTargetById,
+  executeClaimedTarget,
+  runDeliveryTick,
+  SubrequestBudget,
+} from "../src/delivery.js";
 import { memoryMediaStore } from "../src/media-store.js";
-import type {
-  ContentItemRow,
-  IntegrationConnectionRow,
-  PublishTargetCheckpoint,
-  PublishTargetRow,
-  SupabaseBridge,
-  TargetExecutionContext,
+import {
+  createSupabaseBridge,
+  type ContentItemRow,
+  type IntegrationConnectionRow,
+  type PublishTargetCheckpoint,
+  type PublishTargetRow,
+  type SupabaseBridge,
+  type TargetExecutionContext,
 } from "../src/supabase-bridge.js";
 
 function createMockBridge(opts: {
@@ -430,5 +436,99 @@ describe("delivery execution", () => {
 
     expect(secondOutcome.status).toBe("published");
     expect(secondOutcome.remotePostId).toBe("urn:li:share:video-ok");
+  });
+
+  it("P1-1: claimTargetById explicitly rejects ambiguous targets and never republishes them", async () => {
+    const rows = baseRows();
+    const targets = new Map<string, PublishTargetRow>([
+      [
+        "target-ambiguous",
+        {
+          ...rows.target,
+          id: "target-ambiguous",
+          status: "ambiguous",
+          error_code: "unconfirmed",
+          error_message: "network timeout during POST",
+        },
+      ],
+      [
+        "target-scheduled",
+        {
+          ...rows.target,
+          id: "target-scheduled",
+          status: "scheduled",
+        },
+      ],
+    ]);
+    const patchCalls: string[] = [];
+
+    const supabaseFetch: typeof fetch = async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      const parsed = new URL(url);
+      const method = (init?.method ?? "GET").toUpperCase();
+
+      if (parsed.pathname === "/rest/v1/publish_targets") {
+        const idFilter = parsed.searchParams.get("id")?.replace(/^eq\./, "") ?? "";
+        const target = targets.get(idFilter);
+        if (method === "GET") {
+          return Response.json(target ? [structuredClone(target)] : []);
+        }
+        if (method === "PATCH") {
+          patchCalls.push(url);
+          if (!target) return Response.json([]);
+          const patch = JSON.parse(String(init?.body ?? "{}")) as Partial<PublishTargetRow>;
+          Object.assign(target, patch);
+          return Response.json([structuredClone(target)]);
+        }
+      }
+      return new Response("Unexpected fetch", { status: 500 });
+    };
+
+    const bridge = createSupabaseBridge({
+      supabaseUrl: "https://supabase.test",
+      serviceRoleKey: "service-role",
+      apiKeyHmacSecret: "hmac-secret-1234567890",
+      fetchImpl: supabaseFetch,
+    });
+
+    const claimedAmbiguous = await bridge.claimTargetById({
+      targetId: "target-ambiguous",
+      now: new Date("2026-11-29T12:05:00.000Z"),
+      staleClaimMs: 60_000,
+    });
+    expect(claimedAmbiguous).toBeNull();
+    expect(patchCalls).toEqual([]);
+    expect(targets.get("target-ambiguous")?.status).toBe("ambiguous");
+
+    const externalPublishFetch = vi.fn(async () => new Response("should not publish", { status: 500 }));
+    const outcome = await consumePublishTargetById(
+      {
+        bridge,
+        store: memoryMediaStore(),
+        fetchImpl: externalPublishFetch as unknown as typeof fetch,
+        env: {
+          mediaSigningSecret: "secret-1234567890123456",
+          publicBaseUrl: "https://worker.example",
+        },
+      },
+      "target-ambiguous",
+      { now: new Date("2026-11-29T12:05:00.000Z") },
+    );
+    expect(outcome).toEqual({
+      targetId: "target-ambiguous",
+      workspaceId: "",
+      status: "skipped",
+      skipped: true,
+    });
+    expect(externalPublishFetch).not.toHaveBeenCalled();
+
+    // Sanity check: claimable scheduled target still succeeds
+    const claimedScheduled = await bridge.claimTargetById({
+      targetId: "target-scheduled",
+      now: new Date("2026-11-29T12:05:00.000Z"),
+      staleClaimMs: 60_000,
+    });
+    expect(claimedScheduled?.status).toBe("publishing");
+    expect(patchCalls).toHaveLength(1);
   });
 });

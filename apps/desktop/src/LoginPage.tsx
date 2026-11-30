@@ -3,7 +3,16 @@ import { ArrowLeft, ArrowRight, CheckCircle2 } from "lucide-react";
 import { useAppStore, type SessionUser } from "./lib/appState";
 import { mensagemDeErro } from "./lib/copy";
 import { useOnboardingStore } from "./stores/onboarding";
-import { signIn, signUp, signInWithLinkedIn, hasSupabaseConfig, fetchWorkspaceFromCloud, hydrateFromCloud } from "./lib/authService";
+import {
+  signIn,
+  signUp,
+  signInWithLinkedIn,
+  hasSupabaseConfig,
+  fetchWorkspaceFromCloud,
+  hydrateFromCloud,
+  getSupabaseClient,
+} from "./lib/authService";
+import { resetMultichannelMemoryStore } from "./lib/multichannelService";
 import Icon from "./components/Icon";
 
 /**
@@ -20,8 +29,45 @@ export default function LoginPage({ onBackToLanding }: { onBackToLanding?: () =>
   const [error, setError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [recovering, setRecovering] = useState(false);
   const [linkedinRedirecting, setLinkedinRedirecting] = useState(false);
   const cloud = hasSupabaseConfig();
+
+  const handleRecoverPassword = async () => {
+    setError(null);
+    setSuccessMessage(null);
+    const normalized = email.trim().toLowerCase();
+    if (!normalized) {
+      setError("Indica o teu e-mail acima para receberes o link de recuperação de palavra-passe.");
+      return;
+    }
+    const client = getSupabaseClient();
+    if (!client) {
+      setError("A recuperação de palavra-passe só está disponível com ligação à cloud.");
+      return;
+    }
+    setRecovering(true);
+    try {
+      const redirectTo =
+        typeof window !== "undefined"
+          ? `${window.location.origin}${window.location.pathname}`
+          : undefined;
+      const { error: resetError } = await client.auth.resetPasswordForEmail(normalized, {
+        redirectTo,
+      });
+      if (resetError) {
+        setError(resetError.message);
+      } else {
+        setSuccessMessage(
+          "Enviámos um link de recuperação para o teu e-mail. Verifica a tua caixa de entrada.",
+        );
+      }
+    } catch (err) {
+      setError(mensagemDeErro(err, "Não foi possível enviar o e-mail de recuperação. Tenta outra vez."));
+    } finally {
+      setRecovering(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -96,11 +142,13 @@ export default function LoginPage({ onBackToLanding }: { onBackToLanding?: () =>
    * Centraliza bindUser, purga de workspace e reset de onboarding antes de qualquer hidratação.
    */
   const afterAuth = async (user: SessionUser) => {
-    const { setUser, setWorkspace, setCurrentUserRole, setIsPlatformAdmin, setPage, store } = useAppStore.getState();
+    const { setUser, setWorkspace, setCurrentUserRole, setIsPlatformAdmin, setNeedsWelcome, setPage, store } = useAppStore.getState();
     store.bindUser(user.id);
+    resetMultichannelMemoryStore();
     setWorkspace(null);
     setCurrentUserRole(null);
     setIsPlatformAdmin(false);
+    setNeedsWelcome(false);
     useOnboardingStore.getState().resetOnboarding();
     setUser(user);
     if (!user.demo) {
@@ -121,14 +169,14 @@ export default function LoginPage({ onBackToLanding }: { onBackToLanding?: () =>
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-surface px-4">
+    <div className="flex min-h-dvh items-center justify-center bg-surface px-4 py-8">
       <main className="w-full max-w-md">
         {onBackToLanding && (
           <button
             type="button"
             onClick={onBackToLanding}
             data-testid="login-back"
-            className="mb-6 inline-flex items-center gap-1.5 font-mono text-xs uppercase tracking-widest text-on-surface-variant transition-colors hover:text-primary"
+            className="mb-6 inline-flex min-h-[36px] items-center gap-1.5 rounded-md px-2 -ml-2 font-mono text-xs uppercase tracking-widest text-on-surface-variant transition-colors hover:text-primary"
           >
             <Icon icon={ArrowLeft} size={14} />
             Voltar ao site
@@ -215,7 +263,7 @@ export default function LoginPage({ onBackToLanding }: { onBackToLanding?: () =>
                 htmlFor="login-email"
                 className="mb-1.5 block font-mono text-xs uppercase tracking-widest text-on-surface-variant"
               >
-                E-mail Corporativo
+                E-mail (pessoal ou profissional)
               </label>
               <input
                 id="login-email"
@@ -224,26 +272,32 @@ export default function LoginPage({ onBackToLanding }: { onBackToLanding?: () =>
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="exemplo@email.com"
-                className="w-full rounded-lg border border-outline-variant bg-surface-container-lowest px-3 py-2.5 text-sm text-on-surface placeholder:text-on-surface-variant/40 transition-colors focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+                aria-describedby="login-email-privacy"
+                className="w-full rounded-lg border border-outline-variant bg-surface-container-lowest px-3 py-2.5 text-sm text-on-surface placeholder:text-on-surface-variant/40 transition-colors focus:border-primary"
                 data-testid="login-email"
               />
+              <p id="login-email-privacy" className="mt-1.5 text-xs text-on-surface-variant leading-relaxed">
+                Podes usar o teu e-mail pessoal — nunca partilhamos a tua conta nem a tua atividade com o teu empregador.
+              </p>
             </div>
 
             <div>
-              <div className="mb-1.5 flex items-center justify-between">
+              <div className="mb-1.5 flex items-center justify-between gap-2">
                 <label
                   htmlFor="login-password"
                   className="block font-mono text-xs uppercase tracking-widest text-on-surface-variant"
                 >
                   {mode === "signin" ? "Credencial de Acesso" : "Criar Palavra-passe"}
                 </label>
-                {mode === "signin" && (
-                  <a
-                    href="#"
-                    className="font-mono text-xs uppercase tracking-widest text-on-surface-variant hover:text-primary transition-colors"
+                {mode === "signin" && cloud && (
+                  <button
+                    type="button"
+                    onClick={() => void handleRecoverPassword()}
+                    disabled={loading || recovering}
+                    className="inline-flex min-h-[32px] items-center rounded-md px-2 -mr-2 font-mono text-xs uppercase tracking-widest text-on-surface-variant hover:text-primary transition-colors disabled:opacity-50"
                   >
-                    Recuperar
-                  </a>
+                    {recovering ? "A enviar..." : "Recuperar"}
+                  </button>
                 )}
               </div>
               <input
@@ -253,7 +307,7 @@ export default function LoginPage({ onBackToLanding }: { onBackToLanding?: () =>
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"
-                className="w-full rounded-lg border border-outline-variant bg-surface-container-lowest px-3 py-2.5 text-sm text-on-surface placeholder:text-on-surface-variant/40 transition-colors focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+                className="w-full rounded-lg border border-outline-variant bg-surface-container-lowest px-3 py-2.5 text-sm text-on-surface placeholder:text-on-surface-variant/40 transition-colors focus:border-primary"
                 data-testid="login-password"
               />
             </div>
@@ -298,7 +352,7 @@ export default function LoginPage({ onBackToLanding }: { onBackToLanding?: () =>
                 <button
                   type="button"
                   onClick={() => { setMode("signup"); setError(null); setSuccessMessage(null); }}
-                  className="font-medium text-primary hover:text-primary-active transition-colors"
+                  className="inline-flex min-h-[32px] items-center rounded-md px-1.5 font-medium text-primary hover:text-primary-active transition-colors"
                   data-testid="toggle-signup"
                 >
                   Criar conta agora
@@ -310,7 +364,7 @@ export default function LoginPage({ onBackToLanding }: { onBackToLanding?: () =>
                 <button
                   type="button"
                   onClick={() => { setMode("signin"); setError(null); setSuccessMessage(null); }}
-                  className="font-medium text-primary hover:text-primary-active transition-colors"
+                  className="inline-flex min-h-[32px] items-center rounded-md px-1.5 font-medium text-primary hover:text-primary-active transition-colors"
                   data-testid="toggle-signin"
                 >
                   Entrar agora

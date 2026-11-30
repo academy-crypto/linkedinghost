@@ -179,4 +179,38 @@ describe("ProfileCard", () => {
     expect(await screen.findByText("TC")).toBeTruthy();
     expect(screen.queryByRole("img")).toBeNull();
   });
+
+  it("alterna open false -> true -> false -> true sem crash de Rules of Hooks (P0-7)", async () => {
+    const { store, ws } = await seedWorkspace();
+    await seedProfile(store, ws.id);
+    const onClose = vi.fn();
+
+    const { rerender } = render(
+      <ToastProvider>
+        <ProfileCard open={false} onClose={onClose} />
+      </ToastProvider>,
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    rerender(
+      <ToastProvider>
+        <ProfileCard open={true} onClose={onClose} />
+      </ToastProvider>,
+    );
+    expect(await screen.findByRole("dialog")).toBeTruthy();
+
+    rerender(
+      <ToastProvider>
+        <ProfileCard open={false} onClose={onClose} />
+      </ToastProvider>,
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    rerender(
+      <ToastProvider>
+        <ProfileCard open={true} onClose={onClose} />
+      </ToastProvider>,
+    );
+    expect(await screen.findByRole("dialog")).toBeTruthy();
+  });
 });

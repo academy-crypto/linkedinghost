@@ -35,7 +35,6 @@ import {
 } from "lucide-react";
 import Icon from "./Icon";
 import { useAppStore, type Page } from "../lib/appState";
-import { isConciergeAiConnected } from "../lib/conciergeEngine";
 import { getStoredTheme, setTheme, type ThemePreference } from "../lib/theme";
 
 interface NavItem {
@@ -44,7 +43,6 @@ interface NavItem {
   icon: LucideIcon;
   badge?: string;
   badgeColor?: "primary" | "accent" | "outline";
-  statusDot?: "success" | "primary" | "accent";
   usesAi?: boolean;
 }
 
@@ -59,7 +57,7 @@ export const NAV: NavCategory[] = [
     id: "overview",
     title: "Visão Geral",
     items: [
-      { key: "dashboard", label: "Dashboard", icon: LayoutDashboard, statusDot: "success" },
+      { key: "dashboard", label: "Dashboard", icon: LayoutDashboard },
       { key: "progress", label: "Progresso", icon: TrendingUp },
     ],
   },
@@ -69,14 +67,13 @@ export const NAV: NavCategory[] = [
     items: [
       { key: "composer", label: "Compositor Multi-Canal", icon: PenSquare },
       { key: "queue", label: "Fila & Entregas", icon: ListChecks },
-      { key: "calendar", label: "Calendário editorial", icon: CalendarDays, statusDot: "success" },
+      { key: "calendar", label: "Calendário editorial", icon: CalendarDays },
       { key: "stories", label: "Banco de Histórias", icon: Library },
       { key: "architect", label: "The Architect", icon: HardHat, usesAi: true },
       {
         key: "concierge",
         label: "Editorial Concierge",
         icon: Sparkles,
-        statusDot: "primary",
       },
       { key: "media", label: "Biblioteca de Media", icon: Image },
     ],
@@ -85,8 +82,8 @@ export const NAV: NavCategory[] = [
     id: "network",
     title: "Rede & Growth",
     items: [
-      { key: "contacts", label: "Contactos & Rede", icon: Users, statusDot: "primary" },
-      { key: "leads", label: "Leads & CRM Social", icon: UserPlus, statusDot: "success" },
+      { key: "contacts", label: "Contactos & Rede", icon: Users },
+      { key: "leads", label: "Leads & CRM Social", icon: UserPlus },
       { key: "analytics", label: "Analytics", icon: BarChart3 },
     ],
   },
@@ -135,9 +132,7 @@ export default function Sidebar({
   mobileOpen = false,
   onCloseMobile,
 }: SidebarProps) {
-  const user = useAppStore((s) => s.user);
   const isPlatformAdmin = useAppStore((s) => s.isPlatformAdmin);
-  const isConciergeConnected = isConciergeAiConnected(user);
 
   const [collapsed, setCollapsed] = useState(false);
   const [themePref, setThemePref] = useState<ThemePreference>(() => getStoredTheme());
@@ -214,7 +209,7 @@ export default function Sidebar({
       />
       <aside
         aria-label="Navegação Global Ghost Profile"
-        className={`fixed inset-y-0 left-0 z-50 lg:static h-screen flex flex-col justify-between shrink-0 bg-surface-container-lowest border-r border-outline-variant select-none transition-transform lg:transition-all duration-300 ${mobileOpen ? "translate-x-0 shadow-2xl" : "-translate-x-full lg:translate-x-0"
+        className={`fixed inset-y-0 left-0 z-50 lg:static h-dvh flex flex-col justify-between shrink-0 bg-surface-container-lowest border-r border-outline-variant select-none transition-transform lg:transition-all duration-300 ${mobileOpen ? "translate-x-0 shadow-2xl" : "-translate-x-full lg:translate-x-0"
           } ${collapsed ? "lg:w-[68px] w-64" : "w-64"}`}
       >
         <div className="flex flex-col flex-1 min-h-0">
@@ -278,7 +273,9 @@ export default function Sidebar({
                     <button
                       type="button"
                       onClick={() => toggleCategory(cat.id)}
-                      className="flex w-full items-center justify-between px-2 py-1 text-outline cursor-pointer hover:text-on-surface transition-colors"
+                      aria-expanded={isOpen}
+                      aria-controls={`sidebar-group-${cat.id}`}
+                      className="flex min-h-[28px] w-full items-center justify-between px-2 py-1 text-outline cursor-pointer hover:text-on-surface transition-colors"
                     >
                       <span className="font-mono text-xs uppercase tracking-wider text-outline">
                         {cat.title}
@@ -288,7 +285,7 @@ export default function Sidebar({
                   )}
 
                   {isOpen && (
-                    <div className="flex flex-col gap-0.5">
+                    <div id={`sidebar-group-${cat.id}`} className="flex flex-col gap-0.5">
                       {cat.items.map((item) => {
                         const isActive = page === item.key;
                         return (
@@ -319,25 +316,11 @@ export default function Sidebar({
                                 </span>
 
                                 <div className="flex items-center gap-1.5 ml-2 shrink-0">
-                                  {item.usesAi ? (
+                                  {item.usesAi && (
                                     <span className="text-accent flex items-center justify-center" title="Assistência por IA">
                                       <Sparkles size={14} />
                                     </span>
-                                  ) : item.statusDot === "success" ? (
-                                    <span className="flex items-center justify-center p-0.5">
-                                      <span
-                                        className="w-2 h-2 rounded-full bg-success"
-                                        title="Online / Atualizado"
-                                      />
-                                    </span>
-                                  ) : item.statusDot === "primary" ? (
-                                    <span className="flex items-center justify-center pr-0.5">
-                                      <span
-                                        className={`w-2 h-2 rounded-full ${isActive ? "bg-primary" : "bg-primary/50"}`}
-                                        title={isConciergeConnected ? "Motor IA Conectado" : "Editorial Concierge"}
-                                      />
-                                    </span>
-                                  ) : null}
+                                  )}
 
                                   {(() => {
                                     let badgeText = item.badge;

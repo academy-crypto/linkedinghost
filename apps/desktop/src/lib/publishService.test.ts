@@ -82,13 +82,27 @@ describe("publishToLinkedIn — fronteira server-side (PUB-01 / Fase 0.2)", () =
     // Fase 0.2: a chave de idempotência é obrigatória em todas as chamadas.
     expect(headers["Idempotency-Key"]).toBeTruthy();
     // Fase 0.2: o corpo deixou de transportar o texto do post.
+    // P1-2: envia `confirmed: true` após confirmação explícita do utilizador (RF-05).
     const body = JSON.parse(init.body as string);
     expect(body).toEqual({
       workspaceId: item.workspaceId,
       contentItemId: item.id,
       calendarEntryId: undefined,
+      confirmed: true,
     });
+    expect(body.confirmed).toBe(true);
     expect(body.text).toBeUndefined();
+  });
+
+  it("P1-2: sem confirmação explícita (confirmed=false) não contacta linkedin-publish nem com sessão", async () => {
+    vi.stubEnv("VITE_SUPABASE_URL", SUPABASE_URL);
+    const fetchSpy = vi.fn();
+    vi.stubGlobal("fetch", fetchSpy);
+
+    const res = await publishToLinkedIn(item, false, SESSION_JWT);
+    expect(res.success).toBe(false);
+    expect(res.error).toContain("RF-05");
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 
   it("Fase 0.2: a chave derivada é estável — dois retries do mesmo item usam a mesma chave", async () => {
