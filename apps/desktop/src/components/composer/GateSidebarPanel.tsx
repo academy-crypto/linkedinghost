@@ -38,13 +38,12 @@ export function GateSidebarPanel({
       <div
         role="status"
         aria-live="polite"
-        className={`flex items-center justify-between rounded-lg border px-3 py-2.5 text-xs ${
-          !hasText
+        className={`flex items-center justify-between rounded-lg border px-3 py-2.5 text-xs ${!hasText
             ? "border-outline-variant bg-surface-container-low text-on-surface-variant"
             : approved
               ? "border-success/30 bg-success/5 text-success"
               : "border-error/30 bg-error/5 text-error"
-        }`}
+          }`}
       >
         <span className="inline-flex items-center gap-2 font-medium">
           <Icon icon={approved ? CheckCircle2 : AlertTriangle} size={15} />
@@ -88,11 +87,10 @@ export function GateSidebarPanel({
                   )}
                 </div>
                 <span
-                  className={`shrink-0 rounded border px-1.5 py-0.5 font-mono text-xs ${
-                    violation.blocking
+                  className={`shrink-0 rounded border px-1.5 py-0.5 font-mono text-xs ${violation.blocking
                       ? "border-error/30 bg-error/10 text-error"
                       : "border-warning/40 bg-warning/10 text-on-surface"
-                  }`}
+                    }`}
                 >
                   {violation.blocking ? "Bloqueante" : "Aviso"}
                 </span>
@@ -113,9 +111,8 @@ export function GateSidebarPanel({
                 <Icon
                   icon={AlertTriangle}
                   size={14}
-                  className={`mt-0.5 shrink-0 ${
-                    check.blocking === false ? "text-warning" : "text-error"
-                  }`}
+                  className={`mt-0.5 shrink-0 ${check.blocking === false ? "text-warning" : "text-error"
+                    }`}
                 />
                 <div className="min-w-0">
                   <p className="font-medium text-on-surface">{rotuloGate(check.key)}</p>

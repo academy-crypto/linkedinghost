@@ -827,7 +827,7 @@ export class MemoryStore implements AppStore {
     return [...this.workspaces.values()];
   }
 
-    hydrateWorkspace(ws: Workspace): void {
+  hydrateWorkspace(ws: Workspace): void {
     if (!this.workspaces.has(ws.id)) {
       // FASE 2: normalizar voz e perfil na entrada. Um workspace que vem do
       // localStorage (gravado por uma versão anterior a esta fase) pode não ter
@@ -1274,7 +1274,8 @@ export class MemoryStore implements AppStore {
     return full;
   }
 
-  async listCalendarWeek(workspaceId: string, weekKey: string): Promise<CalendarEntry[]> {    return [...this.calendar.values()]
+  async listCalendarWeek(workspaceId: string, weekKey: string): Promise<CalendarEntry[]> {
+    return [...this.calendar.values()]
       .filter((c) => c.workspaceId === workspaceId && c.weekKey === weekKey)
       .sort((a, b) => a.scheduledFor.localeCompare(b.scheduledFor));
   }
@@ -2346,18 +2347,18 @@ export class MemoryStore implements AppStore {
             connectedAt: data.connected_at,
             expiresAt: data.expires_at,
             profileSnapshot: (() => {
-          // LEAK/review (Primitive Obsession): validar contra o schema do
-          // domínio em vez de cast — JSONB escrito à mão ou por versão antiga
-          // não pode atravessar a fronteira como se fosse confiável.
-          const parsed = LinkedInProfileSnapshotSchema.safeParse(data.profile_snapshot);
-          if (!parsed.success) {
-            if (data.profile_snapshot != null) {
-              console.warn("[store] profile_snapshot malformado na cloud — tratado como indisponível:", parsed.error.issues[0]?.path.join("."));
-            }
-            return null;
-          }
-          return parsed.data;
-        })(),
+              // LEAK/review (Primitive Obsession): validar contra o schema do
+              // domínio em vez de cast — JSONB escrito à mão ou por versão antiga
+              // não pode atravessar a fronteira como se fosse confiável.
+              const parsed = LinkedInProfileSnapshotSchema.safeParse(data.profile_snapshot);
+              if (!parsed.success) {
+                if (data.profile_snapshot != null) {
+                  console.warn("[store] profile_snapshot malformado na cloud — tratado como indisponível:", parsed.error.issues[0]?.path.join("."));
+                }
+                return null;
+              }
+              return parsed.data;
+            })(),
             snapshotSyncedAt: data.snapshot_synced_at ? new Date(data.snapshot_synced_at).toISOString() : null,
             createdAt: data.created_at,
             updatedAt: data.updated_at,

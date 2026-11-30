@@ -28,21 +28,21 @@ export interface AdaptPlatformVariantInput {
 
 export type AdaptPlatformVariantResult =
   | {
-      text: string;
-      source: "ai";
-      model?: string;
-      runId: string;
-      promptVersion: string;
-      profileWarnings?: string[];
-    }
+    text: string;
+    source: "ai";
+    model?: string;
+    runId: string;
+    promptVersion: string;
+    profileWarnings?: string[];
+  }
   | {
-      text: string;
-      source: "fallback";
-      fallbackReason: string;
-      errorCode?: "offline" | "quota" | "unsupported_evidence" | "error";
-      warning?: string;
-      unsupportedNumbers?: string[];
-    };
+    text: string;
+    source: "fallback";
+    fallbackReason: string;
+    errorCode?: "offline" | "quota" | "unsupported_evidence" | "error";
+    warning?: string;
+    unsupportedNumbers?: string[];
+  };
 
 export interface ContentVariantDraft {
   platform: PlatformId;
@@ -264,14 +264,14 @@ export async function persistContentVariants(
   const upsertBuilder = supabase
     .from("content_variants")
     .upsert(rows, { onConflict: "content_item_id,platform" }) as unknown as Promise<{
-    data?: Array<{ id?: string; platform?: string }> | null;
-    error: { message: string } | null;
-  }> & {
-    select?: (columns: string) => Promise<{
       data?: Array<{ id?: string; platform?: string }> | null;
       error: { message: string } | null;
-    }>;
-  };
+    }> & {
+      select?: (columns: string) => Promise<{
+        data?: Array<{ id?: string; platform?: string }> | null;
+        error: { message: string } | null;
+      }>;
+    };
 
   const { data, error } =
     typeof upsertBuilder.select === "function"
@@ -524,14 +524,14 @@ export async function persistPostMedia(
     video_meta_json:
       item.kind === "video"
         ? {
-            durationMs:
-              typeof item.durationSeconds === "number" && item.durationSeconds > 0
-                ? Math.round(item.durationSeconds * 1000)
-                : null,
-            videoCodec: item.codec ?? null,
-            audioCodec: item.hasAudio ? "aac" : null,
-            faststart: item.fastStart ?? null,
-          }
+          durationMs:
+            typeof item.durationSeconds === "number" && item.durationSeconds > 0
+              ? Math.round(item.durationSeconds * 1000)
+              : null,
+          videoCodec: item.codec ?? null,
+          audioCodec: item.hasAudio ? "aac" : null,
+          faststart: item.fastStart ?? null,
+        }
         : null,
     updated_at: now,
   }));

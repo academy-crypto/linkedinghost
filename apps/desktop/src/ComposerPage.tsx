@@ -423,19 +423,19 @@ export default function ComposerPage() {
       const isShortMicroblog = Boolean(targetPlatform && targetPlatform !== "linkedin");
       const gate: ContentGateResult = isShortMicroblog
         ? (() => {
-            const checks = rawGate.checks.map((chk) =>
-              SHORT_CHANNEL_LONGFORM_KEYS.has(chk.key) && bodyText.trim().length > 0
-                ? { ...chk, passed: true, blocking: false, message: "Dispensado para formato curto." }
-                : chk,
-            );
-            const failed = checks.filter((c) => !c.passed && c.blocking !== false);
-            return {
-              ...rawGate,
-              checks,
-              failedReasons: failed.map((c) => c.message),
-              status: failed.length === 0 ? "approved" : "failed",
-            };
-          })()
+          const checks = rawGate.checks.map((chk) =>
+            SHORT_CHANNEL_LONGFORM_KEYS.has(chk.key) && bodyText.trim().length > 0
+              ? { ...chk, passed: true, blocking: false, message: "Dispensado para formato curto." }
+              : chk,
+          );
+          const failed = checks.filter((c) => !c.passed && c.blocking !== false);
+          return {
+            ...rawGate,
+            checks,
+            failedReasons: failed.map((c) => c.message),
+            status: failed.length === 0 ? "approved" : "failed",
+          };
+        })()
         : rawGate;
 
       const blocked = !bodyText.trim() || gate.status !== "approved" || blockingWritingCount > 0;
@@ -922,13 +922,12 @@ export default function ComposerPage() {
                 data-testid="composer-adaptation-notice"
                 role="status"
                 aria-live="polite"
-                className={`rounded-lg border px-3 py-2 text-xs ${
-                  adaptationNotice.kind === "warning"
+                className={`rounded-lg border px-3 py-2 text-xs ${adaptationNotice.kind === "warning"
                     ? "border-error/30 bg-error/5 text-error"
                     : adaptationNotice.kind === "ai"
                       ? "border-success/30 bg-success/5 text-success"
                       : "border-outline-variant bg-surface text-on-surface-variant"
-                }`}
+                  }`}
               >
                 {adaptationNotice.message}
               </div>
@@ -1002,11 +1001,10 @@ export default function ComposerPage() {
                   tabIndex={selected ? 0 : -1}
                   onClick={() => setRightTab(tab.key)}
                   onKeyDown={(e) => handleRightTabKeyDown(e, tab.key)}
-                  className={`flex min-h-[40px] items-center justify-center gap-1.5 border-b-2 px-3 py-2 text-xs font-medium transition-colors ${
-                    selected
+                  className={`flex min-h-[40px] items-center justify-center gap-1.5 border-b-2 px-3 py-2 text-xs font-medium transition-colors ${selected
                       ? "border-primary bg-surface-container text-primary"
                       : "border-transparent text-on-surface-variant hover:text-on-surface"
-                  }`}
+                    }`}
                 >
                   <Icon icon={tab.icon} size={14} />
                   <span className="truncate">{tab.label}</span>
@@ -1134,13 +1132,12 @@ export default function ComposerPage() {
             <span
               role="status"
               aria-live="polite"
-              className={`inline-flex items-center rounded-lg border px-2.5 py-1 font-mono text-xs ${
-                !hasText
+              className={`inline-flex items-center rounded-lg border px-2.5 py-1 font-mono text-xs ${!hasText
                   ? "border-outline-variant bg-surface-container-low text-on-surface-variant"
                   : hasGateBlock
                     ? "border-error/30 bg-error/5 text-error"
                     : "border-success/30 bg-success/5 text-success"
-              }`}
+                }`}
             >
               {!hasText
                 ? "Gate: Aguarda rascunho"
@@ -1149,11 +1146,10 @@ export default function ComposerPage() {
 
             <span
               data-testid="composer-char-counter"
-              className={`font-mono text-xs tabular-nums ${
-                activeMetrics.overLimit || anyPlatformOverLimit
+              className={`font-mono text-xs tabular-nums ${activeMetrics.overLimit || anyPlatformOverLimit
                   ? "font-semibold text-error"
                   : "text-on-surface-variant"
-              }`}
+                }`}
             >
               {activeMetrics.current} / {activeMetrics.max} · {PLATFORM_SPECS[previewPlatform].label}
             </span>
@@ -1189,9 +1185,8 @@ export default function ComposerPage() {
                 aria-label="Data e hora opcional para agendamento"
                 aria-invalid={scheduleError ? "true" : "false"}
                 aria-describedby={scheduleError ? "composer-block-reason" : undefined}
-                className={`min-h-[36px] rounded-lg border bg-surface px-2.5 font-mono text-xs tabular-nums text-on-surface transition-colors focus:border-primary ${
-                  scheduleError ? "border-error" : "border-outline-variant"
-                }`}
+                className={`min-h-[36px] rounded-lg border bg-surface px-2.5 font-mono text-xs tabular-nums text-on-surface transition-colors focus:border-primary ${scheduleError ? "border-error" : "border-outline-variant"
+                  }`}
               />
             </div>
             <Button

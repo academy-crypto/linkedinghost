@@ -282,13 +282,13 @@ export function MediaAttachmentBar({
         hasPendingCheckpoint: pendingCheckpoint,
         ...(cp
           ? {
-              width: cp.width ?? null,
-              height: cp.height ?? null,
-              durationSeconds: cp.durationSeconds ?? null,
-              codec: cp.codec ?? null,
-              hasAudio: cp.hasAudio,
-              fastStart: cp.fastStart ?? null,
-            }
+            width: cp.width ?? null,
+            height: cp.height ?? null,
+            durationSeconds: cp.durationSeconds ?? null,
+            codec: cp.codec ?? null,
+            hasAudio: cp.hasAudio,
+            fastStart: cp.fastStart ?? null,
+          }
           : {}),
       });
 
@@ -529,9 +529,8 @@ export function MediaAttachmentBar({
                           className="h-1.5 flex-1 overflow-hidden rounded-xs bg-surface-container-high"
                         >
                           <div
-                            className={`h-full transition-all duration-150 ${
-                              isPaused ? "bg-warning" : "bg-primary"
-                            }`}
+                            className={`h-full transition-all duration-150 ${isPaused ? "bg-warning" : "bg-primary"
+                              }`}
                             style={{ width: `${progress}%` }}
                           />
                         </div>

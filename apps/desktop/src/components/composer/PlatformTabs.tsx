@@ -70,18 +70,16 @@ export function PlatformTabs({
               role="switch"
               aria-checked={checked}
               onClick={() => onTogglePlatform(platform)}
-              className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
-                checked
+              className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${checked
                   ? "border-primary bg-primary/10 text-primary"
                   : "border-outline-variant bg-surface-container text-on-surface-variant hover:text-on-surface"
-              }`}
+                }`}
             >
               <span
-                className={`flex h-3.5 w-3.5 items-center justify-center rounded border ${
-                  checked
+                className={`flex h-3.5 w-3.5 items-center justify-center rounded border ${checked
                     ? "border-primary bg-primary text-primary-foreground"
                     : "border-outline-variant bg-surface"
-                }`}
+                  }`}
                 aria-hidden="true"
               >
                 {checked && <Icon icon={Check} size={10} />}
@@ -108,13 +106,12 @@ export function PlatformTabs({
           data-gate-blocked={baseGateBlocked ? "true" : "false"}
           onClick={() => onSelectTab("base")}
           onKeyDown={(e) => handleTabKeyDown(e, "base")}
-          className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
-            activeTab === "base"
+          className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${activeTab === "base"
               ? "border-primary bg-surface-container-low text-primary"
               : baseGateBlocked
                 ? "border-error/40 bg-error/5 text-error"
                 : "border-transparent text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface"
-          }`}
+            }`}
         >
           <span>Base</span>
           {baseGateBlocked && (
@@ -147,13 +144,11 @@ export function PlatformTabs({
               aria-controls="composer-editor-tabpanel"
               tabIndex={isSelected ? 0 : -1}
               data-gate-blocked={isGateBlocked ? "true" : "false"}
-              aria-label={`${spec.label} (${metrics.current}/${metrics.max})${
-                hasOverride ? " · Adaptado" : ""
-              }${isGateBlocked ? " · Gate bloqueado" : ""}${!isTarget ? " · Inativo" : ""}`}
+              aria-label={`${spec.label} (${metrics.current}/${metrics.max})${hasOverride ? " · Adaptado" : ""
+                }${isGateBlocked ? " · Gate bloqueado" : ""}${!isTarget ? " · Inativo" : ""}`}
               onClick={() => onSelectTab(platform)}
               onKeyDown={(e) => handleTabKeyDown(e, platform)}
-              className={`inline-flex min-h-[36px] items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
-                isSelected
+              className={`inline-flex min-h-[36px] items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${isSelected
                   ? isGateBlocked
                     ? "border-error bg-surface-container-low text-error"
                     : "border-primary bg-surface-container-low text-primary"
@@ -162,13 +157,12 @@ export function PlatformTabs({
                     : isTarget
                       ? "border-transparent text-on-surface hover:bg-surface-container-low"
                       : "border-transparent text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface"
-              }`}
+                }`}
             >
               <span>{spec.label}</span>
               <span
-                className={`font-mono text-xs tabular-nums ${
-                  metrics.overLimit ? "font-semibold text-error" : "text-on-surface-variant"
-                }`}
+                className={`font-mono text-xs tabular-nums ${metrics.overLimit ? "font-semibold text-error" : "text-on-surface-variant"
+                  }`}
               >
                 {metrics.current}/{metrics.max}
               </span>

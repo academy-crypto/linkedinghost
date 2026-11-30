@@ -489,22 +489,20 @@ export default function ProgressPage() {
                   return (
                     <div
                       key={lvl}
-                      className={`flex items-center gap-3 px-3 py-2.5 ${
-                        isCurrent
+                      className={`flex items-center gap-3 px-3 py-2.5 ${isCurrent
                           ? "bg-primary/10"
                           : isPassed
                             ? "bg-surface-container-low"
                             : "bg-surface"
-                      }`}
+                        }`}
                     >
                       <div
-                        className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold tabular-nums ${
-                          isCurrent
+                        className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold tabular-nums ${isCurrent
                             ? "bg-primary text-primary-foreground"
                             : isPassed
                               ? "border border-success/30 bg-success/10 text-success"
                               : "border border-outline-variant bg-surface-container text-on-surface-variant font-mono"
-                        }`}
+                          }`}
                       >
                         {isPassed ? <Icon icon={Check} size={13} className="stroke-[2.5]" /> : idx + 1}
                       </div>
@@ -514,13 +512,12 @@ export default function ProgressPage() {
                             {cfg.code}: {cfg.title}
                           </span>
                           <span
-                            className={`shrink-0 font-mono text-xs ${
-                              isCurrent
+                            className={`shrink-0 font-mono text-xs ${isCurrent
                                 ? "font-semibold text-primary"
                                 : isPassed
                                   ? "text-success"
                                   : "text-on-surface-variant"
-                            }`}
+                              }`}
                           >
                             {isCurrent ? "Atual" : isPassed ? "Concluído" : "Por desbloquear"}
                           </span>
@@ -549,11 +546,10 @@ export default function ProgressPage() {
                 <div className="flex items-center justify-between gap-2">
                   <h2 className="font-serif text-lg font-medium text-on-surface">Cadência (6 semanas)</h2>
                   <span
-                    className={`rounded px-2 py-0.5 font-mono text-xs ${
-                      checksByKey.get("cadence_met_6_weeks")
+                    className={`rounded px-2 py-0.5 font-mono text-xs ${checksByKey.get("cadence_met_6_weeks")
                         ? "bg-success/10 text-success"
                         : "bg-surface-container-low text-on-surface-variant"
-                    }`}
+                      }`}
                   >
                     {checksByKey.get("cadence_met_6_weeks") ? "Cumprida" : "Em curso"}
                   </span>
@@ -690,13 +686,12 @@ export default function ProgressPage() {
                           <div>
                             <div className="mb-3 flex items-center justify-between gap-2">
                               <span
-                                className={`rounded border px-2 py-0.5 font-mono text-xs font-medium tabular-nums ${
-                                  idx === 0
+                                className={`rounded border px-2 py-0.5 font-mono text-xs font-medium tabular-nums ${idx === 0
                                     ? "border-primary/30 bg-primary/10 text-primary"
                                     : idx === 1
                                       ? "border-secondary/30 bg-secondary/10 text-secondary"
                                       : "border-warning/40 bg-warning/10 text-on-surface"
-                                }`}
+                                  }`}
                               >
                                 Prioridade 0{idx + 1}
                               </span>
@@ -712,11 +707,10 @@ export default function ProgressPage() {
                             <button
                               type="button"
                               onClick={() => handleCtaClick(href)}
-                              className={`inline-flex min-h-[36px] w-full items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold transition-colors ${
-                                idx === 0
+                              className={`inline-flex min-h-[36px] w-full items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold transition-colors ${idx === 0
                                   ? "border-transparent bg-primary text-primary-foreground hover:bg-primary-active"
                                   : "border-outline-variant bg-surface-container-low text-on-surface hover:bg-surface-container-high"
-                              }`}
+                                }`}
                             >
                               <span>{getCtaText(href)}</span>
                               <Icon icon={ChevronRight} size={14} />
@@ -797,7 +791,7 @@ export default function ProgressPage() {
                   hooks > 0 || formats > 0 ? Math.round((hooks / 4) * 50 + (formats / 3) * 50) : 0;
                 const hasStory = Boolean(
                   result.metrics?.hasStoriesUsedRecently ??
-                    result.checks.find((c) => c.key === "stories_used_recently")?.passed,
+                  result.checks.find((c) => c.key === "stories_used_recently")?.passed,
                 );
                 const storyScore = hasStory ? 100 : 0;
                 const contactsActive = result.metrics?.highPriorityContactsActive ?? 0;
@@ -855,13 +849,12 @@ export default function ProgressPage() {
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="font-medium text-on-surface">{p.title}</span>
                         <span
-                          className={`rounded border px-1.5 py-0.5 font-mono text-xs ${
-                            p.score >= 80
+                          className={`rounded border px-1.5 py-0.5 font-mono text-xs ${p.score >= 80
                               ? "border-success/25 bg-success/10 text-success"
                               : p.score >= 50
                                 ? "border-warning/40 bg-warning/10 text-on-surface"
                                 : "border-outline-variant bg-surface-container-low text-on-surface-variant"
-                          }`}
+                            }`}
                         >
                           {p.status}
                         </span>
@@ -880,9 +873,8 @@ export default function ProgressPage() {
                       className="h-2 w-full overflow-hidden rounded-full bg-surface-container-high"
                     >
                       <div
-                        className={`h-full rounded-full transition-all ${
-                          p.score >= 100 ? "bg-success" : "bg-primary"
-                        }`}
+                        className={`h-full rounded-full transition-all ${p.score >= 100 ? "bg-success" : "bg-primary"
+                          }`}
                         style={{ width: `${p.score}%` }}
                       />
                     </div>
@@ -922,11 +914,10 @@ export default function ProgressPage() {
                         <div className="flex min-w-0 items-start gap-3">
                           <div
                             aria-hidden="true"
-                            className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border ${
-                              check.passed
+                            className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border ${check.passed
                                 ? "border-success/25 bg-success/10 text-success"
                                 : "border-outline-variant bg-surface-container text-on-surface-variant"
-                            }`}
+                              }`}
                           >
                             <Icon
                               icon={check.passed ? Check : Circle}
@@ -944,11 +935,10 @@ export default function ProgressPage() {
 
                         <div className="flex shrink-0 items-center gap-2">
                           <span
-                            className={`rounded px-2 py-0.5 font-mono text-xs uppercase ${
-                              check.passed
+                            className={`rounded px-2 py-0.5 font-mono text-xs uppercase ${check.passed
                                 ? "bg-success/10 text-success"
                                 : "bg-surface-container text-on-surface-variant"
-                            }`}
+                              }`}
                           >
                             {check.passed ? "Cumprido" : "Pendente"}
                           </span>
