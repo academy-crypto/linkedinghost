@@ -88,7 +88,7 @@ function renderPage() {
 beforeEach(() => {
   localStorage.clear();
   // jsdom não implementa scrollIntoView (auto-scroll do chat); stub ambiental.
-  Element.prototype.scrollIntoView = () => {};
+  Element.prototype.scrollIntoView = () => { };
 });
 
 describe("ConciergePage — integridade da copy e estado vazio (Blocos 1 e 6)", () => {
