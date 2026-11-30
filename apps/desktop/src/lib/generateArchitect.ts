@@ -33,9 +33,9 @@ function fallbackHeadline(vars: Record<string, string>): string {
   const result = vars.result?.trim() || "gerar resultados consistentes";
   const role = vars.currentRole?.trim() || "Líder";
   return [
-    `${role} | Transformando ${niche} para ${result}`,
-    `Acelerando negócios em ${niche} · Focado em ${result}`,
-    `Estratégia prática em ${niche} | Apoio organizações a ${result}`,
+    `${role} em ${niche} | Focado em ${result}`,
+    `Liderança em ${niche} · A apoiar equipas a ${result}`,
+    `Estratégia prática em ${niche} | Resultados mensuráveis: ${result}`,
   ].join("\n");
 }
 
@@ -43,7 +43,12 @@ function fallbackAbout(vars: Record<string, string>): string {
   const name = vars.fullName?.trim() || "Profissional";
   const problem = vars.problem?.trim() || "desafios complexos de crescimento e escala";
   const solution = vars.solution?.trim() || "metodologias práticas e liderança focada em execução";
-  return `${name} | Perfil Profissional\n\n🎯 O Desafio de Mercado:\nNo contexto atual, o principal obstáculo é ${problem}.\n\n💡 A Minha Proposta de Valor:\nAtuo na resolução desse desafio através de ${solution}, garantindo alinhamento entre estratégia e entrega tangível.\n\n🚀 Conectar:\nSe você procura partilhar ideias sobre este tema ou explorar sinergias, envie uma mensagem direta.`;
+  return [
+    `${name} | Perfil Profissional`,
+    `O Desafio de Mercado:\nNo contexto atual, o principal obstáculo que ajudo a resolver é ${problem}.`,
+    `A Minha Abordagem:\nTrabalho na resolução deste desafio através de ${solution}, garantindo alinhamento entre estratégia e entrega tangível.`,
+    `Vamos conversar:\nSe procuras trocar perspetivas sobre ${problem} ou explorar oportunidades de colaboração, envia mensagem direta.`,
+  ].join("\n\n");
 }
 
 function fallbackHashtags(vars: Record<string, string>): string {
@@ -51,7 +56,26 @@ function fallbackHashtags(vars: Record<string, string>): string {
   const niche = (vars.niche || "Liderança").trim().replace(/\s+/g, "");
   const cleanTopic = topic.startsWith("#") ? topic : `#${topic}`;
   const cleanNiche = niche.startsWith("#") ? niche : `#${niche}`;
-  return `${cleanTopic} ${cleanNiche} #LinkedInStrategy #Growth #Inovação #Gestão`;
+  return `${cleanTopic} ${cleanNiche} #EstrategiaB2B #Lideranca #Gestao #Inovacao`;
+}
+
+function runDeterministicFallback(
+  input: ArchitectInput,
+  fallbackReason: string,
+): ArchitectResult {
+  let text = "";
+  if (input.operation === "generate_headline") text = fallbackHeadline(input.variables);
+  else if (input.operation === "generate_about") text = fallbackAbout(input.variables);
+  else text = fallbackHashtags(input.variables);
+
+  return {
+    text,
+    runId: `offline-${Date.now()}`,
+    promptVersion: "local-v1",
+    operation: input.operation,
+    source: "deterministic",
+    fallbackReason,
+  };
 }
 
 /**
@@ -59,14 +83,14 @@ function fallbackHashtags(vars: Record<string, string>): string {
  * @param store — AppStore (AiRunStore + QuotaLoader)
  * @param workspace — workspace da conta (quota)
  * @param input — operação + variáveis do prompt
- * @param providerFactory — opcional; default MockProvider
+ * @param providerFactory — opcional; quando fornecido em testes corre AiGateway local
  * @param accessToken — JWT da sessão Supabase
  */
 export async function runArchitectGenerator(
   store: AppStore,
   workspace: Workspace,
   input: ArchitectInput,
-  providerFactory: ProviderFactory = () => new MockProvider(),
+  providerFactory?: ProviderFactory,
   accessToken?: string,
 ): Promise<ArchitectResult> {
   // 1. Caminho Principal: Edge Function real com accessToken
@@ -89,26 +113,25 @@ export async function runArchitectGenerator(
       };
     }
 
-    // Fallback determinístico transparente
-    let text = "";
-    if (input.operation === "generate_headline") text = fallbackHeadline(input.variables);
-    else if (input.operation === "generate_about") text = fallbackAbout(input.variables);
-    else text = fallbackHashtags(input.variables);
+    const reason =
+      bridgeRes.status === "error"
+        ? bridgeRes.code === "unsupported_evidence"
+          ? `Proteção de evidências ativa (${bridgeRes.unsupportedNumbers?.join(", ") || "métricas sem fonte"}). Sugestão local gerada sem números não verificados.`
+          : bridgeRes.message
+        : `Servidor de IA offline (${bridgeRes.reason})`;
 
-    return {
-      text,
-      runId: `offline-${Date.now()}`,
-      promptVersion: "local-v1",
-      operation: input.operation,
-      source: "deterministic",
-      fallbackReason:
-        bridgeRes.status === "error"
-          ? bridgeRes.message
-          : `Servidor de IA offline (${bridgeRes.reason})`,
-    };
+    return runDeterministicFallback(input, reason);
   }
 
-  // 2. Caminho Local (testes unitários com MockProvider injetado)
+  // 2. Sem accessToken e sem provider injetado → fallback determinístico honesto
+  if (!providerFactory) {
+    return runDeterministicFallback(
+      input,
+      "Modo demonstração local (sem ligação ativa à IA)",
+    );
+  }
+
+  // 3. Caminho Local (testes unitários com MockProvider injetado)
   const gateway = new AiGateway(
     providerFactory,
     store, // AiRunStore
@@ -166,6 +189,19 @@ export function splitLines(text: string): string[] {
     .split("\n")
     .map((l) => l.trim())
     .filter(Boolean);
+}
+
+/**
+ * Limpa prefixos numerados ("1. ", "2) "), marcadores ("• ", "- ") e aspas
+ * envolventes de variantes de headline antes de mostrar/guardar no perfil.
+ */
+export function cleanHeadlineVariant(line: string, maxLen = 300): string {
+  const trimmed = line
+    .trim()
+    .replace(/^\s*(?:\d+[.)]|[-•*])\s+/, "")
+    .replace(/^["'«»“”]+|["'«»“”]+$/g, "")
+    .trim();
+  return trimmed.slice(0, maxLen);
 }
 
 /** Extrai hashtags de uma resposta de IA (palavras iniciadas por #). */

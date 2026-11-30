@@ -1,107 +1,48 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAppStore } from "./lib/appState";
-import { estadoGate, mensagemDeErro, rotuloGate } from "./lib/copy";
+import { mensagemDeErro } from "./lib/copy";
 import { useToast } from "./components/ToastProvider";
 import { generateDraftWithAI } from "./lib/generateAi";
 import { generateFirstDraft } from "@ghost/content-engine";
 import {
   aboutVariables,
+  cleanHeadlineVariant,
   extractHashtags,
   hashtagsVariables,
   headlineVariables,
   runArchitectGenerator,
   splitLines,
 } from "./lib/generateArchitect";
-import {
-  AlertTriangle,
-  ArrowRight,
-  Bookmark,
-  CheckCircle2,
-  Circle,
-  Copy,
-  HelpCircle,
-  Info,
-  List,
-  ListOrdered,
-  Quote,
-  RefreshCw,
-  ShieldCheck,
-  Sparkles,
-  TrendingUp,
-  UnfoldVertical,
-} from "lucide-react";
 import type {
   ContentGateResult,
-  ContentItem,
   KeywordProfile,
   PersonaType,
   Profile,
   PromptEvidence,
   RedactionRule,
   StoryBankItem,
-  StoryCategory,
 } from "@ghost/domain";
-import { GATE_VERSION, PERSONA_PRESETS, runGate, validateWriting } from "@ghost/domain";
+import { PERSONA_PRESETS, runGate, validateWriting } from "@ghost/domain";
 import { computeScheduledSlot } from "./lib/dates";
 import { applyProfilePatch, emptyProfileFor } from "./lib/profileMerge";
 import type { ProfilePatch } from "./lib/profileMerge";
 import ConfirmDialog from "./components/ConfirmDialog";
 import ProfileCard from "./components/ProfileCard";
+import { PageHeader } from "./components/ui";
+import { RotateCcw } from "lucide-react";
+import {
+  buildArchitectContentItem,
+  buildThreeActTemplate,
+  resolveAudienceOption,
+  resolveToneStyle,
+  TONE_OPTIONS,
+  type ToneStyle,
+} from "./components/architect/architectMeta";
+import NarrativeConfigPanel from "./components/architect/NarrativeConfigPanel";
+import EditorialDraftPanel from "./components/architect/EditorialDraftPanel";
+import ProfileOptimizerTab from "./components/architect/ProfileOptimizerTab";
 
-type ToneStyle = "thought_leader" | "contrarian" | "analytical" | "storyteller" | "tactical";
-
-function extractArchitectCta(body: string, base?: ContentItem): string {
-  if (base && base.body === body && base.cta?.trim()) {
-    return base.cta.trim().slice(0, 300);
-  }
-  const lines = body
-    .split(/\n+/)
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0 && !line.startsWith("#"));
-  const lastLine = lines[lines.length - 1] ?? "";
-  return lastLine.includes("?") ? lastLine.slice(0, 300) : "";
-}
-
-function buildArchitectContentItem(params: {
-  body: string;
-  workspaceId: string;
-  coreIdea: string;
-  base?: ContentItem;
-  defaultKeywords: string[];
-}): ContentItem {
-  const { body, workspaceId, coreIdea, base, defaultKeywords } = params;
-  const paragraphs = body.split(/\n\s*\n/).map((t) => t.trim()).filter(Boolean);
-  const hook = paragraphs[0] ?? body;
-  const conclusion = paragraphs.length > 1 ? paragraphs[paragraphs.length - 1]! : hook;
-  const development = paragraphs.length > 2 ? paragraphs.slice(1, -1).join("\n\n") : hook;
-  const now = new Date().toISOString();
-  const sameWorkspaceBase = base && base.workspaceId === workspaceId ? base : undefined;
-
-  return {
-    id: sameWorkspaceBase?.id ?? crypto.randomUUID(),
-    workspaceId,
-    type: "post",
-    status: "draft",
-    topic: (coreIdea.trim() || sameWorkspaceBase?.topic || "Publicação Executiva The Architect").slice(0, 300),
-    structure: {
-      hook: hook.slice(0, 300),
-      development: development.slice(0, 4000),
-      conclusion: conclusion.slice(0, 500),
-    },
-    body,
-    hashtags: body.match(/#[\p{L}\p{N}_]+/gu)?.map((t) => t.slice(0, 60)) ?? [],
-    cta: extractArchitectCta(body, sameWorkspaceBase),
-    keywordsUsed: sameWorkspaceBase?.keywordsUsed ?? defaultKeywords,
-    storyBankItemId: sameWorkspaceBase?.storyBankItemId ?? null,
-    source: sameWorkspaceBase && sameWorkspaceBase.body === body ? sameWorkspaceBase.source : "user_written",
-    aiRunId: sameWorkspaceBase?.aiRunId ?? null,
-    lastGateResultId: null,
-    scheduledFor: null,
-    publishedAt: null,
-    createdAt: sameWorkspaceBase?.createdAt ?? now,
-    updatedAt: now,
-  };
-}
+const errMsg = (e: unknown, fallback: string) => mensagemDeErro(e, fallback);
 
 export default function ArchitectPage() {
   const store = useAppStore((s) => s.store);
@@ -117,6 +58,25 @@ export default function ArchitectPage() {
 
   const hydratedDraftIdRef = useRef<string | null>(null);
   const draftTextareaRef = useRef<HTMLTextAreaElement>(null);
+  const scheduledEntryIdRef = useRef<string | null>(null);
+  const sessionEpochRef = useRef(0);
+  const rafRef = useRef<number | null>(null);
+
+  // Guards síncronos anti double-submit
+  const generatingDraftRef = useRef(false);
+  const savingStoryRef = useRef(false);
+  const schedulingRef = useRef(false);
+  const runningAuditRef = useRef(false);
+
+  useEffect(
+    () => () => {
+      sessionEpochRef.current += 1;
+      if (rafRef.current !== null && typeof cancelAnimationFrame === "function") {
+        cancelAnimationFrame(rafRef.current);
+      }
+    },
+    [],
+  );
 
   useEffect(() => {
     if ((!audit || audit.workspaceId !== ws?.id) && ws?.id) {
@@ -132,21 +92,28 @@ export default function ArchitectPage() {
     }
   }, [audit, ws?.id, store, setAudit]);
 
-  // Mode tab: "narrative" (Main Stitch Ghostwriter) vs "profile" (Headline, About, Hashtags)
   const [activeTab, setActiveTab] = useState<"narrative" | "profile">("narrative");
 
-  // Narrative configuration state
-  const [selectedTone, setSelectedTone] = useState<ToneStyle>("thought_leader");
-  const [targetAudience, setTargetAudience] = useState("Investidores & C-Level (Série A/B)");
+  // Configuração da narrativa (hidratada de ws.voice / ws.profile)
+  const [selectedTone, setSelectedTone] = useState<ToneStyle>(() =>
+    resolveToneStyle(ws?.voice.tone),
+  );
+  const [targetAudience, setTargetAudience] = useState<string>(() =>
+    resolveAudienceOption(ws?.profile?.audiencePriority || ws?.voice.audience),
+  );
   const [coreIdea, setCoreIdea] = useState("");
+  const [selectedStoryId, setSelectedStoryId] = useState<string | null>(null);
   const [stories, setStories] = useState<StoryBankItem[]>([]);
   const [showStoryPicker, setShowStoryPicker] = useState(false);
   const [generatingDraft, setGeneratingDraft] = useState(false);
 
-  // Generated draft state (arranca vazio até geração ou hidratação explícita).
+  // Editor de rascunho
   const [draftBody, setDraftBody] = useState("");
+  const [savingStory, setSavingStory] = useState(false);
+  const [scheduling, setScheduling] = useState(false);
+  const [runningAudit, setRunningAudit] = useState(false);
 
-  // Profile Optimization Sub-generators
+  // Geradores da aba Otimização de Perfil
   const [niche, setNiche] = useState("");
   const [result, setResult] = useState("");
   const [headlines, setHeadlines] = useState<string[]>([]);
@@ -167,20 +134,32 @@ export default function ArchitectPage() {
   const [redactionRules, setRedactionRules] = useState<RedactionRule[]>([]);
   const [evidence, setEvidence] = useState<PromptEvidence[]>([]);
 
-  // Pré-visualização do cartão de perfil (badge clicável deste tab).
   const [profileCardOpen, setProfileCardOpen] = useState(false);
-  // Confirmação antes de sobrescrever o rascunho atual com regeneração IA (P1-11).
   const [regenerateConfirmOpen, setRegenerateConfirmOpen] = useState(false);
+  const [clearConfirmOpen, setClearConfirmOpen] = useState(false);
 
-  // P0-6: reset completo do estado específico do workspace sempre que ws?.id mudar.
+  // P0-6: reset completo ao mudar de workspace + hidratação de tom/público da conta
   useEffect(() => {
+    sessionEpochRef.current += 1;
     hydratedDraftIdRef.current = null;
+    scheduledEntryIdRef.current = null;
+    generatingDraftRef.current = false;
+    savingStoryRef.current = false;
+    schedulingRef.current = false;
+    runningAuditRef.current = false;
+
+    const currentWs = useAppStore.getState().workspace;
+    setSelectedTone(resolveToneStyle(currentWs?.voice.tone));
+    setTargetAudience(
+      resolveAudienceOption(currentWs?.profile?.audiencePriority || currentWs?.voice.audience),
+    );
     setCoreIdea("");
+    setSelectedStoryId(null);
     setDraftBody("");
     setHeadlines([]);
     setAbout("");
     setGeneratedHashtags([]);
-    setNiche("");
+    setNiche(currentWs?.profile?.niche ?? "");
     setResult("");
     setProblem("");
     setSolution("");
@@ -193,21 +172,32 @@ export default function ArchitectPage() {
     setShowStoryPicker(false);
     setProfileCardOpen(false);
     setRegenerateConfirmOpen(false);
+    setClearConfirmOpen(false);
+    setGeneratingDraft(false);
+    setGeneratingHeadline(false);
+    setGeneratingAbout(false);
+    setGeneratingHashtags(false);
     setError(null);
   }, [ws?.id]);
 
-  // Carregar dados de perfil, histórias, keywords, regras e evidências do workspace ativo
-  useEffect(() => {
-    if (!ws) return;
-    let cancelled = false;
-    void Promise.all([
-      store.getProfile(ws.id).catch(() => null),
-      store.listStories(ws.id).catch(() => [] as StoryBankItem[]),
-      store.getKeywordProfile(ws.id).catch(() => null),
-      store.listRedactionRules(ws.id).catch(() => [] as RedactionRule[]),
-      store.listEvidence(ws.id).catch(() => []),
-    ]).then(([loadedProfile, loadedStories, loadedKw, loadedRules, loadedEvidence]) => {
-      if (cancelled) return;
+  // Carrega dados do workspace e pré-preenche campos vazios de otimização a partir do perfil
+  const loadWorkspaceContext = useCallback(
+    async (targetWsId: string, requestEpoch: number) => {
+      const [loadedProfile, loadedStories, loadedKw, loadedRules, loadedEvidence] =
+        await Promise.all([
+          store.getProfile(targetWsId).catch(() => null),
+          store.listStories(targetWsId).catch(() => [] as StoryBankItem[]),
+          store.getKeywordProfile(targetWsId).catch(() => null),
+          store.listRedactionRules(targetWsId).catch(() => [] as RedactionRule[]),
+          store.listEvidence(targetWsId).catch(() => []),
+        ]);
+      if (
+        useAppStore.getState().workspace?.id !== targetWsId ||
+        sessionEpochRef.current !== requestEpoch
+      ) {
+        return;
+      }
+
       setProfileData(loadedProfile);
       setStories(loadedStories);
       setKeywordProfile(loadedKw);
@@ -220,67 +210,60 @@ export default function ArchitectPage() {
           date: item.date,
         })),
       );
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [ws?.id, store]);
 
-  /**
-   * Guarda um campo gerado pela IA no perfil do workspace.
-   */
-  const saveGeneratedToProfile = async (patch: ProfilePatch, okMessage: string) => {
+      const wsNiche = useAppStore.getState().workspace?.profile?.niche?.trim();
+      const industryFallback = loadedProfile?.industry?.trim();
+      if (wsNiche || industryFallback) {
+        setNiche((prev) => (prev.trim() ? prev : (wsNiche || industryFallback || "")));
+      }
+      const firstKw = loadedKw?.priorityKeywords?.slice(0, 3).join(", ");
+      if (firstKw) {
+        setHashtagTopic((prev) => (prev.trim() ? prev : firstKw));
+      }
+    },
+    [store],
+  );
+
+  useEffect(() => {
     if (!ws) return;
-    setError(null);
-    try {
-      const now = new Date().toISOString();
-      const current = await store.getProfile(ws.id);
-      const base = emptyProfileFor(
-        ws,
-        { fullName: user?.name, photoUrl: user?.avatarUrl },
-        now,
-      );
-      const next = applyProfilePatch(current, base, patch, "manual", now);
-      await store.saveProfile(next);
-      setProfileData(next);
-      toast.success(okMessage);
-    } catch (e) {
-      const msg = mensagemDeErro(e, "Não foi possível guardar no perfil. Tenta outra vez.");
-      setError(msg);
-      toast.error(msg);
-    }
-  };
+    const epoch = sessionEpochRef.current;
+    void loadWorkspaceContext(ws.id, epoch);
+  }, [ws?.id, loadWorkspaceContext]);
 
-  /**
-   * Hidrata o editor a partir do rascunho de trabalho (`draft`),
-   * verificando sempre que pertence ao workspace ativo (P0-6).
-   */
+  // Hidrata rascunho de trabalho quando pertence ao workspace ativo
   useEffect(() => {
     const incoming = draft?.item;
     if (!ws?.id || !incoming?.body) return;
     if (incoming.workspaceId !== ws.id) return;
     if (hydratedDraftIdRef.current === incoming.id) return;
     hydratedDraftIdRef.current = incoming.id;
+    scheduledEntryIdRef.current = null;
     setDraftBody(incoming.body);
+    if (incoming.storyBankItemId) setSelectedStoryId(incoming.storyBankItemId);
     if (incoming.topic) setCoreIdea((prev) => (prev.trim() ? prev : incoming.topic));
   }, [ws?.id, draft?.item?.id, draft?.item?.body, draft?.item?.workspaceId]);
 
-  // Estatísticas do rascunho
+  const rf51Settings = useMemo(() => {
+    if (!ws) return { employerReferenceLevel: 2 as const, blockedEmployerNames: [] as string[] };
+    const sensitivity = PERSONA_PRESETS[ws.persona].sensitivity;
+    const employerReferenceLevel: 0 | 1 | 2 =
+      sensitivity === "high" || sensitivity === "critical" ? 0 : 2;
+    const blockedEmployerNames = (profileData?.experience ?? [])
+      .filter((exp) => exp.isCurrent && exp.company.trim())
+      .map((exp) => exp.company.trim());
+    return { employerReferenceLevel, blockedEmployerNames };
+  }, [ws, profileData]);
+
   const wordCount = useMemo(() => {
     return draftBody.trim().split(/\s+/).filter(Boolean).length;
   }, [draftBody]);
 
-  const readingTimeSeconds = useMemo(() => {
-    // Velocidade média executiva: ~200 palavras por minuto
-    return Math.max(15, Math.round((wordCount / 200) * 60));
-  }, [wordCount]);
-
   const readingTimeText = useMemo(() => {
-    const mins = Math.floor(readingTimeSeconds / 60);
-    const secs = readingTimeSeconds % 60;
-    if (mins > 0) return `${mins} min ${secs} seg`;
-    return `${secs} seg`;
-  }, [readingTimeSeconds]);
+    const secsTotal = Math.max(10, Math.round((wordCount / 200) * 60));
+    const mins = Math.floor(secsTotal / 60);
+    const secs = secsTotal % 60;
+    return mins > 0 ? `${mins} min ${secs} seg` : `${secs} seg`;
+  }, [wordCount]);
 
   const hasDraftContent = draftBody.trim().length > 0;
 
@@ -302,22 +285,173 @@ export default function ArchitectPage() {
       coreIdea,
       base: draft?.item,
       defaultKeywords: keywordProfile?.priorityKeywords ?? [],
+      storyBankItemId: selectedStoryId,
     });
     return runGate({
       content: candidate,
       keywordProfile: { priorityKeywords: keywordProfile?.priorityKeywords ?? [] },
       redactionRules,
       language: ws.voice.language ?? "pt-PT",
+      employerReferenceLevel: rf51Settings.employerReferenceLevel,
+      blockedEmployerNames: rf51Settings.blockedEmployerNames,
       evidence,
     });
-  }, [hasDraftContent, ws, draftBody, coreIdea, draft?.item, keywordProfile, redactionRules, evidence]);
+  }, [
+    hasDraftContent,
+    ws,
+    draftBody,
+    coreIdea,
+    draft?.item,
+    keywordProfile,
+    selectedStoryId,
+    redactionRules,
+    rf51Settings,
+    evidence,
+  ]);
 
   const liveApproved = Boolean(
     liveGate && liveGate.status === "approved" && liveBlockingWritingViolations.length === 0,
   );
 
-  // Formatação localizada apenas sobre a seleção/linha ativa do <textarea> (P1-11).
-  const applySelectionFormat = (kind: "bold" | "italic" | "quote" | "ul" | "ol") => {
+  const handleSelectTone = async (toneId: ToneStyle) => {
+    setSelectedTone(toneId);
+    if (!ws) return;
+    const opt = TONE_OPTIONS.find((t) => t.id === toneId);
+    if (!opt) return;
+    const requestWsId = ws.id;
+    const requestEpoch = sessionEpochRef.current;
+    try {
+      const updated = await store.updateWorkspace(requestWsId, {
+        voice: { ...ws.voice, tone: opt.voiceDirective },
+      });
+      if (
+        useAppStore.getState().workspace?.id !== requestWsId ||
+        sessionEpochRef.current !== requestEpoch
+      ) {
+        return;
+      }
+      setWorkspace(updated);
+    } catch {
+      // Falha não-bloqueante ao persistir preferência de tom
+    }
+  };
+
+  const handleChangeAudience = async (audience: string) => {
+    setTargetAudience(audience);
+    if (!ws) return;
+    const requestWsId = ws.id;
+    const requestEpoch = sessionEpochRef.current;
+    try {
+      const updated = await store.updateWorkspace(requestWsId, {
+        voice: { ...ws.voice, audience },
+      });
+      if (
+        useAppStore.getState().workspace?.id !== requestWsId ||
+        sessionEpochRef.current !== requestEpoch
+      ) {
+        return;
+      }
+      setWorkspace(updated);
+    } catch {
+      // Falha não-bloqueante ao persistir público-alvo
+    }
+  };
+
+  const handleChangePersona = async (nextPersona: PersonaType) => {
+    if (!ws) return;
+    const requestWsId = ws.id;
+    const requestEpoch = sessionEpochRef.current;
+    try {
+      const updated = await store.updateWorkspace(requestWsId, { persona: nextPersona });
+      if (
+        useAppStore.getState().workspace?.id !== requestWsId ||
+        sessionEpochRef.current !== requestEpoch
+      ) {
+        return;
+      }
+      setWorkspace(updated);
+      toast.info(`Persona atualizada para ${nextPersona}.`);
+    } catch (e) {
+      if (useAppStore.getState().workspace?.id !== requestWsId) return;
+      toast.error(errMsg(e, "Não foi possível atualizar a persona."));
+    }
+  };
+
+  const saveGeneratedToProfile = async (patch: ProfilePatch, okMessage: string) => {
+    if (!ws) return;
+    const requestWsId = ws.id;
+    const requestEpoch = sessionEpochRef.current;
+    setError(null);
+    try {
+      const now = new Date().toISOString();
+      const current = await store.getProfile(requestWsId);
+      if (
+        useAppStore.getState().workspace?.id !== requestWsId ||
+        sessionEpochRef.current !== requestEpoch
+      ) {
+        return;
+      }
+      const base = emptyProfileFor(
+        ws,
+        { fullName: user?.name, photoUrl: user?.avatarUrl },
+        now,
+      );
+      const boundedPatch: ProfilePatch = {
+        ...patch,
+        ...(patch.headline !== undefined ? { headline: patch.headline.trim().slice(0, 300) } : {}),
+        ...(patch.summary !== undefined ? { summary: patch.summary.trim().slice(0, 5000) } : {}),
+      };
+      const next = applyProfilePatch(current, base, boundedPatch, "manual", now);
+      await store.saveProfile(next);
+      const audited = await store.auditProfile(next);
+      if (
+        useAppStore.getState().workspace?.id !== requestWsId ||
+        sessionEpochRef.current !== requestEpoch
+      ) {
+        return;
+      }
+      setProfileData(next);
+      setAudit(audited);
+      toast.success(okMessage);
+    } catch (e) {
+      if (useAppStore.getState().workspace?.id !== requestWsId) return;
+      const msg = errMsg(e, "Não foi possível guardar no perfil. Tenta outra vez.");
+      setError(msg);
+      toast.error(msg);
+    }
+  };
+
+  const handleRunAudit = async () => {
+    if (!ws || !profileData || runningAuditRef.current) return;
+    runningAuditRef.current = true;
+    const requestWsId = ws.id;
+    const requestEpoch = sessionEpochRef.current;
+    setRunningAudit(true);
+    try {
+      const audited = await store.auditProfile(profileData);
+      if (
+        useAppStore.getState().workspace?.id !== requestWsId ||
+        sessionEpochRef.current !== requestEpoch
+      ) {
+        return;
+      }
+      setAudit(audited);
+      toast.success(`Auditoria atualizada: ${audited.completenessScore}/100.`);
+    } catch (e) {
+      if (useAppStore.getState().workspace?.id !== requestWsId) return;
+      toast.error(errMsg(e, "Não foi possível reauditar o perfil."));
+    } finally {
+      runningAuditRef.current = false;
+      if (
+        useAppStore.getState().workspace?.id === requestWsId &&
+        sessionEpochRef.current === requestEpoch
+      ) {
+        setRunningAudit(false);
+      }
+    }
+  };
+
+  const applySelectionFormat = (kind: "ul" | "ol" | "quote" | "paragraph_break") => {
     const el = draftTextareaRef.current;
     const value = draftBody;
     const start = el ? (el.selectionStart ?? value.length) : value.length;
@@ -327,24 +461,25 @@ export default function ArchitectPage() {
     let nextStart = start;
     let nextEnd = end;
 
-    if (kind === "bold" || kind === "italic") {
-      const marker = kind === "bold" ? "**" : "*";
+    if (kind === "quote") {
       const selected = value.slice(start, end);
-      const inner = selected.length > 0 ? selected : "texto";
-      nextValue = `${value.slice(0, start)}${marker}${inner}${marker}${value.slice(end)}`;
-      nextStart = start + marker.length;
+      const inner = selected.length > 0 ? selected : "citação";
+      nextValue = `${value.slice(0, start)}«${inner}»${value.slice(end)}`;
+      nextStart = start + 1;
       nextEnd = nextStart + inner.length;
+    } else if (kind === "paragraph_break") {
+      nextValue = `${value.slice(0, start)}\n\n${value.slice(end)}`;
+      nextStart = start + 2;
+      nextEnd = nextStart;
     } else {
       const lineStart = start === 0 ? 0 : value.lastIndexOf("\n", start - 1) + 1;
       const lineEndIdx = value.indexOf("\n", end);
       const lineEnd = lineEndIdx === -1 ? value.length : lineEndIdx;
       const block = value.slice(lineStart, lineEnd);
       const lines = block.split("\n");
-      const formattedLines = lines.map((line, index) => {
-        if (kind === "quote") return `> ${line}`;
-        if (kind === "ul") return `- ${line}`;
-        return `${index + 1}. ${line}`;
-      });
+      const formattedLines = lines.map((line, index) =>
+        kind === "ul" ? `• ${line}` : `${index + 1}. ${line}`,
+      );
       const replacement = formattedLines.join("\n");
       nextValue = `${value.slice(0, lineStart)}${replacement}${value.slice(lineEnd)}`;
       nextStart = lineStart;
@@ -353,1279 +488,715 @@ export default function ArchitectPage() {
 
     setDraftBody(nextValue);
     if (el) {
-      requestAnimationFrame(() => {
+      rafRef.current = requestAnimationFrame(() => {
         el.focus();
         el.setSelectionRange(nextStart, nextEnd);
       });
     }
   };
 
-  // Geração da Narrativa Executiva com The Architect
   const handleGenerateNarrative = async () => {
-    if (!ws || !coreIdea.trim()) return;
+    if (!ws || !coreIdea.trim() || generatingDraftRef.current) return;
+    generatingDraftRef.current = true;
+    const requestWsId = ws.id;
+    const requestEpoch = sessionEpochRef.current;
     setGeneratingDraft(true);
     setError(null);
+
+    const toneOpt = TONE_OPTIONS.find((t) => t.id === selectedTone);
+    const attachedStory = selectedStoryId
+      ? stories.find((s) => s.id === selectedStoryId) ?? null
+      : null;
+    const effectiveVoice = {
+      ...ws.voice,
+      tone: toneOpt?.voiceDirective ?? ws.voice.tone,
+      audience: targetAudience || ws.voice.audience,
+    };
+
     try {
-      const kw = await store.getKeywordProfile(ws.id);
-      const rules = await store.listRedactionRules(ws.id);
+      const [kw, rules] = await Promise.all([
+        store.getKeywordProfile(requestWsId),
+        store.listRedactionRules(requestWsId),
+      ]);
+      if (
+        useAppStore.getState().workspace?.id !== requestWsId ||
+        sessionEpochRef.current !== requestEpoch
+      ) {
+        return;
+      }
 
-      const baseInput = {
-        workspaceId: ws.id,
-        topic: coreIdea,
-        story: {
-          title: coreIdea.slice(0, 80),
-          context: coreIdea,
-          fact: coreIdea,
-          categories: ["win" as StoryCategory],
-        },
-        keywords: kw?.priorityKeywords ?? ["liderança", "autonomia"],
-        voice: {
-          ...ws.voice,
-          audience: targetAudience,
-        },
-        redactionRules: rules,
-      };
+      const keywords = kw?.priorityKeywords?.length
+        ? kw.priorityKeywords
+        : ["liderança", "estratégia", "negócios"];
 
-      const out = await generateDraftWithAI(
+      const storyInput = attachedStory
+        ? {
+          id: attachedStory.id,
+          title: attachedStory.title,
+          context: attachedStory.context,
+          fact: attachedStory.fact,
+          number: attachedStory.number,
+          categories: attachedStory.categories,
+        }
+        : {
+          title: coreIdea.trim(),
+          context: coreIdea.trim(),
+          fact: `Perspetiva estratégica para ${targetAudience}`,
+          categories: ["win" as const],
+        };
+
+      const res = await generateDraftWithAI(
         store,
         ws,
-        baseInput,
+        {
+          workspaceId: requestWsId,
+          topic: coreIdea.trim(),
+          story: storyInput,
+          keywords,
+          voice: effectiveVoice,
+          redactionRules: rules,
+        },
         undefined,
         user?.accessToken,
       );
-      setDraftBody(out.item.body);
-      setDraft({ item: out.item, gate: out.gateResult });
-      if (out.source === "ai") {
-        toast.success("Narrativa gerada com IA.");
+
+      if (
+        useAppStore.getState().workspace?.id !== requestWsId ||
+        sessionEpochRef.current !== requestEpoch
+      ) {
+        return;
+      }
+
+      hydratedDraftIdRef.current = res.item.id;
+      scheduledEntryIdRef.current = null;
+      setDraftBody(res.item.body);
+      setDraft({ item: res.item, gate: res.gateResult });
+
+      if (attachedStory) {
+        void store.registerStoryUse(attachedStory.id).catch(() => { });
+      }
+
+      if (res.source === "deterministic") {
+        toast.info(res.fallbackReason ?? "Rascunho gerado com o motor determinístico local.");
       } else {
-        toast.info(
-          out.fallbackReason
-            ? `Narrativa gerada localmente: ${out.fallbackReason}`
-            : "Narrativa gerada com o motor de reserva, sem IA.",
-        );
+        toast.success("Narrativa gerada e validada no Gate Editorial.");
       }
     } catch {
-      // Fallback determinístico offline se houver exceção não tratada
-      const kw = await store.getKeywordProfile(ws.id);
-      const rules = await store.listRedactionRules(ws.id);
-      const offline = generateFirstDraft({
-        workspaceId: ws.id,
-        story: {
-          title: coreIdea.slice(0, 80),
-          context: coreIdea,
-          fact: coreIdea,
-          categories: ["win" as StoryCategory],
-        },
-        keywords: kw?.priorityKeywords ?? ["liderança", "autonomia"],
-        voice: {
-          ...ws.voice,
-          audience: targetAudience,
-        },
-        redactionRules: rules,
+      if (
+        useAppStore.getState().workspace?.id !== requestWsId ||
+        sessionEpochRef.current !== requestEpoch
+      ) {
+        return;
+      }
+
+      const fallbackKeywords = keywordProfile?.priorityKeywords?.length
+        ? keywordProfile.priorityKeywords
+        : ["liderança", "estratégia"];
+      const res = generateFirstDraft({
+        workspaceId: requestWsId,
+        story: attachedStory
+          ? {
+            title: attachedStory.title,
+            context: attachedStory.context,
+            fact: attachedStory.fact,
+            number: attachedStory.number,
+            categories: attachedStory.categories,
+          }
+          : {
+            title: coreIdea.trim(),
+            context: coreIdea.trim(),
+            fact: coreIdea.trim(),
+            categories: ["win"],
+          },
+        keywords: fallbackKeywords,
+        voice: effectiveVoice,
+        redactionRules,
+        evidence,
       });
-      setDraftBody(offline.item.body);
-      setDraft({ item: offline.item, gate: offline.gateResult });
-      toast.info("Narrativa gerada com o motor de reserva, sem IA.");
+
+      hydratedDraftIdRef.current = res.item.id;
+      scheduledEntryIdRef.current = null;
+      setDraftBody(res.item.body);
+      setDraft({ item: res.item, gate: res.gateResult });
+      toast.info("Ligação indisponível; rascunho estruturado localmente com proteção de evidências.");
     } finally {
-      setGeneratingDraft(false);
+      generatingDraftRef.current = false;
+      if (
+        useAppStore.getState().workspace?.id === requestWsId &&
+        sessionEpochRef.current === requestEpoch
+      ) {
+        setGeneratingDraft(false);
+      }
     }
   };
 
-  const handleRequestRegenerate = () => {
-    if (!ws || !coreIdea.trim() || generatingDraft) return;
-    if (draftBody.trim().length > 0) {
+  const requestNarrativeGeneration = () => {
+    if (!coreIdea.trim() || generatingDraftRef.current) return;
+    if (hasDraftContent) {
       setRegenerateConfirmOpen(true);
       return;
     }
     void handleGenerateNarrative();
   };
 
-  const copyToClipboard = (text: string) => {
-    void navigator.clipboard?.writeText(text).then(() => {
-      toast.success("Texto copiado para a área de transferência!");
-    });
+  const handleCopyText = (text: string, label: string) => {
+    if (!text.trim()) return;
+    void Promise.resolve(navigator.clipboard?.writeText(text))
+      .then(() => {
+        toast.success(`${label} copiado.`);
+      })
+      .catch(() => {
+        toast.error(`Não foi possível copiar ${label.toLowerCase()}.`);
+      });
   };
 
   const handleSaveToStoryBank = async () => {
-    if (!ws || !draftBody.trim()) return;
+    if (!ws || !draftBody.trim() || savingStoryRef.current) return;
+    savingStoryRef.current = true;
+    const requestWsId = ws.id;
+    const requestEpoch = sessionEpochRef.current;
+    setSavingStory(true);
     try {
-      await store.createStory({
-        workspaceId: ws.id,
-        title: coreIdea.slice(0, 80) || "História The Architect",
-        context: draftBody.slice(0, 200),
-        fact: draftBody.slice(0, 200),
-        categories: ["win"],
+      const paragraphs = draftBody
+        .trim()
+        .split(/\n\s*\n/)
+        .map((p) => p.trim())
+        .filter(Boolean);
+      const firstBlock = paragraphs[0] ?? draftBody.trim();
+      const factBlock = paragraphs.slice(1).join("\n\n").trim() || firstBlock;
+
+      const created = await store.createStory({
+        workspaceId: requestWsId,
+        title: (coreIdea.trim() || firstBlock.slice(0, 80)).slice(0, 120),
+        context: firstBlock.slice(0, 200),
+        fact: factBlock.slice(0, 400),
+        categories: ["learning"],
       });
-      toast.success("Rascunho guardado no Banco de Histórias!");
+      if (
+        useAppStore.getState().workspace?.id !== requestWsId ||
+        sessionEpochRef.current !== requestEpoch
+      ) {
+        return;
+      }
+      setStories((prev) => [created, ...prev]);
+      setSelectedStoryId(created.id);
+      toast.success("História guardada no Banco de Histórias.");
     } catch (e) {
-      toast.error((e as Error).message);
+      if (useAppStore.getState().workspace?.id !== requestWsId) return;
+      toast.error(errMsg(e, "Não foi possível guardar no Banco de Histórias."));
+    } finally {
+      savingStoryRef.current = false;
+      if (
+        useAppStore.getState().workspace?.id === requestWsId &&
+        sessionEpochRef.current === requestEpoch
+      ) {
+        setSavingStory(false);
+      }
     }
   };
 
-  /**
-   * Materializa o que está NO EDITOR num ContentItem persistido.
-   */
-  const persistCurrentDraft = async () => {
+  const buildCurrentCandidate = () => {
     if (!ws) throw new Error("sem workspace ativo");
-    const body = draftBody.trim();
-    if (!body) throw new Error("rascunho vazio");
-
-    const [kw, rules, rawEvidence] = await Promise.all([
-      store.getKeywordProfile(ws.id),
-      store.listRedactionRules(ws.id),
-      store.listEvidence(ws.id).catch((err) => {
-        console.warn("[ArchitectPage] banco de evidências indisponível:", err);
-        return [];
-      }),
-    ]);
-
-    const item = buildArchitectContentItem({
-      body,
+    const candidate = buildArchitectContentItem({
+      body: draftBody.trim(),
       workspaceId: ws.id,
       coreIdea,
       base: draft?.item,
-      defaultKeywords: kw?.priorityKeywords ?? [],
+      defaultKeywords: keywordProfile?.priorityKeywords ?? [],
+      storyBankItemId: selectedStoryId,
     });
-
     const gateResult = runGate({
-      content: item,
-      keywordProfile: { priorityKeywords: kw?.priorityKeywords ?? [] },
-      redactionRules: rules,
+      content: candidate,
+      keywordProfile: { priorityKeywords: keywordProfile?.priorityKeywords ?? [] },
+      redactionRules,
       language: ws.voice.language ?? "pt-PT",
-      evidence: rawEvidence.map((e) => ({
-        claim: e.claim,
-        number: e.number,
-        source: e.source,
-        date: e.date,
-      })),
+      employerReferenceLevel: rf51Settings.employerReferenceLevel,
+      blockedEmployerNames: rf51Settings.blockedEmployerNames,
+      evidence,
     });
+    return { candidate, gateResult };
+  };
 
-    const saved = await store.saveDraft({ item, gateResult, correctionIterations: 0 });
-    hydratedDraftIdRef.current = saved.item.id;
-    setDraft({ item: saved.item, gate: saved.gate });
-    return saved;
+  const handleOpenInComposer = () => {
+    if (!ws || !draftBody.trim()) return;
+    const { candidate, gateResult } = buildCurrentCandidate();
+    hydratedDraftIdRef.current = candidate.id;
+    setDraft({ item: candidate, gate: gateResult });
+    toast.success("Rascunho aberto no Compositor Multi-Canal.");
+    setPage("composer");
   };
 
   const handleScheduleInCalendar = async () => {
-    if (!ws || !draftBody.trim()) return;
+    if (!ws || !draftBody.trim() || schedulingRef.current) return;
+    schedulingRef.current = true;
+    const requestWsId = ws.id;
+    const requestEpoch = sessionEpochRef.current;
+    setScheduling(true);
     try {
-      const saved = await persistCurrentDraft();
-      const { scheduledFor, weekKey } = computeScheduledSlot(new Date(), 1);
+      const { candidate, gateResult } = buildCurrentCandidate();
+      const saved = await store.saveDraft({
+        item: candidate,
+        gateResult,
+        correctionIterations: 0,
+      });
+      if (
+        useAppStore.getState().workspace?.id !== requestWsId ||
+        sessionEpochRef.current !== requestEpoch
+      ) {
+        return;
+      }
+      hydratedDraftIdRef.current = saved.item.id;
+      setDraft({ item: saved.item, gate: saved.gate });
+
+      const slot = computeScheduledSlot(new Date(), 1);
+      const entryId = scheduledEntryIdRef.current ?? crypto.randomUUID();
+      scheduledEntryIdRef.current = entryId;
 
       await store.upsertCalendarEntry({
-        id: crypto.randomUUID(),
-        workspaceId: ws.id,
-        scheduledFor,
-        weekKey,
+        id: entryId,
+        workspaceId: requestWsId,
+        scheduledFor: slot.scheduledFor,
+        weekKey: slot.weekKey,
         topic: saved.item.topic,
-        // RF-05: "scheduled" está em PUBLISHABLE_STATUSES
-        // (supabase/functions/_shared/publish.ts) — nascer assim deixava o cron
-        // publicar um rascunho que ninguém aprovou. A entrada nasce "draft",
-        // igual ao que o Concierge já faz; a aprovação liberta a publicação.
         status: "draft",
         contentItemId: saved.item.id,
         publishedAt: null,
         publishError: null,
       });
 
+      if (
+        useAppStore.getState().workspace?.id !== requestWsId ||
+        sessionEpochRef.current !== requestEpoch
+      ) {
+        return;
+      }
       toast.success(
-        saved.gate.status === "approved"
-          ? "Rascunho guardado e agendado para amanhã às 09:30. Aprova-o para libertar a publicação."
-          : "Rascunho guardado e agendado, mas ainda com avisos no gate editorial. Corrige-os e aprova para publicar.",
+        "Rascunho agendado no Calendário (amanhã, 09:30). Podes publicar ou ajustar data no Compositor.",
       );
-      setPage("calendar");
     } catch (e) {
-      toast.error(`Falha ao agendar no Calendário: ${(e as Error).message}`);
+      if (useAppStore.getState().workspace?.id !== requestWsId) return;
+      toast.error(errMsg(e, "Não foi possível agendar no Calendário."));
+    } finally {
+      schedulingRef.current = false;
+      if (
+        useAppStore.getState().workspace?.id === requestWsId &&
+        sessionEpochRef.current === requestEpoch
+      ) {
+        setScheduling(false);
+      }
     }
   };
 
-  // Geradores de Otimização de Perfil
   const generateHeadline = async () => {
-    if (!ws || !niche.trim() || !result.trim()) return;
-    setError(null);
+    if (!ws || !niche.trim() || !result.trim() || generatingHeadline) return;
+    const requestWsId = ws.id;
+    const requestEpoch = sessionEpochRef.current;
     setGeneratingHeadline(true);
+    setError(null);
     try {
       const out = await runArchitectGenerator(
         store,
         ws,
         {
-          workspaceId: ws.id,
+          workspaceId: requestWsId,
           operation: "generate_headline",
-          variables: headlineVariables({ niche, result, fullName: ws.name }),
+          variables: headlineVariables({
+            niche: niche.trim(),
+            result: result.trim(),
+            fullName: profileData?.fullName || user?.name || ws.name,
+            currentRole: profileData?.headline || "",
+          }),
         },
         undefined,
         user?.accessToken,
       );
-      setHeadlines(splitLines(out.text));
-      if (out.source === "ai") {
-        toast.success("3 variantes de headline geradas com IA.");
+      if (
+        useAppStore.getState().workspace?.id !== requestWsId ||
+        sessionEpochRef.current !== requestEpoch
+      ) {
+        return;
+      }
+      const cleaned = splitLines(out.text)
+        .map((line) => cleanHeadlineVariant(line))
+        .filter(Boolean);
+      setHeadlines(cleaned);
+      if (out.source === "deterministic") {
+        toast.info(out.fallbackReason ?? "Headlines sugeridas localmente (modo demonstração).");
       } else {
-        toast.info(
-          out.fallbackReason
-            ? `Headlines geradas localmente: ${out.fallbackReason}`
-            : "Headlines geradas com o motor de reserva, sem IA.",
-        );
+        toast.success("Headlines geradas com IA.");
       }
     } catch (e) {
-      const msg = mensagemDeErro(e, "Não foi possível gerar as headlines. Tenta outra vez.");
-      setError(msg);
-      toast.error(msg);
+      if (useAppStore.getState().workspace?.id !== requestWsId) return;
+      setError(errMsg(e, "Não foi possível gerar headlines."));
     } finally {
-      setGeneratingHeadline(false);
+      if (
+        useAppStore.getState().workspace?.id === requestWsId &&
+        sessionEpochRef.current === requestEpoch
+      ) {
+        setGeneratingHeadline(false);
+      }
     }
   };
 
   const generateAbout = async () => {
-    if (!ws || !problem.trim() || !solution.trim()) return;
-    setError(null);
+    if (!ws || !problem.trim() || !solution.trim() || generatingAbout) return;
+    const requestWsId = ws.id;
+    const requestEpoch = sessionEpochRef.current;
     setGeneratingAbout(true);
+    setError(null);
     try {
       const out = await runArchitectGenerator(
         store,
         ws,
         {
-          workspaceId: ws.id,
+          workspaceId: requestWsId,
           operation: "generate_about",
-          variables: aboutVariables({ problem, solution, fullName: ws.name }),
+          variables: aboutVariables({
+            problem: problem.trim(),
+            solution: solution.trim(),
+            fullName: profileData?.fullName || user?.name || ws.name,
+            currentRole: profileData?.headline || "",
+          }),
         },
         undefined,
         user?.accessToken,
       );
+      if (
+        useAppStore.getState().workspace?.id !== requestWsId ||
+        sessionEpochRef.current !== requestEpoch
+      ) {
+        return;
+      }
       setAbout(out.text);
-      if (out.source === "ai") {
-        toast.success("Secção Sobre gerada com IA.");
+      if (out.source === "deterministic") {
+        toast.info(out.fallbackReason ?? "Secção Sobre estruturada localmente (modo demonstração).");
       } else {
-        toast.info(
-          out.fallbackReason
-            ? `Secção About gerada localmente: ${out.fallbackReason}`
-            : "Secção Sobre gerada com o motor de reserva, sem IA.",
-        );
+        toast.success("Secção Sobre gerada com IA.");
       }
     } catch (e) {
-      const msg = mensagemDeErro(e, "Não foi possível gerar a secção Sobre. Tenta outra vez.");
-      setError(msg);
-      toast.error(msg);
+      if (useAppStore.getState().workspace?.id !== requestWsId) return;
+      setError(errMsg(e, "Não foi possível gerar a secção Sobre."));
     } finally {
-      setGeneratingAbout(false);
+      if (
+        useAppStore.getState().workspace?.id === requestWsId &&
+        sessionEpochRef.current === requestEpoch
+      ) {
+        setGeneratingAbout(false);
+      }
     }
   };
 
   const generateHashtags = async () => {
-    if (!ws || !hashtagTopic.trim()) return;
-    setError(null);
+    if (!ws || !hashtagTopic.trim() || generatingHashtags) return;
+    const requestWsId = ws.id;
+    const requestEpoch = sessionEpochRef.current;
     setGeneratingHashtags(true);
+    setError(null);
     try {
       const out = await runArchitectGenerator(
         store,
         ws,
         {
-          workspaceId: ws.id,
+          workspaceId: requestWsId,
           operation: "generate_hashtags",
-          variables: hashtagsVariables({ topic: hashtagTopic, niche: ws.voice.audience }),
+          variables: hashtagsVariables({
+            topic: hashtagTopic.trim(),
+            niche: niche.trim() || ws.profile?.niche || profileData?.industry || "",
+            keywords: keywordProfile?.priorityKeywords ?? [],
+          }),
         },
         undefined,
         user?.accessToken,
       );
-      setGeneratedHashtags(
-        extractHashtags(out.text).length > 0 ? extractHashtags(out.text) : splitLines(out.text),
-      );
-      if (out.source === "ai") {
-        toast.success("Hashtags estratégicas geradas com IA.");
+      if (
+        useAppStore.getState().workspace?.id !== requestWsId ||
+        sessionEpochRef.current !== requestEpoch
+      ) {
+        return;
+      }
+      setGeneratedHashtags(extractHashtags(out.text));
+      if (out.source === "deterministic") {
+        toast.info(out.fallbackReason ?? "Hashtags sugeridas localmente (modo demonstração).");
       } else {
-        toast.info(
-          out.fallbackReason
-            ? `Hashtags geradas localmente: ${out.fallbackReason}`
-            : "Hashtags geradas com o motor de reserva, sem IA.",
-        );
+        toast.success("Hashtags estratégicas geradas com IA.");
       }
     } catch (e) {
-      const msg = mensagemDeErro(e, "Não foi possível gerar as hashtags. Tenta outra vez.");
-      setError(msg);
-      toast.error(msg);
+      if (useAppStore.getState().workspace?.id !== requestWsId) return;
+      setError(errMsg(e, "Não foi possível gerar hashtags."));
     } finally {
-      setGeneratingHashtags(false);
+      if (
+        useAppStore.getState().workspace?.id === requestWsId &&
+        sessionEpochRef.current === requestEpoch
+      ) {
+        setGeneratingHashtags(false);
+      }
     }
   };
 
-  const personaKey: PersonaType = (ws?.persona as PersonaType) || "P2";
-  const personaLabel = PERSONA_PRESETS[personaKey]?.label ?? "Líder & Gestor";
+  const handleSaveHashtagsToKeywords = async () => {
+    if (!ws || generatedHashtags.length === 0) return;
+    const requestWsId = ws.id;
+    const requestEpoch = sessionEpochRef.current;
+    try {
+      const cleaned = generatedHashtags
+        .map((t) => t.replace(/^#/, "").trim())
+        .filter(Boolean);
+      const currentPriority = keywordProfile?.priorityKeywords ?? [];
+      const merged = Array.from(new Set([...currentPriority, ...cleaned])).slice(0, 20);
+      const updated = await store.updateKeywordProfile(requestWsId, {
+        priorityKeywords: merged,
+      });
+      if (
+        useAppStore.getState().workspace?.id !== requestWsId ||
+        sessionEpochRef.current !== requestEpoch
+      ) {
+        return;
+      }
+      setKeywordProfile(updated);
+      toast.success("Hashtags guardadas nas keywords prioritárias do workspace.");
+    } catch (e) {
+      if (useAppStore.getState().workspace?.id !== requestWsId) return;
+      toast.error(errMsg(e, "Não foi possível guardar as hashtags nas keywords."));
+    }
+  };
+
+  const handleInsertHashtagsInDraft = () => {
+    if (generatedHashtags.length === 0) return;
+    const tagLine = generatedHashtags.join(" ");
+    setDraftBody((prev) => {
+      const trimmed = prev.trimEnd();
+      return trimmed ? `${trimmed}\n\n${tagLine}` : tagLine;
+    });
+    setActiveTab("narrative");
+    toast.success("Hashtags inseridas no rascunho editorial.");
+  };
+
+  const executeClearActiveTab = () => {
+    setClearConfirmOpen(false);
+    if (activeTab === "narrative") {
+      hydratedDraftIdRef.current = null;
+      scheduledEntryIdRef.current = null;
+      setCoreIdea("");
+      setSelectedStoryId(null);
+      setDraftBody("");
+      useAppStore.setState({ draft: null });
+      toast.info("Rascunho e campos da narrativa limpos.");
+      return;
+    }
+    setHeadlines([]);
+    setAbout("");
+    setGeneratedHashtags([]);
+    setResult("");
+    setProblem("");
+    setSolution("");
+    toast.info("Sugestões de otimização de perfil limpas.");
+  };
+
+  const handleRequestClear = () => {
+    if (activeTab === "narrative" && hasDraftContent) {
+      setClearConfirmOpen(true);
+      return;
+    }
+    executeClearActiveTab();
+  };
 
   return (
-    <div className="mx-auto max-w-7xl space-y-8 pb-12">
-      {/* ─── Top Header Bar ─────────────────────────────────────────────── */}
-      <header className="flex flex-col justify-between gap-4 border-b border-outline-variant/40 pb-6 lg:flex-row lg:items-center">
-        <div>
-          <div className="mb-1.5 flex items-center gap-2 font-mono text-xs uppercase tracking-wider text-on-surface-variant">
-            <span>CONTEÚDO · THE ARCHITECT</span>
-          </div>
-          <div className="flex flex-wrap items-center gap-3">
-            <h1 className="font-serif text-3xl font-normal tracking-tight text-on-surface md:text-4xl">
-              The Architect
-            </h1>
-            <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-primary/25 bg-surface-container-low px-2.5 py-0.5 font-mono text-xs text-primary">
-              <span className="h-1.5 w-1.5 rounded-full bg-primary" />
-              Motor Editorial · Ghost Profile
-            </span>
-          </div>
-          <p className="mt-1 font-sans text-sm text-on-surface-variant">
-            Auditoria e reconstrução estratégica de publicações e narrativas executivas para LinkedIn.
-          </p>
-        </div>
-
-        {/* Header Actions & Mode Tabs */}
-        <div className="flex flex-wrap items-center gap-2.5">
-          {/* Preset Voice Badge */}
-          <div className="flex shrink-0 items-center gap-2 whitespace-nowrap rounded-xl border border-outline-variant bg-surface-container px-3 py-1.5 font-sans text-xs font-semibold text-on-surface transition-colors hover:border-primary/40">
-            <Sparkles className="h-4 w-4 shrink-0 text-primary" />
-            <span>Voz Executiva ({personaLabel})</span>
-          </div>
-
-          {/* Sub-Tabs Switcher */}
-          <div className="flex items-center rounded-xl border border-outline-variant/60 bg-surface-container-low p-1">
-            <button
-              onClick={() => setActiveTab("narrative")}
-              className={`whitespace-nowrap rounded-lg px-3 py-1.5 font-sans text-xs font-semibold transition-colors ${activeTab === "narrative"
-                  ? "bg-surface-container-high text-primary"
-                  : "text-on-surface-variant hover:text-on-surface"
-                }`}
+    <div className="space-y-6 pb-8">
+      <PageHeader
+        title="Arquiteto Editorial"
+        subtitle="Reconstrução estrutural de narrativas em 3 atos e otimização 360º do perfil executivo."
+        action={
+          <div className="flex flex-wrap items-center gap-2">
+            <div
+              role="tablist"
+              aria-label="Áreas do Arquiteto Editorial"
+              className="flex items-center bg-surface-container border border-outline-variant p-1 rounded-xl gap-1"
             >
-              Narrativa &amp; Ghostwriter
-            </button>
+              <button
+                id="architect-tab-narrative"
+                type="button"
+                role="tab"
+                aria-selected={activeTab === "narrative"}
+                aria-controls="architect-panel-narrative"
+                onClick={() => setActiveTab("narrative")}
+                className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${activeTab === "narrative"
+                    ? "bg-surface-container-high text-on-surface shadow-sm"
+                    : "text-on-surface-variant hover:text-on-surface"
+                  }`}
+              >
+                Narrativa &amp; Ghostwriter
+              </button>
+              <button
+                id="architect-tab-profile"
+                type="button"
+                role="tab"
+                aria-selected={activeTab === "profile"}
+                aria-controls="architect-panel-profile"
+                onClick={() => setActiveTab("profile")}
+                className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${activeTab === "profile"
+                    ? "bg-surface-container-high text-on-surface shadow-sm"
+                    : "text-on-surface-variant hover:text-on-surface"
+                  }`}
+              >
+                Otimização de Perfil
+              </button>
+            </div>
+
             <button
-              onClick={() => setActiveTab("profile")}
-              className={`whitespace-nowrap rounded-lg px-3 py-1.5 font-sans text-xs font-semibold transition-colors ${activeTab === "profile"
-                  ? "bg-surface-container-high text-primary"
-                  : "text-on-surface-variant hover:text-on-surface"
-                }`}
+              type="button"
+              onClick={handleRequestClear}
+              className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-surface-container border border-outline-variant text-xs font-medium text-on-surface-variant hover:text-on-surface hover:border-outline transition-colors cursor-pointer"
             >
-              Otimização de Perfil
+              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Limpar</span>
             </button>
           </div>
-
-          <button
-            onClick={() => {
-              setCoreIdea("");
-              setDraftBody("");
-              toast.info("Campos limpos.");
-            }}
-            className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-outline-variant/60 bg-surface-container-low px-3 py-1.5 font-sans text-xs text-on-surface-variant transition-colors hover:bg-surface-container hover:text-primary"
-            title="Limpar campos"
-          >
-            <RefreshCw className="h-3.5 w-3.5" />
-            <span>Limpar</span>
-          </button>
-        </div>
-      </header>
+        }
+      />
 
       {error && (
-        <div className="rounded-lg border border-error/40 bg-error/10 p-3 font-sans text-xs text-error">
+        <div
+          role="alert"
+          className="rounded-xl border border-error/40 bg-error/10 px-4 py-3 text-xs text-error"
+        >
           {error}
         </div>
       )}
 
-      {/* ─── TAB 1: NARRATIVA & GHOSTWRITER (Stitch Two-Column Workspace) ─── */}
-      {activeTab === "narrative" && (
-        <div className="grid grid-cols-1 items-start gap-7 xl:grid-cols-12">
-          {/* LEFT PANEL: Control & Generation Prompts (5 cols) */}
-          <section className="flex flex-col gap-6 rounded-2xl border border-outline-variant bg-surface-container-low p-6 xl:col-span-5">
-            {/* Panel Header */}
-            <div className="flex items-center justify-between gap-2 border-b border-outline-variant/40 pb-4">
-              <div className="flex min-w-0 items-center gap-2.5">
-                <Sparkles className="h-5 w-5 shrink-0 text-primary" />
-                <h2 className="font-serif text-lg font-medium text-on-surface">Configuração da Narrativa</h2>
-              </div>
-              <span className="shrink-0 whitespace-nowrap rounded-md bg-surface-container-highest px-2 py-0.5 font-mono text-xs uppercase tabular-nums text-on-surface-variant">
-                PASSO 01
-              </span>
-            </div>
+      {activeTab === "narrative" ? (
+        <div
+          id="architect-panel-narrative"
+          role="tabpanel"
+          aria-labelledby="architect-tab-narrative"
+          className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-stretch"
+        >
+          <NarrativeConfigPanel
+            selectedTone={selectedTone}
+            onSelectTone={(tone) => void handleSelectTone(tone)}
+            persona={ws?.persona ?? "P2"}
+            onChangePersona={(p) => void handleChangePersona(p)}
+            targetAudience={targetAudience}
+            onChangeAudience={(aud) => void handleChangeAudience(aud)}
+            stories={stories}
+            selectedStoryId={selectedStoryId}
+            onSelectStory={(st) => {
+              setSelectedStoryId(st.id);
+              setCoreIdea(`${st.title}: ${st.fact}`.slice(0, 500));
+              setShowStoryPicker(false);
+            }}
+            onClearSelectedStory={() => setSelectedStoryId(null)}
+            showStoryPicker={showStoryPicker}
+            onToggleStoryPicker={() => setShowStoryPicker((v) => !v)}
+            onCloseStoryPicker={() => setShowStoryPicker(false)}
+            coreIdea={coreIdea}
+            onChangeCoreIdea={setCoreIdea}
+            hasDraftContent={hasDraftContent}
+            draftBody={draftBody}
+            liveGate={liveGate}
+            generatingDraft={generatingDraft}
+            onRequestGenerate={requestNarrativeGeneration}
+            onInsertTemplate={() => setDraftBody(buildThreeActTemplate(coreIdea))}
+          />
 
-            {/* Tone & Voice Selector */}
-            <div className="flex flex-col gap-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <span id="architect-tone-label" className="font-sans text-xs font-semibold text-on-surface">
-                  Tom &amp; Voz Executiva
-                </span>
-                <span className="shrink-0 whitespace-nowrap font-mono text-xs text-on-surface-variant">Persona Ativa</span>
-              </div>
-              <div role="group" aria-labelledby="architect-tone-label" className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() => setSelectedTone("thought_leader")}
-                  className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 font-sans text-xs font-medium transition-colors ${selectedTone === "thought_leader"
-                      ? "border border-primary bg-primary/10 text-primary"
-                      : "border border-outline-variant bg-surface-container text-on-surface-variant hover:text-on-surface"
-                    }`}
-                >
-                  <ShieldCheck className="h-3.5 w-3.5" />
-                  Thought Leader
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSelectedTone("contrarian")}
-                  className={`rounded-full px-3 py-1.5 font-sans text-xs font-medium transition-colors ${selectedTone === "contrarian"
-                      ? "border border-primary bg-primary/10 text-primary"
-                      : "border border-outline-variant bg-surface-container text-on-surface-variant hover:text-on-surface"
-                    }`}
-                >
-                  Contrarian
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSelectedTone("analytical")}
-                  className={`rounded-full px-3 py-1.5 font-sans text-xs font-medium transition-colors ${selectedTone === "analytical"
-                      ? "border border-primary bg-primary/10 text-primary"
-                      : "border border-outline-variant bg-surface-container text-on-surface-variant hover:text-on-surface"
-                    }`}
-                >
-                  Analytical
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSelectedTone("storyteller")}
-                  className={`rounded-full px-3 py-1.5 font-sans text-xs font-medium transition-colors ${selectedTone === "storyteller"
-                      ? "border border-primary bg-primary/10 text-primary"
-                      : "border border-outline-variant bg-surface-container text-on-surface-variant hover:text-on-surface"
-                    }`}
-                >
-                  Storyteller
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSelectedTone("tactical")}
-                  className={`rounded-full px-3 py-1.5 font-sans text-xs font-medium transition-colors ${selectedTone === "tactical"
-                      ? "border border-primary bg-primary/10 text-primary"
-                      : "border border-outline-variant bg-surface-container text-on-surface-variant hover:text-on-surface"
-                    }`}
-                >
-                  Tactical Playbook
-                </button>
-              </div>
-            </div>
-
-            {/* Dropdowns: Persona & Público-alvo */}
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div className="flex flex-col gap-1.5">
-                <label htmlFor="architect-persona" className="font-sans text-xs font-medium text-on-surface-variant">
-                  Persona
-                </label>
-                <div className="relative">
-                  <select
-                    id="architect-persona"
-                    value={ws?.persona ?? "P2"}
-                    onChange={(e) => {
-                      if (!ws) return;
-                      const nextPersona = e.target.value as PersonaType;
-                      void store
-                        .updateWorkspace(ws.id, { persona: nextPersona })
-                        .then((updated) => {
-                          setWorkspace(updated);
-                        })
-                        .catch((err) => {
-                          toast.error(mensagemDeErro(err, "Não foi possível atualizar a persona."));
-                        });
-                    }}
-                    className="w-full cursor-pointer appearance-none rounded-xl border border-outline-variant bg-surface-container px-3 py-2 pr-8 font-sans text-xs text-on-surface transition-colors focus:border-primary focus:outline-none"
-                  >
-                    <option value="P1">P1 — Início de carreira</option>
-                    <option value="P2">P2 — Gestor / Líder de Equipa</option>
-                    <option value="P3">P3 — Diretor / Head de Função</option>
-                    <option value="P4">P4 — C-Level / Executivo</option>
-                    <option value="P5">P5 — Consultor Independente</option>
-                  </select>
-                  <UnfoldVertical className="pointer-events-none absolute right-2.5 top-2.5 h-4 w-4 text-outline" />
-                </div>
-              </div>
-
-              <div className="flex flex-col gap-1.5">
-                <label htmlFor="architect-audience" className="font-sans text-xs font-medium text-on-surface-variant">
-                  Público-alvo
-                </label>
-                <div className="relative">
-                  <select
-                    id="architect-audience"
-                    value={targetAudience}
-                    onChange={(e) => setTargetAudience(e.target.value)}
-                    className="w-full cursor-pointer appearance-none rounded-xl border border-outline-variant bg-surface-container px-3 py-2 pr-8 font-sans text-xs text-on-surface transition-colors focus:border-primary focus:outline-none"
-                  >
-                    <option>Investidores &amp; C-Level (Série A/B)</option>
-                    <option>Tech Leads &amp; Desenvolvedores Sénior</option>
-                    <option>Equipas de Vendas Enterprise</option>
-                    <option>Comunidade Geral de Startups</option>
-                  </select>
-                  <UnfoldVertical className="pointer-events-none absolute right-2.5 top-2.5 h-4 w-4 text-outline" />
-                </div>
-              </div>
-            </div>
-
-            {/* Narrative Framework (Estrutura 3 Atos) */}
-            <div className="flex flex-col gap-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-sans text-xs font-semibold text-on-surface">
-                  Estrutura Narrativa (Framework)
-                </span>
-                <span className="shrink-0 whitespace-nowrap font-mono text-xs text-secondary">ESTRUTURA 3 ATOS</span>
-              </div>
-              <div className="space-y-2">
-                {[
-                  {
-                    step: 1,
-                    title: "Hook de Tensão",
-                    desc: 'Primeiras 2 linhas para quebrar o feed e forçar "ver mais".',
-                    passed: liveGate?.checks.find((c) => c.key === "hook_present")?.passed ?? false,
-                  },
-                  {
-                    step: 2,
-                    title: "Desenvolvimento & Lição Real",
-                    desc: "Contexto operacional palpável com takeaway prático contra-intuitivo.",
-                    passed: liveGate?.checks.find((c) => c.key === "three_acts")?.passed ?? false,
-                  },
-                  {
-                    step: 3,
-                    title: "Fecho & CTA de Alto Debate",
-                    desc: "Conclusão clara e pergunta específica no fecho para gerar resposta qualificada.",
-                    passed: liveGate?.checks.find((c) => c.key === "cta_specific")?.passed ?? false,
-                  },
-                ].map((act) => (
-                  <div
-                    key={act.step}
-                    className="flex items-start gap-3 rounded-xl border border-outline-variant/60 bg-surface-container/60 p-2.5"
-                  >
-                    <span
-                      className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full font-mono text-xs font-bold ${act.step === 1
-                          ? "bg-primary/15 text-primary"
-                          : "bg-surface-container-highest text-on-surface-variant"
-                        }`}
-                    >
-                      {act.step}
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <p className="font-sans text-xs font-semibold text-on-surface">{act.title}</p>
-                      <p className="font-sans text-xs text-on-surface-variant">{act.desc}</p>
-                    </div>
-                    {hasDraftContent ? (
-                      act.passed ? (
-                        <CheckCircle2 className="h-4 w-4 shrink-0 text-success" />
-                      ) : (
-                        <Circle className="h-4 w-4 shrink-0 text-outline" />
-                      )
-                    ) : (
-                      <Circle className="h-4 w-4 shrink-0 text-outline/60" />
-                    )}
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Core Idea Input */}
-            <div className="flex flex-col gap-2">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-1.5">
-                  <label htmlFor="architect-core-idea" className="font-sans text-xs font-semibold text-on-surface">
-                    Ideia Central / Tópico Bruto
-                  </label>
-                  <span title="Escreve um facto, número ou desafio real">
-                    <Info className="h-3.5 w-3.5 text-outline" />
-                  </span>
-                </div>
-
-                {/* Inserir do Banco de Histórias */}
-                <div className="relative">
-                  <button
-                    type="button"
-                    onClick={() => setShowStoryPicker(!showStoryPicker)}
-                    className="flex items-center gap-1 font-sans text-xs font-medium text-primary transition-colors hover:text-primary/80"
-                  >
-                    <Bookmark className="h-3.5 w-3.5" />
-                    <span>Inserir do Banco</span>
-                  </button>
-
-                  {showStoryPicker && (
-                    <div className="absolute right-0 top-6 z-30 w-72 space-y-1 rounded-xl border border-outline-variant bg-surface-container-high p-2 shadow-lg">
-                      <div className="border-b border-outline-variant/40 pb-1.5 font-mono text-xs uppercase text-on-surface-variant">
-                        Histórias Guardadas ({stories.length})
-                      </div>
-                      {stories.length === 0 ? (
-                        <p className="py-2 font-sans text-xs text-on-surface-variant">Sem histórias ainda no banco.</p>
-                      ) : (
-                        stories.map((st) => (
-                          <button
-                            key={st.id}
-                            type="button"
-                            onClick={() => {
-                              setCoreIdea(`${st.title}: ${st.fact || st.context}`);
-                              setShowStoryPicker(false);
-                            }}
-                            className="w-full cursor-pointer rounded-lg p-2 text-left font-sans text-xs text-on-surface hover:bg-surface-container"
-                          >
-                            <p className="truncate font-semibold">{st.title}</p>
-                            <p className="line-clamp-1 text-xs text-on-surface-variant">{st.fact || st.context}</p>
-                          </button>
-                        ))
-                      )}
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              <div className="relative rounded-xl border border-outline-variant bg-surface p-3 transition-all duration-150 focus-within:border-primary">
-                <textarea
-                  id="architect-core-idea"
-                  value={coreIdea}
-                  onChange={(e) => setCoreIdea(e.target.value)}
-                  placeholder="Ex: Partilhar um número específico de retenção ou desafio de liderança..."
-                  rows={4}
-                  className="w-full resize-none border-0 bg-transparent p-0 font-sans text-xs leading-relaxed text-on-surface placeholder:text-outline focus:outline-none"
-                />
-                <div className="mt-2 flex items-center justify-between gap-2 border-t border-outline-variant/40 pt-2">
-                  <span className="whitespace-nowrap font-mono text-xs tabular-nums text-on-surface-variant">{coreIdea.length} / 500 chars</span>
-                  <span className="font-mono text-xs text-on-surface-variant">
-                    {!coreIdea.trim()
-                      ? "Por preencher"
-                      : coreIdea.trim().length < 40
-                        ? "Adiciona mais contexto"
-                        : "Contexto pronto"}
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            {/* Primary Action Button */}
-            <button
-              type="button"
-              onClick={() => void handleGenerateNarrative()}
-              disabled={generatingDraft || !coreIdea.trim()}
-              className="flex w-full items-center justify-center gap-3 rounded-xl bg-primary px-5 py-3.5 font-sans text-xs font-bold text-primary-foreground transition-colors hover:bg-primary-active active:scale-[0.99] disabled:opacity-50"
-            >
-              <Sparkles className="h-4 w-4 shrink-0" />
-              <span>{generatingDraft ? "A gerar narrativa..." : "Gerar narrativa com IA"}</span>
-            </button>
-          </section>
-
-          {/* RIGHT PANEL: Live Editor & Editorial Audit (7 cols) */}
-          <section className="flex flex-col gap-6 xl:col-span-7">
-            {/* Editor Card */}
-            <div className="flex flex-col gap-4 rounded-2xl border border-outline-variant bg-surface-container-low p-6">
-              {/* Editor Top Bar */}
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-outline-variant/50 pb-3">
-                <div className="flex min-w-0 flex-wrap items-center gap-2.5">
-                  <h3 className="font-serif text-xl font-medium text-on-surface">Rascunho Editorial</h3>
-                  <span
-                    className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 font-mono text-xs ${!hasDraftContent
-                        ? "border-outline-variant bg-surface-container text-on-surface-variant"
-                        : liveApproved
-                          ? "border-success/30 bg-success/10 text-success"
-                          : "border-warning/30 bg-warning/10 text-warning"
-                      }`}
-                  >
-                    <span
-                      className={`h-1.5 w-1.5 rounded-full ${!hasDraftContent
-                          ? "bg-outline"
-                          : liveApproved
-                            ? "bg-success"
-                            : "bg-warning"
-                        }`}
-                    />
-                    {!hasDraftContent
-                      ? "Por validar"
-                      : liveApproved
-                        ? "Gate aprovado"
-                        : "Gate por rever"}
-                  </span>
-                </div>
-                <div className="flex shrink-0 items-center gap-2 whitespace-nowrap font-mono text-xs tabular-nums text-on-surface-variant">
-                  <span>{wordCount} palavras</span>
-                  <span aria-hidden="true">·</span>
-                  <span>{readingTimeText}</span>
-                </div>
-              </div>
-
-              {/* Formatting Toolbar */}
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-outline-variant bg-surface-container px-3 py-1.5">
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => applySelectionFormat("bold")}
-                    className="flex h-7 w-7 items-center justify-center rounded font-sans text-xs font-bold text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface"
-                    title="Negrito (na seleção)"
-                    aria-label="Negrito"
-                  >
-                    B
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => applySelectionFormat("italic")}
-                    className="flex h-7 w-7 items-center justify-center rounded font-serif text-xs italic text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface"
-                    title="Itálico (na seleção)"
-                    aria-label="Itálico"
-                  >
-                    I
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => applySelectionFormat("quote")}
-                    className="flex h-7 w-7 items-center justify-center rounded text-xs text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface"
-                    title="Citação (na linha selecionada)"
-                    aria-label="Citação"
-                  >
-                    <Quote className="h-3.5 w-3.5" />
-                  </button>
-                  <div className="mx-1 h-4 w-px bg-outline-variant" />
-                  <button
-                    type="button"
-                    onClick={() => applySelectionFormat("ul")}
-                    className="flex h-7 w-7 items-center justify-center rounded text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface"
-                    title="Lista (na linha selecionada)"
-                    aria-label="Lista"
-                  >
-                    <List className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => applySelectionFormat("ol")}
-                    className="flex h-7 w-7 items-center justify-center rounded text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface"
-                    title="Lista numerada (na linha selecionada)"
-                    aria-label="Lista numerada"
-                  >
-                    <ListOrdered className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={handleRequestRegenerate}
-                  disabled={generatingDraft || !coreIdea.trim()}
-                  className="flex items-center gap-1.5 rounded border border-primary/30 bg-primary/10 px-2.5 py-1 font-sans text-xs text-primary transition-colors hover:bg-primary/20 disabled:opacity-50"
-                >
-                  <RefreshCw className="h-3.5 w-3.5" />
-                  <span>Regenerar Parágrafo com IA</span>
-                </button>
-              </div>
-
-              {/* Editor Content Area */}
-              <div className="relative rounded-xl border border-outline-variant/80 bg-surface p-5 font-sans text-xs leading-relaxed text-on-surface transition-colors focus-within:border-primary">
-                <textarea
-                  ref={draftTextareaRef}
-                  id="architect-draft-body"
-                  aria-label="Rascunho Editorial"
-                  value={draftBody}
-                  onChange={(e) => setDraftBody(e.target.value)}
-                  rows={14}
-                  className="w-full resize-y border-0 bg-transparent p-0 font-sans text-xs leading-relaxed text-on-surface placeholder:text-outline focus:outline-none"
-                  placeholder="Escreve ou edita o rascunho aqui..."
-                />
-              </div>
-
-              {/* Editor Actions Footer */}
-              <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={() => copyToClipboard(draftBody)}
-                    className="flex items-center gap-1.5 rounded-xl border border-outline-variant bg-surface-container px-3.5 py-2 font-sans text-xs font-semibold text-on-surface transition-colors hover:border-outline"
-                  >
-                    <Copy className="h-3.5 w-3.5" />
-                    <span>Copiar Rascunho</span>
-                  </button>
-                  <button
-                    onClick={() => void handleSaveToStoryBank()}
-                    className="flex items-center gap-1.5 rounded-xl border border-outline-variant bg-surface-container px-3.5 py-2 font-sans text-xs font-semibold text-on-surface transition-colors hover:border-outline"
-                  >
-                    <Bookmark className="h-3.5 w-3.5" />
-                    <span>Salvar no Banco</span>
-                  </button>
-                </div>
-
-                <button
-                  onClick={() => void handleScheduleInCalendar()}
-                  className="flex items-center gap-2 whitespace-nowrap rounded-xl bg-primary px-5 py-2 font-sans text-xs font-bold text-primary-foreground transition-colors hover:bg-primary-active"
-                >
-                  <span>Agendar no Calendário</span>
-                  <ArrowRight className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            </div>
-
-            {/* Bottom Split: Real-time Guardrails & Profile/Editorial Signals */}
-            <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
-              {/* Editorial Guardrails Card (ligado a runGate + validateWriting reais) */}
-              {(() => {
-                const checks = liveGate?.checks ?? [];
-                const passedChecks = checks.filter((c) => c.passed).length;
-                const totalChecks = checks.length;
-                const passPercent = totalChecks > 0 ? Math.round((passedChecks / totalChecks) * 100) : 0;
-                return (
-                  <div
-                    data-testid="architect-guardrails-card"
-                    className="flex flex-col justify-between rounded-2xl border border-outline-variant bg-surface-container-low p-5"
-                  >
-                    <div>
-                      <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-outline-variant/40 pb-3">
-                        <div className="flex min-w-0 items-center gap-2">
-                          <ShieldCheck
-                            className={`h-4 w-4 shrink-0 ${!hasDraftContent
-                                ? "text-outline"
-                                : liveApproved
-                                  ? "text-success"
-                                  : "text-error"
-                              }`}
-                          />
-                          <h4 className="font-sans text-xs font-bold text-on-surface">Guardrails Editoriais</h4>
-                        </div>
-                        <span
-                          data-testid="architect-gate-badge"
-                          className={`shrink-0 whitespace-nowrap rounded-full border px-2.5 py-0.5 font-mono text-xs font-bold tabular-nums ${!hasDraftContent || !liveGate
-                              ? "border-outline-variant bg-surface-container text-on-surface-variant"
-                              : liveApproved
-                                ? "border-success/30 bg-success/10 text-success"
-                                : "border-error/30 bg-error/10 text-error"
-                            }`}
-                        >
-                          {hasDraftContent && liveGate
-                            ? `Gate v${GATE_VERSION} · ${estadoGate(liveApproved ? "approved" : "failed")}`
-                            : "Por validar"}
-                        </span>
-                      </div>
-
-                      {!hasDraftContent || !liveGate ? (
-                        <p className="py-4 font-sans text-xs leading-relaxed text-on-surface-variant">
-                          Por validar — escreve ou gera um rascunho para verificar em tempo real o Content Gate, regras de redação e evidências.
-                        </p>
-                      ) : (
-                        <div className="space-y-3">
-                          {liveWritingViolations.length > 0 && (
-                            <ul className="space-y-1.5">
-                              {liveWritingViolations.map((v, idx) => (
-                                <li
-                                  key={`${v.position}-${idx}`}
-                                  className="flex items-start gap-2 rounded-lg border border-error/25 bg-error/5 px-2.5 py-1.5"
-                                >
-                                  <AlertTriangle
-                                    className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${v.blocking ? "text-error" : "text-warning"
-                                      }`}
-                                  />
-                                  <span className="font-sans text-xs text-on-surface">{v.message}</span>
-                                </li>
-                              ))}
-                            </ul>
-                          )}
-
-                          <ul className="space-y-2">
-                            {checks.map((chk) => (
-                              <li key={chk.key} className="flex items-start gap-2.5">
-                                {chk.passed ? (
-                                  <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-success" />
-                                ) : (
-                                  <AlertTriangle
-                                    className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${chk.blocking === false ? "text-warning" : "text-error"
-                                      }`}
-                                  />
-                                )}
-                                <div className="min-w-0">
-                                  <span className="font-sans text-xs font-medium text-on-surface">
-                                    {rotuloGate(chk.key)}
-                                  </span>
-                                  <p className="font-mono text-xs text-on-surface-variant">{chk.message}</p>
-                                </div>
-                              </li>
-                            ))}
-                          </ul>
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="mt-3 flex items-center justify-between gap-2 border-t border-outline-variant/30 pt-3">
-                      <span className="font-mono text-xs text-on-surface-variant">
-                        {hasDraftContent && liveGate
-                          ? `${liveBlockingWritingViolations.length} bloqueio(s) de escrita`
-                          : "Validação em tempo real"}
-                      </span>
-                      <span
-                        className={`shrink-0 whitespace-nowrap font-mono text-xs font-semibold tabular-nums ${!hasDraftContent || !liveGate
-                            ? "text-on-surface-variant"
-                            : liveApproved
-                              ? "text-success"
-                              : "text-error"
-                          }`}
-                      >
-                        {hasDraftContent && liveGate
-                          ? `${passedChecks}/${totalChecks} critérios (${passPercent}%)`
-                          : "Por validar"}
-                      </span>
-                    </div>
-                  </div>
-                );
-              })()}
-
-              {/* Profile Audit & Real Editorial Signals Card */}
-              {(() => {
-                const firstLineChars = (draftBody.split(/\r?\n/)[0] ?? "").trim().length;
-                const ctaCheck = liveGate?.checks.find((c) => c.key === "cta_specific");
-                const passedCount = liveGate ? liveGate.checks.filter((c) => c.passed).length : 0;
-                const totalCount = liveGate ? liveGate.checks.length : 0;
-                return (
-                  <div className="flex flex-col justify-between rounded-2xl border border-outline-variant bg-surface-container-low p-5">
-                    <div>
-                      <div className="mb-3 flex items-center justify-between gap-2 border-b border-outline-variant/40 pb-3">
-                        <div className="flex items-center gap-2">
-                          <TrendingUp className="h-4 w-4 shrink-0 text-primary" />
-                          <h4 className="font-sans text-xs font-bold text-on-surface">Auditoria &amp; Sinais do Rascunho</h4>
-                        </div>
-                        <span title="Pontuação real da auditoria de perfil e métricas medidas do texto">
-                          <HelpCircle className="h-3.5 w-3.5 text-outline" />
-                        </span>
-                      </div>
-
-                      <div className="my-2 flex items-center gap-4">
-                        {/* Radial Dial representation */}
-                        <div className="relative flex h-16 w-16 shrink-0 items-center justify-center">
-                          <svg className="h-16 w-16 -rotate-90 transform" viewBox="0 0 36 36">
-                            <path
-                              className="text-surface-container-highest"
-                              d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
-                              fill="none"
-                              stroke="currentColor"
-                              strokeWidth="3.5"
-                            />
-                            <path
-                              className="text-primary"
-                              d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
-                              fill="none"
-                              stroke="currentColor"
-                              strokeDasharray={`${audit ? audit.completenessScore : 0}, 100`}
-                              strokeLinecap="round"
-                              strokeWidth="3.5"
-                            />
-                          </svg>
-                          <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-                            <span className="font-serif text-lg font-bold leading-none tabular-nums text-on-surface">
-                              {audit ? audit.completenessScore : "—"}
-                            </span>
-                            <span className="font-mono text-xs tabular-nums text-on-surface-variant">/ 100</span>
-                          </div>
-                        </div>
-
-                        <div className="flex flex-col">
-                          <span className="font-sans text-xs font-semibold text-primary">
-                            {audit
-                              ? audit.completenessScore >= 80
-                                ? "Perfil Otimizado"
-                                : "Oportunidades no Perfil"
-                              : "Sem Auditoria Ativa"}
-                          </span>
-                          <p className="font-sans text-xs text-on-surface-variant">
-                            {audit
-                              ? `${audit.weaknesses.length} lacuna(s) e ${audit.recommendations.length} recomendação(ões) registadas.`
-                              : "Executa a auditoria do perfil para medir a completude."}
-                          </p>
-                        </div>
-                      </div>
-
-                      {/* Real Measured Breakdowns */}
-                      <div className="space-y-2 border-t border-outline-variant/30 pt-2.5 font-mono text-xs tabular-nums">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-on-surface-variant">Primeira linha</span>
-                          <span className="text-right font-medium text-on-surface">
-                            {hasDraftContent ? `${firstLineChars} chars` : "Por validar"}
-                          </span>
-                        </div>
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-on-surface-variant">Critérios do Gate</span>
-                          <span className="text-right font-medium text-on-surface">
-                            {hasDraftContent && liveGate ? `${passedCount}/${totalCount} aprovados` : "Por validar"}
-                          </span>
-                        </div>
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-on-surface-variant">CTA no fecho</span>
-                          <span className="text-right font-medium text-on-surface">
-                            {hasDraftContent && liveGate
-                              ? ctaCheck?.passed
-                                ? "Pergunta específica"
-                                : "Por definir"
-                              : "Por validar"}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="mt-2 flex items-center justify-between gap-2 border-t border-outline-variant/30 pt-3">
-                      <span className="font-mono text-xs text-on-surface-variant">Leitura medida</span>
-                      <span className="flex shrink-0 items-center gap-1 whitespace-nowrap font-mono text-xs text-primary">
-                        {hasDraftContent ? `${wordCount} palavras · ${readingTimeText}` : "Por validar"}
-                      </span>
-                    </div>
-                  </div>
-                );
-              })()}
-            </div>
-          </section>
+          <EditorialDraftPanel
+            draftTextareaRef={draftTextareaRef}
+            draftBody={draftBody}
+            onChangeDraftBody={setDraftBody}
+            hasDraftContent={hasDraftContent}
+            wordCount={wordCount}
+            readingTimeText={readingTimeText}
+            liveGate={liveGate}
+            liveApproved={liveApproved}
+            liveWritingViolations={liveWritingViolations}
+            liveBlockingWritingViolations={liveBlockingWritingViolations}
+            audit={audit}
+            generatingDraft={generatingDraft}
+            savingStory={savingStory}
+            scheduling={scheduling}
+            onFormatSelection={applySelectionFormat}
+            onRegenerateDraft={requestNarrativeGeneration}
+            onCopyDraft={() => handleCopyText(draftBody, "Rascunho")}
+            onSaveToStoryBank={() => void handleSaveToStoryBank()}
+            onOpenInComposer={handleOpenInComposer}
+            onScheduleInCalendar={() => void handleScheduleInCalendar()}
+            onGoToProfileTab={() => setActiveTab("profile")}
+          />
+        </div>
+      ) : (
+        <div
+          id="architect-panel-profile"
+          role="tabpanel"
+          aria-labelledby="architect-tab-profile"
+        >
+          <ProfileOptimizerTab
+            profileData={profileData}
+            audit={audit}
+            niche={niche}
+            onChangeNiche={setNiche}
+            result={result}
+            onChangeResult={setResult}
+            headlines={headlines}
+            generatingHeadline={generatingHeadline}
+            onGenerateHeadline={() => void generateHeadline()}
+            onSaveHeadline={(headline) =>
+              void saveGeneratedToProfile(
+                { headline },
+                "Headline guardada e auditoria atualizada.",
+              )
+            }
+            problem={problem}
+            onChangeProblem={setProblem}
+            solution={solution}
+            onChangeSolution={setSolution}
+            about={about}
+            onChangeAbout={setAbout}
+            generatingAbout={generatingAbout}
+            onGenerateAbout={() => void generateAbout()}
+            onSaveAbout={(summary) =>
+              void saveGeneratedToProfile(
+                { summary },
+                "Secção Sobre guardada e auditoria atualizada.",
+              )
+            }
+            hashtagTopic={hashtagTopic}
+            onChangeHashtagTopic={setHashtagTopic}
+            generatedHashtags={generatedHashtags}
+            generatingHashtags={generatingHashtags}
+            onGenerateHashtags={() => void generateHashtags()}
+            onSaveHashtagsToKeywords={() => void handleSaveHashtagsToKeywords()}
+            onInsertHashtagsInDraft={handleInsertHashtagsInDraft}
+            onCopyText={handleCopyText}
+            onOpenProfileCard={() => setProfileCardOpen(true)}
+            onRunAudit={() => void handleRunAudit()}
+            runningAudit={runningAudit}
+          />
         </div>
       )}
 
-      {/* ─── TAB 2: OTIMIZAÇÃO DE PERFIL (Headlines, About & Hashtags) ─────── */}
-      {activeTab === "profile" && (
-        <div className="space-y-6">
-          {/* Badge de origem dos dados do perfil — clica-se para ver o cartão
-              completo. Antes era só texto estático: o utilizador não tinha
-              nenhuma forma de ver a headline/About que importou ou gerou. */}
-          <div className="flex items-center justify-between gap-3">
-            {profileData?.profileDataSource ? (
-              <button
-                type="button"
-                onClick={() => setProfileCardOpen(true)}
-                title="Ver o meu perfil completo"
-                aria-label="Ver o meu perfil completo"
-                className="flex items-center gap-2 rounded-xl border border-outline-variant/40 bg-surface-container-low px-4 py-2.5 transition-colors hover:border-primary/40"
-              >
-                {profileData.profileDataSource === "csv_import" ? (
-                  <>
-                    <span className="inline-flex items-center gap-1.5 rounded-full border border-success/30 bg-success/10 px-2.5 py-0.5 font-mono text-xs text-success">
-                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                      Importado do LinkedIn
-                    </span>
-                    {profileData.profileImportedAt && (
-                      <span className="font-sans text-xs text-on-surface-variant">
-                        em{" "}
-                        {new Date(profileData.profileImportedAt).toLocaleDateString("pt-PT", {
-                          day: "2-digit",
-                          month: "short",
-                          year: "numeric",
-                        })}
-                      </span>
-                    )}
-                  </>
-                ) : (
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-outline-variant/60 bg-surface-container px-2.5 py-0.5 font-mono text-xs text-on-surface-variant">
-                    Preenchido manualmente
-                  </span>
-                )}
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setProfileCardOpen(true)}
-                className="flex items-center gap-2 rounded-xl border border-dashed border-outline-variant/60 bg-surface-container-low px-4 py-2.5 font-sans text-xs text-on-surface-variant transition-colors hover:border-primary/40 hover:text-primary"
-              >
-                Ver o meu perfil
-              </button>
-            )}
-          </div>
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-            {/* Headline Generator */}
-            <div className="flex flex-col justify-between rounded-2xl border border-outline-variant bg-surface-container-low p-6">
-              <div className="space-y-4">
-                <div className="border-b border-outline-variant/40 pb-3">
-                  <h3 className="font-serif text-lg font-medium text-on-surface">Headlines Estratégicas</h3>
-                  <p className="font-sans text-xs text-on-surface-variant">Gera 3 variantes de impacto com IA.</p>
-                </div>
+      <ProfileCard
+        open={profileCardOpen}
+        onClose={() => {
+          setProfileCardOpen(false);
+          if (ws) {
+            const epoch = sessionEpochRef.current;
+            void loadWorkspaceContext(ws.id, epoch);
+            void store.getLatestAudit(ws.id).then((latest) => {
+              if (
+                latest &&
+                latest.workspaceId === ws.id &&
+                sessionEpochRef.current === epoch
+              ) {
+                setAudit(latest);
+              }
+            });
+          }
+        }}
+      />
 
-                <div className="space-y-3">
-                  <div>
-                    <label htmlFor="architect-niche" className="font-sans text-xs text-on-surface">
-                      Nicho / Área de Atuação
-                    </label>
-                    <input
-                      id="architect-niche"
-                      value={niche}
-                      onChange={(e) => setNiche(e.target.value)}
-                      placeholder="Ex: Growth B2B, Engenharia de Software"
-                      className="mt-1 w-full rounded-xl border border-outline-variant bg-surface px-3 py-2 font-sans text-xs text-on-surface focus:border-primary focus:outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="architect-result" className="font-sans text-xs text-on-surface">
-                      Resultado Principal / Proposta
-                    </label>
-                    <input
-                      id="architect-result"
-                      value={result}
-                      onChange={(e) => setResult(e.target.value)}
-                      placeholder="Ex: Escalar de 0 a 1M ARR"
-                      className="mt-1 w-full rounded-xl border border-outline-variant bg-surface px-3 py-2 font-sans text-xs text-on-surface focus:border-primary focus:outline-none"
-                    />
-                  </div>
-
-                  <button
-                    onClick={() => void generateHeadline()}
-                    disabled={generatingHeadline || !niche.trim() || !result.trim()}
-                    className="w-full rounded-xl bg-primary py-2 font-sans text-xs font-bold text-primary-foreground transition-colors hover:bg-primary-active disabled:opacity-50"
-                  >
-                    {generatingHeadline ? "A gerar..." : "Gerar Headlines"}
-                  </button>
-                </div>
-
-                {headlines.length > 0 && (
-                  <div className="space-y-2 pt-2">
-                    <span className="font-mono text-xs uppercase text-on-surface-variant">Variantes Sugeridas</span>
-                    {headlines.map((h, i) => (
-                      <div
-                        key={i}
-                        className="flex items-center gap-2 rounded-lg border border-outline-variant/40 bg-surface p-2.5 hover:border-primary"
-                      >
-                        <span
-                          onClick={() => copyToClipboard(h)}
-                          title="Clique para copiar"
-                          className="flex-1 cursor-pointer font-sans text-xs text-on-surface"
-                        >
-                          {h}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            void saveGeneratedToProfile({ headline: h }, "Headline guardada no perfil.")
-                          }
-                          className="shrink-0 font-mono text-xs text-primary hover:underline"
-                        >
-                          Guardar no perfil
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* About Section Generator */}
-            <div className="flex flex-col justify-between rounded-2xl border border-outline-variant bg-surface-container-low p-6">
-              <div className="space-y-4">
-                <div className="border-b border-outline-variant/40 pb-3">
-                  <h3 className="font-serif text-lg font-medium text-on-surface">Secção About / Resumo</h3>
-                  <p className="font-sans text-xs text-on-surface-variant">Narrativa executiva em 1ª pessoa.</p>
-                </div>
-
-                <div className="space-y-3">
-                  <div>
-                    <label htmlFor="architect-problem" className="font-sans text-xs text-on-surface">
-                      Problema que resolves
-                    </label>
-                    <input
-                      id="architect-problem"
-                      value={problem}
-                      onChange={(e) => setProblem(e.target.value)}
-                      placeholder="Ex: Fricção na retenção de talento tech"
-                      className="mt-1 w-full rounded-xl border border-outline-variant bg-surface px-3 py-2 font-sans text-xs text-on-surface focus:border-primary focus:outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label htmlFor="architect-solution" className="font-sans text-xs text-on-surface">
-                      Como resolves (Solução)
-                    </label>
-                    <input
-                      id="architect-solution"
-                      value={solution}
-                      onChange={(e) => setSolution(e.target.value)}
-                      placeholder="Ex: Metodologia de onboarding estruturado em 5 dias"
-                      className="mt-1 w-full rounded-xl border border-outline-variant bg-surface px-3 py-2 font-sans text-xs text-on-surface focus:border-primary focus:outline-none"
-                    />
-                  </div>
-
-                  <button
-                    onClick={() => void generateAbout()}
-                    disabled={generatingAbout || !problem.trim() || !solution.trim()}
-                    className="w-full rounded-xl bg-primary py-2 font-sans text-xs font-bold text-primary-foreground transition-colors hover:bg-primary-active disabled:opacity-50"
-                  >
-                    {generatingAbout ? "A gerar..." : "Gerar Secção About"}
-                  </button>
-                </div>
-
-                {about && (
-                  <div className="space-y-2 pt-2">
-                    <div className="flex items-center justify-between">
-                      <span className="font-mono text-xs uppercase text-on-surface-variant">Texto Gerado</span>
-                      <div className="flex items-center gap-3">
-                        <button
-                          onClick={() => copyToClipboard(about)}
-                          className="font-mono text-xs text-primary hover:underline"
-                        >
-                          Copiar
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            void saveGeneratedToProfile({ summary: about }, "Secção About guardada no perfil.")
-                          }
-                          className="font-mono text-xs text-primary hover:underline"
-                        >
-                          Guardar no perfil
-                        </button>
-                      </div>
-                    </div>
-                    <div className="max-h-48 overflow-y-auto rounded-lg border border-outline-variant/40 bg-surface p-2.5 font-sans text-xs leading-relaxed text-on-surface">
-                      {about}
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* Hashtags Generator */}
-            <div className="flex flex-col justify-between rounded-2xl border border-outline-variant bg-surface-container-low p-6">
-              <div className="space-y-4">
-                <div className="border-b border-outline-variant/40 pb-3">
-                  <h3 className="font-serif text-lg font-medium text-on-surface">Hashtags Estratégicas</h3>
-                  <p className="font-sans text-xs text-on-surface-variant">Tags com densidade de busca B2B.</p>
-                </div>
-
-                <div className="space-y-3">
-                  <div>
-                    <label htmlFor="architect-hashtag-topic" className="font-sans text-xs text-on-surface">
-                      Tema do Conteúdo
-                    </label>
-                    <input
-                      id="architect-hashtag-topic"
-                      value={hashtagTopic}
-                      onChange={(e) => setHashtagTopic(e.target.value)}
-                      placeholder="Ex: Liderança, Inteligência Artificial, Finanças"
-                      className="mt-1 w-full rounded-xl border border-outline-variant bg-surface px-3 py-2 font-sans text-xs text-on-surface focus:border-primary focus:outline-none"
-                    />
-                  </div>
-
-                  <button
-                    onClick={() => void generateHashtags()}
-                    disabled={generatingHashtags || !hashtagTopic.trim()}
-                    className="w-full rounded-xl bg-primary py-2 font-sans text-xs font-bold text-primary-foreground transition-colors hover:bg-primary-active disabled:opacity-50"
-                  >
-                    {generatingHashtags ? "A gerar..." : "Gerar Hashtags"}
-                  </button>
-                </div>
-
-                {generatedHashtags.length > 0 && (
-                  <div className="space-y-2 pt-2">
-                    <div className="flex items-center justify-between">
-                      <span className="font-mono text-xs uppercase text-on-surface-variant">Hashtags</span>
-                      <button
-                        onClick={() => copyToClipboard(generatedHashtags.join(" "))}
-                        className="font-mono text-xs text-primary hover:underline"
-                      >
-                        Copiar Todas
-                      </button>
-                    </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {generatedHashtags.map((tag, i) => (
-                        <span
-                          key={i}
-                          onClick={() => copyToClipboard(tag)}
-                          className="cursor-pointer rounded-full border border-secondary/30 bg-secondary/10 px-2.5 py-1 font-mono text-xs text-secondary hover:bg-secondary/20"
-                        >
-                          {tag.startsWith("#") ? tag : `#${tag}`}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Pré-visualização do perfil. "Editar Perfil" abre o modal de edição
-          por cima do cartão. */}
-      <ProfileCard open={profileCardOpen} onClose={() => setProfileCardOpen(false)} />
-
-      {/* Confirmação antes de sobrescrever o texto atual do editor ao regenerar com IA */}
       <ConfirmDialog
         open={regenerateConfirmOpen}
         title="Substituir rascunho atual?"
-        description="Regenerar com IA vai substituir o texto que está atualmente no editor. Queres continuar?"
+        description="Já tens texto no editor do Arquiteto. Gerar uma nova narrativa vai substituir o conteúdo atual no editor."
         variant="warning"
         confirmLabel="Substituir rascunho"
         cancelLabel="Manter texto atual"
@@ -1634,6 +1205,17 @@ export default function ArchitectPage() {
           void handleGenerateNarrative();
         }}
         onCancel={() => setRegenerateConfirmOpen(false)}
+      />
+
+      <ConfirmDialog
+        open={clearConfirmOpen}
+        title="Limpar rascunho atual?"
+        description="O texto atual no editor e a associação ao rascunho anterior serão limpos para começares um novo rascunho do zero."
+        variant="warning"
+        confirmLabel="Limpar rascunho"
+        cancelLabel="Manter rascunho"
+        onConfirm={executeClearActiveTab}
+        onCancel={() => setClearConfirmOpen(false)}
       />
     </div>
   );

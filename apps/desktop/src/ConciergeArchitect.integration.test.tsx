@@ -144,7 +144,7 @@ async function sendMessage(text: string) {
 
 beforeEach(() => {
   localStorage.clear();
-  Element.prototype.scrollIntoView = () => {};
+  Element.prototype.scrollIntoView = () => { };
   vi.stubEnv("VITE_SUPABASE_URL", SUPABASE_URL);
 });
 
@@ -439,25 +439,31 @@ describe("The Architect — persistência do rascunho", () => {
       expect(useAppStore.getState().workspace?.persona).toBe("P4");
     });
 
-    // Formatação atua apenas na seleção do textarea sem corromper o resto
+    // Formatação segura para LinkedIn atua apenas na seleção sem injetar Markdown nem hífens proibidos
     const editor = (await screen.findByPlaceholderText(/Escreve ou edita o rascunho/)) as HTMLTextAreaElement;
     fireEvent.change(editor, { target: { value: "Antes importante depois" } });
     editor.setSelectionRange(6, 16); // "importante"
-    fireEvent.click(screen.getByRole("button", { name: "Negrito" }));
-    expect(editor.value).toBe("Antes **importante** depois");
+    fireEvent.click(screen.getByRole("button", { name: "Citação" }));
+    expect(editor.value).toBe("Antes «importante» depois");
+
+    // Botão Lista usa "• " em vez de "- " (não dispara BANNED_PUNCTUATION)
+    fireEvent.change(editor, { target: { value: "Ponto um" } });
+    editor.setSelectionRange(0, 8);
+    fireEvent.click(screen.getByRole("button", { name: "Lista" }));
+    expect(editor.value).toBe("• Ponto um");
 
     // Preenche coreIdea e testa confirmação ConfirmDialog ao regenerar com texto existente
     const ideaInput = screen.getByLabelText(/Ideia Central/i);
     fireEvent.change(ideaInput, { target: { value: "Decisão técnica sobre revisões assíncronas" } });
     expect(generateBtn.disabled).toBe(false);
 
-    const regenBtn = screen.getByRole("button", { name: /Regenerar Parágrafo com IA/i });
+    const regenBtn = screen.getByRole("button", { name: /Regenerar rascunho com IA/i });
     fireEvent.click(regenBtn);
 
     const dialog = await screen.findByRole("dialog");
     expect(dialog.textContent).toContain("Substituir rascunho atual?");
     // Cancelar preserva o texto atual
     fireEvent.click(screen.getByRole("button", { name: "Manter texto atual" }));
-    expect(editor.value).toBe("Antes **importante** depois");
+    expect(editor.value).toBe("• Ponto um");
   });
 });

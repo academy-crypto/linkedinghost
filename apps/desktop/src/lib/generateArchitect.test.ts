@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { MemoryStore } from "./store";
 import {
   aboutVariables,
+  cleanHeadlineVariant,
   extractHashtags,
   hashtagsVariables,
   headlineVariables,
@@ -52,6 +53,33 @@ describe("generateArchitect — parsing da resposta", () => {
 
   it("extractHashtags devolve [] quando não há hashtags", () => {
     expect(extractHashtags("sem hashtags aqui")).toEqual([]);
+  });
+
+  it("cleanHeadlineVariant remove prefixos numerados e aspas", () => {
+    expect(cleanHeadlineVariant('1. "Líder de Engenharia | Escala B2B"')).toBe("Líder de Engenharia | Escala B2B");
+    expect(cleanHeadlineVariant("2) CTO | Segurança Corporativa")).toBe("CTO | Segurança Corporativa");
+    expect(cleanHeadlineVariant("• Diretor de Operações")).toBe("Diretor de Operações");
+  });
+
+  it("fallback determinístico sem accessToken usa PT-PT sem emojis nem 'você'", async () => {
+    const store = new MemoryStore();
+    const ws = await store.createWorkspace({ name: "Conta PT", persona: "P2" });
+
+    const headlineOut = await runArchitectGenerator(store, ws, {
+      workspaceId: ws.id,
+      operation: "generate_headline",
+      variables: { niche: "Operações", result: "reduzir incidentes" },
+    });
+    expect(headlineOut.source).toBe("deterministic");
+    expect(headlineOut.text).not.toMatch(/Transformando|🎯|💡|🚀|você/i);
+
+    const aboutOut = await runArchitectGenerator(store, ws, {
+      workspaceId: ws.id,
+      operation: "generate_about",
+      variables: { problem: "falhas manuais", solution: "auditoria contínua" },
+    });
+    expect(aboutOut.source).toBe("deterministic");
+    expect(aboutOut.text).not.toMatch(/🎯|💡|🚀|você/i);
   });
 });
 

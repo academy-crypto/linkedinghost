@@ -20,10 +20,26 @@ import type { AppStore } from "./store";
 export interface GenerateAiInput {
   workspaceId: string;
   topic: string;
-  story?: Pick<StoryBankItem, "title" | "context" | "fact" | "number" | "categories">;
+  story?: Pick<StoryBankItem, "title" | "context" | "fact" | "number" | "categories"> & {
+    id?: string;
+  };
   keywords: string[];
   voice: VoiceConfig;
   redactionRules?: Pick<RedactionRule, "forbiddenTerm" | "substituteTerm" | "isActive">[];
+}
+
+function extractCtaFromBody(body: string): string {
+  const lines = body
+    .split(/\n+/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0 && !line.startsWith("#"));
+  const last = lines[lines.length - 1] ?? "";
+  return last.includes("?") ? last.slice(0, 300) : "";
+}
+
+function extractTagsFromBody(body: string): string[] {
+  const matches = body.match(/#[\p{L}\p{N}_]+/gu) ?? [];
+  return [...new Set(matches.map((t) => t.slice(0, 60)))];
 }
 
 export interface GenerateAiResult {
@@ -49,10 +65,20 @@ export async function generateDraftWithAI(
   providerFactory: ProviderFactory = () => new MockProvider(),
   accessToken?: string,
 ): Promise<GenerateAiResult> {
-  // Preparar variáveis do prompt comuns
-  const storyText = input.story
+  // Preparar variáveis do prompt comuns (inclui tom e público escolhidos na sessão)
+  const baseStory = input.story
     ? `${input.story.title}\nContexto: ${input.story.context}\nFacto: ${input.story.fact}`
     : input.topic;
+  const voiceDirectives: string[] = [];
+  if (input.voice.tone && input.voice.tone !== workspace.voice.tone) {
+    voiceDirectives.push(`Tom solicitado: ${input.voice.tone}`);
+  }
+  if (input.voice.audience && input.voice.audience !== workspace.voice.audience) {
+    voiceDirectives.push(`Público-alvo: ${input.voice.audience}`);
+  }
+  const storyText = voiceDirectives.length > 0
+    ? `${baseStory}\n\n[${voiceDirectives.join(" · ")}]`
+    : baseStory;
   const keywordsText = input.keywords.join(", ");
   const redactionText = (input.redactionRules ?? [])
     .filter((r) => r.isActive)
@@ -118,10 +144,10 @@ export async function generateDraftWithAI(
         topic: input.topic,
         structure: undefined,
         body: bridgeRes.text,
-        hashtags: [],
-        cta: "",
+        hashtags: extractTagsFromBody(bridgeRes.text),
+        cta: extractCtaFromBody(bridgeRes.text),
         keywordsUsed: input.keywords,
-        storyBankItemId: null,
+        storyBankItemId: input.story?.id ?? null,
         source: "ai_generated",
         aiRunId: bridgeRes.runId,
         lastGateResultId: null,
