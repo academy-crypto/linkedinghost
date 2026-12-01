@@ -352,7 +352,7 @@ export function subscribeAuth(
   onChange: (event: AuthChangeEvent, user: SessionUser | null) => void,
 ): () => void {
   const c = getClient();
-  if (!c) return () => {};
+  if (!c) return () => { };
   const { data } = c.auth.onAuthStateChange((event, session) => {
     onChange(event, session?.user ? sessionUserFrom(session.user, session.user.email ?? "", session.access_token) : null);
   });
