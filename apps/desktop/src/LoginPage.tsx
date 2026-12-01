@@ -210,6 +210,14 @@ export default function LoginPage({
 
         {/* Card de login */}
         <div className="relative rounded-2xl border border-outline-variant/80 bg-surface-container p-8 shadow-sm">
+          {!cloud && (
+            <div
+              role="status"
+              className="mb-5 rounded-lg border border-warning/35 bg-warning/10 px-3.5 py-2.5 text-xs leading-relaxed text-on-surface"
+            >
+              Modo demonstração local ativo — o login real com LinkedIn e a IA na cloud requerem ligação Supabase configurada.
+            </div>
+          )}
           {/* Alternância de Modo (Entrar vs Criar Conta) */}
           <div className="mb-6 flex rounded-xl bg-surface-container-lowest p-1 border border-outline-variant/60">
             <button

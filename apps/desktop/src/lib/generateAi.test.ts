@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { MockProvider } from "@ghost/ai-gateway";
 import { MemoryStore } from "./store";
 import { generateDraftWithAI } from "./generateAi";
 
@@ -7,19 +8,24 @@ describe("generateDraftWithAI (T6.4.1)", () => {
     const store = new MemoryStore();
     const ws = await store.createWorkspace({ name: "Conta AI", persona: "P2" });
 
-    const result = await generateDraftWithAI(store, ws, {
-      workspaceId: ws.id,
-      topic: "Liderança em equipas",
-      keywords: ["liderança", "equipa"],
-      voice: ws.voice,
-      story: {
-        title: "Como liderei uma equipa",
-        context: "Mudança de processo",
-        fact: "Reduzimos tempo pela metade",
-        categories: ["win"],
-        number: "+50%",
+    const result = await generateDraftWithAI(
+      store,
+      ws,
+      {
+        workspaceId: ws.id,
+        topic: "Liderança em equipas",
+        keywords: ["liderança", "equipa"],
+        voice: ws.voice,
+        story: {
+          title: "Como liderei uma equipa",
+          context: "Mudança de processo",
+          fact: "Reduzimos tempo pela metade",
+          categories: ["win"],
+          number: "+50%",
+        },
       },
-    });
+      () => new MockProvider(),
+    );
 
     // Proveniente do AiGateway (MockProvider por omissão).
     expect(result.item.source).toBe("ai_generated");
@@ -35,12 +41,17 @@ describe("generateDraftWithAI (T6.4.1)", () => {
     const store = new MemoryStore();
     const ws = await store.createWorkspace({ name: "Conta Quota2", persona: "P3" });
 
-    await generateDraftWithAI(store, ws, {
-      workspaceId: ws.id,
-      topic: "Produtividade",
-      keywords: ["gestão"],
-      voice: ws.voice,
-    });
+    await generateDraftWithAI(
+      store,
+      ws,
+      {
+        workspaceId: ws.id,
+        topic: "Produtividade",
+        keywords: ["gestão"],
+        voice: ws.voice,
+      },
+      () => new MockProvider(),
+    );
 
     const quota = await store.load(ws.id);
     expect(quota.usedTokens).toBeGreaterThan(0);
@@ -50,12 +61,17 @@ describe("generateDraftWithAI (T6.4.1)", () => {
     const store = new MemoryStore();
     const ws = await store.createWorkspace({ name: "Conta Gate", persona: "P4" });
 
-    const result = await generateDraftWithAI(store, ws, {
-      workspaceId: ws.id,
-      topic: "Inovação",
-      keywords: ["inovação"],
-      voice: ws.voice,
-    });
+    const result = await generateDraftWithAI(
+      store,
+      ws,
+      {
+        workspaceId: ws.id,
+        topic: "Inovação",
+        keywords: ["inovação"],
+        voice: ws.voice,
+      },
+      () => new MockProvider(),
+    );
 
     expect(result.item.status).toBe("draft");
     expect(result.gateResult).toBeDefined();
@@ -222,6 +238,29 @@ describe("generateDraftWithAI (T6.4.1)", () => {
 
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
+  });
+
+  it("sem accessToken e sem providerFactory usa gerador determinístico e nunca devolve [resposta mock]", async () => {
+    const store = new MemoryStore();
+    const ws = await store.createWorkspace({ name: "Conta Demo", persona: "P4" });
+
+    const result = await generateDraftWithAI(store, ws, {
+      workspaceId: ws.id,
+      topic: "Segurança em hotéis",
+      keywords: ["segurança", "hospitalidade"],
+      voice: ws.voice,
+      story: {
+        title: "Reserva sequestrada",
+        context: "Trezentos e cinquenta hotéis tiveram confirmações sequestradas.",
+        fact: "Trezentos e cinquenta hotéis tiveram confirmações sequestradas.",
+        categories: ["learning"],
+      },
+    });
+
+    expect(result.source).toBe("deterministic");
+    expect(result.item.source).toBe("template_offline");
+    expect(result.item.body).not.toContain("[resposta mock]");
+    expect(result.item.body).not.toContain("<dados_utilizador>");
   });
 });
 

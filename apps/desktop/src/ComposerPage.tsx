@@ -6,6 +6,7 @@ import {
   type ContentGateResult,
   type ContentItem,
   type KeywordProfile,
+  type Profile,
   type PromptEvidence,
   type RedactionRule,
   type StoryBankItem,
@@ -128,6 +129,7 @@ export default function ComposerPage() {
   const [keywordProfile, setKeywordProfile] = useState<KeywordProfile | null>(null);
   const [redactionRules, setRedactionRules] = useState<RedactionRule[]>([]);
   const [evidence, setEvidence] = useState<PromptEvidence[]>([]);
+  const [profile, setProfile] = useState<Profile | null>(null);
 
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -153,6 +155,7 @@ export default function ComposerPage() {
     setKeywordProfile(null);
     setRedactionRules([]);
     setEvidence([]);
+    setProfile(null);
     setConfirmOpen(false);
     setAdaptationNotice(null);
     setLastSavedId(null);
@@ -165,11 +168,13 @@ export default function ComposerPage() {
       store.getKeywordProfile(workspace.id),
       store.listRedactionRules(workspace.id),
       store.listEvidence(workspace.id).catch(() => []),
-    ]).then(([loadedStories, loadedKw, loadedRules, loadedEvidence]) => {
+      store.getProfile(workspace.id).catch(() => null),
+    ]).then(([loadedStories, loadedKw, loadedRules, loadedEvidence, loadedProfile]) => {
       if (cancelled) return;
       setStories(loadedStories);
       setKeywordProfile(loadedKw);
       setRedactionRules(loadedRules);
+      setProfile(loadedProfile);
       setEvidence(
         loadedEvidence.map((item) => ({
           claim: item.claim,
@@ -779,12 +784,17 @@ export default function ComposerPage() {
     );
   }
 
-  const authorName = user?.name || workspace.name;
+  const authorName =
+    (!user?.demo && user?.name?.trim()) ||
+    profile?.fullName?.trim() ||
+    workspace.name;
+  const authorAvatarUrl =
+    (!user?.demo ? profile?.photoUrl || user?.avatarUrl : profile?.photoUrl) ?? null;
   const personaLabel = PERSONA_PRESETS[workspace.persona]?.label ?? workspace.persona;
   const authorSubtitle =
-    workspace.name.trim().toLowerCase() === authorName.trim().toLowerCase()
-      ? personaLabel
-      : `${personaLabel} · ${workspace.name}`;
+    profile?.headline?.trim() ||
+    workspace.profile?.niche?.trim() ||
+    personaLabel;
   const selectedChannelNames = enabledPlatforms.map((p) => PLATFORM_SPECS[p].label).join(", ");
   const hasScheduleInput = scheduleAt.trim().length > 0;
 
@@ -1026,6 +1036,7 @@ export default function ComposerPage() {
                   text={overrides[previewPlatform] ?? activeText}
                   authorName={authorName}
                   authorSubtitle={authorSubtitle}
+                  authorAvatarUrl={authorAvatarUrl}
                   media={mediaItems}
                 />
 

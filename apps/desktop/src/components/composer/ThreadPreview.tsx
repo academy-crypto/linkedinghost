@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import type { PlatformId } from "@ghost/publishers";
 import { flattenThreadBody, splitThreadSegments } from "@ghost/publishers";
 import {
@@ -12,6 +13,7 @@ interface ThreadPreviewProps {
   text: string;
   authorName: string;
   authorSubtitle: string;
+  authorAvatarUrl?: string | null;
   media: ComposerMediaItem[];
 }
 
@@ -27,8 +29,16 @@ export function ThreadPreview({
   text,
   authorName,
   authorSubtitle,
+  authorAvatarUrl,
   media,
 }: ThreadPreviewProps) {
+  const [avatarFailed, setAvatarFailed] = useState(false);
+
+  useEffect(() => {
+    setAvatarFailed(false);
+  }, [authorAvatarUrl]);
+
+  const showAvatar = Boolean(authorAvatarUrl && !avatarFailed);
   const spec = PLATFORM_SPECS[platform];
   const initials = initialsOf(authorName);
 
@@ -53,9 +63,18 @@ export function ThreadPreview({
 
         <div className="rounded-md border border-outline-variant bg-surface p-4 space-y-3">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-outline-variant bg-surface-container-low font-serif text-xs font-semibold text-primary">
-              {initials}
-            </div>
+            {showAvatar ? (
+              <img
+                src={authorAvatarUrl!}
+                alt={authorName}
+                onError={() => setAvatarFailed(true)}
+                className="h-9 w-9 shrink-0 rounded-full border border-outline-variant object-cover"
+              />
+            ) : (
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-outline-variant bg-surface-container-low font-serif text-xs font-semibold text-primary">
+                {initials}
+              </div>
+            )}
             <div className="min-w-0">
               <p className="truncate text-sm font-semibold text-on-surface">{authorName}</p>
               <p className="truncate text-xs text-on-surface-variant">{authorSubtitle}</p>
@@ -120,9 +139,18 @@ export function ThreadPreview({
             <article key={index} className="p-3.5 space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
-                  <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-outline-variant bg-surface-container-low font-serif text-xs font-semibold text-primary">
-                    {initials}
-                  </div>
+                  {showAvatar ? (
+                    <img
+                      src={authorAvatarUrl!}
+                      alt={authorName}
+                      onError={() => setAvatarFailed(true)}
+                      className="h-7 w-7 shrink-0 rounded-full border border-outline-variant object-cover"
+                    />
+                  ) : (
+                    <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-outline-variant bg-surface-container-low font-serif text-xs font-semibold text-primary">
+                      {initials}
+                    </div>
+                  )}
                   <div className="min-w-0">
                     <span className="text-xs font-semibold text-on-surface">{authorName}</span>
                     <span className="ml-1.5 font-mono text-xs text-outline">

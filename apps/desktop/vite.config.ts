@@ -12,11 +12,16 @@ export default defineConfig(({ mode }) => ({
   },
   clearScreen: false,
   envDir: mode === "test" ? "./src/testing" : "../../", // .env na raiz do monorepo (isolado em vitest)
-  define: process.env.VITE_DEMO_MODE === "true" ? {
-    "import.meta.env.VITE_SUPABASE_URL": JSON.stringify(""),
-    "import.meta.env.VITE_SUPABASE_ANON_KEY": JSON.stringify(""),
-    "import.meta.env.VITE_DEMO_MODE": JSON.stringify("true"),
-  } : {},
+  define:
+    process.env.VITE_DEMO_MODE === "true" &&
+    !process.env.VITE_SUPABASE_URL &&
+    !process.env.VERCEL
+      ? {
+          "import.meta.env.VITE_SUPABASE_URL": JSON.stringify(""),
+          "import.meta.env.VITE_SUPABASE_ANON_KEY": JSON.stringify(""),
+          "import.meta.env.VITE_DEMO_MODE": JSON.stringify("true"),
+        }
+      : {},
   server: {
     port: 1420,
     strictPort: true,

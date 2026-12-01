@@ -188,15 +188,15 @@ export async function signInWithLinkedIn(): Promise<AuthResult> {
         error: "Sem Supabase configurado e modo demo desativado (VITE_DEMO_MODE=true).",
       };
     }
-    // Perfil realista de demonstração do LinkedIn
+    // Identidade neutra em modo demonstração local (sem dados fictícios nem foto externa)
     return {
       user: {
         id: DEMO_USER_ID,
-        email: "manuel.bento@linkedin-demo.local",
+        email: "demo@ghostprofile.local",
         demo: true,
-        name: "Dr. Manuel Bento",
-        avatarUrl: "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop&q=80",
-        linkedinId: "urn:li:person:demo_mbento_9981",
+        name: "Utilizador Demo",
+        avatarUrl: undefined,
+        linkedinId: "urn:li:person:demo_local",
         provider: "linkedin",
       },
       error: null,

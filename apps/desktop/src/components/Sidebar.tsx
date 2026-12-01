@@ -524,7 +524,11 @@ export default function Sidebar({
               <div className="mt-2 flex items-center justify-between gap-2 min-w-0">
                 {workspace ? (
                   <div className="px-1 flex items-center gap-1.5 font-mono text-xs min-w-0">
-                    <span className="text-on-surface-variant truncate">{workspace.name}</span>
+                    <span className="text-on-surface-variant truncate">
+                      {workspace.name.trim().toLowerCase() === (userName || "").trim().toLowerCase()
+                        ? "Espaço"
+                        : workspace.name}
+                    </span>
                     <span className="text-outline-variant shrink-0">·</span>
                     <span className="text-primary font-semibold shrink-0">{workspace.persona}</span>
                   </div>

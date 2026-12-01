@@ -74,16 +74,16 @@ describe("authService — LinkedIn Auth e extração de perfil", () => {
     expect(result.error).toContain("modo demo desativado");
   });
 
-  it("permite signInWithLinkedIn em modo demo com dados realistas de perfil", async () => {
+  it("permite signInWithLinkedIn em modo demo com identidade neutra de demonstração", async () => {
     setEnv({ VITE_DEMO_MODE: "true" });
     const result = await signInWithLinkedIn();
     expect(result.error).toBeNull();
     expect(result.user).not.toBeNull();
     expect(result.user?.provider).toBe("linkedin");
-    expect(result.user?.name).toBe("Dr. Manuel Bento");
-    expect(result.user?.avatarUrl).toBeTruthy();
+    expect(result.user?.name).toBe("Utilizador Demo");
+    expect(result.user?.avatarUrl).toBeUndefined();
     expect(result.user?.linkedinId).toContain("urn:li:person:");
-    expect(result.user?.email).toContain("@linkedin-demo.local");
+    expect(result.user?.email).toBe("demo@ghostprofile.local");
   });
 
   it("sessionUserFrom extrai metadados do LinkedIn OIDC da cloud", () => {

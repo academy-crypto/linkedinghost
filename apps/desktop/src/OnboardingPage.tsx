@@ -83,16 +83,26 @@ export default function OnboardingPage({ onSignOut }: { onSignOut?: () => void }
   const [nameError, setNameError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState<OnboardingDraftView | null>(null);
+  const [avatarError, setAvatarError] = useState(false);
 
   const nameInputRef = useRef<HTMLInputElement | null>(null);
   const hasPrefilledName = useRef(false);
+
+  useEffect(() => {
+    setAvatarError(false);
+  }, [user?.avatarUrl]);
 
   const emailPrefix = useMemo(() => {
     if (!user?.email) return "";
     return user.email.split("@")[0]?.trim() ?? "";
   }, [user?.email]);
 
-  const suggestedName = user?.name?.trim() || emailPrefix;
+  const rawUserName = user?.name?.trim() ?? "";
+  const isDemoPlaceholder =
+    Boolean(user?.demo) &&
+    (!rawUserName || rawUserName === "Utilizador Demo" || rawUserName === "Dr. Manuel Bento") &&
+    (!emailPrefix || emailPrefix === "demo");
+  const suggestedName = isDemoPlaceholder ? "" : rawUserName || emailPrefix;
 
   useEffect(() => {
     if (hasPrefilledName.current) return;
@@ -142,11 +152,17 @@ export default function OnboardingPage({ onSignOut }: { onSignOut?: () => void }
       });
     }
 
+    let effectiveUser = user;
+    if (user?.demo && resolvedName && resolvedName !== user.name) {
+      effectiveUser = { ...user, name: resolvedName, avatarUrl: undefined };
+      useAppStore.getState().setUser(effectiveUser);
+    }
+
     const existingProfile = await store.getProfile(ws.id);
     if (!existingProfile) {
       const baseProfile = emptyProfileFor(ws, {
-        fullName: user?.name || ws.name,
-        photoUrl: user?.avatarUrl,
+        fullName: effectiveUser?.name || ws.name,
+        photoUrl: effectiveUser?.demo ? undefined : effectiveUser?.avatarUrl,
       });
       await store.saveProfile(baseProfile);
     }
@@ -156,7 +172,7 @@ export default function OnboardingPage({ onSignOut }: { onSignOut?: () => void }
     setCurrentUserRole("owner");
 
     try {
-      await runSync(store, user);
+      await runSync(store, effectiveUser);
     } catch {
       // Continua em modo offline/demo; o outbox mantém as alterações pendentes.
     }
@@ -224,11 +240,20 @@ export default function OnboardingPage({ onSignOut }: { onSignOut?: () => void }
       }
 
       const preset = getPersonaPreset(persona);
+      const paragraphs = trimmedIdea
+        .split(/\n{2,}/)
+        .map((p) => p.trim())
+        .filter(Boolean);
+      const storyContext = (paragraphs[0] ?? trimmedIdea).slice(0, 400);
+      const storyFact = (
+        paragraphs.length > 1 ? paragraphs.slice(1).join("\n\n") : trimmedIdea
+      ).slice(0, 3000);
+
       const story = await store.createStory({
         workspaceId: ws.id,
         title: deriveStoryTitle(trimmedIdea),
-        context: trimmedIdea.slice(0, 3000),
-        fact: trimmedIdea.slice(0, 3000),
+        context: storyContext,
+        fact: storyFact,
         categories: [preset.preferredStoryCategories[0] ?? "learning"],
       });
 
@@ -690,10 +715,11 @@ export default function OnboardingPage({ onSignOut }: { onSignOut?: () => void }
 
             <article className="overflow-hidden rounded-md border border-outline-variant bg-surface-container">
               <div className="flex items-center gap-3 border-b border-outline-variant px-5 py-4">
-                {user?.avatarUrl ? (
+                {!user?.demo && user?.avatarUrl && !avatarError ? (
                   <img
                     src={user.avatarUrl}
                     alt=""
+                    onError={() => setAvatarError(true)}
                     className="h-10 w-10 shrink-0 rounded-full border border-outline-variant object-cover"
                   />
                 ) : (

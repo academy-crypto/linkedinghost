@@ -1,4 +1,4 @@
-import { AiGateway, MockProvider, type ProviderFactory } from "@ghost/ai-gateway";
+import { AiGateway, type ProviderFactory } from "@ghost/ai-gateway";
 import type { ProfileContextInput } from "@ghost/ai-gateway";
 import { runGate, type ContentItem, type ContentGateResult, type PromptEvidence, type RedactionRule, type StoryBankItem, type VoiceConfig, type Workspace } from "@ghost/domain";
 import { generateFirstDraft } from "@ghost/content-engine";
@@ -62,12 +62,14 @@ export async function generateDraftWithAI(
   store: AppStore,
   workspace: Workspace,
   input: GenerateAiInput,
-  providerFactory: ProviderFactory = () => new MockProvider(),
+  providerFactory?: ProviderFactory,
   accessToken?: string,
 ): Promise<GenerateAiResult> {
   // Preparar variáveis do prompt comuns (inclui tom e público escolhidos na sessão)
   const baseStory = input.story
-    ? `${input.story.title}\nContexto: ${input.story.context}\nFacto: ${input.story.fact}`
+    ? input.story.context.trim() === input.story.fact.trim()
+      ? `${input.story.title}\n${input.story.fact}`
+      : `${input.story.title}\nContexto: ${input.story.context}\nFacto: ${input.story.fact}`
     : input.topic;
   const voiceDirectives: string[] = [];
   if (input.voice.tone && input.voice.tone !== workspace.voice.tone) {
@@ -243,7 +245,33 @@ export async function generateDraftWithAI(
     };
   }
 
-  // 2. Caminho de Testes / Injeção Explícita de Provedor
+  // 2. Sem accessToken e sem providerFactory explícito (modo demo/offline no browser):
+  // NUNCA executar MockProvider — usar o gerador determinístico local limpo.
+  if (!providerFactory) {
+    const safeStory = input.story ?? {
+      title: input.topic,
+      context: input.topic,
+      fact: input.topic,
+      categories: ["learning" as const],
+    };
+    const offline = generateFirstDraft({
+      ...input,
+      story: {
+        ...safeStory,
+        categories: safeStory.categories ?? ["learning" as const],
+      },
+      evidence,
+    });
+    return {
+      item: offline.item,
+      gateResult: offline.gateResult,
+      correctionIterations: 0,
+      source: "deterministic",
+      fallbackReason: "Sessão sem ligação ativa à IA na cloud (modo offline/demo). Rascunho estruturado localmente.",
+    };
+  }
+
+  // 3. Caminho de Testes / Injeção Explícita de Provedor
   const gateway = new AiGateway(
     providerFactory,
     store, // AiRunStore
