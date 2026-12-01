@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { X, Sparkles, Library, ChevronRight } from "lucide-react";
+import { X, Sparkles, Library, ChevronRight, ChevronLeft } from "lucide-react";
 import Icon from "./Icon";
 import { useAppStore, type Page } from "../lib/appState";
 
@@ -8,12 +8,31 @@ interface WelcomeModalProps {
   onClose: () => void;
 }
 
+function getFocusableElements(container: HTMLElement): HTMLElement[] {
+  const selector = [
+    "a[href]",
+    "button:not([disabled])",
+    "textarea:not([disabled])",
+    "input:not([disabled])",
+    "select:not([disabled])",
+    "[tabindex]:not([tabindex='-1'])",
+  ].join(",");
+  return Array.from(container.querySelectorAll<HTMLElement>(selector)).filter(
+    (el) => !el.hasAttribute("disabled") && el.getAttribute("aria-hidden") !== "true",
+  );
+}
+
 export default function WelcomeModal({ workspaceId, onClose }: WelcomeModalProps) {
   const [welcomeStep, setWelcomeStep] = useState(1);
   const store = useAppStore((s) => s.store);
   const nextStep = useAppStore((s) => s.setPage);
 
+  const panelRef = useRef<HTMLDivElement>(null);
   const confirmRef = useRef<HTMLButtonElement>(null);
+  const backRef = useRef<HTMLButtonElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   const markWelcomed = useCallback(async () => {
     const { error } = await store.rpc("mark_welcomed", { p_workspace_id: workspaceId });
@@ -22,23 +41,67 @@ export default function WelcomeModal({ workspaceId, onClose }: WelcomeModalProps
     }
   }, [store, workspaceId]);
 
-  // Focus trap
+  // Captura o foco anterior ao abrir e restaura ao fechar
   useEffect(() => {
-    const timer = setTimeout(() => confirmRef.current?.focus(), 50);
-    return () => clearTimeout(timer);
+    previousFocusRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+
+    return () => {
+      const prev = previousFocusRef.current;
+      previousFocusRef.current = null;
+      if (prev && prev.isConnected) {
+        prev.focus();
+      }
+    };
   }, []);
 
-  // Close with Escape at document level
+  // Move foco inicial no passo atual
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      if (welcomeStep === 1) {
+        confirmRef.current?.focus();
+      } else {
+        backRef.current?.focus();
+      }
+    }, 50);
+    return () => window.clearTimeout(timer);
+  }, [welcomeStep]);
+
+  // Escape e focus trap (Tab / Shift+Tab) dentro do diálogo
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        e.preventDefault();
         void markWelcomed();
-        onClose();
+        onCloseRef.current();
+        return;
+      }
+
+      if (e.key !== "Tab" || !panelRef.current) return;
+
+      const focusables = getFocusableElements(panelRef.current);
+      if (focusables.length === 0) {
+        e.preventDefault();
+        return;
+      }
+
+      const first = focusables[0]!;
+      const last = focusables[focusables.length - 1]!;
+      const active = document.activeElement;
+
+      if (e.shiftKey) {
+        if (active === first || !panelRef.current.contains(active)) {
+          e.preventDefault();
+          last.focus();
+        }
+      } else if (active === last || !panelRef.current.contains(active)) {
+        e.preventDefault();
+        first.focus();
       }
     };
     document.addEventListener("keydown", handler);
     return () => document.removeEventListener("keydown", handler);
-  }, [markWelcomed, onClose]);
+  }, [markWelcomed]);
 
   const goToDashboard = () => {
     void markWelcomed();
@@ -67,12 +130,15 @@ export default function WelcomeModal({ workspaceId, onClose }: WelcomeModalProps
       />
 
       {/* Panel */}
-      <div className="relative w-full max-w-lg rounded-2xl border border-outline-variant/60 bg-surface-container shadow-lg overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+      <div
+        ref={panelRef}
+        className="relative w-full max-w-lg max-h-[90dvh] overflow-y-auto rounded-2xl border border-outline-variant/60 bg-surface-container shadow-lg animate-in fade-in zoom-in-95 duration-200"
+      >
         {/* Header */}
         <div className="px-6 pt-6 pb-4 bg-surface-container-low border-b border-outline-variant/40 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="p-2 rounded-xl bg-surface-container">
-              <Sparkles size={20} className="text-primary" />
+              <Sparkles size={20} className="text-primary" aria-hidden="true" />
             </div>
             <h2
               id="welcome-modal-title"
@@ -85,7 +151,7 @@ export default function WelcomeModal({ workspaceId, onClose }: WelcomeModalProps
             type="button"
             onClick={goToDashboard}
             aria-label="Fechar"
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-outline hover:text-on-surface hover:bg-surface-container-high transition-colors"
+            className="flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-lg text-outline hover:text-on-surface hover:bg-surface-container-high transition-colors"
           >
             <Icon icon={X} size={16} />
           </button>
@@ -97,24 +163,24 @@ export default function WelcomeModal({ workspaceId, onClose }: WelcomeModalProps
             <div className="space-y-4">
               <div className="flex items-start gap-3">
                 <div className="p-2 rounded-lg bg-primary/10">
-                  <Sparkles size={20} className="text-primary" />
+                  <Sparkles size={20} className="text-primary" aria-hidden="true" />
                 </div>
                 <div>
-                  <h3 className="font-sans font-semibold text-on-surface">Editorial Concierge</h3>
+                  <h3 className="font-sans font-semibold text-on-surface">Modo Concierge</h3>
                   <p className="font-sans text-sm text-on-surface-variant mt-1">
-                    A tua assistente de IA para gerar conteúdos, storyboards e campanhas.
-                    Começa por ligar o concierge no Sidebar.
+                    A tua assistente de IA para gerar conteúdos, guiões e campanhas.
+                    Começa por abrir o Modo Concierge no menu lateral.
                   </p>
                 </div>
               </div>
               <div className="flex items-start gap-3">
                 <div className="p-2 rounded-lg bg-primary/10">
-                  <Library size={20} className="text-primary" />
+                  <Library size={20} className="text-primary" aria-hidden="true" />
                 </div>
                 <div>
                   <h3 className="font-sans font-semibold text-on-surface">Banco de Histórias</h3>
                   <p className="font-sans text-sm text-on-surface-variant mt-1">
-                    Guarda factos, números e citações. O Architect usa isto para criar
+                    Guarda factos, números e citações. O Arquiteto Editorial usa isto para criar
                     conteúdos credíveis e diferenciados.
                   </p>
                 </div>
@@ -126,8 +192,8 @@ export default function WelcomeModal({ workspaceId, onClose }: WelcomeModalProps
                 <div>
                   <h3 className="font-sans font-semibold text-on-surface">Gera o teu primeiro rascunho</h3>
                   <p className="font-sans text-sm text-on-surface-variant mt-1">
-                    Vai ao Concierge ou ao Architect e clica em "Gerar conteúdo".
-                    Em segundos tens um post ou artigo para revir.
+                    Vai ao Modo Concierge ou ao Arquiteto Editorial e clica em &quot;Gerar conteúdo&quot;.
+                    Em segundos tens um post ou artigo para rever.
                   </p>
                 </div>
               </div>
@@ -136,10 +202,10 @@ export default function WelcomeModal({ workspaceId, onClose }: WelcomeModalProps
                   ref={confirmRef}
                   type="button"
                   onClick={() => setWelcomeStep(2)}
-                  className="flex items-center gap-2 px-4 py-2 rounded-xl font-sans text-sm font-semibold bg-primary text-surface hover:bg-primary/90 transition-all"
+                  className="flex min-h-[44px] items-center gap-2 px-4 py-2 rounded-xl font-sans text-sm font-semibold bg-primary text-primary-foreground hover:bg-primary/90 transition-all"
                 >
                   Continuar
-                  <ChevronRight size={16} />
+                  <ChevronRight size={16} aria-hidden="true" />
                 </button>
               </div>
             </div>
@@ -155,37 +221,49 @@ export default function WelcomeModal({ workspaceId, onClose }: WelcomeModalProps
                 <button
                   type="button"
                   onClick={() => goToPage("concierge")}
-                  className="w-full flex items-center gap-3 px-4 py-3 rounded-xl border border-outline-variant/60 bg-surface-container hover:bg-surface-container-high hover:border-primary/40 transition-colors"
+                  className="w-full min-h-[44px] flex items-center gap-3 px-4 py-3 rounded-xl border border-outline-variant/60 bg-surface-container hover:bg-surface-container-high hover:border-primary/40 transition-colors"
                 >
-                  <Sparkles size={20} className="text-primary" />
+                  <Sparkles size={20} className="text-primary" aria-hidden="true" />
                   <span className="font-sans text-sm font-medium text-on-surface flex-1 text-left">
-                    Abrir Editorial Concierge
+                    Abrir Modo Concierge
                   </span>
-                  <ChevronRight size={16} className="text-outline" />
+                  <ChevronRight size={16} className="text-outline" aria-hidden="true" />
                 </button>
 
                 <button
                   type="button"
                   onClick={() => goToPage("stories")}
-                  className="w-full flex items-center gap-3 px-4 py-3 rounded-xl border border-outline-variant/60 bg-surface-container hover:bg-surface-container-high hover:border-primary/40 transition-colors"
+                  className="w-full min-h-[44px] flex items-center gap-3 px-4 py-3 rounded-xl border border-outline-variant/60 bg-surface-container hover:bg-surface-container-high hover:border-primary/40 transition-colors"
                 >
-                  <Library size={20} className="text-primary" />
+                  <Library size={20} className="text-primary" aria-hidden="true" />
                   <span className="font-sans text-sm font-medium text-on-surface flex-1 text-left">
                     Abrir Banco de Histórias
                   </span>
-                  <ChevronRight size={16} className="text-outline" />
+                  <ChevronRight size={16} className="text-outline" aria-hidden="true" />
                 </button>
 
                 <button
                   type="button"
                   onClick={goToDashboard}
-                  className="w-full flex items-center gap-3 px-4 py-3 rounded-xl border border-outline-variant/60 bg-surface-container hover:bg-surface-container-high hover:border-primary/40 transition-colors"
+                  className="w-full min-h-[44px] flex items-center gap-3 px-4 py-3 rounded-xl border border-outline-variant/60 bg-surface-container hover:bg-surface-container-high hover:border-primary/40 transition-colors"
                 >
                   <Icon icon={Sparkles} size={20} className="text-primary" />
                   <span className="font-sans text-sm font-medium text-on-surface flex-1 text-left">
                     Ir para o Dashboard
                   </span>
-                  <ChevronRight size={16} className="text-outline" />
+                  <ChevronRight size={16} className="text-outline" aria-hidden="true" />
+                </button>
+              </div>
+
+              <div className="flex justify-start">
+                <button
+                  ref={backRef}
+                  type="button"
+                  onClick={() => setWelcomeStep(1)}
+                  className="inline-flex min-h-[44px] items-center gap-1.5 px-4 py-2 rounded-xl border border-outline-variant bg-surface-container-low font-sans text-sm font-medium text-on-surface hover:bg-surface-container-high transition-colors"
+                >
+                  <ChevronLeft size={16} aria-hidden="true" />
+                  <span>Voltar</span>
                 </button>
               </div>
             </div>

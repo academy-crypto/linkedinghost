@@ -187,4 +187,18 @@ describe("syncService (Fase 5 — Auto-Sync debounced & periódico)", () => {
 
     expect(setLastSyncMock).not.toHaveBeenCalled();
   });
+
+  it("startAutoSync faz flush imediato (0ms) quando já existem itens pendentes no outbox", async () => {
+    const store = new MemoryStore();
+    await store.upsertContact(makeContact("c-boot", "ws-1", "Pendente pré-boot"));
+    expect(store.outboxCount).toBe(1);
+
+    const cleanup = startAutoSync(store, () => demoUser, 60_000);
+
+    // Sem esperar 2000ms nem 60_000ms: delayMs = 0 dispara no próximo tick de timer
+    await vi.advanceTimersByTimeAsync(1);
+    expect(store.outboxCount).toBe(0);
+
+    cleanup();
+  });
 });

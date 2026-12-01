@@ -1,67 +1,67 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 
 /**
- * E2E do fluxo crítico (RF-01 + Jornada 1) sobre o bundle de produção em
- * modo demo. Atualizado em 2026-09-14 (E2E-02):
- *  - locators reais da UI reconstruída em `acadf27` (a spec anterior estava
- *    partida contra o próprio UI — pre-existing red, nunca verde no baseline);
- *  - botão "Entrar" precisa de `exact` (colide com o toggle "ENTRAR");
- *  - NOVO cenário-protetor: a app tem de recuperar o ecrã onde o utilizador
- *    estava após F5 (regressão RELOAD-01 — o utilizador perdia o formulário
- *    porque o boot forçava o dashboard).
+ * E2E do fluxo crítico (RF-01 + Onboarding em 2 passos) sobre o bundle de
+ * produção em modo demo.
  */
 
-async function loginAndCompleteOnboarding(page: import("@playwright/test").Page) {
+async function loginAndCompleteOnboarding(page: Page) {
   await page.goto("/");
-  // A landing pública é o primeiro ecrã sem sessão: o CTA abre o login.
   await page.getByTestId("landing-start").first().click();
   await expect(page.getByRole("heading", { name: "Ghost Profile" })).toBeVisible();
   await page.getByTestId("login-email").fill("teste@exemplo.com");
   await page.getByTestId("login-password").fill("123456");
   await page.getByRole("button", { name: "Entrar", exact: true }).click();
 
-  // Passo 1 — Voz executiva
+  // Passo 1 — Identidade (nome, arquétipo, nicho opcional)
   await expect(
-    page.getByRole("heading", { name: /Define a tua Voz Executiva/i }),
+    page.getByRole("heading", { name: /Configura a tua voz em 30 segundos/i }),
   ).toBeVisible();
-  await page.getByPlaceholder(/A minha marca/i).fill("Marca de Teste");
-  await page.getByPlaceholder(/Gestores de equipa técnica/i).fill("Gestores de equipa técnica");
-  await page.getByRole("button", { name: /Continuar para Proteção/i }).click();
+  await expect(page.getByText("Passo 1 de 2")).toBeVisible();
 
-  // Passo 2 — Proteção de dados
-  await expect(
-    page.getByRole("heading", { name: /Regras de Proteção/i }),
-  ).toBeVisible();
-  await page.getByPlaceholder(/Empresa Secreta|Cliente X/i).fill("ClienteConfidencial");
-  await page.getByPlaceholder(/scale-up europeia/i).fill("uma scale-up europeia de fintech");
-  await page.getByRole("button", { name: /Continuar para História/i }).click();
+  await page.getByLabel("Como te chamas?").fill("Marca de Teste");
+  await page
+    .getByRole("group", { name: /Objetivo no LinkedIn/i })
+    .getByRole("button", { name: /Liderança executiva \/ Fundador/i })
+    .click();
+  await page.getByLabel("Sobre o que escreves? (opcional)").fill("Engenharia de produto");
+  await page.getByRole("button", { name: /^Continuar$/i }).click();
 
-  // Passo 3 — História + geração
+  // Passo 2 — Primeiro post + disclosure NDA
   await expect(
-    page.getByRole("heading", { name: /Conta uma História de Impacto/i }),
+    page.getByRole("heading", { name: /Transforma uma ideia real no teu primeiro post/i }),
   ).toBeVisible();
-  await page.getByPlaceholder(/reuniões na equipa/i).fill("Como duplicámos a equipa");
-  await page.getByPlaceholder(/O que estava a acontecer antes/i).fill("A equipa crescia e o onboarding atrasava");
-  await page.getByPlaceholder(/Qual foi a decisão/i).fill("reduzi o onboarding de 3 para 1 semana");
-  await page.getByPlaceholder(/tempo até autonomia/i).fill("+40% de retenção");
-  await page.getByRole("button", { name: /Gerar Primeiro Rascunho/i }).click();
+  await expect(page.getByText("Passo 2 de 2")).toBeVisible();
 
-  // Resultado: gate aprovado + entrada no dashboard
+  await page
+    .getByRole("button", {
+      name: /Precisas de esconder o nome de uma empresa ou cliente neste post/i,
+    })
+    .click();
+  await page.getByLabel("Termo a esconder").fill("ClienteConfidencial");
+  await page.getByLabel("Substituir por (opcional)").fill("uma scale-up europeia");
+
+  await page
+    .getByLabel("Ideia para o primeiro post")
+    .fill("Como duplicámos a equipa na ClienteConfidencial sem perder velocidade de entrega.");
+  await page.getByRole("button", { name: /Escrever o meu primeiro post/i }).click();
+
+  // Ecrã do rascunho: pré-visualização, critérios colapsáveis e 2 CTAs
   await expect(
-    page.getByRole("heading", { name: /Primeiro Rascunho Editorial Gerado/i }),
+    page.getByRole("heading", { name: /O teu primeiro rascunho está pronto/i }),
   ).toBeVisible();
-  // Auditoria 2026-09-18: o estado do gate deixou de ser mostrado como enum em
-  // maiúsculas inglesas ("APPROVED") e passou a "Aprovado".
-  await expect(page.getByRole("status").filter({ hasText: /Aprovado/ }).first()).toBeVisible();
-  await page.getByRole("button", { name: /Aceder ao Dashboard Editorial/i }).click();
+  await expect(page.getByText("1.º post gerado")).toBeVisible();
+  await expect(page.getByText("Ver critérios de qualidade")).toBeVisible();
+  await page.getByRole("button", { name: /Ir para o Dashboard/i }).click();
 }
 
-test("LANDING-01: landing é o primeiro ecrã; 'Começar agora' abre o login e 'Voltar' regressa", async ({ page }) => {
+test("LANDING-01: landing é o primeiro ecrã; 'Começar agora' abre o login e 'Voltar' regressa", async ({
+  page,
+}) => {
   await page.goto("/");
   await expect(
     page.getByRole("heading", { name: /Autoridade no LinkedIn sem soar a IA/ }),
   ).toBeVisible();
-  // Sem sessão não pode haver ecrã de login nem dados da app:
   await expect(page.getByTestId("login-email")).toBeHidden();
   await page.getByRole("button", { name: "Começar agora" }).click();
   await expect(page.getByTestId("login-email")).toBeVisible();
@@ -71,64 +71,89 @@ test("LANDING-01: landing é o primeiro ecrã; 'Começar agora' abre o login e '
   ).toBeVisible();
 });
 
-test("fluxo completo: login, onboarding, gate aprovado, navegação", async ({ page }) => {
+test("fluxo completo: login, onboarding em 2 passos, rascunho gerado, checklist e navegação", async ({
+  page,
+}) => {
   await loginAndCompleteOnboarding(page);
 
-  // Dashboard
-  await expect(page.getByRole("heading", { name: /Dashboard Editorial/i })).toBeVisible();
-  await expect(page.getByText("Auditoria do perfil")).toBeVisible();
+  // Dashboard + OnboardingChecklist
+  await expect(page.getByRole("heading", { name: /Centro de Ações Editorial/i })).toBeVisible();
+  await expect(page.getByLabel("Primeiros passos no workspace")).toBeVisible();
 
   // Navegação lateral (labels reais da Sidebar)
-  await page.getByRole("button", { name: /Calendário editorial/i }).click();
+  await page.getByRole("button", { name: /Calendário Editorial/i }).click();
   await expect(page.getByRole("heading", { name: /Calendário editorial/i }).last()).toBeVisible();
 
   await page.getByRole("button", { name: /Banco de Histórias/i }).click();
   await expect(page.getByRole("heading", { name: /Banco de Histórias/i }).first()).toBeVisible();
-  await expect(page.getByText("Como duplicámos a equipa")).toBeVisible();
+  await expect(page.getByText(/Como duplicámos a equipa/i)).toBeVisible();
 
   await page.getByRole("button", { name: /Leads & CRM Social/i }).click();
   await expect(page.getByRole("heading", { name: /Rede Executiva/i })).toBeVisible();
 });
 
-test("RELOAD-01: F5 recupera o ecrã onde o utilizador estava (não o dashboard)", async ({ page }) => {
+test("RELOAD-01: F5 recupera o ecrã onde o utilizador estava (não o dashboard)", async ({
+  page,
+}) => {
   await loginAndCompleteOnboarding(page);
   await page.getByRole("button", { name: /Banco de Histórias/i }).click();
   await expect(page.getByRole("heading", { name: /Banco de Histórias/i }).first()).toBeVisible();
 
-  // O sintoma reportado: recarregar atirava tudo para o dashboard.
   await page.reload();
   await expect(page.getByRole("heading", { name: /Banco de Histórias/i }).first()).toBeVisible({
     timeout: 10_000,
   });
-  await expect(page.getByRole("heading", { name: /Dashboard Editorial/i })).toBeHidden();
+  await expect(page.getByRole("heading", { name: /Centro de Ações Editorial/i })).toBeHidden();
 });
 
 test("RELOAD-01b: sessão demo sobrevive ao F5 sem repetir login", async ({ page }) => {
   await loginAndCompleteOnboarding(page);
   await page.reload();
-  // Sem sessão restaurada veríamos o ecrã de login:
   await expect(page.getByRole("heading", { name: "Ghost Profile" })).toBeHidden();
 });
 
-test("DRAFT-01: valores em digitação sobrevivem ao F5 a meio do wizard", async ({ page }) => {
-  // O pedido original da Fase 3: perder trabalho = perder o que já foi
-  // escrito, não só o ecrã. O store de onboarding persiste por uid
-  // (b205a05) — este cenário prova o comportamento do ponto de vista do
-  // utilizador, sem tocar em internals.
+test("DRAFT-01: valores em digitação sobrevivem ao F5 no Passo 1 e no Passo 2", async ({
+  page,
+}) => {
   await page.goto("/");
   await page.getByTestId("landing-start").first().click();
   await page.getByTestId("login-email").fill("teste@exemplo.com");
   await page.getByTestId("login-password").fill("123456");
   await page.getByRole("button", { name: "Entrar", exact: true }).click();
-  await expect(page.getByRole("heading", { name: /Define a tua Voz Executiva/i })).toBeVisible();
 
-  await page.getByPlaceholder(/A minha marca/i).fill("Marca persistida ao F5");
-  await page.getByPlaceholder(/Gestores de equipa técnica/i).fill("CTOs industriais");
+  await expect(
+    page.getByRole("heading", { name: /Configura a tua voz em 30 segundos/i }),
+  ).toBeVisible();
+
+  await page.getByLabel("Como te chamas?").fill("Marca persistida ao F5");
+  await page.getByLabel("Sobre o que escreves? (opcional)").fill("FinTech B2B");
 
   await page.reload();
-  await expect(page.getByRole("heading", { name: /Define a tua Voz Executiva/i })).toBeVisible({
-    timeout: 10_000,
-  });
-  await expect(page.getByPlaceholder(/A minha marca/i)).toHaveValue("Marca persistida ao F5");
-  await expect(page.getByPlaceholder(/Gestores de equipa técnica/i)).toHaveValue("CTOs industriais");
+  await expect(
+    page.getByRole("heading", { name: /Configura a tua voz em 30 segundos/i }),
+  ).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByLabel("Como te chamas?")).toHaveValue("Marca persistida ao F5");
+  await expect(page.getByLabel("Sobre o que escreves? (opcional)")).toHaveValue("FinTech B2B");
+
+  // Avança para o Passo 2 e testa persistência da ideia + disclosure NDA ao F5
+  await page
+    .getByRole("group", { name: /Objetivo no LinkedIn/i })
+    .getByRole("button", { name: /Autoridade técnica ou comercial/i })
+    .click();
+  await page.getByRole("button", { name: /^Continuar$/i }).click();
+  await expect(
+    page.getByRole("heading", { name: /Transforma uma ideia real no teu primeiro post/i }),
+  ).toBeVisible();
+
+  await page
+    .getByLabel("Ideia para o primeiro post")
+    .fill("Ideia persistida após recarregar a página no Passo 2.");
+
+  await page.reload();
+  await expect(
+    page.getByRole("heading", { name: /Transforma uma ideia real no teu primeiro post/i }),
+  ).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByLabel("Ideia para o primeiro post")).toHaveValue(
+    "Ideia persistida após recarregar a página no Passo 2.",
+  );
 });

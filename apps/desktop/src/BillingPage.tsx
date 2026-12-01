@@ -121,6 +121,25 @@ export default function BillingPage() {
   const checkoutRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
+    try {
+      const raw =
+        localStorage.getItem("gp:selected-plan") ?? sessionStorage.getItem("gp:selected-plan");
+      if (
+        raw === "bronze" ||
+        raw === "silver" ||
+        raw === "gold" ||
+        raw === "platinum"
+      ) {
+        setSelectedPlan(raw);
+        localStorage.removeItem("gp:selected-plan");
+        sessionStorage.removeItem("gp:selected-plan");
+      }
+    } catch {
+      // ignora ambientes sem storage
+    }
+  }, []);
+
+  useEffect(() => {
     if (!ws) return;
     let cancelled = false;
     setLoadingBalance(true);

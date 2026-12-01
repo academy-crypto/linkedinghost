@@ -412,4 +412,45 @@ describe("SettingsPage — Multi-Canal & Workspace API Keys", () => {
       expect(sw.getAttribute("aria-checked")).toBe("false");
     });
   });
+
+  it("edita e guarda niche e bannedFramings em Conta & Voz sem secção legada de recalibração", async () => {
+    renderSettings();
+
+    expect(screen.queryByText(/Recalibrar Onboarding/i)).toBeNull();
+
+    const nicheInput = screen.getByLabelText("Área / Tema principal") as HTMLInputElement;
+    const bannedInput = screen.getByLabelText("Expressões a evitar (uma por linha)") as HTMLTextAreaElement;
+    expect(nicheInput.value).toBe("");
+    expect(bannedInput.value).toBe("");
+
+    fireEvent.change(nicheInput, { target: { value: "FinTech B2B" } });
+    fireEvent.change(bannedInput, {
+      target: { value: "Tenho o prazer de anunciar\n\nTenho o prazer de anunciar\n5 lições" },
+    });
+
+    const discardBtn = screen.getByRole("button", { name: "Descartar" }) as HTMLButtonElement;
+    const saveBtn = screen.getByRole("button", { name: "Guardar Conta & Voz" }) as HTMLButtonElement;
+    expect(discardBtn.disabled).toBe(false);
+    expect(saveBtn.disabled).toBe(false);
+
+    fireEvent.click(discardBtn);
+    expect(nicheInput.value).toBe("");
+    expect(bannedInput.value).toBe("");
+    expect(saveBtn.disabled).toBe(true);
+
+    fireEvent.change(nicheInput, { target: { value: "Engenharia de Produto" } });
+    fireEvent.change(bannedInput, {
+      target: { value: "Tenho o prazer de anunciar\nNeste post vou partilhar\nTenho o prazer de anunciar" },
+    });
+    fireEvent.click(saveBtn);
+
+    await waitFor(() => {
+      expect(useAppStore.getState().workspace?.profile?.niche).toBe("Engenharia de Produto");
+    });
+    expect(useAppStore.getState().workspace?.profile?.bannedFramings).toEqual([
+      "Tenho o prazer de anunciar",
+      "Neste post vou partilhar",
+    ]);
+    expect(bannedInput.value).toBe("Tenho o prazer de anunciar\nNeste post vou partilhar");
+  });
 });

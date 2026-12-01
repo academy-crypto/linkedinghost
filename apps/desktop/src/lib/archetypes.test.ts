@@ -1,15 +1,14 @@
 /**
- * Testes do módulo de arquétipos — a prova das correções 3.1 (seleção dupla) e
- * da regra de merge da Fase A (preenchimento assistido sem sobrescrever).
- *
- * São testes de função pura: a lógica que decide o que a UI mostra e o que os
- * campos recebem vive aqui, não dentro do JSX — foi essa a razão de extrair o
- * módulo de `OnboardingPage.tsx`.
+ * Testes do módulo de arquétipos (5 escolhas PT-PT 1:1 com P1–P5), ideias
+ * iniciais por persona e regra de preenchimento assistido (`applySuggestion`).
  */
 import { describe, expect, it } from "vitest";
 import { getPersonaPreset, type PersonaType } from "@ghost/domain";
 import {
   ARCHETYPES,
+  INSTITUTIONAL_ARCHETYPE,
+  PRIMARY_ARCHETYPES,
+  STARTER_POST_IDEAS,
   applySuggestion,
   archetypeById,
   archetypeIdForPersona,
@@ -18,46 +17,43 @@ import {
   type SuggestionState,
 } from "./archetypes";
 
-describe("ARCHETYPES — identidade da escolha (auditoria 2026-09-24, achado 3.1)", () => {
-  it("cada cartão tem um id próprio (nunca dois cartões com o mesmo id)", () => {
-    const ids = ARCHETYPES.map((a) => a.id);
-    expect(new Set(ids).size).toBe(ids.length);
-  });
-
-  it("cobre todas as 5 personas (P1–P5) com 8 cartões distintos", () => {
-    expect(ARCHETYPES).toHaveLength(8);
-    const personas = [...new Set(ARCHETYPES.map((a) => a.persona))];
-    expect(personas.sort()).toEqual(["P1", "P2", "P3", "P4", "P5"]);
-
-    // P1 e P5 têm cartões explícitos dedicados.
-    expect(ARCHETYPES.filter((a) => a.persona === "P1").map((a) => a.id)).toEqual(["career_starter"]);
-    expect(ARCHETYPES.filter((a) => a.persona === "P5").map((a) => a.id)).toEqual([
-      "institutional_spokesperson",
+describe("ARCHETYPES — 5 escolhas PT-PT com cobertura 1:1 de P1–P5", () => {
+  it("PRIMARY_ARCHETYPES tem exatamente 4 cartões P1–P4 e executive_founder é recomendado", () => {
+    expect(PRIMARY_ARCHETYPES).toHaveLength(4);
+    expect(PRIMARY_ARCHETYPES.map((a) => [a.id, a.persona])).toEqual([
+      ["career_starter", "P1"],
+      ["team_leader", "P2"],
+      ["domain_authority", "P3"],
+      ["executive_founder", "P4"],
     ]);
-
-    // A causa raiz do achado 3.1: P2, P3 e P4 continuam com 2 cartões distintos cada,
-    // pelo que a identidade da escolha tem de ser o `id` do cartão e nunca a persona.
-    for (const persona of ["P2", "P3", "P4"] as const) {
-      const cartoes = ARCHETYPES.filter((a) => a.persona === persona);
-      expect(cartoes, `${persona} devia ter 2 cartões`).toHaveLength(2);
-      expect(cartoes[0]!.id).not.toBe(cartoes[1]!.id);
-      expect(cartoes[0]!.title).not.toBe(cartoes[1]!.title);
-      expect(cartoes[0]!.persona).toBe(cartoes[1]!.persona);
+    for (const arch of PRIMARY_ARCHETYPES) {
+      expect(arch.isSecondary).toBe(false);
     }
+    const recommended = PRIMARY_ARCHETYPES.filter((a) => a.isRecommended);
+    expect(recommended.map((a) => a.id)).toEqual(["executive_founder"]);
   });
 
-  it("o par P4 (Tech Founder / Venture Capital) é o caso concreto do achado", () => {
-    const p4 = ARCHETYPES.filter((a) => a.persona === "P4").map((a) => a.id);
-    expect(p4).toEqual(["tech_founder", "vc_investor"]);
+  it("INSTITUTIONAL_ARCHETYPE é a escolha secundária P5", () => {
+    expect(INSTITUTIONAL_ARCHETYPE.id).toBe("institutional_spokesperson");
+    expect(INSTITUTIONAL_ARCHETYPE.persona).toBe("P5");
+    expect(INSTITUTIONAL_ARCHETYPE.isSecondary).toBe(true);
   });
 
-  it("archetypeById distingue os dois cartões da mesma persona", () => {
-    expect(archetypeById("tech_founder")?.persona).toBe("P4");
-    expect(archetypeById("vc_investor")?.persona).toBe("P4");
-    expect(archetypeById("tech_founder")?.title).not.toBe(archetypeById("vc_investor")?.title);
+  it("ARCHETYPES reúne os 5 arquétipos com ids únicos e cobertura 1:1 de P1–P5", () => {
+    expect(ARCHETYPES).toHaveLength(5);
+    const ids = ARCHETYPES.map((a) => a.id);
+    expect(new Set(ids).size).toBe(5);
+
+    const personas = ARCHETYPES.map((a) => a.persona);
+    expect(personas).toEqual(["P1", "P2", "P3", "P4", "P5"]);
+    expect(new Set(personas).size).toBe(5);
   });
 
-  it("archetypeById tolera id ausente ou desconhecido sem rebentar", () => {
+  it("archetypeById e archetypeIdForPersona resolvem 1:1 e toleram valores ausentes", () => {
+    for (const arch of ARCHETYPES) {
+      expect(archetypeById(arch.id)).toEqual(arch);
+      expect(archetypeIdForPersona(arch.persona)).toBe(arch.id);
+    }
     expect(archetypeById(null)).toBeNull();
     expect(archetypeById(undefined)).toBeNull();
     expect(archetypeById("")).toBeNull();
@@ -65,47 +61,34 @@ describe("ARCHETYPES — identidade da escolha (auditoria 2026-09-24, achado 3.1
   });
 });
 
-describe("archetypeIdForPersona — só para mostrar a escolha já feita", () => {
-  it("devolve o cartão representante das personas que têm cartão", () => {
-    expect(archetypeIdForPersona("P4")).toBe("tech_founder");
-    expect(archetypeIdForPersona("P3")).toBe("growth_gtm");
-    expect(archetypeIdForPersona("P2")).toBe("contrarian");
-  });
-
-  it("P1 e P5 têm cartões explícitos dedicados", () => {
-    expect(archetypeIdForPersona("P1")).toBe("career_starter");
-    expect(archetypeIdForPersona("P5")).toBe("institutional_spokesperson");
+describe("STARTER_POST_IDEAS — 3 ideias clicáveis por persona", () => {
+  it("fornece 3 ideias válidas (>= 10 caracteres) para cada persona P1–P5", () => {
+    const personas: PersonaType[] = ["P1", "P2", "P3", "P4", "P5"];
+    for (const persona of personas) {
+      const ideas = STARTER_POST_IDEAS[persona];
+      expect(ideas, `${persona} deve ter 3 ideias`).toHaveLength(3);
+      for (const idea of ideas) {
+        expect(idea.label.trim().length).toBeGreaterThan(0);
+        expect(idea.prompt.trim().length).toBeGreaterThanOrEqual(10);
+      }
+    }
   });
 });
 
-describe("archetypeVoiceSuggestion — Fase A lê o preset do domínio, não inventa texto", () => {
-  it("devolve o tom e o público do PERSONA_PRESETS para cada persona", () => {
-    for (const persona of ["P1", "P2", "P3", "P4", "P5"] as PersonaType[]) {
-      const arch = archetypeIdForPersona(persona);
-      if (!arch) continue;
-      const sugestao = archetypeVoiceSuggestion(archetypeById(arch)!);
-      const preset = getPersonaPreset(persona);
-      expect(sugestao.tone).toBe(preset.voice.tone);
-      expect(sugestao.goals).toBe(preset.voice.audience);
-    }
-  });
-
-  it("o caso do plano (P4 → visão, concisão e liderança) bate certo com o domínio", () => {
-    const sugestao = archetypeVoiceSuggestion(archetypeById("tech_founder")!);
-    expect(sugestao.tone).toBe("visão, concisão e liderança");
-    expect(sugestao.goals).toBe("investidores, parceiros e liderança de mercado");
-  });
-
-  it("a sugestão nunca vem vazia (senão o campo ficaria por preencher na mesma)", () => {
+describe("archetypeVoiceSuggestion — lê o preset do domínio", () => {
+  it("devolve o tom e o público do PERSONA_PRESETS para cada persona P1–P5", () => {
     for (const arch of ARCHETYPES) {
       const sugestao = archetypeVoiceSuggestion(arch);
-      expect(sugestao.tone.trim(), `${arch.id} sem tom`).not.toBe("");
-      expect(sugestao.goals.trim(), `${arch.id} sem público`).not.toBe("");
+      const preset = getPersonaPreset(arch.persona);
+      expect(sugestao.tone).toBe(preset.voice.tone);
+      expect(sugestao.goals).toBe(preset.voice.audience);
+      expect(sugestao.tone.trim()).not.toBe("");
+      expect(sugestao.goals.trim()).not.toBe("");
     }
   });
 });
 
-describe("applySuggestion — a regra que impede o preenchimento automático de apagar trabalho", () => {
+describe("applySuggestion — preenchimento assistido sem sobrescrever autoria", () => {
   it("campo vazio aceita a sugestão, seja qual for a origem registada", () => {
     expect(applySuggestion({ value: "", source: "default" }, "visão, concisão")).toEqual({
       value: "visão, concisão",
@@ -115,14 +98,9 @@ describe("applySuggestion — a regra que impede o preenchimento automático de 
       value: "visão, concisão",
       source: "suggested",
     });
-    // Apagar um campo que a pessoa tinha escrito devolve-o ao estado
-    // "por preencher": não se pode ter apagado uma afirmação.
   });
 
-  it("o default de fábrica NÃO é autoria — e por isso aceita a sugestão", () => {
-    // Este é o caso que a Fase A precisa: o Tom nasce com "prático e direto"
-    // (valor do produto, não do utilizador). Tratar texto presente como autoria
-    // fazia a sugestão do arquétipo nunca chegar ao campo.
+  it("o default de fábrica NÃO é autoria e aceita a sugestão", () => {
     expect(
       applySuggestion({ value: "prático e direto", source: "default" }, "visão, concisão e liderança"),
     ).toEqual({ value: "visão, concisão e liderança", source: "suggested" });
@@ -136,8 +114,6 @@ describe("applySuggestion — a regra que impede o preenchimento automático de 
   });
 
   it("uma sugestão anterior é substituída quando se troca de arquétipo", () => {
-    // Sem isto, a voz do arquétipo antigo ficava colada a uma escolha nova e o
-    // utilizador via texto que já não correspondia ao que tinha escolhido.
     const deAntes: SuggestionState = {
       value: "prático, direto e orientado a equipas",
       source: "suggested",
@@ -146,17 +122,6 @@ describe("applySuggestion — a regra que impede o preenchimento automático de 
       value: "visão, concisão e liderança",
       source: "suggested",
     });
-  });
-
-  it("depois de a pessoa editar, o campo congela para todas as sugestões seguintes", () => {
-    // Sequência real: arquétipo sugere → pessoa edita → troca de arquétipo.
-    const sugerido = applySuggestion(
-      { value: "", source: "default" },
-      "autoridade, com opinião forte e dados",
-    );
-    // `setGoals`/`setTone` marcam `authored` ao escrever; simulamos isso.
-    const editado = { value: sugerido.value + " e sem jargão", source: "authored" as const };
-    expect(applySuggestion(editado, "visão, concisão e liderança")).toEqual(editado);
   });
 
   it("isAuthored só é true para texto da pessoa", () => {

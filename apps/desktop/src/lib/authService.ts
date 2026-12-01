@@ -266,9 +266,17 @@ export async function handleOAuthCallback(): Promise<SessionUser | null> {
   const { data } = await c.auth.getSession();
   const session = data.session;
   if (!session?.user) return null;
-  // Limpa o hash da URL sem recarregar a página
-  if (typeof window !== "undefined" && window.location.hash) {
-    window.history.replaceState(null, "", window.location.pathname + window.location.search);
+  // Limpa o hash e os parâmetros PKCE (code/state) da URL sem recarregar a página
+  if (typeof window !== "undefined") {
+    const params = new URLSearchParams(window.location.search);
+    const hadOAuthQuery = params.has("code") || params.has("state");
+    params.delete("code");
+    params.delete("state");
+    if (window.location.hash || hadOAuthQuery) {
+      const nextSearch = params.toString();
+      const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ""}`;
+      window.history.replaceState(null, "", nextUrl);
+    }
   }
   return sessionUserFrom(session.user, session.user.email ?? "", session.access_token);
 }
@@ -1104,6 +1112,28 @@ export async function refreshWorkspaceQuota(
     return { monthlyTokens, usedTokens };
   } catch {
     return null;
+  }
+}
+
+/**
+ * Marca o utilizador atual como já tendo visto o ecrã de boas-vindas do workspace.
+ */
+export async function markWorkspaceWelcomed(workspaceId: string): Promise<void> {
+  const c = getClient();
+  if (!c || !workspaceId) return;
+
+  try {
+    const { error } = await c.rpc("mark_welcomed", { p_workspace_id: workspaceId });
+    if (error) {
+      console.warn(
+        `[auth] mark_welcomed falhou (workspace ${workspaceId.slice(0, 8)}…): ${error.message}`,
+      );
+    }
+  } catch (e) {
+    console.warn(
+      `[auth] exceção ao chamar mark_welcomed (workspace ${workspaceId.slice(0, 8)}…):`,
+      e,
+    );
   }
 }
 

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { rotuloGate, estadoGate } from "./lib/copy";
+import { useAppStore } from "./lib/appState";
 import {
   buildUpdatedDraftItem,
   useEditorialCommandCenter,
@@ -8,6 +9,7 @@ import {
 import { useToast } from "./components/ToastProvider";
 import { DraftEditor } from "./components/DraftEditor";
 import { MediaGalleryPicker } from "./components/MediaGalleryPicker";
+import OnboardingChecklist from "./components/OnboardingChecklist";
 import { PublishDialog } from "./components/PublishDialog";
 import ProfileCard from "./components/ProfileCard";
 import ProfileEditModal from "./components/ProfileEditModal";
@@ -72,8 +74,10 @@ function statusBadge(status: ContentItem["status"]): { label: string; className:
 
 export default function DashboardPage() {
   const cmd = useEditorialCommandCenter();
+  const store = useAppStore((s) => s.store);
   const toast = useToast();
 
+  const [hasRedactionRules, setHasRedactionRules] = useState(false);
   const [activeFilter, setActiveFilter] = useState<PipelineFilter>("all");
   const [radarTab, setRadarTab] = useState<RadarTab>("channels");
   const [showAllActions, setShowAllActions] = useState(false);
@@ -106,6 +110,29 @@ export default function DashboardPage() {
     setWsMenuOpen(false);
     setShowPassedChecks(false);
   }, [cmd.workspace?.id]);
+
+  // Verifica se o workspace já tem regras NDA configuradas para o checklist inicial
+  useEffect(() => {
+    const wsId = cmd.workspace?.id;
+    if (!wsId || typeof store?.listRedactionRules !== "function") {
+      setHasRedactionRules(false);
+      return;
+    }
+    let cancelled = false;
+    void store
+      .listRedactionRules(wsId)
+      .then((rules) => {
+        if (!cancelled) {
+          setHasRedactionRules(Array.isArray(rules) && rules.length > 0);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setHasRedactionRules(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [cmd.workspace?.id, store]);
 
   // Clique fora e Escape para o workspace switcher
   useEffect(() => {
@@ -550,6 +577,17 @@ export default function DashboardPage() {
           </button>
         </div>
       </header>
+
+      {cmd.workspace && (
+        <OnboardingChecklist
+          workspaceId={cmd.workspace.id}
+          hasAnyPost={cmd.displayItems.length > 0}
+          linkedinConnected={cmd.radar.linkedin.uiState === "active"}
+          hasRedactionRules={hasRedactionRules}
+          hasProfileAudit={Boolean(cmd.audit)}
+          onNavigate={cmd.navigate}
+        />
+      )}
 
       {/* ─── Faixa Compacta de 5 Indicadores Diagnósticos ────────────────── */}
       <section aria-label="Resumo operacional" className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">

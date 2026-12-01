@@ -176,6 +176,9 @@ export function startAutoSync(
   const unsubOutbox = store.subscribeOutbox(() => {
     triggerDebouncedSync(store, getUser, 2000);
   });
+  if (store.outboxCount > 0) {
+    triggerDebouncedSync(store, getUser, 0);
+  }
 
   // 2. Ciclo periódico de segurança (a cada 60s)
   const timer = setInterval(async () => {

@@ -1,44 +1,15 @@
 /**
- * Arquétipos editoriais do Passo 1 do onboarding — e a sugestão de voz que cada
- * um deixa nos campos de Tom e Público-Alvo.
- *
- * AUDITORIA 2026-09-24 — porque é que isto saiu de dentro de `OnboardingPage`.
- *
- * 1. **Seleção dupla (achado 3.1).** `PersonaType` é uma partição com 5 valores
- *    (P1–P5) mas a grelha mostra 6 arquétipos, e três personas são partilhadas
- *    por dois cartões cada: P4 → `tech_founder` + `vc_investor`; P3 →
- *    `growth_gtm` + `domain_expert`; P2 → `contrarian` + `culture_builder`. Com
- *    a seleção expressa por `onboarding.persona === arch.persona`, clicar num
- *    cartão acendia o vizinho ao mesmo tempo — o utilizador não sabia qual
- *    tinha escolhido. A identidade da escolha passou a ser o `id` do cartão; a
- *    `persona` (P1–P5) continua a ser **o que o motor consome**, porque é ela
- *    que o `PERSONA_PRESETS` e o `content-engine` entendem.
- *
- * 2. **Fase A do plano de preenchimento.** O domínio já traz, por persona, um
- *    `voice.tone` e um `voice.audience` escritos por nós — mas o onboarding
- *    nunca os leu (só semeavam keywords em `lib/store.ts`). Aqui vive a
- *    tradução arquétipo → sugestão: zero IA, zero texto inventado no cliente.
- *
- * O que este módulo **não** decide: se a sugestão se aplica. Essa é a regra de
- * `applySuggestion`, que nunca passa por cima de texto escrito pela pessoa.
+ * Arquétipos editoriais do Passo 1 do onboarding — mapeados 1:1 para P1–P5 —
+ * e ideias iniciais para o Passo 2.
  */
 
 import type { ComponentType } from "react";
-import {
-  Award,
-  Brain,
-  Compass,
-  PieChart,
-  Shield,
-  Terminal,
-  TrendingUp,
-  Users,
-} from "lucide-react";
+import { Award, Compass, Shield, Terminal, Users } from "lucide-react";
 import { getPersonaPreset, type PersonaType } from "@ghost/domain";
 
-/** Uma opção da grelha bento do Passo 1. */
+/** Uma opção de arquétipo editorial no Passo 1 do onboarding. */
 export interface ArchetypeOption {
-  /** Identidade estável da escolha — distinta da persona (ver nota 1 acima). */
+  /** Identidade estável da escolha. */
   id: string;
   /** Nível de carreira que o motor consome (P1–P5). */
   persona: PersonaType;
@@ -48,96 +19,163 @@ export interface ArchetypeOption {
   cadence: string;
   icon: ComponentType<{ className?: string }>;
   isRecommended?: boolean;
+  isSecondary?: boolean;
 }
 
-/**
- * Os 8 arquétipos (cobrindo todas as personas P1–P5). A ordem é a da grelha;
- * `archetypeIdForPersona` depende dela para escolher um representante quando
- * só se conhece a persona (recalibração).
- */
-export const ARCHETYPES: readonly ArchetypeOption[] = [
+/** Os 4 arquétipos principais (P1–P4) apresentados em grelha no Passo 1. */
+export const PRIMARY_ARCHETYPES: readonly ArchetypeOption[] = [
   {
     id: "career_starter",
     persona: "P1",
-    categoryTag: "Início & Transição",
-    title: "Início / Transição de Carreira",
-    description:
-      "Aprendizagens práticas, projetos reais e bastidores da mudança de área sem expor o empregador atual.",
+    categoryTag: "Carreira & Transição",
+    title: "Crescer na carreira",
+    description: "Partilha aprendizagens e projetos reais, sem expor o teu empregador.",
     cadence: "1–2 posts/sem",
     icon: Compass,
+    isSecondary: false,
   },
   {
-    id: "tech_founder",
+    id: "team_leader",
+    persona: "P2",
+    categoryTag: "Liderança & Equipas",
+    title: "Liderar equipas e execução",
+    description: "Decisões práticas, gestão do dia a dia e cultura sem clichés.",
+    cadence: "2 posts/sem",
+    icon: Users,
+    isSecondary: false,
+  },
+  {
+    id: "domain_authority",
+    persona: "P3",
+    categoryTag: "Especialidade",
+    title: "Autoridade técnica ou comercial",
+    description: "Análises concretas, casos reais e método na tua área.",
+    cadence: "2–3 posts/sem",
+    icon: Award,
+    isSecondary: false,
+  },
+  {
+    id: "executive_founder",
     persona: "P4",
-    categoryTag: "Visionário & Operacional",
-    title: "Tech Founder / C-Level",
-    description:
-      "Foco em lições de escala, cultura de produto, engenharia e decisões executivas de alto risco.",
+    categoryTag: "Direção & Negócio",
+    title: "Liderança executiva / Fundador",
+    description: "Visão estratégica, decisões de impacto e construção de negócio.",
     cadence: "3 posts/sem",
     icon: Terminal,
     isRecommended: true,
-  },
-  {
-    id: "growth_gtm",
-    persona: "P3",
-    categoryTag: "Estratégico",
-    title: "Growth & Go-To-Market",
-    description:
-      "Narrativas sobre aquisição, métricas de retenção, playbooks de receita e tração B2B escalável.",
-    cadence: "Playbooks & Dados",
-    icon: TrendingUp,
-  },
-  {
-    id: "vc_investor",
-    persona: "P4",
-    categoryTag: "Mercado & Tese",
-    title: "Venture Capital & Investor",
-    description:
-      "Análises macroeconómicas, teses de investimento, memos de due diligence e tendências de ecossistema.",
-    cadence: "Teses Long-form",
-    icon: PieChart,
-  },
-  {
-    id: "domain_expert",
-    persona: "P3",
-    categoryTag: "Autoridade Técnica",
-    title: "Domain Expert & Specialist",
-    description:
-      "Desmistificação de problemas complexos, artigos aprofundados e takeaways táticos sem buzzwords.",
-    cadence: "Tutoriais & Análise",
-    icon: Award,
-  },
-  {
-    id: "contrarian",
-    persona: "P2",
-    categoryTag: "Desafio ao Status Quo",
-    title: "Contrarian Thinker",
-    description:
-      "Provocação intelectual, desmontagem de dogmas corporativos e debates polarizadores de alto dwell time.",
-    cadence: "Opinião & Debate",
-    icon: Brain,
-  },
-  {
-    id: "culture_builder",
-    persona: "P2",
-    categoryTag: "Pessoas & Execução",
-    title: "Operator & Culture Builder",
-    description:
-      "Liderança empática, hiring, frameworks de autonomia de equipas e gestão sem microgestão.",
-    cadence: "Frameworks de Gestão",
-    icon: Users,
-  },
-  {
-    id: "institutional_spokesperson",
-    persona: "P5",
-    categoryTag: "Comunicação Oficial",
-    title: "Porta-voz Institucional",
-    description:
-      "Representação de marca, posicionamento público alinhado com compliance e comunicação para imprensa e parceiros.",
-    cadence: "Revisão & Alinhamento",
-    icon: Shield,
+    isSecondary: false,
   },
 ];
+
+/** Opção secundária institucional (P5). */
+export const INSTITUTIONAL_ARCHETYPE: ArchetypeOption = {
+  id: "institutional_spokesperson",
+  persona: "P5",
+  categoryTag: "Institucional",
+  title: "Porta-voz institucional",
+  description: "Comunicação oficial alinhada com a marca e parceiros.",
+  cadence: "Revisão & Alinhamento",
+  icon: Shield,
+  isSecondary: true,
+};
+
+/** Todos os 5 arquétipos (1:1 com P1–P5). */
+export const ARCHETYPES: readonly ArchetypeOption[] = [
+  ...PRIMARY_ARCHETYPES,
+  INSTITUTIONAL_ARCHETYPE,
+];
+
+/** 3 ideias iniciais clicáveis por persona para acelerar o Passo 2. */
+export const STARTER_POST_IDEAS: Record<
+  PersonaType,
+  readonly { label: string; prompt: string }[]
+> = {
+  P1: [
+    {
+      label: "Erro que me ensinou mais",
+      prompt:
+        "Conta um erro técnico ou de projeto que cometeste recentemente e o que mudou na forma como trabalhas hoje.",
+    },
+    {
+      label: "Projeto fora da zona de conforto",
+      prompt:
+        "Partilha uma tarefa ou projeto novo que assumiste, o maior obstáculo que encontraste e como o desbloqueaste.",
+    },
+    {
+      label: "Conselho que gostaria de ter tido",
+      prompt:
+        "Escreve sobre uma aprendizagem prática dos últimos meses que teria poupado tempo a alguém a entrar na tua área.",
+    },
+  ],
+  P2: [
+    {
+      label: "Decisão difícil com a equipa",
+      prompt:
+        "Descreve uma decisão recente de prioridade ou reorganização que tomaste com a equipa e o critério que usaste.",
+    },
+    {
+      label: "Hábito que melhorou a entrega",
+      prompt:
+        "Partilha uma mudança simples de processo ou reunião que reduziu ruído e deu mais autonomia à tua equipa.",
+    },
+    {
+      label: "Feedback que mudou uma conversa",
+      prompt:
+        "Conta como geriste uma conversa difícil ou alinhamento de expectativas mantendo clareza e confiança.",
+    },
+  ],
+  P3: [
+    {
+      label: "Mito comum na tua área",
+      prompt:
+        "Identifica uma prática muito repetida no teu setor que não funciona na realidade e explica o que fazes em alternativa.",
+    },
+    {
+      label: "Caso real e método aplicado",
+      prompt:
+        "Resume um problema concreto de um cliente ou operação, o diagnóstico inicial e o método que resolveu o bloqueio.",
+    },
+    {
+      label: "Checklist antes de decidir",
+      prompt:
+        "Partilha os 3 critérios objetivos que avalias antes de recomendar ou aprovar uma solução técnica ou comercial.",
+    },
+  ],
+  P4: [
+    {
+      label: "Trade-off estratégico recente",
+      prompt:
+        "Explica uma oportunidade que decidiste recusar recentemente para proteger o foco do negócio e o que aprendeste com isso.",
+    },
+    {
+      label: "O que mudou na forma de liderar",
+      prompt:
+        "Partilha uma lição de escala sobre delegação, cultura ou alinhamento executivo que só percebeste depois de crescer.",
+    },
+    {
+      label: "Sinal de mercado que poucos veem",
+      prompt:
+        "Comenta uma mudança real no comportamento dos teus clientes ou parceiros e como estão a adaptar a estratégia.",
+    },
+  ],
+  P5: [
+    {
+      label: "Marco ou parceria institucional",
+      prompt:
+        "Apresenta uma iniciativa, parceria ou marco recente da organização, destacando o impacto concreto para clientes e comunidade.",
+    },
+    {
+      label: "Compromisso e transparência",
+      prompt:
+        "Partilha a posição oficial da organização sobre uma tendência ou desafio do setor, com foco em responsabilidade e factos.",
+    },
+    {
+      label: "Reconhecimento da equipa",
+      prompt:
+        "Destaca um resultado coletivo ou projeto de referência da instituição, valorizando as pessoas e os parceiros envolvidos.",
+    },
+  ],
+};
 
 export function archetypeById(id: string | null | undefined): ArchetypeOption | null {
   if (!id) return null;
@@ -145,15 +183,14 @@ export function archetypeById(id: string | null | undefined): ArchetypeOption | 
 }
 
 /**
- * Um arquétipo representante de uma persona — usado **só** quando a persona já
- * foi decidida antes (recalibração de um workspace existente) e é preciso saber
- * que cartão mostrar aceso.
+ * Um arquétipo representante de uma persona — útil quando só se conhece
+ * a persona (P1–P5) e é preciso saber que cartão mostrar selecionado.
  */
 export function archetypeIdForPersona(persona: PersonaType): string | null {
   return ARCHETYPES.find((a) => a.persona === persona)?.id ?? null;
 }
 
-/** A sugestão de voz que um arquétipo deixa nos campos do Passo 1. */
+/** A sugestão de voz que um arquétipo deixa para o workspace. */
 export interface ArchetypeVoiceSuggestion {
   tone: string;
   goals: string;
@@ -170,9 +207,7 @@ export function archetypeVoiceSuggestion(arch: ArchetypeOption): ArchetypeVoiceS
 
 /**
  * De onde veio o valor de um campo. Três estados, e não dois booleanos, porque
- * "tem texto" e "é do utilizador" **não** são a mesma coisa neste formulário:
- * o Tom nasce preenchido com um default do produto, que não é autoria de
- * ninguém e que por isso não pode bloquear a sugestão do arquétipo.
+ * "tem texto" e "é do utilizador" não são a mesma coisa num formulário assistido.
  */
 export type FieldSource =
   /** Por preencher — ou com o valor de fábrica, que não é escolha de ninguém. */
@@ -194,29 +229,14 @@ export function isAuthored(source: FieldSource): boolean {
 }
 
 /**
- * Regra do preenchimento assistido (Fase A) — o coração da correção de fricção:
- *
- *  - campo vazio → aceita sempre a proposta (apagar um campo não é uma
- *    afirmação; e uma conta antiga sem público-alvo tem de poder ser sugerida
- *    na recalibração);
- *  - campo ainda não tomado pela pessoa (default de fábrica ou sugestão
- *    anterior) → aceita a proposta, substituindo a sugestão antiga para que
- *    trocar de arquétipo atualize a voz — senão a sugestão de P4 ficava colada
- *    a uma escolha P2 e o utilizador via um texto que já não correspondia ao
- *    que tinha escolhido;
- *  - campo com texto **escrito ou escolhido pela pessoa** → devolvido intacto.
- *
- * Foi o segundo caso que a Fase A veio resolver: o Tom nasce preenchido com um
- * `default` do produto, e tratá-lo como autoria era suficiente para que a
- * sugestão do arquétipo nunca chegasse ao campo (apanhado por
- * `OnboardingPage.test.tsx`, Fase A).
+ * Regra do preenchimento assistido:
+ *  - campo vazio ou ainda não tomado pela pessoa (`default`/`suggested`) → aceita a proposta;
+ *  - campo com texto escrito ou escolhido pela pessoa (`authored` não vazio) → devolvido intacto.
  */
 export function applySuggestion(
   current: SuggestionState,
   proposal: string,
 ): SuggestionState {
-  // A única coisa que resiste a uma sugestão é texto da pessoa — texto a sério,
-  // porque um campo apagado voltou a estar por preencher.
   if (isAuthored(current.source) && current.value.trim() !== "") return current;
   return { value: proposal, source: "suggested" };
 }

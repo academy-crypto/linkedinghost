@@ -26,7 +26,7 @@ import {
 } from "lucide-react";
 import { useAppStore } from "./lib/appState";
 import { mensagemDeErro } from "./lib/copy";
-import { useOnboardingStore } from "./stores/onboarding";
+import { formatBannedFramings, parseBannedFramings } from "./stores/onboarding";
 import { useToast } from "./components/ToastProvider";
 import { buildAuthorizeRedirect, linkedInConnectionState, persistOAuthStateBeforeRedirect } from "./lib/linkedinConnect";
 import { refreshWorkspaceQuota } from "./lib/authService";
@@ -35,13 +35,14 @@ import ProfileCard from "./components/ProfileCard";
 import ProfileEditModal from "./components/ProfileEditModal";
 import MultiChannelConnectionsPanel from "./components/settings/MultiChannelConnectionsPanel";
 import WorkspaceApiKeysPanel from "./components/settings/WorkspaceApiKeysPanel";
-import type {
-  IntegrationConnection,
-  PersonaType,
-  RedactionRule,
-  ReferenceDocument,
-  VoiceConfig,
-  WorkspaceMember,
+import {
+  CAREER_LEVEL_LABELS,
+  type IntegrationConnection,
+  type PersonaType,
+  type RedactionRule,
+  type ReferenceDocument,
+  type VoiceConfig,
+  type WorkspaceMember,
 } from "@ghost/domain";
 
 type ReferenceContentType = "branding" | "seo" | "industry" | "voice";
@@ -55,13 +56,12 @@ const SETTINGS_TABS: Array<{ id: SettingsTab; label: string; icon: typeof Shield
   { id: "team", label: "Equipa", icon: Users },
 ];
 
-const PERSONA_OPTIONS: Array<{ value: PersonaType; label: string }> = [
-  { value: "P1", label: "P1 — Executivo Discreto" },
-  { value: "P2", label: "P2 — Fundador / Líder Técnico" },
-  { value: "P3", label: "P3 — Consultor / Especialista" },
-  { value: "P4", label: "P4 — C-Level / Modo Concierge" },
-  { value: "P5", label: "P5 — Criador / Autoridade Temática" },
-];
+const PERSONA_OPTIONS: Array<{ value: PersonaType; label: string }> = (
+  ["P1", "P2", "P3", "P4", "P5"] as const
+).map((value) => ({
+  value,
+  label: `${value} — ${CAREER_LEVEL_LABELS[value]}`,
+}));
 
 const DOC_TYPE_OPTIONS: Array<{ value: ReferenceContentType; label: string }> = [
   { value: "branding", label: "Branding" },
@@ -98,6 +98,8 @@ export default function SettingsPage() {
   const [persona, setPersona] = useState<PersonaType>("P2");
   const [tone, setTone] = useState("");
   const [audience, setAudience] = useState("");
+  const [niche, setNiche] = useState("");
+  const [bannedFramings, setBannedFramings] = useState("");
   const [savingAccount, setSavingAccount] = useState(false);
 
   // Regras de Redação / NDA
@@ -195,6 +197,8 @@ export default function SettingsPage() {
     setPersona(ws.persona);
     setTone(ws.voice.tone);
     setAudience(ws.voice.audience);
+    setNiche(ws.profile?.niche ?? "");
+    setBannedFramings(formatBannedFramings(ws.profile?.bannedFramings));
     setLoadingMembers(true);
 
     void store
@@ -284,11 +288,19 @@ export default function SettingsPage() {
     }
   };
 
+  const parsedBanned = parseBannedFramings(bannedFramings);
+  const savedBanned = ws.profile?.bannedFramings ?? [];
+  const bannedChanged =
+    parsedBanned.length !== savedBanned.length ||
+    parsedBanned.some((item, idx) => item !== savedBanned[idx]);
+
   const hasAccountChanges =
     name.trim() !== ws.name ||
     persona !== ws.persona ||
     tone.trim() !== ws.voice.tone ||
-    audience.trim() !== ws.voice.audience;
+    audience.trim() !== ws.voice.audience ||
+    niche.trim() !== (ws.profile?.niche ?? "") ||
+    bannedChanged;
 
   const saveAccount = async () => {
     setSavingAccount(true);
@@ -300,12 +312,19 @@ export default function SettingsPage() {
           tone: tone.trim() || ws.voice.tone,
           audience: audience.trim() || ws.voice.audience,
         } satisfies Partial<VoiceConfig>,
+        profile: {
+          niche: niche.trim(),
+          audiencePriority: audience.trim() || ws.voice.audience,
+          bannedFramings: parseBannedFramings(bannedFramings),
+        },
       });
       setWorkspace(updated);
       setName(updated.name);
       setPersona(updated.persona);
       setTone(updated.voice.tone);
       setAudience(updated.voice.audience);
+      setNiche(updated.profile?.niche ?? "");
+      setBannedFramings(formatBannedFramings(updated.profile?.bannedFramings));
       toast.success("Definições de conta e voz guardadas.");
     } catch (e) {
       toast.error(mensagemDeErro(e, "Não foi possível guardar as definições da conta."));
@@ -319,6 +338,8 @@ export default function SettingsPage() {
     setPersona(ws.persona);
     setTone(ws.voice.tone);
     setAudience(ws.voice.audience);
+    setNiche(ws.profile?.niche ?? "");
+    setBannedFramings(formatBannedFramings(ws.profile?.bannedFramings));
   };
 
   const addRule = () =>
@@ -409,17 +430,6 @@ export default function SettingsPage() {
       setDocs((prev) => prev.filter((d) => d.id !== id));
       toast.success("Documento de referência removido.");
     }, "Não foi possível remover o documento.");
-
-  const handleRecalibrateOnboarding = async () => {
-    const firstRule = rules[0];
-    const perfil = await store.getProfile(ws.id).catch(() => null);
-    useOnboardingStore.getState().preloadFromWorkspace(ws, {
-      redactionForbidden: firstRule?.forbiddenTerm,
-      redactionSubstitute: firstRule?.substituteTerm,
-      headline: perfil?.headline ?? "",
-    });
-    setPage("onboarding");
-  };
 
   const handleInviteMember = async () => {
     if (!newMemberEmail.trim() || invitingMember) return;
@@ -664,17 +674,17 @@ export default function SettingsPage() {
                 <button
                   type="button"
                   onClick={() => setProfileCardOpen(true)}
-                  className="inline-flex items-center gap-2 rounded-md border border-outline-variant bg-surface px-4 h-9 font-sans text-xs font-medium text-on-surface hover:bg-surface-container-low transition-colors"
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-md border border-outline-variant bg-surface px-4 py-2 font-sans text-xs font-medium text-on-surface hover:bg-surface-container-low transition-colors"
                 >
-                  <Eye className="h-3.5 w-3.5" />
+                  <Eye className="h-3.5 w-3.5" aria-hidden="true" />
                   Ver perfil profissional
                 </button>
                 <button
                   type="button"
                   onClick={() => setProfileEditOpen(true)}
-                  className="inline-flex items-center gap-2 rounded-md bg-primary px-4 h-9 font-sans text-xs font-medium text-primary-foreground hover:bg-primary-active transition-colors"
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-md bg-primary px-4 py-2 font-sans text-xs font-medium text-primary-foreground hover:bg-primary-active transition-colors"
                 >
-                  <Edit3 className="h-3.5 w-3.5" />
+                  <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
                   Editar perfil
                 </button>
               </div>
@@ -763,6 +773,41 @@ export default function SettingsPage() {
                   className="w-full h-[38px] bg-surface border border-outline-variant rounded-md px-3 text-sm text-on-surface placeholder:text-outline focus:border-primary transition-colors"
                 />
               </div>
+
+              <div className="md:col-span-2">
+                <label
+                  htmlFor="settings-profile-niche"
+                  className="block font-mono text-xs uppercase tracking-wider text-on-surface-variant mb-1.5 font-medium"
+                >
+                  Área / Tema principal
+                </label>
+                <input
+                  id="settings-profile-niche"
+                  type="text"
+                  value={niche}
+                  onChange={(e) => setNiche(e.target.value)}
+                  maxLength={200}
+                  placeholder="Ex: Cibersegurança, FinTech B2B, Engenharia de Produto"
+                  className="w-full h-[38px] bg-surface border border-outline-variant rounded-md px-3 text-sm text-on-surface placeholder:text-outline focus:border-primary transition-colors"
+                />
+              </div>
+
+              <div className="md:col-span-2">
+                <label
+                  htmlFor="settings-profile-banned-framings"
+                  className="block font-mono text-xs uppercase tracking-wider text-on-surface-variant mb-1.5 font-medium"
+                >
+                  Expressões a evitar (uma por linha)
+                </label>
+                <textarea
+                  id="settings-profile-banned-framings"
+                  rows={3}
+                  value={bannedFramings}
+                  onChange={(e) => setBannedFramings(e.target.value)}
+                  placeholder={"Ex: Tenho o prazer de anunciar\nNeste post vou partilhar 5 lições"}
+                  className="w-full bg-surface border border-outline-variant rounded-md px-3 py-2 text-sm text-on-surface placeholder:text-outline focus:border-primary transition-colors"
+                />
+              </div>
             </div>
 
             <div className="pt-4 border-t border-outline-variant flex items-center justify-end gap-2.5">
@@ -770,7 +815,7 @@ export default function SettingsPage() {
                 type="button"
                 onClick={discardAccountChanges}
                 disabled={!hasAccountChanges || savingAccount}
-                className="px-4 h-9 rounded-md bg-surface border border-outline-variant text-on-surface hover:bg-surface-container-low text-xs font-medium transition-colors disabled:opacity-40"
+                className="px-4 min-h-[44px] rounded-md bg-surface border border-outline-variant text-on-surface hover:bg-surface-container-low text-xs font-medium transition-colors disabled:opacity-40"
               >
                 Descartar
               </button>
@@ -778,37 +823,12 @@ export default function SettingsPage() {
                 type="button"
                 onClick={() => void saveAccount()}
                 disabled={!hasAccountChanges || savingAccount}
-                className="px-4 h-9 rounded-md bg-primary text-primary-foreground hover:bg-primary-active text-xs font-medium transition-colors inline-flex items-center gap-2 disabled:opacity-40"
+                className="px-4 min-h-[44px] rounded-md bg-primary text-primary-foreground hover:bg-primary-active text-xs font-medium transition-colors inline-flex items-center gap-2 disabled:opacity-40"
               >
-                <RefreshCw className={`h-3.5 w-3.5 ${savingAccount ? "animate-spin" : ""}`} />
+                <RefreshCw className={`h-3.5 w-3.5 ${savingAccount ? "animate-spin" : ""}`} aria-hidden="true" />
                 <span>{savingAccount ? "A guardar..." : "Guardar Conta & Voz"}</span>
               </button>
             </div>
-          </section>
-
-          {/* Recalibração do Onboarding */}
-          <section className="rounded-lg border border-outline-variant bg-surface-container p-6 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
-            <div className="space-y-2 max-w-2xl">
-              <div className="flex items-center gap-2.5">
-                <Sparkles className="h-5 w-5 text-primary shrink-0" />
-                <h2 className="font-serif text-xl font-medium text-on-surface">
-                  Recalibrar Onboarding &amp; Persona Editorial
-                </h2>
-              </div>
-              <p className="font-sans text-xs text-on-surface-variant leading-relaxed">
-                Mudaste de tese profissional ou mercado-alvo? Executa o assistente guiado de
-                recalibração sem perder o histórico do Banco de Histórias.
-              </p>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => void handleRecalibrateOnboarding()}
-              className="px-4 h-9 rounded-md bg-surface border border-outline-variant text-on-surface hover:bg-surface-container-low font-sans text-xs font-medium transition-colors inline-flex items-center gap-2 shrink-0"
-            >
-              <SlidersHorizontal className="h-4 w-4 text-primary" />
-              <span>Recalibrar Onboarding</span>
-            </button>
           </section>
 
           {/* Quota Mensal & Privacidade de Inferência */}

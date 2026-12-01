@@ -341,4 +341,28 @@ describe("DashboardPage — RF-05, Gate e PublishDialog", () => {
     fireEvent.error(img);
     expect(await screen.findByText("LA")).toBeTruthy();
   });
+
+  it("renderiza OnboardingChecklist acima dos indicadores, deteta regras NDA e permite dispensar", async () => {
+    await store.createRedactionRule({
+      workspaceId: WS_ID,
+      forbiddenTerm: "Projeto Secreto",
+      substituteTerm: "[confidencial]",
+    });
+
+    render(
+      <ToastProvider>
+        <DashboardPage />
+      </ToastProvider>,
+    );
+
+    const checklist = await screen.findByLabelText("Primeiros passos no workspace");
+    expect(checklist).toBeTruthy();
+    await waitFor(() => {
+      expect(screen.getByText("1/3 concluídos")).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Dispensar lista de primeiros passos/i }));
+    expect(screen.queryByLabelText("Primeiros passos no workspace")).toBeNull();
+    expect(localStorage.getItem(`ghost.checklist.dismissed:${WS_ID}`)).toBe("1");
+  });
 });

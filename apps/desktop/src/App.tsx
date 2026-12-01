@@ -185,15 +185,14 @@ function AppShell() {
     let cancelled = false;
 
     // Se já há user+workspace persistidos (localStorage / F5), hidrata a store a partir da cloud
-    const isRecalibrating = useOnboardingStore.getState().isRecalibrating;
     const initialHydratedWorkspaceId = user && workspace ? workspace.id : null;
     if (user && workspace) {
       void hydrateFromCloud(workspace.id, store).catch((e) => {
         console.warn("[appBoot] hidratação inicial da cloud falhou (mantém estado local):", e);
       });
       // Não sobrepor um ecrã persistido (F5 em Settings/Contacts): só o
-      // onboarding sem recalibração em curso cede o passo ao dashboard.
-      if (useAppStore.getState().page === "onboarding" && !isRecalibrating) {
+      // onboarding cede o passo ao dashboard.
+      if (useAppStore.getState().page === "onboarding") {
         setPage("dashboard");
       }
     }
@@ -206,6 +205,7 @@ function AppShell() {
         if (cancelled) return;
         if (oauthUser) {
           setUser(oauthUser);
+          void useOnboardingStore.persist?.rehydrate?.();
           // LEAK-01: o store pode ter nascido sem esta sessão (anon/estado
           // anterior) — ligá-lo ao dono antes de enfileirar/hidratar.
           store.bindUser(oauthUser.id);
@@ -265,7 +265,7 @@ function AppShell() {
               setCurrentUserRole(cloudData.role);
               setIsPlatformAdmin(cloudData.isPlatformAdmin);
               setNeedsWelcome(cloudData.welcomedAt === null);
-              if (useAppStore.getState().page === "onboarding" && !isRecalibrating) {
+              if (useAppStore.getState().page === "onboarding") {
                 setPage("dashboard");
               }
             } else if (!cancelled) {
@@ -414,7 +414,7 @@ function AppShell() {
           onStart={(selectedTier) => {
             if (selectedTier) {
               try {
-                sessionStorage.setItem("gp:selected-plan", selectedTier);
+                localStorage.setItem("gp:selected-plan", selectedTier);
               } catch {
                 // ignora ambientes sem storage
               }
@@ -515,8 +515,17 @@ function AppShell() {
     );
   }
 
+  const handleSignOut = () => {
+    void signOut();
+    setUser(null);
+    store.purgeOnLogout();
+    useOnboardingStore.getState().resetOnboarding();
+    setWorkspace(null);
+    setPage("onboarding");
+  };
+
   // Utilizador autenticado que ainda está no onboarding (Jornada 1).
-  // Só sai do onboarding quando o utilizador clica "Ir para o dashboard".
+  // Só sai do onboarding quando o utilizador conclui ou avança para o dashboard.
   if (page === "onboarding") {
     return (
       <div className="min-h-dvh bg-surface text-on-surface">
@@ -527,20 +536,11 @@ function AppShell() {
             </div>
           }
         >
-          <OnboardingPage />
+          <OnboardingPage onSignOut={handleSignOut} />
         </Suspense>
       </div>
     );
   }
-
-  const handleSignOut = () => {
-    void signOut();
-    setUser(null);
-    store.purgeOnLogout();
-    useOnboardingStore.getState().resetOnboarding();
-    setWorkspace(null);
-    setPage("onboarding");
-  };
 
   const PAGE_TITLES: Record<string, string> = {
     dashboard: "Centro de Ações",
@@ -663,7 +663,9 @@ function AppShell() {
           </Suspense>
         </div>
       </main>
-      {needsWelcome && workspace && <WelcomeModal workspaceId={workspace.id} onClose={() => setNeedsWelcome(false)} />}
+      {needsWelcome && workspace && currentUserRole !== "owner" && (
+        <WelcomeModal workspaceId={workspace.id} onClose={() => setNeedsWelcome(false)} />
+      )}
     </div>
   );
 }
