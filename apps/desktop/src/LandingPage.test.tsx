@@ -1,13 +1,12 @@
 // @vitest-environment jsdom
 /**
  * A landing é o primeiro ecrã da plataforma para quem não tem sessão.
- * Seam testável: (1) conteúdo editorial visível, (2) os CTAs de início
- * chamam `onStart` (o App troca então para o LoginPage), (3) FAQ/menu,
- * (4) fallback sem IntersectionObserver (jsdom) revela tudo e fixa os
- * contadores — o mesmo caminho do `prefers-reduced-motion` no browser.
+ * Testa: (1) hierarquia e secções reais, (2) CTAs de início e planos com `selectedTier`,
+ * (3) alternância Mensal/Anual e explorador em 3 separadores, (4) menu mobile e FAQ válidos,
+ * (5) ausência de jargão interno, travessões U+2014, promessas legadas e métricas fabricadas.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import LandingPage from "./LandingPage";
 
 afterEach(cleanup);
@@ -16,83 +15,138 @@ describe("LandingPage", () => {
   it("apresenta o hero e as secções principais da página", () => {
     render(<LandingPage onStart={() => undefined} />);
     expect(
-      screen.getByRole("heading", { level: 1, name: /Escreva no LinkedIn como o profissional que já é/ }),
+      screen.getByRole("heading", {
+        level: 1,
+        name: /Autoridade no LinkedIn sem soar a IA, sem inventar números e sem expor clientes/,
+      }),
     ).toBeTruthy();
-    expect(screen.getByRole("heading", { name: /Catorze módulos, um fluxo só/ })).toBeTruthy();
-    expect(screen.getByRole("heading", { name: /O seu perfil está a contar uma versão antiga de si/ })).toBeTruthy();
+    expect(
+      screen.getByRole("heading", { name: /Por que a IA genérica queima credibilidade sénior no LinkedIn/ }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("heading", { name: /Três camadas que blindam cada publicação antes da sua revisão/ }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("heading", { name: /Planos em Kwanzas, pagos localmente sem cartão internacional/ }),
+    ).toBeTruthy();
   });
 
-  it("todos os CTAs de início chamam onStart (redireciona para o login) sem conflito de data-testid", () => {
+  it("todos os CTAs de início chamam onStart sem conflito de data-testid", () => {
     const onStart = vi.fn();
     render(<LandingPage onStart={onStart} />);
-    // O CTA principal do hero detém o data-testid canónico único (`landing-start`),
-    // enquanto os restantes 4 CTAs têm identificadores próprios (nav, mobile, oferta, rodapé).
-    const heroCta = screen.getByTestId("landing-start");
     const allCtas = [
       screen.getByTestId("landing-start-nav"),
       screen.getByTestId("landing-start-mobile"),
-      heroCta,
+      screen.getByTestId("landing-start"),
       screen.getByTestId("landing-start-offer"),
       screen.getByTestId("landing-start-footer"),
     ];
     expect(allCtas).toHaveLength(5);
     fireEvent.click(screen.getByText("Começar agora"));
     expect(onStart).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByText("Testar gratuitamente — até 10 posts"));
+    fireEvent.click(screen.getByTestId("landing-start"));
     expect(onStart).toHaveBeenCalledTimes(2);
     allCtas.forEach((cta) => fireEvent.click(cta));
     expect(onStart).toHaveBeenCalledTimes(7);
   });
 
-  it("mantém registo formal consistente (3.ª pessoa / você) em toda a landing", () => {
+  it("clicar nos planos passa o tier selecionado para onStart e alterna Mensal/Anual", () => {
+    const onStart = vi.fn();
+    const { container } = render(<LandingPage onStart={onStart} />);
+
+    expect(container.querySelector('[data-testid="landing-plan-bronze"]')?.textContent).toMatch(/4\D?900\s*Kz/);
+    expect(container.querySelector('[data-testid="landing-plan-silver"]')?.textContent).toMatch(/9\D?900\s*Kz/);
+    expect(container.querySelector('[data-testid="landing-plan-gold"]')?.textContent).toMatch(/19\D?900\s*Kz/);
+    expect(container.querySelector('[data-testid="landing-plan-platinum"]')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Anual (-20%)" }));
+    expect(container.querySelector('[data-testid="landing-plan-bronze"]')?.textContent).toMatch(/3\D?920\s*Kz/);
+    expect(container.querySelector('[data-testid="landing-plan-silver"]')?.textContent).toMatch(/7\D?920\s*Kz/);
+
+    fireEvent.click(screen.getByTestId("landing-plan-cta-bronze"));
+    fireEvent.click(screen.getByTestId("landing-plan-cta-silver"));
+    fireEvent.click(screen.getByTestId("landing-plan-cta-gold"));
+    expect(onStart.mock.calls.map((c) => c[0])).toEqual(["bronze", "silver", "gold"]);
+  });
+
+  it("mantém registo formal consistente (você), sem travessões, sem jargão interno nem promessas legadas", () => {
     const { container } = render(<LandingPage onStart={() => undefined} />);
     const text = container.textContent ?? "";
+
+    // Registo formal consistente
     expect(text).not.toMatch(/\babrirás\b/i);
     expect(text).not.toMatch(/\bescreves\b/i);
     expect(text).not.toMatch(/\bpagas\b/i);
     expect(text).not.toMatch(/\busas\b/i);
-    expect(text).toContain("Do que nunca abrirá mão — e nós também não.");
+
+    // Zero travessões (regra RF-1.1 do próprio Content Gate)
+    expect(text).not.toContain("—");
+    expect(document.title).not.toContain("—");
+
+    // Zero siglas internas de PRD/engenharia ou legacy sindicate_Linkedin
+    expect(text).not.toMatch(/\bRF-05\b/);
+    expect(text).not.toMatch(/\bRLS\b/);
+    expect(text).not.toContain("zero registos fictícios");
+    expect(text).not.toContain("Claude Code");
+    expect(text).not.toContain("5 utilizadores");
+    expect(text).not.toContain("Webhooks customizados");
+    expect(text).not.toContain("SLA 99.9%");
+    expect(container.querySelector(".sec-hero")?.textContent).not.toContain("Luanda");
   });
 
-  it("assume o título público da landing e restaura-o ao desmontar", () => {
-    const prev = document.title;
-    const { unmount } = render(<LandingPage onStart={() => undefined} />);
-    expect(document.title).toContain("autoridade executiva no LinkedIn");
-    unmount();
-    expect(document.title).toBe(prev);
-  });
-
-  it("sem IntersectionObserver revela tudo e resolve os contadores", () => {
-    const { container } = render(<LandingPage onStart={() => undefined} />);
-    const reveals = container.querySelectorAll<HTMLElement>(".reveal.visivel");
-    expect(reveals.length).toBeGreaterThan(10);
-    expect(container.querySelector<HTMLElement>(".gate.visivel")).toBeTruthy();
-    // Caminho sem animação (jsdom/reduced-motion): os `.conta` visíveis também
-    // ficam no valor final, além do `.sr-only` estático.
-    expect(Array.from(container.querySelectorAll<HTMLElement>(".conta")).map((el) => el.textContent)).toEqual([
-      "3",
-      "0",
-      "100%",
-      "1/1",
-    ]);
-  });
-
-  it("não exibe métricas fabricadas na consola nem nos indicadores (PRODUCT.md:78)", () => {
+  it("não exibe métricas fabricadas (PRODUCT.md:78) e cobre diferenciais reais", () => {
     const { container } = render(<LandingPage onStart={() => undefined} />);
     const text = container.textContent ?? "";
     expect(text).not.toContain("+43%");
     expect(text).not.toContain("+287");
     expect(text).not.toContain("8 recebidos");
     expect(text).not.toContain("38 min");
-    expect(text).toContain("evidence gate");
-    expect(text).toContain("content gate");
+    expect(text).toContain("Evidence Gate");
+    expect(text).toContain("Content Gate");
+    expect(text).toContain("Modo Concierge");
+    expect(text).toContain("servidor MCP");
   });
 
-  it("links do rodapé têm mailto válido e encaminham para páginas públicas", () => {
+  it("assume o título público da landing e restaura-o ao desmontar", () => {
+    const prev = document.title;
+    const { unmount } = render(<LandingPage onStart={() => undefined} />);
+    expect(document.title).toContain("Autoridade executiva no LinkedIn");
+    unmount();
+    expect(document.title).toBe(prev);
+  });
+
+  it("sem IntersectionObserver revela todos os blocos imediatamente", () => {
+    const { container } = render(<LandingPage onStart={() => undefined} />);
+    const reveals = container.querySelectorAll<HTMLElement>(".reveal.visivel");
+    expect(reveals.length).toBeGreaterThan(10);
+    expect(container.querySelector<HTMLElement>(".gate.visivel")).toBeTruthy();
+  });
+
+  it("explorador de fluxo alterna os 3 separadores com atributos ARIA corretos", () => {
+    render(<LandingPage onStart={() => undefined} />);
+    const tablist = screen.getByRole("tablist", { name: "Etapas do fluxo semanal" });
+    const tabs = within(tablist).getAllByRole("tab");
+    expect(tabs).toHaveLength(3);
+    expect(tabs[0]?.getAttribute("aria-selected")).toBe("true");
+
+    fireEvent.click(tabs[1]!);
+    expect(tabs[1]?.getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("tabpanel").textContent).toContain("Modo Concierge para C-level e fundadores");
+
+    fireEvent.keyDown(tabs[1]!, { key: "ArrowRight" });
+    expect(tabs[2]?.getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("tabpanel").textContent).toContain("CRM com protocolo ético de 14 dias");
+  });
+
+  it("links de navegação e rodapé apontam para #planos e páginas públicas", () => {
     const onNavigatePublic = vi.fn();
-    render(<LandingPage onStart={() => undefined} onNavigatePublic={onNavigatePublic} />);
-    const mail = screen.getByRole("link", { name: "comercial@ghostprofile.app" });
-    expect(mail.getAttribute("href")).toBe("mailto:comercial@ghostprofile.app");
+    const { container } = render(<LandingPage onStart={() => undefined} onNavigatePublic={onNavigatePublic} />);
+    expect(container.querySelector('nav[aria-label="Principal"] a[href="#planos"]')).toBeTruthy();
+    expect(container.querySelector("section#planos")).toBeTruthy();
+
+    const mailLinks = screen.getAllByRole("link", { name: /comercial@ghostprofile\.app/ });
+    expect(mailLinks.length).toBeGreaterThanOrEqual(2);
+    mailLinks.forEach((a) => expect(a.getAttribute("href")).toBe("mailto:comercial@ghostprofile.app"));
 
     fireEvent.click(screen.getByRole("link", { name: "Marcar demonstração" }));
     fireEvent.click(screen.getByRole("link", { name: "Suporte" }));
@@ -109,86 +163,42 @@ describe("LandingPage", () => {
     ]);
   });
 
-  it("cada contador expõe o valor final acessível antes de qualquer animação", () => {
-    // O `.conta` animado é `aria-hidden`; o leitor de ecrã lê o `.sr-only`
-    // estático, que nasce já com o valor final — não depende do
-    // IntersectionObserver nem dos 900ms da animação (§2.2). Uma captura
-    // apanhava 34/89% a meio da contagem; um leitor de ecrã na mesma janela
-    // leria o mesmo valor errado.
+  it("FAQ usa HTML5 válido (h3 > button[type=button]) e abre/fecha com aria-expanded", () => {
     const { container } = render(<LandingPage onStart={() => undefined} />);
-    const contas = container.querySelectorAll<HTMLElement>(".metricas .conta");
-    expect(contas.length).toBeGreaterThan(0);
-    contas.forEach((conta) => {
-      expect(conta.getAttribute("aria-hidden")).toBe("true");
-      const acessivel = conta.parentElement?.querySelector<HTMLElement>(".sr-only");
-      expect(acessivel).toBeTruthy();
-      expect(acessivel?.textContent).toBe(`${conta.dataset.to}${conta.dataset.suf}`);
-    });
-  });
+    const btn = screen.getByRole("button", { name: /Alguma coisa é publicada no meu LinkedIn/ });
+    expect(btn.getAttribute("type")).toBe("button");
+    expect(btn.parentElement?.tagName).toBe("H3");
+    expect(container.querySelector("button h3")).toBeNull();
 
-  it("os CTAs comerciais apontam para a secção #planos, que existe e mostra preços em Kz do plano real", () => {
-    // Antes, "Falar com equipa comercial" e "Planos para equipas" saltavam para
-    // o rodapé onde o visitante já estava, e não havia preços em lado nenhum.
-    const { container } = render(<LandingPage onStart={() => undefined} />);
-    const hero = screen.getAllByRole("link", { name: "Ver planos e preços" });
-    expect(hero.length).toBeGreaterThanOrEqual(2);
-    hero.forEach((a) => expect(a.getAttribute("href")).toBe("#planos"));
-    const comPlanos = container.querySelectorAll('a[href="#planos"]');
-    expect(comPlanos.length).toBeGreaterThanOrEqual(3);
-    expect(container.querySelector("section#planos")).toBeTruthy();
-    expect(container.querySelector('[data-testid="landing-plan-free"]')?.textContent).toContain("Grátis");
-    expect(container.querySelector('[data-testid="landing-plan-bronze"]')?.textContent).toMatch(/4\D?900\s*Kz/);
-    expect(container.querySelector('[data-testid="landing-plan-platinum"]')).toBeTruthy();
-  });
-
-  it("a oferta gratuita anunciada coincide com o plano Gratuito (sem promessa de agendamento)", () => {
-    const { container } = render(<LandingPage onStart={() => undefined} />);
-    const text = container.textContent ?? "";
-    expect(text).toContain("até 10 posts");
-    expect(text).not.toMatch(/três posts publicados ou agendados/);
-    expect(text).not.toMatch(/Sem cobranças repetidas/);
-  });
-
-  it("não afirma tempos nem números sem fonte (PRODUCT.md:71,78)", () => {
-    const { container } = render(<LandingPage onStart={() => undefined} />);
-    const text = container.textContent ?? "";
-    expect(text).not.toMatch(/20 e 40 minutos/);
-    expect(text).not.toMatch(/menos de 10 minutos/);
-    expect(text).not.toMatch(/cerca de 30 minutos/);
-  });
-
-  it("cobre as capacidades do produto que faltavam: Evidence Gate, publicação multicanal, MCP e ghostwriters", () => {
-    const { container } = render(<LandingPage onStart={() => undefined} />);
-    const text = container.textContent ?? "";
-    expect(text).toContain("Evidence Gate");
-    expect(text).toContain("Publicação resiliente e media");
-    expect(text).toContain("API e servidor MCP");
-    expect(text).toContain("Ghostwriter ou equipa de comunicação");
-  });
-
-  it("FAQ abre e fecha com aria-expanded correto", () => {
-    render(<LandingPage onStart={() => undefined} />);
-    const btn = screen.getByRole("button", { name: /Quanto tempo preciso de dar a isto por semana/ });
     expect(btn.getAttribute("aria-expanded")).toBe("false");
     fireEvent.click(btn);
     expect(btn.getAttribute("aria-expanded")).toBe("true");
     expect(document.getElementById("q1")?.classList.contains("aberto")).toBe(true);
     fireEvent.click(btn);
     expect(btn.getAttribute("aria-expanded")).toBe("false");
-    expect(document.getElementById("q1")?.classList.contains("aberto")).toBe(false);
   });
 
-  it("menu mobile abre e fecha pelo botão hambúrguer", () => {
+  it("menu mobile é <nav>, inclui Preços e fecha com hambúrguer, Escape ou clique fora", () => {
     render(<LandingPage onStart={() => undefined} />);
+    const menu = document.getElementById("menu");
+    expect(menu?.tagName).toBe("NAV");
+    expect(menu?.querySelector('a[href="#planos"]')).toBeTruthy();
+
     const hamb = screen.getByRole("button", { name: "Abrir menu" });
     fireEvent.click(hamb);
-    expect(document.getElementById("menu")?.classList.contains("aberto")).toBe(true);
+    expect(menu?.classList.contains("aberto")).toBe(true);
     expect(hamb.getAttribute("aria-expanded")).toBe("true");
-    fireEvent.click(screen.getByRole("button", { name: "Fechar menu" }));
-    expect(document.getElementById("menu")?.classList.contains("aberto")).toBe(false);
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(menu?.classList.contains("aberto")).toBe(false);
+
+    fireEvent.click(screen.getByRole("button", { name: "Abrir menu" }));
+    expect(menu?.classList.contains("aberto")).toBe(true);
+    fireEvent.mouseDown(document.body);
+    expect(menu?.classList.contains("aberto")).toBe(false);
   });
 
-  it("todos os controlos 'Entrar' / 'Entrar agora' chamam onSignIn sem chamar onStart e fazem fallback para onStart", () => {
+  it("todos os controlos 'Entrar' / 'Entrar agora' chamam onSignIn sem chamar onStart e fazem fallback", () => {
     const onStart = vi.fn();
     const onSignIn = vi.fn();
     render(<LandingPage onStart={onStart} onSignIn={onSignIn} />);

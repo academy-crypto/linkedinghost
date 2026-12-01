@@ -59,7 +59,7 @@ async function loginAndCompleteOnboarding(page: import("@playwright/test").Page)
 test("LANDING-01: landing é o primeiro ecrã; 'Começar agora' abre o login e 'Voltar' regressa", async ({ page }) => {
   await page.goto("/");
   await expect(
-    page.getByRole("heading", { name: /Escreva no LinkedIn como o profissional que já é/ }),
+    page.getByRole("heading", { name: /Autoridade no LinkedIn sem soar a IA/ }),
   ).toBeVisible();
   // Sem sessão não pode haver ecrã de login nem dados da app:
   await expect(page.getByTestId("login-email")).toBeHidden();
@@ -67,7 +67,7 @@ test("LANDING-01: landing é o primeiro ecrã; 'Começar agora' abre o login e '
   await expect(page.getByTestId("login-email")).toBeVisible();
   await page.getByTestId("login-back").click();
   await expect(
-    page.getByRole("heading", { name: /Escreva no LinkedIn como o profissional que já é/ }),
+    page.getByRole("heading", { name: /Autoridade no LinkedIn sem soar a IA/ }),
   ).toBeVisible();
 });
 

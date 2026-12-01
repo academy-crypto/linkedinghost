@@ -405,10 +405,12 @@ describe("BillingRequestSchema & PLANS (P2-6)", () => {
     expect(BillingRequestSchema.parse({ ...base, requestedBy: null }).requestedBy).toBeNull();
   });
 
-  it("mantém consistência entre copy e limite maxPosts do plano free", () => {
-    expect(PLANS.free.limits.maxPosts).toBe(10);
-    expect(PLANS.free.features).toContain("10 posts por mês");
-    expect(PLANS.free.features).not.toContain("5 posts por mês");
+  it("mantém consistência entre copy e limites reais dos planos (sem legado)", () => {
+    expect(PLANS.free.limits.aiCredits).toBe(10);
+    expect(PLANS.free.features).toContain("10 créditos de IA por mês");
+    expect(PLANS.bronze.features).not.toContain("5 utilizadores");
+    expect(PLANS.gold.features).not.toContain("Webhooks customizados");
+    expect(PLANS.platinum.features).not.toContain("SLA 99.9%");
   });
 });
 

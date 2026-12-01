@@ -376,7 +376,16 @@ function AppShell() {
     if (preAuthScreen === "landing") {
       return (
         <LandingPage
-          onStart={() => openLogin("signup")}
+          onStart={(selectedTier) => {
+            if (selectedTier) {
+              try {
+                sessionStorage.setItem("gp:selected-plan", selectedTier);
+              } catch {
+                // ignora ambientes sem storage
+              }
+            }
+            openLogin("signup");
+          }}
           onSignIn={() => openLogin("signin")}
           onNavigatePublic={(target) => openPublicPage("landing", target)}
         />

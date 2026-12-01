@@ -33,7 +33,7 @@ async function bootFreshApp() {
 }
 
 const landingVisivel = (container: HTMLElement) =>
-  Boolean(container.querySelector("h1")?.textContent?.includes("Escreva no LinkedIn"));
+  Boolean(container.querySelector("h1")?.textContent?.includes("Autoridade no LinkedIn"));
 
 async function abrirLogin(container: HTMLElement, getByText: (name: string) => HTMLElement) {
   await waitFor(() => expect(landingVisivel(container)).toBe(true));
