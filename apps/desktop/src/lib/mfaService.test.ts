@@ -83,7 +83,7 @@ describe("mfaService", () => {
     vi.restoreAllMocks();
   });
 
-  it("retorna modo demo verificado quando não há cliente Supabase ou auth.mfa", async () => {
+  it("retorna modo demo verificado apenas quando client é null, e falha fechado quando client existe sem auth.mfa", async () => {
     expect(await getMfaStatus(null)).toEqual({
       mode: "demo",
       verified: true,
@@ -92,12 +92,11 @@ describe("mfaService", () => {
       factors: [],
       needsEnrollment: false,
     });
+    expect(await listTotpFactors(null)).toEqual([]);
 
     const partialMock = { from: vi.fn() } as unknown as SupabaseClient;
-    const statusFromPartial = await getMfaStatus(partialMock);
-    expect(statusFromPartial.mode).toBe("demo");
-    expect(statusFromPartial.verified).toBe(true);
-    expect(await listTotpFactors(null)).toEqual([]);
+    await expect(getMfaStatus(partialMock)).rejects.toThrow(/indisponível/i);
+    await expect(listTotpFactors(partialMock)).rejects.toThrow(/indisponível/i);
   });
 
   it("identifica sessão cloud aal2 como verificada", async () => {
@@ -171,6 +170,24 @@ describe("mfaService", () => {
     expect(enrolled.qrCode).toContain("<svg");
   });
 
+  it("enrollTotp adiciona sufixo ao friendlyName se já existir um fator verificado com o mesmo nome", async () => {
+    const { client, mfa } = createMfaMockClient({
+      listFactors: vi.fn().mockResolvedValue({
+        data: {
+          all: [{ id: "verified-1", factor_type: "totp", status: "verified", friendly_name: "Ghost Profile Admin" }],
+        },
+        error: null,
+      }),
+    });
+
+    await enrollTotp("Ghost Profile Admin", client);
+    expect(mfa.enroll).toHaveBeenCalledTimes(1);
+    const callArg = mfa.enroll.mock.calls[0]![0] as { factorType: string; friendlyName: string };
+    expect(callArg.factorType).toBe("totp");
+    expect(callArg.friendlyName).not.toBe("Ghost Profile Admin");
+    expect(callArg.friendlyName.startsWith("Ghost Profile Admin (")).toBe(true);
+  });
+
   it("verifyTotpCode valida 6 dígitos e encadeia challenge + verify", async () => {
     const { client, mfa } = createMfaMockClient();
 
@@ -240,7 +257,7 @@ describe("AdminMfaGate", () => {
       createElement(AdminMfaGate, null, createElement("div", null, "Conteúdo Admin Protegido")),
     );
 
-    expect(await screen.findByText(/Confirmar segundo fator \(aal2\)/i)).toBeTruthy();
+    expect(await screen.findByText(/Verificação em dois passos \(2FA\)/i)).toBeTruthy();
     expect(screen.queryByText("Conteúdo Admin Protegido")).toBeNull();
 
     const input = screen.getByLabelText(/Código TOTP/i);
@@ -295,5 +312,17 @@ describe("AdminMfaGate", () => {
     await waitFor(() => {
       expect(screen.getByText("Conteúdo Admin Protegido")).toBeTruthy();
     });
+  });
+
+  it("falha fechado no AdminMfaGate quando o cliente Supabase existe mas auth.mfa está ausente", async () => {
+    const partialClient = { from: vi.fn() } as unknown as SupabaseClient;
+    vi.spyOn(authService, "getSupabaseClient").mockReturnValue(partialClient);
+
+    render(
+      createElement(AdminMfaGate, null, createElement("div", null, "Conteúdo Admin Protegido")),
+    );
+
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect(screen.queryByText("Conteúdo Admin Protegido")).toBeNull();
   });
 });

@@ -1,8 +1,8 @@
 import { useEffect, useRef } from "react";
-import { AlertTriangle, LogOut, Trash2, X } from "lucide-react";
+import { AlertTriangle, CheckCircle2, LogOut, Trash2, X } from "lucide-react";
 import Icon from "./Icon";
 
-export type ConfirmVariant = "danger" | "logout" | "warning";
+export type ConfirmVariant = "danger" | "logout" | "warning" | "primary";
 
 interface ConfirmDialogProps {
   open: boolean;
@@ -24,37 +24,48 @@ const VARIANT_CONFIG: Record<
     iconClass: "text-error",
     confirmClass:
       "bg-error text-on-error hover:bg-error/90 focus-visible:ring-error/40",
-    headerClass: "bg-error/10 border-error/20",
+    headerClass: "bg-error/10 border-outline-variant",
   },
   logout: {
     icon: LogOut,
     iconClass: "text-primary",
     confirmClass:
       "bg-primary/15 text-primary border border-primary/30 hover:bg-primary/25 focus-visible:ring-primary/30",
-    headerClass: "bg-primary/[0.08] border-primary/20",
+    headerClass: "bg-primary/[0.08] border-outline-variant",
   },
   warning: {
     icon: AlertTriangle,
     iconClass: "text-warning",
     confirmClass:
       "bg-warning/10 text-warning border border-warning/30 hover:bg-warning/20 focus-visible:ring-warning/30",
-    headerClass: "bg-warning/[0.08] border-warning/20",
+    headerClass: "bg-warning/[0.08] border-outline-variant",
+  },
+  primary: {
+    icon: CheckCircle2,
+    iconClass: "text-primary",
+    confirmClass:
+      "bg-primary text-primary-foreground hover:bg-primary-active focus-visible:ring-primary/40",
+    headerClass: "bg-surface-container-low border-outline-variant",
   },
 };
 
+function getFocusableElements(container: HTMLElement): HTMLElement[] {
+  const selector = [
+    "a[href]",
+    "button:not([disabled])",
+    "textarea:not([disabled])",
+    "input:not([disabled])",
+    "select:not([disabled])",
+    "[tabindex]:not([tabindex='-1'])",
+  ].join(",");
+  return Array.from(container.querySelectorAll<HTMLElement>(selector)).filter(
+    (el) => !el.hasAttribute("disabled") && el.getAttribute("aria-hidden") !== "true",
+  );
+}
+
 /**
  * ConfirmDialog — substituição do window.confirm nativo.
- * Reutilizável em toda a app para ações destrutivas (delete, logout, cancelar subscrição, etc.).
- *
- * Uso:
- *   <ConfirmDialog
- *     open={confirmOpen}
- *     title="Remover história?"
- *     description="Esta ação não pode ser revertida."
- *     variant="danger"
- *     onConfirm={handleDelete}
- *     onCancel={() => setConfirmOpen(false)}
- *   />
+ * Alinhado com DESIGN.md: focus trap (Tab/Shift+Tab), Escape e reposição de foco.
  */
 export default function ConfirmDialog({
   open,
@@ -67,25 +78,66 @@ export default function ConfirmDialog({
   onCancel,
 }: ConfirmDialogProps) {
   const cfg = VARIANT_CONFIG[variant];
-  const confirmRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+  const onCancelRef = useRef(onCancel);
+  onCancelRef.current = onCancel;
 
-  // Focus trap: foca o botão "Cancelar" quando abre (mais seguro para ações destrutivas)
+  // Captura o foco anterior ao abrir, move foco para "Cancelar" e restaura ao fechar.
   useEffect(() => {
-    if (open) {
-      setTimeout(() => cancelRef.current?.focus(), 50);
-    }
+    if (!open) return;
+    previousFocusRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+
+    const timer = window.setTimeout(() => {
+      cancelRef.current?.focus();
+    }, 0);
+
+    return () => {
+      window.clearTimeout(timer);
+      const prev = previousFocusRef.current;
+      previousFocusRef.current = null;
+      if (prev && prev.isConnected) {
+        prev.focus();
+      }
+    };
   }, [open]);
 
-  // Fechar com Escape
+  // Escape e focus trap (Tab / Shift+Tab) dentro do diálogo.
   useEffect(() => {
     if (!open) return;
     const handler = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onCancel();
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onCancelRef.current();
+        return;
+      }
+      if (e.key !== "Tab" || !panelRef.current) return;
+
+      const focusables = getFocusableElements(panelRef.current);
+      if (focusables.length === 0) {
+        e.preventDefault();
+        return;
+      }
+
+      const first = focusables[0]!;
+      const last = focusables[focusables.length - 1]!;
+      const active = document.activeElement;
+
+      if (e.shiftKey) {
+        if (active === first || !panelRef.current.contains(active)) {
+          e.preventDefault();
+          last.focus();
+        }
+      } else if (active === last || !panelRef.current.contains(active)) {
+        e.preventDefault();
+        first.focus();
+      }
     };
     document.addEventListener("keydown", handler);
     return () => document.removeEventListener("keydown", handler);
-  }, [open, onCancel]);
+  }, [open]);
 
   if (!open) return null;
 
@@ -98,23 +150,26 @@ export default function ConfirmDialog({
     >
       {/* Backdrop */}
       <div
-        className="absolute inset-0 bg-black/70"
+        className="absolute inset-0 bg-black/60"
         onClick={onCancel}
         aria-hidden="true"
       />
 
       {/* Panel */}
-      <div className="relative w-full max-w-sm rounded-xl border border-outline-variant bg-surface-container shadow-lg overflow-hidden">
+      <div
+        ref={panelRef}
+        className="relative w-full max-w-sm rounded-lg border border-outline-variant bg-surface-container shadow-md overflow-hidden"
+      >
         {/* Header strip */}
         <div className={`px-5 pt-5 pb-4 border-b ${cfg.headerClass}`}>
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-3">
-              <div className={`p-2 rounded-xl bg-surface-container ${cfg.headerClass}`}>
-                <Icon icon={cfg.icon} size={20} className={cfg.iconClass} />
+              <div className={`p-2 rounded-md bg-surface-container border border-outline-variant`}>
+                <Icon icon={cfg.icon} size={18} className={cfg.iconClass} />
               </div>
               <h2
                 id="confirm-dialog-title"
-                className="font-serif font-bold text-on-surface text-base leading-tight"
+                className="font-sans font-semibold text-on-surface text-base leading-tight"
               >
                 {title}
               </h2>
@@ -123,7 +178,7 @@ export default function ConfirmDialog({
               type="button"
               onClick={onCancel}
               aria-label="Fechar"
-              className="shrink-0 p-1.5 rounded-lg text-outline hover:text-on-surface hover:bg-surface-container-high transition-colors"
+              className="shrink-0 p-1.5 rounded-sm text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors"
             >
               <Icon icon={X} size={16} />
             </button>
@@ -145,15 +200,14 @@ export default function ConfirmDialog({
             ref={cancelRef}
             type="button"
             onClick={onCancel}
-            className="px-4 py-2 rounded-xl font-sans text-sm font-medium text-on-surface-variant bg-surface-container-high hover:bg-surface-container-highest border border-outline-variant/40 hover:border-outline/60 transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-outline"
+            className="px-4 min-h-[36px] py-2 rounded-sm font-sans text-sm font-medium text-on-surface bg-surface hover:bg-surface-container-low border border-outline-variant transition-colors"
           >
             {cancelLabel}
           </button>
           <button
-            ref={confirmRef}
             type="button"
             onClick={onConfirm}
-            className={`px-4 py-2 rounded-xl font-sans text-sm font-semibold transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 ${cfg.confirmClass}`}
+            className={`px-4 min-h-[36px] py-2 rounded-sm font-sans text-sm font-semibold transition-colors ${cfg.confirmClass}`}
           >
             {confirmLabel}
           </button>

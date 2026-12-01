@@ -87,6 +87,64 @@ function isTransportCreditError(error: unknown): boolean {
   return false;
 }
 
+export interface AdminWorkspaceOverview {
+  id: string;
+  name: string;
+  persona: PersonaType;
+  ownerId: string | null;
+  aiQuotaMonthlyTokens: number;
+  aiQuotaUsedTokens: number;
+  createdAt: string;
+  activePlan: PlanTier;
+  memberCount: number;
+  pendingBillingCount: number;
+  creditBalance: number;
+}
+
+export interface SupportRequestItem {
+  id: string;
+  userId: string;
+  email: string;
+  name: string;
+  type: "demo" | "suporte";
+  message: string;
+  status: "pending" | "sent" | "archived";
+  adminNotes?: string | null;
+  resolvedBy?: string | null;
+  resolvedAt?: string | null;
+  createdAt: string;
+}
+
+export interface AuditEventItem {
+  id: string;
+  workspaceId: string | null;
+  actorUserId: string | null;
+  action: string;
+  entityType: string | null;
+  entityId: string | null;
+  payload: Record<string, unknown>;
+  createdAt: string;
+}
+
+export interface PlatformSettings {
+  defaultMonthlyTokens: number;
+  enabledPaymentMethods: PaymentMethod[];
+  annualDiscountPct: number;
+  maintenanceMode: boolean;
+  maintenanceMessage: string;
+  publishBatchSize: number;
+  publishMaxAttempts: number;
+  updatedBy: string | null;
+  updatedAt: string;
+}
+
+export interface PlatformAdminUser {
+  userId: string;
+  email: string;
+  fullName: string | null;
+  createdAt: string;
+}
+
 /**
  * Interface do armazenamento usada pela UI.
  * A persistência do produto é cloud-first (ADR-001): o Postgres/Supabase é a fonte
@@ -283,7 +341,13 @@ export interface AppStore {
    * (aprovar/rejeitar na UI) encontre pedidos fora do workspace corrente.
    */
   listAllBillingRequests(): Promise<BillingRequest[]>;
-  updateBillingRequestStatus(id: string, status: PaymentStatus, decidedBy: string | null): Promise<BillingRequest | null>;
+  updateBillingRequestStatus(
+    id: string,
+    status: PaymentStatus,
+    decidedBy: string | null,
+    rejectionReason?: string | null,
+  ): Promise<BillingRequest | null>;
+  getReceiptSignedUrl(storagePath: string): Promise<string | null>;
 
   // Ledger de créditos (auditoria transacional de consumo)
   deductCredits(workspaceId: string, amount: number, reason: string, userId?: string, clientOperationId?: string): Promise<CreditTransaction>;
@@ -292,7 +356,7 @@ export interface AppStore {
   getActivePlan(workspaceId: string): Promise<PlanTier>;
 
   // Membros e RBAC de workspace (Painel Admin)
-  listWorkspaceMembers(workspaceId: string): Promise<WorkspaceMember[]>;
+  listWorkspaceMembers(workspaceId: string, opts?: { forceRefresh?: boolean }): Promise<WorkspaceMember[]>;
   /**
    * AUDITORIA 2026-09-20 — OUTBOX-02. Chama `invite_workspace_member` via RPC
    * (resolve a identidade server-side); nunca enfileira no outbox genérico.
@@ -301,6 +365,7 @@ export interface AppStore {
   inviteMember(input: { workspaceId: string; email: string; role?: "admin" | "member" }): Promise<InviteMemberResult>;
   /** Convites ainda por aceitar deste workspace — infraestrutura pronta; wiring na UI é passo seguinte. */
   listPendingInvitations(workspaceId: string): Promise<WorkspaceInvitation[]>;
+  revokeInvitation(invitationId: string): Promise<void>;
   removeMember(memberId: string): Promise<void>;
   updateWorkspaceMemberRole(
     workspaceId: string,
@@ -308,6 +373,26 @@ export interface AppStore {
     role: WorkspaceRole,
     updatedByUserId?: string,
   ): Promise<WorkspaceMember>;
+
+  // Governança de Plataforma (Consola Admin)
+  listWorkspacesOverview(): Promise<AdminWorkspaceOverview[]>;
+  adjustWorkspaceQuota(
+    workspaceId: string,
+    input: { monthlyTokens?: number; creditDelta?: number; reason: string },
+  ): Promise<void>;
+  listSupportRequests(): Promise<SupportRequestItem[]>;
+  updateSupportRequestStatus(
+    id: string,
+    status: SupportRequestItem["status"],
+    adminNotes?: string,
+  ): Promise<SupportRequestItem | null>;
+  getPlatformSettings(): Promise<PlatformSettings>;
+  updatePlatformSettings(
+    patch: Partial<Omit<PlatformSettings, "updatedBy" | "updatedAt">>,
+  ): Promise<PlatformSettings>;
+  listPlatformAdmins(): Promise<PlatformAdminUser[]>;
+  addPlatformAdmin(email: string): Promise<PlatformAdminUser>;
+  removePlatformAdmin(userId: string): Promise<void>;
 
   // Media upload (avatar, imagens, comprovativos)
   /**
@@ -392,6 +477,7 @@ export interface AppStore {
   // Subscrições & Auditoria (WP-02 / Fase 4)
   getSubscription(workspaceId: string): Promise<Subscription | null>;
   listAuditEvents(workspaceId: string): Promise<AuditEvent[]>;
+  listAuditEvents(opts?: { workspaceId?: string; action?: string; limit?: number; offset?: number }): Promise<AuditEventItem[]>;
   recordAuditEvent(event: AuditEvent): Promise<AuditEvent>;
 
   /** Regista um listener que é notificado sempre que uma operação é enfileirada no outbox (auto-sync). */
@@ -508,6 +594,51 @@ export function purgeUnrecoverableOutboxEntries(owner: string | null): PendingOp
   return removed;
 }
 
+function isMissingRpcError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const { code, message } = error as { code?: unknown; message?: unknown };
+  if (typeof code === "string" && ["PGRST202", "42883"].includes(code)) return true;
+  if (typeof message === "string") {
+    return /could not find the function|function .* does not exist|schema cache/i.test(message);
+  }
+  return false;
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function mapBillingRequestRow(row: any): BillingRequest {
+  return {
+    id: row.id,
+    workspaceId: row.workspace_id,
+    plan: row.plan,
+    billingCycle: row.billing_cycle ?? "monthly",
+    paymentMethod: row.payment_method,
+    paymentRef: row.payment_ref,
+    amountKz: Number(row.amount_kz ?? 0),
+    status: row.status ?? "pending",
+    receiptUrl: row.receipt_url ?? undefined,
+    receiptStoragePath: row.receipt_storage_path ?? undefined,
+    notes: row.notes ?? undefined,
+    rejectionReason: row.rejection_reason ?? null,
+    requestedBy: row.requested_by ?? null,
+    decidedBy: row.decided_by ?? null,
+    decidedAt: row.decided_at ?? null,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
+  defaultMonthlyTokens: DEFAULT_AI_QUOTA_MONTHLY_TOKENS,
+  enabledPaymentMethods: ["transferencia", "multicaixa_express", "unitel_money", "referencia"],
+  annualDiscountPct: 20,
+  maintenanceMode: false,
+  maintenanceMessage: "",
+  publishBatchSize: 25,
+  publishMaxAttempts: 5,
+  updatedBy: null,
+  updatedAt: "1970-01-01T00:00:00.000Z",
+};
+
 /**
  * MemoryStore — implementação em memória usada pela UI desktop/web.
  * Reusa as regras puras do domínio e do content-engine (gate, auditoria,
@@ -546,6 +677,9 @@ export class MemoryStore implements AppStore {
   /** Fase 2: banco de evidências por workspace (claim + número + fonte + data). */
   private evidence = new Map<string, WorkspaceEvidence>();
   private auditEvents: AuditEvent[] = [];
+  private supportRequests = new Map<string, SupportRequestItem>();
+  private platformSettings: PlatformSettings = { ...DEFAULT_PLATFORM_SETTINGS };
+  private platformAdmins = new Map<string, PlatformAdminUser>();
   private outbox: PendingOperation[] = [];
   /** MEDIA-04: entradas que falharam OUTBOX_MAX_ATTEMPTS vezes (fora da fila). */
   private outboxDead: OutboxDeadLetter[] = [];
@@ -632,6 +766,9 @@ export class MemoryStore implements AppStore {
     this.subscriptions.clear();
     this.evidence.clear();
     this.auditEvents = [];
+    this.supportRequests.clear();
+    this.platformSettings = { ...DEFAULT_PLATFORM_SETTINGS };
+    this.platformAdmins.clear();
     this.outbox = [];
     this.outboxDead = [];
     this.outboxSent.clear();
@@ -1502,6 +1639,8 @@ export class MemoryStore implements AppStore {
       receiptUrl: input.receiptUrl,
       receiptStoragePath: input.receiptStoragePath,
       notes: input.notes,
+      rejectionReason: null,
+      requestedBy: getStoredSessionUser()?.id ?? null,
       decidedBy: null,
       decidedAt: null,
       createdAt: now,
@@ -1520,64 +1659,110 @@ export class MemoryStore implements AppStore {
 
   async listAllBillingRequests(): Promise<BillingRequest[]> {
     const c = getSupabaseClient();
-    // Offline/demo: a cache em memória só tem o workspace corrente, mas é o
-    // melhor que há — nunca se inventam pedidos.
     const localFallback = (): BillingRequest[] =>
       [...this.billingRequests.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     if (!c) return localFallback();
 
     // Sem .eq("workspace_id", ...) de propósito — a RLS de billing_requests
-    // (20260920420000_platform_admins.sql) já resolve quem pode ver o quê:
-    // is_platform_admin() devolve todas as linhas; um owner comum só recebe as
-    // do seu próprio workspace.
+    // resolve quem pode ver o quê; erros reais na cloud são propagados para a UI
+    // apresentar loadError em vez de falsos "0 pedidos".
     const { data, error } = await c
       .from("billing_requests")
       .select("*")
       .order("created_at", { ascending: false });
-    if (error || !data) return localFallback();
+    if (error) throw new Error(error.message || "Falha ao carregar pedidos de faturação.");
+    if (!data) return [];
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const items: BillingRequest[] = data.map((row: any) => ({
-      id: row.id,
-      workspaceId: row.workspace_id,
-      plan: row.plan,
-      billingCycle: row.billing_cycle ?? "monthly",
-      paymentMethod: row.payment_method,
-      paymentRef: row.payment_ref,
-      amountKz: Number(row.amount_kz ?? 0),
-      status: row.status ?? "pending",
-      receiptUrl: row.receipt_url ?? undefined,
-      receiptStoragePath: row.receipt_storage_path ?? undefined,
-      notes: row.notes ?? undefined,
-      decidedBy: row.decided_by ?? null,
-      decidedAt: row.decided_at ?? null,
-      createdAt: row.created_at,
-      updatedAt: row.updated_at,
-    }));
-
-    // Hidratar a cache é necessário, não cosmético: `updateBillingRequestStatus`
-    // procura o pedido no Map antes de enfileirar a decisão no outbox. Sem
-    // isto, aprovar um pedido de outro workspace na consola seria um no-op
-    // silencioso (a RLS de UPDATE já permite — ver
-    // 20260921010000_billing_requests_update_platform_admin.sql).
+    const items: BillingRequest[] = data.map((row: any) => mapBillingRequestRow(row));
     for (const item of items) this.billingRequests.set(item.id, item);
     return items;
   }
 
-  async updateBillingRequestStatus(id: string, status: PaymentStatus, decidedBy: string | null): Promise<BillingRequest | null> {
+  async updateBillingRequestStatus(
+    id: string,
+    status: PaymentStatus,
+    decidedBy: string | null,
+    rejectionReason?: string | null,
+  ): Promise<BillingRequest | null> {
+    const c = getSupabaseClient();
+    if (c) {
+      const { data, error } = await c.rpc("decide_billing_request", {
+        p_request_id: id,
+        p_status: status,
+        p_rejection_reason: rejectionReason ?? null,
+      });
+      if (error) throw new Error(error.message || "Falha ao registar decisão do pedido.");
+
+      const row = Array.isArray(data) ? data[0] : data;
+      if (row) {
+        const mapped = mapBillingRequestRow(row);
+        this.billingRequests.set(mapped.id, mapped);
+        return mapped;
+      }
+      return null;
+    }
+
     const existing = this.billingRequests.get(id);
     if (!existing) return null;
+    if (existing.status !== "pending") {
+      throw new Error("Apenas pedidos pendentes podem ser decididos.");
+    }
+    const trimmedReason = rejectionReason?.trim() ?? "";
+    if (status === "rejected" && !trimmedReason) {
+      throw new Error("Indica o motivo da rejeição do pedido.");
+    }
+
     const now = new Date().toISOString();
     const updated: BillingRequest = {
       ...existing,
       status,
       decidedBy,
       decidedAt: status === "pending" ? null : now,
+      rejectionReason: status === "rejected" ? trimmedReason : null,
       updatedAt: now,
     };
     this.billingRequests.set(id, updated);
     this.enqueue("upsert", "billing_request", updated.id, updated as unknown as Record<string, unknown>);
+
+    if (status === "approved" || status === "rejected") {
+      this.auditEvents.push({
+        id: crypto.randomUUID(),
+        workspaceId: updated.workspaceId,
+        actorId: decidedBy,
+        action: status === "approved" ? "billing_request.approved" : "billing_request.rejected",
+        resourceType: "billing_request",
+        resourceId: updated.id,
+        metadata: {
+          plan: updated.plan,
+          billingCycle: updated.billingCycle,
+          amountKz: updated.amountKz,
+          paymentRef: updated.paymentRef,
+          ...(trimmedReason ? { rejectionReason: trimmedReason } : {}),
+        },
+        createdAt: now,
+      });
+    }
+
     return updated;
+  }
+
+  async getReceiptSignedUrl(storagePath: string): Promise<string | null> {
+    const trimmed = storagePath.trim();
+    if (!trimmed) return null;
+    const c = getSupabaseClient();
+    if (!c || !c.storage) return null;
+    try {
+      for (const bucket of ["media", "receipts"] as const) {
+        const { data, error } = await c.storage.from(bucket).createSignedUrl(trimmed, 120);
+        if (!error && data?.signedUrl) {
+          return data.signedUrl;
+        }
+      }
+    } catch {
+      return null;
+    }
+    return null;
   }
 
   // ── Ledger de créditos (auditoria transacional de consumo) ────────────────
@@ -1718,7 +1903,8 @@ export class MemoryStore implements AppStore {
 
     // Use getActivePlan to determine active plan
     const activePlan = await this.getActivePlan(workspaceId);
-    const planCredits = PLANS[activePlan]?.limits.aiCredits ?? PLANS.free.limits.aiCredits;
+    const rawPlanCredits = PLANS[activePlan]?.limits.aiCredits ?? PLANS.free.limits.aiCredits;
+    const planCredits = rawPlanCredits < 0 ? 999_999 : rawPlanCredits;
 
     const totalTransactions = transactions.reduce((sum, t) => sum + t.amount, 0);
 
@@ -1733,46 +1919,88 @@ export class MemoryStore implements AppStore {
   }
 
   // ── Membros e RBAC de workspace (Painel Admin) ───────────────────────────
-  async listWorkspaceMembers(workspaceId: string): Promise<WorkspaceMember[]> {
-    const existing = [...this.members.values()].filter((m) => m.workspaceId === workspaceId);
-    if (existing.length > 0) return existing;
-
-    // 1. Tentar consultar na cloud se o cliente Supabase estiver autenticado
-    const c = getSupabaseClient();
-    if (c) {
-      try {
-        const { data: cloudMembers, error } = await c
-          .from("workspace_members")
-          .select("workspace_id, user_id, role, created_at")
-          .eq("workspace_id", workspaceId);
-
-        if (!error && cloudMembers && cloudMembers.length > 0) {
-          const sessionUser = getStoredSessionUser();
-          const mapped: WorkspaceMember[] = cloudMembers.map((cm) => {
-            const isCurrent = sessionUser && sessionUser.id === cm.user_id;
-            return {
-              id: crypto.randomUUID(),
-              workspaceId: cm.workspace_id,
-              userId: cm.user_id,
-              role: cm.role as WorkspaceRole,
-              name: isCurrent ? (sessionUser.name ?? sessionUser.email?.split("@")[0] ?? "Proprietário") : "Membro da Equipa",
-              email: isCurrent ? sessionUser.email : undefined,
-              createdAt: cm.created_at,
-              updatedAt: cm.created_at,
-            };
-          });
-          for (const m of mapped) {
-            this.members.set(m.id, m);
-          }
-          return mapped;
-        }
-      } catch {
-        // Fallback para derivação local segura
-      }
+  async listWorkspaceMembers(
+    workspaceId: string,
+    opts?: { forceRefresh?: boolean },
+  ): Promise<WorkspaceMember[]> {
+    if (!opts?.forceRefresh) {
+      const existing = [...this.members.values()].filter((m) => m.workspaceId === workspaceId);
+      if (existing.length > 0) return existing;
     }
 
-    // 2. Em modo local / demo / offline: derivar APENAS o membro proprietário (Owner) real.
+    const replaceWorkspaceMembersCache = (mapped: WorkspaceMember[]) => {
+      for (const [key, m] of this.members.entries()) {
+        if (m.workspaceId === workspaceId) this.members.delete(key);
+      }
+      for (const m of mapped) {
+        this.members.set(m.id, m);
+      }
+    };
+
+    // 1. Em modo cloud, consultar o servidor (RPC admin_list_workspace_members ou fallback tabela)
+    const c = getSupabaseClient();
+    if (c) {
+      if (typeof c.rpc === "function") {
+        const { data: rpcData, error: rpcError } = await c.rpc("admin_list_workspace_members", {
+          p_workspace_id: workspaceId,
+        });
+        if (!rpcError && Array.isArray(rpcData)) {
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          const mapped: WorkspaceMember[] = rpcData.map((cm: any) => ({
+            id: crypto.randomUUID(),
+            workspaceId: cm.workspace_id ?? workspaceId,
+            userId: cm.user_id,
+            role: cm.role as WorkspaceRole,
+            name: cm.full_name ?? (typeof cm.email === "string" ? cm.email.split("@")[0] : undefined),
+            email: typeof cm.email === "string" ? cm.email : undefined,
+            createdAt: cm.created_at,
+            updatedAt: cm.created_at,
+          }));
+          replaceWorkspaceMembersCache(mapped);
+          return mapped;
+        }
+        if (rpcError && !isMissingRpcError(rpcError)) {
+          throw new Error(
+            (rpcError as { message?: string }).message || "Falha ao listar membros do workspace.",
+          );
+        }
+      }
+
+      const { data: cloudMembers, error } = await c
+        .from("workspace_members")
+        .select("workspace_id, user_id, role, created_at")
+        .eq("workspace_id", workspaceId);
+
+      if (error) {
+        throw new Error(error.message || "Falha ao carregar membros do workspace.");
+      }
+
+      const sessionUser = getStoredSessionUser();
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const mapped: WorkspaceMember[] = (cloudMembers ?? []).map((cm: any) => {
+        const isCurrent = sessionUser && sessionUser.id === cm.user_id;
+        return {
+          id: crypto.randomUUID(),
+          workspaceId: cm.workspace_id,
+          userId: cm.user_id,
+          role: cm.role as WorkspaceRole,
+          name: isCurrent
+            ? (sessionUser.name ?? sessionUser.email?.split("@")[0] ?? "Proprietário")
+            : "Membro da Equipa",
+          email: isCurrent ? sessionUser.email : undefined,
+          createdAt: cm.created_at,
+          updatedAt: cm.created_at,
+        };
+      });
+      replaceWorkspaceMembersCache(mapped);
+      return mapped;
+    }
+
+    // 2. Em modo local / demo / offline (!c): derivar APENAS o membro proprietário (Owner) real.
     // NUNCA inventar membros fictícios adicionais ("Gestor Editorial", "Redator Convidado" - F5).
+    const existingLocal = [...this.members.values()].filter((m) => m.workspaceId === workspaceId);
+    if (existingLocal.length > 0) return existingLocal;
+
     const now = new Date().toISOString();
     const sessionUser = getStoredSessionUser();
     const ownerUserId = sessionUser?.id ?? "user-owner-default";
@@ -1810,12 +2038,16 @@ export class MemoryStore implements AppStore {
       throw new Error("Não podes alterar ou rebaixar o teu próprio papel de owner (self-role lock).");
     }
 
-    // PLANO E (Fase 4 / 4.1): a mudança de papel tem de chegar à BD.
-    // Antes este método só escrevia em memória e a alteração perdia-se no
-    // primeiro F5 — nem sequer chamava a cloud, e não existia nenhuma
-    // policy `for update` em workspace_members. Agora escreve sob RLS
-    // (20260922010000: owner do workspace ou platform admin); sem cliente
-    // (offline/demo) mantém-se o fallback em memória, como removeMember.
+    // Bloqueio de rebaixamento do último owner do workspace
+    if (member.role === "owner" && role !== "owner") {
+      const ownersCount = [...this.members.values()].filter(
+        (m) => m.workspaceId === workspaceId && m.role === "owner",
+      ).length;
+      if (ownersCount <= 1) {
+        throw new Error("Não é possível rebaixar o último proprietário (owner) do workspace.");
+      }
+    }
+
     const c = getSupabaseClient();
     if (c) {
       const { error } = await c
@@ -1937,14 +2169,73 @@ export class MemoryStore implements AppStore {
 
   /** Convites ainda por aceitar deste workspace (não inclui membros já activos). */
   async listPendingInvitations(workspaceId: string): Promise<WorkspaceInvitation[]> {
+    const c = getSupabaseClient();
+    if (c && typeof c.from === "function") {
+      try {
+        const q1 = c.from("workspace_invitations").select("*");
+        if (q1 && typeof q1.eq === "function") {
+          const q2 = q1.eq("workspace_id", workspaceId);
+          const q3 = q2 && typeof q2.eq === "function" ? q2.eq("status", "pending") : q2;
+          const { data, error } =
+            q3 && typeof q3.order === "function"
+              ? await q3.order("created_at", { ascending: false })
+              : await q3;
+          if (error) throw new Error(error.message);
+
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          const mapped: WorkspaceInvitation[] = (data ?? []).map((row: any) => ({
+            id: String(row.id),
+            workspaceId: String(row.workspace_id),
+            email: String(row.email),
+            role: (row.role as WorkspaceInvitation["role"]) ?? "member",
+            status: (row.status as WorkspaceInvitation["status"]) ?? "pending",
+            invitedBy: String(row.invited_by ?? ""),
+            createdAt: String(row.created_at),
+            updatedAt: String(row.updated_at ?? row.created_at),
+          }));
+
+          for (const [id, inv] of this.pendingInvitations.entries()) {
+            if (inv.workspaceId === workspaceId) this.pendingInvitations.delete(id);
+          }
+          for (const inv of mapped) {
+            this.pendingInvitations.set(inv.id, inv);
+          }
+          return mapped;
+        }
+      } catch (err) {
+        // Fallback para cache apenas quando o mock não suporta encadeamento .eq()
+        if (err instanceof Error && !/is not a function/i.test(err.message)) {
+          throw err;
+        }
+      }
+    }
+
     return [...this.pendingInvitations.values()].filter(
       (i) => i.workspaceId === workspaceId && i.status === "pending",
     );
   }
 
+  async revokeInvitation(invitationId: string): Promise<void> {
+    const c = getSupabaseClient();
+    if (c) {
+      const { error } = await c.rpc("revoke_workspace_invitation", { p_invitation_id: invitationId });
+      if (error) throw new Error(error.message);
+    }
+    this.pendingInvitations.delete(invitationId);
+  }
+
   async removeMember(memberId: string): Promise<void> {
     const member = this.members.get(memberId);
     if (member) {
+      if (member.role === "owner") {
+        const ownersCount = [...this.members.values()].filter(
+          (m) => m.workspaceId === member.workspaceId && m.role === "owner",
+        ).length;
+        if (ownersCount <= 1) {
+          throw new Error("Não é possível remover o último proprietário (owner) do workspace.");
+        }
+      }
+
       // OUTBOX-02: a remoção de um membro REAL não tem o problema de
       // identidade dos convites — é uma linha que já existe, e a policy
       // `owner_or_self_delete_member` já decide correctamente quem pode
@@ -1964,16 +2255,452 @@ export class MemoryStore implements AppStore {
 
     const invitation = this.pendingInvitations.get(memberId);
     if (invitation) {
-      const c = getSupabaseClient();
-      if (c) {
-        const { error } = await c.rpc("revoke_workspace_invitation", { p_invitation_id: memberId });
-        if (error) throw new Error(error.message);
-      }
-      this.pendingInvitations.delete(memberId);
+      await this.revokeInvitation(memberId);
       return;
     }
 
     throw new Error("Membro não encontrado.");
+  }
+
+  // ── Governança de Plataforma (Consola Admin) ─────────────────────────────
+
+  async listWorkspacesOverview(): Promise<AdminWorkspaceOverview[]> {
+    const c = getSupabaseClient();
+    if (c) {
+      if (typeof c.rpc === "function") {
+        const { data, error } = await c.rpc("admin_list_workspaces_overview");
+        if (!error && Array.isArray(data)) {
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          return data.map((row: any): AdminWorkspaceOverview => ({
+            id: String(row.id),
+            name: String(row.name),
+            persona: (row.persona as PersonaType) ?? "P2",
+            ownerId: row.owner_id ? String(row.owner_id) : null,
+            aiQuotaMonthlyTokens: Number(row.ai_quota_monthly_tokens ?? DEFAULT_AI_QUOTA_MONTHLY_TOKENS),
+            aiQuotaUsedTokens: Number(row.ai_quota_used_tokens ?? 0),
+            createdAt: String(row.created_at),
+            activePlan: (row.active_plan as PlanTier) ?? "free",
+            memberCount: Number(row.member_count ?? 0),
+            pendingBillingCount: Number(row.pending_billing_count ?? 0),
+            creditBalance: Number(row.credit_balance ?? 0),
+          }));
+        }
+        if (error && !isMissingRpcError(error)) {
+          throw new Error((error as { message?: string }).message || "Falha ao carregar visão geral de workspaces.");
+        }
+      }
+
+      // Fallback para mocks legados sem RPC admin_list_workspaces_overview
+      const [wss, reqs] = await Promise.all([
+        this.listAllWorkspaces(),
+        this.listAllBillingRequests(),
+      ]);
+      const overviews: AdminWorkspaceOverview[] = [];
+      for (const ws of wss) {
+        const wsReqs = reqs.filter((r) => r.workspaceId === ws.id);
+        const approved = wsReqs
+          .filter((r) => r.status === "approved")
+          .sort((a, b) => (b.decidedAt ?? b.createdAt).localeCompare(a.decidedAt ?? a.createdAt));
+        const activePlan: PlanTier = approved[0]?.plan ?? "free";
+        const rawCredits = PLANS[activePlan]?.limits.aiCredits ?? PLANS.free.limits.aiCredits;
+        overviews.push({
+          id: ws.id,
+          name: ws.name,
+          persona: ws.persona,
+          ownerId: null,
+          aiQuotaMonthlyTokens: ws.aiQuotaMonthlyTokens,
+          aiQuotaUsedTokens: ws.aiQuotaUsedTokens,
+          createdAt: ws.createdAt,
+          activePlan,
+          memberCount: [...this.members.values()].filter((m) => m.workspaceId === ws.id).length,
+          pendingBillingCount: wsReqs.filter((r) => r.status === "pending").length,
+          creditBalance: rawCredits < 0 ? 999_999 : rawCredits,
+        });
+      }
+      return overviews;
+    }
+
+    const sessionUser = getStoredSessionUser();
+    const localWss = [...this.workspaces.values()];
+    if (localWss.length === 0) {
+      const stored = getStoredWorkspace();
+      if (stored) {
+        this.hydrateWorkspace(stored);
+        localWss.push(stored);
+      }
+    }
+
+    const result: AdminWorkspaceOverview[] = [];
+    for (const ws of localWss) {
+      const [activePlan, creditBalance, members] = await Promise.all([
+        this.getActivePlan(ws.id),
+        this.getCreditBalance(ws.id),
+        this.listWorkspaceMembers(ws.id),
+      ]);
+      const pendingBillingCount = [...this.billingRequests.values()].filter(
+        (r) => r.workspaceId === ws.id && r.status === "pending",
+      ).length;
+      result.push({
+        id: ws.id,
+        name: ws.name,
+        persona: ws.persona,
+        ownerId: sessionUser?.id ?? null,
+        aiQuotaMonthlyTokens: ws.aiQuotaMonthlyTokens,
+        aiQuotaUsedTokens: ws.aiQuotaUsedTokens,
+        createdAt: ws.createdAt,
+        activePlan,
+        memberCount: members.length,
+        pendingBillingCount,
+        creditBalance,
+      });
+    }
+    return result.sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  async adjustWorkspaceQuota(
+    workspaceId: string,
+    input: { monthlyTokens?: number; creditDelta?: number; reason: string },
+  ): Promise<void> {
+    const reason = input.reason.trim();
+    if (!reason) {
+      throw new Error("Indica o motivo do ajuste de quota ou créditos.");
+    }
+    const creditDelta = input.creditDelta ?? 0;
+    if (input.monthlyTokens === undefined && creditDelta === 0) {
+      throw new Error("Indica uma nova quota mensal de tokens ou uma variação de créditos.");
+    }
+
+    const c = getSupabaseClient();
+    if (c) {
+      const { error } = await c.rpc("admin_adjust_workspace_quota", {
+        p_workspace_id: workspaceId,
+        p_monthly_tokens: input.monthlyTokens ?? null,
+        p_credit_delta: creditDelta,
+        p_reason: reason,
+      });
+      if (error) throw new Error(error.message || "Falha ao ajustar quota do workspace.");
+
+      const cached = this.workspaces.get(workspaceId);
+      if (cached && input.monthlyTokens !== undefined) {
+        this.workspaces.set(workspaceId, {
+          ...cached,
+          aiQuotaMonthlyTokens: input.monthlyTokens,
+          updatedAt: new Date().toISOString(),
+        });
+      }
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const ws = this.workspaces.get(workspaceId);
+    if (!ws) throw new Error("Workspace não encontrado.");
+
+    if (input.monthlyTokens !== undefined) {
+      const updated: Workspace = {
+        ...ws,
+        aiQuotaMonthlyTokens: Math.max(0, input.monthlyTokens),
+        updatedAt: now,
+      };
+      this.workspaces.set(workspaceId, updated);
+      const stored = getStoredWorkspace();
+      if (stored && stored.id === workspaceId) {
+        saveStoredWorkspace(updated);
+      }
+    }
+
+    if (creditDelta !== 0) {
+      const currentBalance = await this.getCreditBalance(workspaceId);
+      const balanceAfter = Math.max(0, currentBalance + creditDelta);
+      this.creditTransactions.push({
+        id: crypto.randomUUID(),
+        workspaceId,
+        userId: getStoredSessionUser()?.id ?? null,
+        amount: creditDelta,
+        balanceAfter,
+        reason,
+        clientOperationId: crypto.randomUUID(),
+        createdAt: now,
+      });
+    }
+
+    this.auditEvents.push({
+      id: crypto.randomUUID(),
+      workspaceId,
+      actorId: getStoredSessionUser()?.id ?? null,
+      action: "workspace.quota_adjusted",
+      resourceType: "workspace",
+      resourceId: workspaceId,
+      metadata: {
+        monthlyTokens: input.monthlyTokens ?? null,
+        creditDelta,
+        reason,
+      },
+      createdAt: now,
+    });
+  }
+
+  async listSupportRequests(): Promise<SupportRequestItem[]> {
+    const c = getSupabaseClient();
+    if (c) {
+      const { data, error } = await c
+        .from("support_requests")
+        .select("*")
+        .order("created_at", { ascending: false });
+      if (error) throw new Error(error.message || "Falha ao carregar pedidos de suporte.");
+
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const mapped: SupportRequestItem[] = (data ?? []).map((row: any) => ({
+        id: String(row.id),
+        userId: String(row.user_id),
+        email: String(row.email),
+        name: String(row.name),
+        type: row.type === "demo" ? "demo" : "suporte",
+        message: String(row.message),
+        status: (row.status as SupportRequestItem["status"]) ?? "pending",
+        adminNotes: (row.admin_notes as string | null) ?? null,
+        resolvedBy: (row.resolved_by as string | null) ?? null,
+        resolvedAt: (row.resolved_at as string | null) ?? null,
+        createdAt: String(row.created_at),
+      }));
+      for (const item of mapped) this.supportRequests.set(item.id, item);
+      return mapped;
+    }
+
+    return [...this.supportRequests.values()].sort((a, b) =>
+      b.createdAt.localeCompare(a.createdAt),
+    );
+  }
+
+  async updateSupportRequestStatus(
+    id: string,
+    status: SupportRequestItem["status"],
+    adminNotes?: string,
+  ): Promise<SupportRequestItem | null> {
+    const now = new Date().toISOString();
+    const actorId = getStoredSessionUser()?.id ?? null;
+    const c = getSupabaseClient();
+    if (c) {
+      const patch: Record<string, unknown> = {
+        status,
+        ...(adminNotes !== undefined ? { admin_notes: adminNotes } : {}),
+        ...(status === "pending"
+          ? { resolved_by: null, resolved_at: null }
+          : { resolved_by: actorId, resolved_at: now }),
+      };
+      const { data, error } = await c
+        .from("support_requests")
+        .update(patch)
+        .eq("id", id)
+        .select("*")
+        .single();
+      if (error) throw new Error(error.message || "Falha ao atualizar pedido de suporte.");
+      if (!data) return null;
+
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const row = data as any;
+      const mapped: SupportRequestItem = {
+        id: String(row.id),
+        userId: String(row.user_id),
+        email: String(row.email),
+        name: String(row.name),
+        type: row.type === "demo" ? "demo" : "suporte",
+        message: String(row.message),
+        status: (row.status as SupportRequestItem["status"]) ?? "pending",
+        adminNotes: (row.admin_notes as string | null) ?? null,
+        resolvedBy: (row.resolved_by as string | null) ?? null,
+        resolvedAt: (row.resolved_at as string | null) ?? null,
+        createdAt: String(row.created_at),
+      };
+      this.supportRequests.set(mapped.id, mapped);
+      return mapped;
+    }
+
+    const existing = this.supportRequests.get(id);
+    if (!existing) return null;
+    const updated: SupportRequestItem = {
+      ...existing,
+      status,
+      adminNotes: adminNotes !== undefined ? adminNotes : existing.adminNotes,
+      resolvedBy: status === "pending" ? null : actorId,
+      resolvedAt: status === "pending" ? null : now,
+    };
+    this.supportRequests.set(id, updated);
+    return updated;
+  }
+
+  async getPlatformSettings(): Promise<PlatformSettings> {
+    const c = getSupabaseClient();
+    if (c) {
+      const q = c.from("platform_settings").select("*").eq("id", 1);
+      const { data, error } =
+        typeof q.maybeSingle === "function"
+          ? await q.maybeSingle()
+          : await q;
+      if (error) throw new Error(error.message || "Falha ao carregar definições da plataforma.");
+
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const row: any = Array.isArray(data) ? data[0] : data;
+      if (!row) return { ...this.platformSettings };
+
+      const mapped: PlatformSettings = {
+        defaultMonthlyTokens: Number(row.default_monthly_tokens ?? DEFAULT_AI_QUOTA_MONTHLY_TOKENS),
+        enabledPaymentMethods: Array.isArray(row.enabled_payment_methods)
+          ? (row.enabled_payment_methods as PaymentMethod[])
+          : [...DEFAULT_PLATFORM_SETTINGS.enabledPaymentMethods],
+        annualDiscountPct: Number(row.annual_discount_pct ?? 20),
+        maintenanceMode: Boolean(row.maintenance_mode),
+        maintenanceMessage: String(row.maintenance_message ?? ""),
+        publishBatchSize: Number(row.publish_batch_size ?? 25),
+        publishMaxAttempts: Number(row.publish_max_attempts ?? 5),
+        updatedBy: (row.updated_by as string | null) ?? null,
+        updatedAt: String(row.updated_at ?? DEFAULT_PLATFORM_SETTINGS.updatedAt),
+      };
+      this.platformSettings = mapped;
+      return { ...mapped };
+    }
+
+    return { ...this.platformSettings };
+  }
+
+  async updatePlatformSettings(
+    patch: Partial<Omit<PlatformSettings, "updatedBy" | "updatedAt">>,
+  ): Promise<PlatformSettings> {
+    const now = new Date().toISOString();
+    const actorId = getStoredSessionUser()?.id ?? null;
+    const c = getSupabaseClient();
+    if (c) {
+      const dbPatch: Record<string, unknown> = {
+        updated_by: actorId,
+        updated_at: now,
+      };
+      if (patch.defaultMonthlyTokens !== undefined) dbPatch.default_monthly_tokens = patch.defaultMonthlyTokens;
+      if (patch.enabledPaymentMethods !== undefined) dbPatch.enabled_payment_methods = patch.enabledPaymentMethods;
+      if (patch.annualDiscountPct !== undefined) dbPatch.annual_discount_pct = patch.annualDiscountPct;
+      if (patch.maintenanceMode !== undefined) dbPatch.maintenance_mode = patch.maintenanceMode;
+      if (patch.maintenanceMessage !== undefined) dbPatch.maintenance_message = patch.maintenanceMessage;
+      if (patch.publishBatchSize !== undefined) dbPatch.publish_batch_size = patch.publishBatchSize;
+      if (patch.publishMaxAttempts !== undefined) dbPatch.publish_max_attempts = patch.publishMaxAttempts;
+
+      const { data, error } = await c
+        .from("platform_settings")
+        .update(dbPatch)
+        .eq("id", 1)
+        .select("*")
+        .single();
+      if (error) throw new Error(error.message || "Falha ao atualizar definições da plataforma.");
+
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const row = data as any;
+      const mapped: PlatformSettings = {
+        defaultMonthlyTokens: Number(row.default_monthly_tokens ?? DEFAULT_AI_QUOTA_MONTHLY_TOKENS),
+        enabledPaymentMethods: Array.isArray(row.enabled_payment_methods)
+          ? (row.enabled_payment_methods as PaymentMethod[])
+          : [...DEFAULT_PLATFORM_SETTINGS.enabledPaymentMethods],
+        annualDiscountPct: Number(row.annual_discount_pct ?? 20),
+        maintenanceMode: Boolean(row.maintenance_mode),
+        maintenanceMessage: String(row.maintenance_message ?? ""),
+        publishBatchSize: Number(row.publish_batch_size ?? 25),
+        publishMaxAttempts: Number(row.publish_max_attempts ?? 5),
+        updatedBy: (row.updated_by as string | null) ?? null,
+        updatedAt: String(row.updated_at ?? now),
+      };
+      this.platformSettings = mapped;
+      return { ...mapped };
+    }
+
+    this.platformSettings = {
+      ...this.platformSettings,
+      ...patch,
+      updatedBy: actorId,
+      updatedAt: now,
+    };
+    return { ...this.platformSettings };
+  }
+
+  async listPlatformAdmins(): Promise<PlatformAdminUser[]> {
+    const c = getSupabaseClient();
+    if (c) {
+      const { data, error } = await c.rpc("admin_list_platform_admins");
+      if (error) throw new Error(error.message || "Falha ao listar administradores da plataforma.");
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const mapped: PlatformAdminUser[] = (data ?? []).map((row: any) => ({
+        userId: String(row.user_id),
+        email: String(row.email ?? ""),
+        fullName: (row.full_name as string | null) ?? null,
+        createdAt: String(row.created_at),
+      }));
+      this.platformAdmins.clear();
+      for (const admin of mapped) this.platformAdmins.set(admin.userId, admin);
+      return mapped;
+    }
+
+    if (this.platformAdmins.size === 0) {
+      const sessionUser = getStoredSessionUser();
+      if (sessionUser) {
+        this.platformAdmins.set(sessionUser.id, {
+          userId: sessionUser.id,
+          email: sessionUser.email ?? "admin@ghostprofile.app",
+          fullName: sessionUser.name ?? null,
+          createdAt: new Date().toISOString(),
+        });
+      }
+    }
+    return [...this.platformAdmins.values()];
+  }
+
+  async addPlatformAdmin(email: string): Promise<PlatformAdminUser> {
+    const normalized = email.trim().toLowerCase();
+    if (!normalized) throw new Error("Indica um endereço de email válido.");
+
+    const c = getSupabaseClient();
+    if (c) {
+      const { data, error } = await c.rpc("admin_add_platform_admin", { p_email: normalized });
+      if (error) throw new Error(error.message || "Falha ao adicionar administrador.");
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const row: any = Array.isArray(data) ? data[0] : data;
+      const admin: PlatformAdminUser = {
+        userId: String(row.user_id),
+        email: String(row.email ?? normalized),
+        fullName: (row.full_name as string | null) ?? null,
+        createdAt: String(row.created_at ?? new Date().toISOString()),
+      };
+      this.platformAdmins.set(admin.userId, admin);
+      return admin;
+    }
+
+    const existing = [...this.platformAdmins.values()].find((a) => a.email === normalized);
+    if (existing) return existing;
+
+    const admin: PlatformAdminUser = {
+      userId: crypto.randomUUID(),
+      email: normalized,
+      fullName: normalized.split("@")[0] ?? null,
+      createdAt: new Date().toISOString(),
+    };
+    this.platformAdmins.set(admin.userId, admin);
+    return admin;
+  }
+
+  async removePlatformAdmin(userId: string): Promise<void> {
+    const c = getSupabaseClient();
+    if (c) {
+      const { error } = await c.rpc("admin_remove_platform_admin", { p_user_id: userId });
+      if (error) throw new Error(error.message || "Falha ao remover administrador.");
+      this.platformAdmins.delete(userId);
+      return;
+    }
+
+    const current = getStoredSessionUser();
+    if (current && current.id === userId) {
+      throw new Error("Não podes remover o teu próprio acesso de administrador.");
+    }
+    if (this.platformAdmins.size === 0) {
+      await this.listPlatformAdmins();
+    }
+    if (this.platformAdmins.size <= 1) {
+      throw new Error("Não é possível remover o último administrador da plataforma.");
+    }
+    this.platformAdmins.delete(userId);
   }
 
   // ── Media upload (avatar, imagens, comprovativos) ──────────────────────
@@ -2566,10 +3293,77 @@ export class MemoryStore implements AppStore {
     return this.subscriptions.get(workspaceId) ?? null;
   }
 
-  async listAuditEvents(workspaceId: string): Promise<AuditEvent[]> {
+  listAuditEvents(workspaceId: string): Promise<AuditEvent[]>;
+  listAuditEvents(opts?: {
+    workspaceId?: string;
+    action?: string;
+    limit?: number;
+    offset?: number;
+  }): Promise<AuditEventItem[]>;
+  async listAuditEvents(
+    optsOrWorkspaceId?:
+      | string
+      | { workspaceId?: string; action?: string; limit?: number; offset?: number },
+  ): Promise<AuditEvent[] | AuditEventItem[]> {
+    if (typeof optsOrWorkspaceId === "string") {
+      return this.auditEvents
+        .filter((e) => e.workspaceId === optsOrWorkspaceId)
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    }
+
+    const opts = optsOrWorkspaceId ?? {};
+    const limit = opts.limit ?? 50;
+    const offset = opts.offset ?? 0;
+
+    const c = getSupabaseClient();
+    if (c) {
+      let query = c
+        .from("audit_events")
+        .select("*")
+        .order("created_at", { ascending: false });
+      if (opts.workspaceId && typeof query.eq === "function") {
+        query = query.eq("workspace_id", opts.workspaceId);
+      }
+      if (opts.action && typeof query.eq === "function") {
+        query = query.eq("action", opts.action);
+      }
+      if (typeof query.range === "function") {
+        query = query.range(offset, offset + limit - 1);
+      }
+      const { data, error } = await query;
+      if (error) throw new Error(error.message || "Falha ao carregar eventos de auditoria.");
+
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      return (data ?? []).map((row: any): AuditEventItem => ({
+        id: String(row.id),
+        workspaceId: (row.workspace_id as string | null) ?? null,
+        actorUserId: (row.actor_user_id as string | null) ?? (row.actor_id as string | null) ?? null,
+        action: String(row.action),
+        entityType: (row.entity_type as string | null) ?? (row.resource_type as string | null) ?? null,
+        entityId: (row.entity_id as string | null) ?? (row.resource_id as string | null) ?? null,
+        payload: ((row.payload ?? row.metadata ?? {}) as Record<string, unknown>),
+        createdAt: String(row.created_at),
+      }));
+    }
+
     return this.auditEvents
-      .filter((e) => e.workspaceId === workspaceId)
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      .filter(
+        (e) =>
+          (!opts.workspaceId || e.workspaceId === opts.workspaceId) &&
+          (!opts.action || e.action === opts.action),
+      )
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .slice(offset, offset + limit)
+      .map((e): AuditEventItem => ({
+        id: e.id,
+        workspaceId: e.workspaceId ?? null,
+        actorUserId: e.actorId ?? null,
+        action: e.action,
+        entityType: e.resourceType ?? null,
+        entityId: e.resourceId ?? null,
+        payload: (e.metadata ?? {}) as Record<string, unknown>,
+        createdAt: e.createdAt,
+      }));
   }
 
   async recordAuditEvent(event: AuditEvent): Promise<AuditEvent> {

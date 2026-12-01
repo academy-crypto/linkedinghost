@@ -27,9 +27,12 @@ export interface TotpEnrollmentData {
   friendlyName?: string;
 }
 
-function getMfaApi(client: SupabaseClient | null | undefined) {
-  if (!client || !client.auth || !client.auth.mfa) {
+function requireMfaApi(client: SupabaseClient | null | undefined) {
+  if (!client) {
     return null;
+  }
+  if (!client.auth?.mfa) {
+    throw new Error("Serviço MFA (TOTP) indisponível nesta sessão cloud.");
   }
   return client.auth.mfa;
 }
@@ -44,12 +47,13 @@ function normalizeTotpCode(code: string): string {
 
 /**
  * Lista os fatores TOTP registados para o utilizador autenticado.
- * Em modo demo (sem cliente Supabase ou sem API MFA), devolve lista vazia.
+ * Em modo demo (sem cliente Supabase), devolve lista vazia.
+ * Em sessão cloud sem API MFA disponível, falha fechado (lança erro).
  */
 export async function listTotpFactors(
   client: SupabaseClient | null = getSupabaseClient(),
 ): Promise<TotpFactorSummary[]> {
-  const mfa = getMfaApi(client);
+  const mfa = requireMfaApi(client);
   if (!mfa) return [];
 
   const { data, error } = await mfa.listFactors();
@@ -70,13 +74,14 @@ export async function listTotpFactors(
 
 /**
  * Consulta o estado MFA (`aal1`/`aal2`) e os fatores TOTP disponíveis.
- * Em modo demo / sem cliente Supabase (ou mock sem `auth.mfa`), retorna
- * `{ mode: "demo", verified: true, ... }` para não bloquear fluxos locais/testes.
+ * Apenas quando `client === null` (sem Supabase / modo demo offline) retorna
+ * `{ mode: "demo", verified: true, ... }`.
+ * Se houver cliente Supabase mas `auth.mfa` estiver ausente, falha fechado.
  */
 export async function getMfaStatus(
   client: SupabaseClient | null = getSupabaseClient(),
 ): Promise<MfaStatus> {
-  const mfa = getMfaApi(client);
+  const mfa = requireMfaApi(client);
   if (!mfa) {
     return {
       mode: "demo",
@@ -143,7 +148,7 @@ export async function enrollTotp(
   friendlyName = "Ghost Profile Admin",
   client: SupabaseClient | null = getSupabaseClient(),
 ): Promise<TotpEnrollmentData> {
-  const mfa = getMfaApi(client);
+  const mfa = requireMfaApi(client);
   if (!mfa) {
     throw new Error("O registo MFA TOTP requer sessão cloud ativa.");
   }
@@ -155,9 +160,16 @@ export async function enrollTotp(
     }
   }
 
+  const hasVerifiedWithSameName = existing.some(
+    (factor) => factor.status === "verified" && factor.friendlyName === friendlyName,
+  );
+  const resolvedFriendlyName = hasVerifiedWithSameName
+    ? `${friendlyName} (${Math.random().toString(36).slice(2, 6).toUpperCase()})`
+    : friendlyName;
+
   const { data, error } = await mfa.enroll({
     factorType: "totp",
-    friendlyName,
+    friendlyName: resolvedFriendlyName,
   });
 
   if (error || !data) {
@@ -180,7 +192,7 @@ export async function challengeTotp(
   factorId: string,
   client: SupabaseClient | null = getSupabaseClient(),
 ): Promise<{ challengeId: string }> {
-  const mfa = getMfaApi(client);
+  const mfa = requireMfaApi(client);
   if (!mfa) {
     throw new Error("A verificação MFA TOTP requer sessão cloud ativa.");
   }
@@ -202,7 +214,7 @@ export async function verifyTotpChallenge(
   code: string,
   client: SupabaseClient | null = getSupabaseClient(),
 ): Promise<void> {
-  const mfa = getMfaApi(client);
+  const mfa = requireMfaApi(client);
   if (!mfa) {
     throw new Error("A verificação MFA TOTP requer sessão cloud ativa.");
   }
@@ -240,7 +252,7 @@ export async function unenrollTotp(
   factorId: string,
   client: SupabaseClient | null = getSupabaseClient(),
 ): Promise<void> {
-  const mfa = getMfaApi(client);
+  const mfa = requireMfaApi(client);
   if (!mfa) {
     throw new Error("A remoção de fator MFA requer sessão cloud ativa.");
   }

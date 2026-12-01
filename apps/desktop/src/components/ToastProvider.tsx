@@ -88,6 +88,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
               <Icon icon={icon} size={18} className={`shrink-0 mt-0.5 ${iconColorClass}`} />
               <p className="flex-1 font-medium">{t.message}</p>
               <button
+                type="button"
                 onClick={() => removeToast(t.id)}
                 className="opacity-70 hover:opacity-100 p-0.5"
                 aria-label="Fechar notificação"

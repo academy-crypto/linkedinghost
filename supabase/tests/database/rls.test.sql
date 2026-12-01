@@ -8,7 +8,7 @@
 
 begin;
 
-select plan(109);
+select plan(123);
 
 truncate auth.users cascade;
 truncate public.workspaces cascade;
@@ -1023,8 +1023,17 @@ select is(
 );
 select tests.clear_authentication();
 
--- Positivo: platform admin aprova o pedido do workspace do cliente
+-- Positivo: platform admin (aal2) aprova o pedido do workspace do cliente
 select tests.authenticate_as('plataforma@example.com');
+select set_config(
+  'request.jwt.claims',
+  jsonb_set(
+    coalesce(nullif(current_setting('request.jwt.claims', true), ''), '{}')::jsonb,
+    '{aal}',
+    '"aal2"'::jsonb
+  )::text,
+  true
+);
 update public.billing_requests
   set status = 'approved'
   where payment_ref = 'REF-TEST-PLANO-E';
@@ -1767,8 +1776,17 @@ select is(
 );
 select tests.clear_authentication();
 
--- 109) Positivo (P3-4): platform admin vê todos os pedidos de suporte via admin_can_view_all_requests.
+-- 109) Positivo (P3-4): platform admin (aal2) vê todos os pedidos de suporte via admin_can_view_all_requests.
 select tests.authenticate_as('plataforma@example.com');
+select set_config(
+  'request.jwt.claims',
+  jsonb_set(
+    coalesce(nullif(current_setting('request.jwt.claims', true), ''), '{}')::jsonb,
+    '{aal}',
+    '"aal2"'::jsonb
+  )::text,
+  true
+);
 select is(
   (select count(*)::int from public.support_requests where email = 'alice@example.com') = 1
     and exists (
@@ -1781,6 +1799,330 @@ select is(
     ),
   true,
   'positivo (P3-4): platform admin lê todos os support_requests via admin_can_view_all_requests'
+);
+select tests.clear_authentication();
+
+-- ------------------------------------------------------------
+-- Governance Console Hardening (20260927000000):
+--   is_platform_admin_aal2(), decide_billing_request,
+--   last-owner protection + owner_id sync, platform_settings,
+--   e bloqueio de INSERT direto em audit_events.
+-- ------------------------------------------------------------
+
+-- 110) Negativo (Governance): utilizador comum com aal2 não satisfaz is_platform_admin_aal2().
+select tests.authenticate_as('alice@example.com');
+select set_config(
+  'request.jwt.claims',
+  jsonb_set(
+    coalesce(nullif(current_setting('request.jwt.claims', true), ''), '{}')::jsonb,
+    '{aal}',
+    '"aal2"'::jsonb
+  )::text,
+  true
+);
+select is(
+  public.is_platform_admin_aal2(),
+  false,
+  'negativo (Governance): utilizador comum com aal2 não satisfaz is_platform_admin_aal2()'
+);
+select tests.clear_authentication();
+
+-- 111) Negativo (Governance): platform admin sem aal2 (aal1) falha is_platform_admin_aal2() e não lê support_requests.
+select tests.authenticate_as('plataforma@example.com');
+select set_config(
+  'request.jwt.claims',
+  jsonb_set(
+    coalesce(nullif(current_setting('request.jwt.claims', true), ''), '{}')::jsonb,
+    '{aal}',
+    '"aal1"'::jsonb
+  )::text,
+  true
+);
+select is(
+  (not public.is_platform_admin_aal2())
+    and (select count(*)::int from public.support_requests where email = 'alice@example.com') = 0,
+  true,
+  'negativo (Governance): platform admin em aal1 não satisfaz is_platform_admin_aal2() nem lê support_requests'
+);
+select tests.clear_authentication();
+
+-- 112) Positivo (Governance): platform admin com aal2 satisfaz is_platform_admin_aal2().
+select tests.authenticate_as('plataforma@example.com');
+select set_config(
+  'request.jwt.claims',
+  jsonb_set(
+    coalesce(nullif(current_setting('request.jwt.claims', true), ''), '{}')::jsonb,
+    '{aal}',
+    '"aal2"'::jsonb
+  )::text,
+  true
+);
+select is(
+  public.is_platform_admin_aal2(),
+  true,
+  'positivo (Governance): platform admin com aal2 satisfaz is_platform_admin_aal2()'
+);
+select tests.clear_authentication();
+
+-- 113) Negativo (Governance): não-admin é bloqueado ao chamar decide_billing_request.
+select tests.authenticate_as('alice@example.com');
+select set_config(
+  'request.jwt.claims',
+  jsonb_set(
+    coalesce(nullif(current_setting('request.jwt.claims', true), ''), '{}')::jsonb,
+    '{aal}',
+    '"aal2"'::jsonb
+  )::text,
+  true
+);
+do $$
+declare
+  v_denied boolean := false;
+begin
+  begin
+    perform public.decide_billing_request(
+      (select id from public.billing_requests where payment_ref = 'REF-CAROL-PENDING'),
+      'approved',
+      null
+    );
+  exception
+    when insufficient_privilege then
+      v_denied := true;
+  end;
+  perform set_config('tests.last_denied', v_denied::text, true);
+end;
+$$;
+select is(
+  current_setting('tests.last_denied')::boolean,
+  true,
+  'negativo (Governance): não-admin é bloqueado em decide_billing_request'
+);
+select tests.clear_authentication();
+
+-- 114) Negativo (Governance): decide_billing_request rejeita status 'rejected' sem rejection_reason.
+select tests.authenticate_as('plataforma@example.com');
+select set_config(
+  'request.jwt.claims',
+  jsonb_set(
+    coalesce(nullif(current_setting('request.jwt.claims', true), ''), '{}')::jsonb,
+    '{aal}',
+    '"aal2"'::jsonb
+  )::text,
+  true
+);
+do $$
+declare
+  v_rejected boolean := false;
+begin
+  begin
+    perform public.decide_billing_request(
+      (select id from public.billing_requests where payment_ref = 'REF-CAROL-PENDING'),
+      'rejected',
+      '   '
+    );
+  exception
+    when invalid_parameter_value then
+      v_rejected := true;
+  end;
+  perform set_config('tests.last_denied', v_rejected::text, true);
+end;
+$$;
+select is(
+  current_setting('tests.last_denied')::boolean
+    and (select status from public.billing_requests where payment_ref = 'REF-CAROL-PENDING') = 'pending',
+  true,
+  'negativo (Governance): decide_billing_request exige rejection_reason não vazio ao rejeitar'
+);
+select tests.clear_authentication();
+
+-- 115) Positivo (Governance): decide_billing_request approved ativa subscription, soma booster e grava audit_events.
+select tests.authenticate_as('alice@example.com');
+with req as (
+  insert into public.billing_requests (
+    workspace_id, plan, billing_cycle, payment_method, payment_ref, amount_kz, status, notes
+  ) values (
+    current_setting('tests.ws_alice_id')::uuid,
+    'gold',
+    'monthly',
+    'multicaixa_express',
+    'REF-BOOSTER-25K',
+    22400,
+    'pending',
+    'Booster: Starter (+25.000 tokens, 2.500 Kz)'
+  )
+  returning id
+)
+select set_config('tests.booster_req_id', (select id::text from req), true);
+select tests.clear_authentication();
+
+select tests.authenticate_as('plataforma@example.com');
+select set_config(
+  'request.jwt.claims',
+  jsonb_set(
+    coalesce(nullif(current_setting('request.jwt.claims', true), ''), '{}')::jsonb,
+    '{aal}',
+    '"aal2"'::jsonb
+  )::text,
+  true
+);
+select is(
+  (select (public.decide_billing_request(current_setting('tests.booster_req_id')::uuid, 'approved', null)).status) = 'approved'
+    and (select plan = 'gold' and status = 'active' from public.subscriptions where workspace_id = current_setting('tests.ws_alice_id')::uuid order by updated_at desc limit 1)
+    and (select ai_quota_monthly_tokens from public.workspaces where id = current_setting('tests.ws_alice_id')::uuid) = 125000
+    and exists (
+      select 1 from public.audit_events
+      where workspace_id = current_setting('tests.ws_alice_id')::uuid
+        and action = 'billing_request.approved'
+        and resource_id = current_setting('tests.booster_req_id')::uuid
+    ),
+  true,
+  'positivo (Governance): decide_billing_request approved atualiza billing_requests, subscriptions, quota booster e audit_events'
+);
+
+-- 116) Positivo (Governance): decide_billing_request rejected grava rejection_reason e audit_events.
+select is(
+  (select (public.decide_billing_request(
+    (select id from public.billing_requests where payment_ref = 'REF-CAROL-PENDING'),
+    'rejected',
+    'Comprovativo ilegível'
+  )).rejection_reason) = 'Comprovativo ilegível'
+    and exists (
+      select 1 from public.audit_events
+      where workspace_id = current_setting('tests.ws_alice_id')::uuid
+        and action = 'billing_request.rejected'
+        and resource_id = (select id from public.billing_requests where payment_ref = 'REF-CAROL-PENDING')
+    ),
+  true,
+  'positivo (Governance): decide_billing_request rejected grava rejection_reason e audit_events'
+);
+select tests.clear_authentication();
+
+-- 117) e 118) Negativo (Governance): last-owner protection impede despromover ou apagar o último owner (errcode 23514).
+select tests.authenticate_as('alice@example.com');
+do $$
+declare
+  v_demote_denied boolean := false;
+  v_delete_denied boolean := false;
+begin
+  begin
+    update public.workspace_members
+       set role = 'admin'
+     where workspace_id = current_setting('tests.ws_alice_id')::uuid
+       and user_id = tests.get_supabase_uid('alice@example.com');
+  exception
+    when check_violation then
+      v_demote_denied := true;
+  end;
+
+  begin
+    delete from public.workspace_members
+     where workspace_id = current_setting('tests.ws_alice_id')::uuid
+       and user_id = tests.get_supabase_uid('alice@example.com');
+  exception
+    when check_violation then
+      v_delete_denied := true;
+  end;
+
+  perform set_config('tests.demote_denied', v_demote_denied::text, true);
+  perform set_config('tests.delete_denied', v_delete_denied::text, true);
+end;
+$$;
+select is(
+  current_setting('tests.demote_denied')::boolean,
+  true,
+  'negativo (Governance): impedir despromoção do último owner (errcode 23514)'
+);
+select is(
+  current_setting('tests.delete_denied')::boolean,
+  true,
+  'negativo (Governance): impedir remoção do último owner (errcode 23514)'
+);
+
+-- 119) Positivo (Governance): com segundo owner, despromover o primeiro sincroniza workspaces.owner_id.
+update public.workspace_members
+   set role = 'owner'
+ where workspace_id = current_setting('tests.ws_alice_id')::uuid
+   and user_id = tests.get_supabase_uid('carol@example.com');
+
+update public.workspace_members
+   set role = 'admin'
+ where workspace_id = current_setting('tests.ws_alice_id')::uuid
+   and user_id = tests.get_supabase_uid('alice@example.com');
+
+select is(
+  (select owner_id from public.workspaces where id = current_setting('tests.ws_alice_id')::uuid)
+    = tests.get_supabase_uid('carol@example.com'),
+  true,
+  'positivo (Governance): despromover um owner quando existe outro sincroniza workspaces.owner_id'
+);
+select tests.clear_authentication();
+
+-- 120) e 121) platform_settings: authenticated lê; não-admin não atualiza.
+select tests.authenticate_as('alice@example.com');
+select is(
+  (select count(*)::int from public.platform_settings where id = 1),
+  1,
+  'positivo (Governance): utilizador autenticado lê platform_settings'
+);
+
+update public.platform_settings
+   set annual_discount_pct = 99
+ where id = 1;
+select is(
+  (select annual_discount_pct from public.platform_settings where id = 1),
+  20,
+  'negativo (Governance): utilizador não-admin não atualiza platform_settings'
+);
+select tests.clear_authentication();
+
+-- 122) Positivo (Governance): platform admin aal2 atualiza platform_settings e gera audit_event global.
+select tests.authenticate_as('plataforma@example.com');
+select set_config(
+  'request.jwt.claims',
+  jsonb_set(
+    coalesce(nullif(current_setting('request.jwt.claims', true), ''), '{}')::jsonb,
+    '{aal}',
+    '"aal2"'::jsonb
+  )::text,
+  true
+);
+update public.platform_settings
+   set annual_discount_pct = 25,
+       updated_by = auth.uid()
+ where id = 1;
+select is(
+  (select annual_discount_pct from public.platform_settings where id = 1) = 25
+    and exists (
+      select 1 from public.audit_events
+      where workspace_id is null
+        and action = 'platform_settings.updated'
+    ),
+  true,
+  'positivo (Governance): platform admin aal2 atualiza platform_settings e gera audit_event global'
+);
+select tests.clear_authentication();
+
+-- 123) Negativo (Governance): utilizador autenticado não pode inserir diretamente em audit_events.
+select tests.authenticate_as('alice@example.com');
+do $$
+declare
+  v_denied boolean := false;
+begin
+  begin
+    insert into public.audit_events (workspace_id, actor_id, action, resource_type)
+    values (current_setting('tests.ws_alice_id')::uuid, auth.uid(), 'forged.event', 'audit');
+  exception
+    when insufficient_privilege then
+      v_denied := true;
+  end;
+  perform set_config('tests.last_denied', v_denied::text, true);
+end;
+$$;
+select is(
+  current_setting('tests.last_denied')::boolean
+    and (select count(*)::int from public.audit_events where action = 'forged.event') = 0,
+  true,
+  'negativo (Governance): utilizador autenticado não pode inserir diretamente em audit_events'
 );
 select tests.clear_authentication();
 

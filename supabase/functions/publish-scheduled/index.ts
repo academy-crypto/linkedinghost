@@ -140,6 +140,12 @@ Deno.serve(async (req: Request) => {
 
   if (claimError) {
     console.error("publish-scheduled: falha ao reclamar entradas", claimError);
+    await recordHeartbeat(admin, {
+      claimedCount: 0,
+      publishedCount: 0,
+      failedCount: 0,
+      error: claimError.message ?? "falha ao reclamar entradas do calendário",
+    });
     return json({ error: "falha ao reclamar entradas do calendário" }, 500);
   }
 
@@ -148,6 +154,12 @@ Deno.serve(async (req: Request) => {
   if (entries.length === 0) {
     // Caminho normal e frequente: nada vencido. Não é erro e não se inventa
     // trabalho para parecer ocupado.
+    await recordHeartbeat(admin, {
+      claimedCount: 0,
+      publishedCount: 0,
+      failedCount: 0,
+      error: null,
+    });
     return json({ claimed: 0, published: 0, failed: 0, ambiguous: 0, entries: [] }, 200);
   }
 
@@ -164,11 +176,76 @@ Deno.serve(async (req: Request) => {
   const failed = reports.filter((r) => r.outcome === "failed").length;
   const ambiguous = reports.filter((r) => r.outcome === "ambiguous").length;
 
+  await recordHeartbeat(admin, {
+    claimedCount: entries.length,
+    publishedCount: published,
+    failedCount: failed,
+    error: null,
+  });
+
   return json(
     { claimed: entries.length, published, failed, ambiguous, entries: reports },
     200,
   );
 });
+
+async function recordHeartbeat(
+  // deno-lint-ignore no-explicit-any
+  admin: any,
+  stats: {
+    claimedCount: number;
+    publishedCount: number;
+    failedCount: number;
+    error: string | null;
+  },
+): Promise<void> {
+  try {
+    const nowIso = new Date().toISOString();
+    let overdueCount = 0;
+    let stuckCount = 0;
+
+    try {
+      const { data: diag, error: diagError } = await admin.rpc("publish_health_diagnostics");
+      if (!diagError && diag && typeof diag === "object") {
+        const record = diag as Record<string, unknown>;
+        if (typeof record.scheduled_due_now === "number") {
+          overdueCount = record.scheduled_due_now;
+        }
+        if (typeof record.claims_stuck === "number") {
+          stuckCount = record.claims_stuck;
+        }
+      }
+    } catch (diagEx) {
+      console.warn("publish-scheduled: falha ao ler publish_health_diagnostics para heartbeat", diagEx);
+    }
+
+    const row: Record<string, unknown> = {
+      worker_id: "publish-scheduled-cron",
+      last_tick_at: nowIso,
+      claimed_count: stats.claimedCount,
+      published_count: stats.publishedCount,
+      failed_count: stats.failedCount,
+      overdue_count: overdueCount,
+      stuck_count: stuckCount,
+      error: stats.error,
+      updated_at: nowIso,
+    };
+
+    if (!stats.error) {
+      row.last_ok_at = nowIso;
+    }
+
+    const { error: upsertError } = await admin
+      .from("scheduler_heartbeats")
+      .upsert(row, { onConflict: "worker_id" });
+
+    if (upsertError) {
+      console.error("publish-scheduled: falha ao gravar heartbeat em scheduler_heartbeats", upsertError);
+    }
+  } catch (err) {
+    console.error("publish-scheduled: excepção ao gravar heartbeat", err);
+  }
+}
 
 /**
  * Processa uma entrada já reclamada.

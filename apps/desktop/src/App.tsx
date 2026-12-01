@@ -84,6 +84,8 @@ function AppShell() {
   // Primeira verificação assíncrona de sessão terminada (OAuth/restore).
   // Sem ela, um F5 com sessão válida pintaria a landing antes do dashboard.
   const [sessaoVerificada, setSessaoVerificada] = useState(false);
+  // Garante que num F5 em /admin não redirecionamos antes de validar `isPlatformAdmin` na cloud.
+  const [platformAdminResolved, setPlatformAdminResolved] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [sidebarBadges, setSidebarBadges] = useState<Partial<Record<Page, number>>>({});
   const needsWelcome = useAppStore((s) => s.needsWelcome);
@@ -169,11 +171,13 @@ function AppShell() {
 
   // Guarda de rota: utilizadores sem acesso à plataforma não podem aceder à consola admin.
   // Não basta ser owner do workspace — é necessário ser platform admin.
+  // Aguarda `sessaoVerificada` e `platformAdminResolved` para não expulsar o super-admin num F5.
   useEffect(() => {
-    if (page === "admin" && currentUserRole !== null && !isPlatformAdmin) {
+    if (!sessaoVerificada || !platformAdminResolved) return;
+    if (page === "admin" && !isPlatformAdmin && (currentUserRole !== null || (user && !user.demo))) {
       setPage("dashboard");
     }
-  }, [page, isPlatformAdmin, currentUserRole, setPage]);
+  }, [page, isPlatformAdmin, currentUserRole, sessaoVerificada, platformAdminResolved, user, setPage]);
 
   // Restauro de sessão no arranque + reação a eventos de auth externos.
   useEffect(() => {
@@ -258,7 +262,10 @@ function AppShell() {
         // num F5 com sessão válida não há flash de ecrã de marketing entre o
         // reload e o dashboard (as verificações assíncronas seguintes —
         // restore, eventos — tratam do resto).
-        if (!cancelled) setSessaoVerificada(true);
+        if (!cancelled) {
+          setPlatformAdminResolved(true);
+          setSessaoVerificada(true);
+        }
       }
     })();
 
@@ -284,6 +291,7 @@ function AppShell() {
         setWorkspace(null);
         setCurrentUserRole(null);
         setIsPlatformAdmin(false);
+        setPlatformAdminResolved(false);
         useOnboardingStore.getState().resetOnboarding();
         setUser(u);
         void (async () => {
@@ -300,6 +308,8 @@ function AppShell() {
             // Sem workspace na cloud: permanece onde está (onboarding).
           } catch (e) {
             console.warn(`[appBoot] evento ${event}: falha ao carregar workspace:`, e);
+          } finally {
+            if (!cancelled) setPlatformAdminResolved(true);
           }
         })();
       } else {
@@ -613,7 +623,10 @@ function AppShell() {
             {page === "analytics" && <AnalyticsPage />}
             {page === "architect" && <ArchitectPage />}
             {page === "billing" && <BillingPage />}
-            {page === "admin" && isPlatformAdmin && <AdminPage />}
+            {page === "admin" && !platformAdminResolved && (
+              <LoadingState message="A verificar permissões de administração..." />
+            )}
+            {page === "admin" && platformAdminResolved && isPlatformAdmin && <AdminPage />}
             {page === "media" && <MediaPage />}
             {page === "concierge" && <ConciergePage />}
             {page === "progress" && <ProgressPage />}

@@ -1685,23 +1685,70 @@ describe("MemoryStore", () => {
       expect(reqs[0]!.billingCycle).toBe("monthly");
     });
 
-    it("listAllBillingRequests hidrata a cache — decidir um pedido de OUTRO workspace chega ao outbox", async () => {
-      mockFrom([billingRow({ id: "req-outro-ws", workspace_id: "ws-cliente-a" })]);
+    it("updateBillingRequestStatus em modo cloud chama decide_billing_request via RPC e nunca usa o outbox", async () => {
+      const createdAt = (r: unknown) => String((r as Record<string, unknown>).created_at ?? "");
+      const rows = [
+        billingRow({
+          id: "req-outro-ws",
+          workspace_id: "ws-cliente-a",
+          requested_by: "user-cliente-a",
+          rejection_reason: null,
+        }),
+      ];
+      const order = vi.fn().mockImplementation((_col: string, opts?: { ascending?: boolean }) => {
+        const sorted = [...rows].sort((a, b) => createdAt(a).localeCompare(createdAt(b)));
+        if (opts?.ascending === false) sorted.reverse();
+        return Promise.resolve({ data: sorted, error: null });
+      });
+      const from = vi.fn().mockReturnValue({ select: vi.fn().mockReturnValue({ order }) });
+      const rpc = vi.fn().mockResolvedValue({
+        data: billingRow({
+          id: "req-outro-ws",
+          workspace_id: "ws-cliente-a",
+          status: "rejected",
+          decided_by: "platform-admin-id",
+          decided_at: "2026-09-02T12:00:00Z",
+          rejection_reason: "Comprovativo ilegível",
+          requested_by: "user-cliente-a",
+        }),
+        error: null,
+      });
+      vi.spyOn(authService, "getSupabaseClient").mockReturnValue({ from, rpc } as unknown as SupabaseClient);
 
       const store = new MemoryStore();
       const reqs = await store.listAllBillingRequests();
       expect(reqs[0]!.workspaceId).toBe("ws-cliente-a");
+      expect(reqs[0]!.requestedBy).toBe("user-cliente-a");
 
-      // updateBillingRequestStatus procura o pedido no Map em memória. Sem a
-      // hidratação acima, a decisão da consola seria um no-op silencioso: a UI
-      // mostraria "Pedido aprovado com sucesso" e nada seria sincronizado.
-      const updated = await store.updateBillingRequestStatus("req-outro-ws", "approved", "platform-admin-id");
-      expect(updated?.status).toBe("approved");
+      const updated = await store.updateBillingRequestStatus(
+        "req-outro-ws",
+        "rejected",
+        "platform-admin-id",
+        "Comprovativo ilegível",
+      );
+      expect(rpc).toHaveBeenCalledWith("decide_billing_request", {
+        p_request_id: "req-outro-ws",
+        p_status: "rejected",
+        p_rejection_reason: "Comprovativo ilegível",
+      });
+      expect(updated?.status).toBe("rejected");
       expect(updated?.decidedBy).toBe("platform-admin-id");
+      expect(updated?.rejectionReason).toBe("Comprovativo ilegível");
+      // Nunca deve enfileirar billing_request no outbox em modo cloud.
+      expect(store.pendingOutbox.some((o) => o.entity === "billing_request")).toBe(false);
+    });
 
-      const entry = store.pendingOutbox.find((o) => o.entity === "billing_request" && o.entityId === "req-outro-ws");
-      expect(entry).toBeDefined();
-      expect(entry!.payload.status).toBe("approved");
+    it("updateBillingRequestStatus em modo cloud propaga erro da RPC", async () => {
+      const rpc = vi.fn().mockResolvedValue({
+        data: null,
+        error: { message: "forbidden: platform admin with MFA (aal2) required" },
+      });
+      vi.spyOn(authService, "getSupabaseClient").mockReturnValue({ rpc } as unknown as SupabaseClient);
+
+      const store = new MemoryStore();
+      await expect(
+        store.updateBillingRequestStatus("req-1", "approved", "admin-1"),
+      ).rejects.toThrow(/platform admin/i);
     });
 
     it("listAllBillingRequests sem cliente Supabase (demo/offline) cai na cache em memória e não inventa pedidos", async () => {
@@ -1720,12 +1767,10 @@ describe("MemoryStore", () => {
       expect(reqs.map((r) => r.id)).toEqual([local.id]);
     });
 
-    it("listAllBillingRequests com erro da cloud cai na cache em memória em vez de rebentar", async () => {
+    it("listAllBillingRequests com erro da cloud propaga Error em vez de devolver lista vazia silenciosa", async () => {
       mockFrom(null, { message: "permission denied" });
       const store = new MemoryStore();
-      // Sem dados locais o fallback é [] — nunca uma exceção que deixasse a
-      // consola sem carregar de todo.
-      expect(await store.listAllBillingRequests()).toEqual([]);
+      await expect(store.listAllBillingRequests()).rejects.toThrow(/permission denied/);
     });
 
     it("listAllWorkspaces mapeia workspaces da cloud e tolera voice/profile em falta", async () => {
@@ -1815,18 +1860,303 @@ describe("MemoryStore", () => {
       expect(updated.role).toBe("admin");
     });
 
-    it("updateWorkspaceMemberRole sem cliente Supabase mantém o fallback em memória (demo/offline)", async () => {
+    it("updateWorkspaceMemberRole sem cliente Supabase bloqueia rebaixamento do último owner e permite com 2 owners", async () => {
       vi.spyOn(authService, "getSupabaseClient").mockReturnValue(null);
       const store = new MemoryStore();
       const ws = await store.createWorkspace({ name: "Conta Local", persona: "P2" });
       const members = await store.listWorkspaceMembers(ws.id);
       const owner = members[0]!;
 
-      const updated = await store.updateWorkspaceMemberRole(ws.id, owner.id, "admin");
+      // Último owner não pode ser rebaixado nem removido
+      await expect(store.updateWorkspaceMemberRole(ws.id, owner.id, "admin")).rejects.toThrow(/último proprietário/i);
+      await expect(store.removeMember(owner.id)).rejects.toThrow(/último proprietário/i);
 
+      // Com um segundo owner hidratado no cache, é permitido rebaixar o primeiro
+      const secondOwnerId = crypto.randomUUID();
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (store as any).members.set(secondOwnerId, {
+        id: secondOwnerId,
+        workspaceId: ws.id,
+        userId: "second-owner-user",
+        role: "owner",
+        name: "Segundo Owner",
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      });
+
+      const updated = await store.updateWorkspaceMemberRole(ws.id, owner.id, "admin");
       expect(updated.role).toBe("admin");
       const again = await store.listWorkspaceMembers(ws.id);
       expect(again.find((m) => m.id === owner.id)?.role).toBe("admin");
+    });
+
+    it("createBillingRequest inclui requestedBy da sessão e updateBillingRequestStatus demo valida estado e regista auditoria", async () => {
+      vi.spyOn(authService, "getSupabaseClient").mockReturnValue(null);
+      const map = new Map<string, string>([
+        ["ghost.session", JSON.stringify({ id: "user-req-1", email: "u@teste.pt" })],
+      ]);
+      vi.stubGlobal("localStorage", {
+        getItem: (k: string) => map.get(k) ?? null,
+        setItem: (k: string, v: string) => map.set(k, v),
+        removeItem: (k: string) => map.delete(k),
+      });
+      try {
+        const store = new MemoryStore();
+        const ws = await store.createWorkspace({ name: "Conta Audit Billing", persona: "P2" });
+        const req = await store.createBillingRequest({
+          workspaceId: ws.id,
+          plan: "platinum",
+          billingCycle: "annual",
+          paymentMethod: "transferencia",
+          paymentRef: "GP-PLAT-1",
+          amountKz: 479040,
+        });
+        expect(req.requestedBy).toBe("user-req-1");
+
+        // Rejeição exige motivo não-vazio
+        await expect(
+          store.updateBillingRequestStatus(req.id, "rejected", "admin-1", "   "),
+        ).rejects.toThrow(/motivo/i);
+
+        // Aprovação funciona e regista audit_event + saldo Platinum 999_999
+        const approved = await store.updateBillingRequestStatus(req.id, "approved", "admin-1");
+        expect(approved?.status).toBe("approved");
+        expect(await store.getCreditBalance(ws.id)).toBe(999_999);
+
+        // Re-decidir pedido já decidido é bloqueado
+        await expect(
+          store.updateBillingRequestStatus(req.id, "rejected", "admin-1", "tarde"),
+        ).rejects.toThrow(/pendentes/i);
+
+        const auditItems = await store.listAuditEvents({ workspaceId: ws.id, action: "billing_request.approved" });
+        expect(auditItems).toHaveLength(1);
+        expect(auditItems[0]!.entityId).toBe(req.id);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
+    it("listWorkspaceMembers usa admin_list_workspace_members, suporta forceRefresh e NUNCA fabrica owner falso na cloud", async () => {
+      let callCount = 0;
+      const rpc = vi.fn().mockImplementation(async (fn: string) => {
+        if (fn === "admin_list_workspace_members") {
+          callCount += 1;
+          return {
+            data:
+              callCount === 1
+                ? [
+                    {
+                      workspace_id: "ws-cloud-1",
+                      user_id: "u-1",
+                      role: "owner",
+                      email: "joao@empresa.ao",
+                      full_name: "João Silva",
+                      created_at: "2026-09-01T10:00:00Z",
+                    },
+                  ]
+                : [],
+            error: null,
+          };
+        }
+        return { data: null, error: null };
+      });
+      vi.spyOn(authService, "getSupabaseClient").mockReturnValue({ rpc } as unknown as SupabaseClient);
+      const map = new Map<string, string>([
+        ["ghost.session", JSON.stringify({ id: "admin-1", email: "admin@ghost.ao" })],
+      ]);
+      vi.stubGlobal("localStorage", {
+        getItem: (k: string) => map.get(k) ?? null,
+        setItem: (k: string, v: string) => map.set(k, v),
+        removeItem: (k: string) => map.delete(k),
+      });
+
+      try {
+        const store = new MemoryStore();
+        const first = await store.listWorkspaceMembers("ws-cloud-1");
+        expect(first).toHaveLength(1);
+        expect(first[0]!.email).toBe("joao@empresa.ao");
+        expect(first[0]!.name).toBe("João Silva");
+
+        // Sem forceRefresh usa cache
+        const cached = await store.listWorkspaceMembers("ws-cloud-1");
+        expect(cached).toHaveLength(1);
+        expect(rpc).toHaveBeenCalledTimes(1);
+
+        // Com forceRefresh vai à cloud e, mesmo com 0 linhas, não fabrica owner com sessionUser
+        const refreshed = await store.listWorkspaceMembers("ws-cloud-1", { forceRefresh: true });
+        expect(rpc).toHaveBeenCalledTimes(2);
+        expect(refreshed).toEqual([]);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
+    it("governança em modo demo: workspaces overview, ajuste de quota, suporte, settings, admins e signed URL", async () => {
+      vi.spyOn(authService, "getSupabaseClient").mockReturnValue(null);
+      const map = new Map<string, string>([
+        [
+          "ghost.session",
+          JSON.stringify({ id: "admin-main", email: "luciano@ghost.ao", name: "Luciano" }),
+        ],
+      ]);
+      vi.stubGlobal("localStorage", {
+        getItem: (k: string) => map.get(k) ?? null,
+        setItem: (k: string, v: string) => map.set(k, v),
+        removeItem: (k: string) => map.delete(k),
+      });
+      try {
+        const store = new MemoryStore();
+        const ws = await store.createWorkspace({ name: "Conta Gov", persona: "P4" });
+
+        // 1. Overview
+        const overview = await store.listWorkspacesOverview();
+        expect(overview).toHaveLength(1);
+        expect(overview[0]!.activePlan).toBe("free");
+        expect(overview[0]!.creditBalance).toBe(10);
+
+        // 2. Ajuste de quota e créditos exige motivo
+        await expect(
+          store.adjustWorkspaceQuota(ws.id, { monthlyTokens: 250_000, reason: "  " }),
+        ).rejects.toThrow(/motivo/i);
+        await store.adjustWorkspaceQuota(ws.id, {
+          monthlyTokens: 250_000,
+          creditDelta: 25,
+          reason: "Cortesia onboarding",
+        });
+        expect((await store.getWorkspace(ws.id))?.aiQuotaMonthlyTokens).toBe(250_000);
+        expect(await store.getCreditBalance(ws.id)).toBe(35);
+
+        // 3. Platform settings
+        const initialSettings = await store.getPlatformSettings();
+        expect(initialSettings.annualDiscountPct).toBe(20);
+        const updatedSettings = await store.updatePlatformSettings({
+          annualDiscountPct: 25,
+          maintenanceMode: true,
+          maintenanceMessage: "Manutenção agendada",
+        });
+        expect(updatedSettings.annualDiscountPct).toBe(25);
+        expect(updatedSettings.maintenanceMode).toBe(true);
+
+        // 4. Platform admins (auto-remoção e último admin bloqueados)
+        const admins0 = await store.listPlatformAdmins();
+        expect(admins0).toHaveLength(1);
+        await expect(store.removePlatformAdmin("admin-main")).rejects.toThrow(/próprio acesso/i);
+        const added = await store.addPlatformAdmin("ops@ghost.ao");
+        expect((await store.listPlatformAdmins())).toHaveLength(2);
+        await store.removePlatformAdmin(added.userId);
+        expect((await store.listPlatformAdmins())).toHaveLength(1);
+
+        // 5. getReceiptSignedUrl devolve null com segurança offline
+        expect(await store.getReceiptSignedUrl("ws/receipt.pdf")).toBeNull();
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
+    it("cloud governance RPCs: support_requests, revokeInvitation, audit_events e getReceiptSignedUrl", async () => {
+      const signedUrlMock = vi.fn().mockResolvedValue({
+        data: { signedUrl: "https://cdn.supabase.test/signed-receipt.pdf" },
+        error: null,
+      });
+      const rpc = vi.fn().mockResolvedValue({ data: null, error: null });
+      const range = vi.fn().mockResolvedValue({
+        data: [
+          {
+            id: "aud-1",
+            workspace_id: "ws-1",
+            actor_id: "admin-1",
+            action: "billing_request.approved",
+            resource_type: "billing_request",
+            resource_id: "req-1",
+            metadata: { plan: "silver" },
+            created_at: "2026-09-20T10:00:00Z",
+          },
+        ],
+        error: null,
+      });
+      const singleSupport = vi.fn().mockResolvedValue({
+        data: {
+          id: "sup-1",
+          user_id: "u-1",
+          email: "cli@ao.co",
+          name: "Cliente",
+          type: "demo",
+          message: "Quero demo",
+          status: "archived",
+          admin_notes: "Contactado por telefone",
+          resolved_by: "admin-1",
+          resolved_at: "2026-09-20T11:00:00Z",
+          created_at: "2026-09-20T09:00:00Z",
+        },
+        error: null,
+      });
+      const from = vi.fn((table: string) => {
+        if (table === "audit_events") {
+          const chain = {
+            order: vi.fn().mockReturnThis(),
+            eq: vi.fn().mockReturnThis(),
+            range,
+          };
+          return { select: vi.fn(() => chain) };
+        }
+        if (table === "support_requests") {
+          return {
+            select: vi.fn(() => ({
+              order: vi.fn().mockResolvedValue({
+                data: [
+                  {
+                    id: "sup-1",
+                    user_id: "u-1",
+                    email: "cli@ao.co",
+                    name: "Cliente",
+                    type: "demo",
+                    message: "Quero demo",
+                    status: "pending",
+                    admin_notes: null,
+                    resolved_by: null,
+                    resolved_at: null,
+                    created_at: "2026-09-20T09:00:00Z",
+                  },
+                ],
+                error: null,
+              }),
+            })),
+            update: vi.fn(() => ({
+              eq: vi.fn(() => ({
+                select: vi.fn(() => ({
+                  single: singleSupport,
+                })),
+              })),
+            })),
+          };
+        }
+        return { select: vi.fn(() => Promise.resolve({ data: [], error: null })) };
+      });
+      vi.spyOn(authService, "getSupabaseClient").mockReturnValue({
+        from,
+        rpc,
+        storage: { from: vi.fn(() => ({ createSignedUrl: signedUrlMock })) },
+      } as unknown as SupabaseClient);
+
+      const store = new MemoryStore();
+      const support = await store.listSupportRequests();
+      expect(support).toHaveLength(1);
+      expect(support[0]!.type).toBe("demo");
+
+      const updatedSup = await store.updateSupportRequestStatus("sup-1", "archived", "Contactado por telefone");
+      expect(updatedSup?.status).toBe("archived");
+      expect(updatedSup?.adminNotes).toBe("Contactado por telefone");
+
+      const audits = await store.listAuditEvents({ workspaceId: "ws-1", limit: 10, offset: 0 });
+      expect(audits).toHaveLength(1);
+      expect(audits[0]!.actorUserId).toBe("admin-1");
+      expect(audits[0]!.entityType).toBe("billing_request");
+
+      await store.revokeInvitation("inv-123");
+      expect(rpc).toHaveBeenCalledWith("revoke_workspace_invitation", { p_invitation_id: "inv-123" });
+
+      const url = await store.getReceiptSignedUrl("ws-1/receipt.pdf");
+      expect(url).toBe("https://cdn.supabase.test/signed-receipt.pdf");
     });
   });
 

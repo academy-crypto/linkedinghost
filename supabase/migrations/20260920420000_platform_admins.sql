@@ -48,9 +48,12 @@ $$;
 comment on function public.is_platform_admin() is
   'true apenas para super-admins da plataforma (tabela platform_admins).';
 
--- 3. Inserir o Luciano como platform admin
+-- 3. Inserir o Luciano como platform admin (apenas se existir em auth.users)
 insert into public.platform_admins (user_id)
-values (''68d45c17-5353-47f8-aed1-1cef02b771a5'')
+select '68d45c17-5353-47f8-aed1-1cef02b771a5'::uuid
+where exists (
+  select 1 from auth.users where id = '68d45c17-5353-47f8-aed1-1cef02b771a5'::uuid
+)
 on conflict (user_id) do nothing;
 
 -- 4. billing_requests

@@ -112,14 +112,22 @@ function buildBillingEmail(
   }
 
   const isApproved = record.status === "approved";
+  const rejectionReason =
+    !isApproved && typeof record.rejection_reason === "string"
+      ? record.rejection_reason.trim()
+      : "";
+  const reasonText = rejectionReason ? `\nMotivo: ${rejectionReason}` : "";
+  const reasonHtml = rejectionReason
+    ? `\n             <li>Motivo: <strong>${escapeHtml(rejectionReason)}</strong></li>`
+    : "";
   return {
     to,
     subject: `Pedido de pagamento ${isApproved ? "aprovado" : "rejeitado"}`,
-    text: `O teu pedido de pagamento foi ${isApproved ? "aprovado" : "rejeitado"}.\n\nPlano: ${plan}\nValor: ${amountKz} Kz`,
+    text: `O teu pedido de pagamento foi ${isApproved ? "aprovado" : "rejeitado"}.\n\nPlano: ${plan}\nValor: ${amountKz} Kz${reasonText}`,
     html: `<p>O teu pedido de pagamento foi <strong>${isApproved ? "aprovado" : "rejeitado"}</strong>.</p>
            <ul>
              <li>Plano: <strong>${escapeHtml(plan)}</strong></li>
-             <li>Valor: <strong>${amountKz} Kz</strong></li>
+             <li>Valor: <strong>${amountKz} Kz</strong></li>${reasonHtml}
            </ul>`,
   };
 }

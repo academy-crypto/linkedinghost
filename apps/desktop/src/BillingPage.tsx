@@ -112,6 +112,7 @@ export default function BillingPage() {
   const [notes, setNotes] = useState("");
   const [requests, setRequests] = useState<BillingRequest[]>([]);
   const [creditBalance, setCreditBalance] = useState<number>(0);
+  const [activePlan, setActivePlan] = useState<PlanTier>("free");
   const [loadingBalance, setLoadingBalance] = useState<boolean>(true);
   const [loading, setLoading] = useState(false);
   const [confirmSuspendOpen, setConfirmSuspendOpen] = useState(false);
@@ -126,11 +127,13 @@ export default function BillingPage() {
     void Promise.all([
       store.listBillingRequests(ws.id),
       store.getCreditBalance(ws.id),
+      store.getActivePlan(ws.id),
     ])
-      .then(([all, balance]) => {
+      .then(([all, balance, plan]) => {
         if (cancelled) return;
         setRequests(all);
         setCreditBalance(balance);
+        setActivePlan(plan);
       })
       .catch(() => {
         if (!cancelled) {
@@ -163,10 +166,16 @@ export default function BillingPage() {
   if (!ws) return <EmptyState message="Escolhe uma conta para veres o plano e os créditos." />;
 
   const selectedBooster = TOKEN_BOOSTERS.find((b) => b.id === selectedBoosterId) ?? null;
-  const planPrice = selectedPlan === "free" ? 0 : getPlanPrice(selectedPlan, cycle);
+  const planPrice =
+    selectedPlan === "free"
+      ? 0
+      : cycle === "annual"
+        ? PLANS[selectedPlan].totalAnnualKz
+        : getPlanPrice(selectedPlan, "monthly");
   const boosterPrice = selectedBooster?.priceKz ?? 0;
   const totalAmountKz = planPrice + boosterPrice;
   const canCheckout = selectedPlan !== "free" || selectedBooster !== null;
+  const isUnlimitedCredits = activePlan === "platinum" || creditBalance >= 999_000;
 
   const handleSelectBooster = (boosterId: TokenBooster["id"]) => {
     setSelectedBoosterId((prev) => {
@@ -456,6 +465,8 @@ export default function BillingPage() {
                 <strong className="text-on-surface">
                   {loadingBalance ? (
                     <span className="inline-block text-on-surface-variant">A carregar...</span>
+                  ) : isUnlimitedCredits ? (
+                    "Ilimitado"
                   ) : (
                     `${creditBalance} créditos`
                   )}

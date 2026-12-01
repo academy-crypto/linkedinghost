@@ -8,6 +8,7 @@ import { sendEmailWithFallback, type EmailPayload } from "../notify/mailer.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SUPABASE_ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY")!;
+const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
 
 const ENV_BREVO_KEY = Deno.env.get("BREVO_API_KEY");
 const BREVO_FROM_EMAIL = Deno.env.get("BREVO_FROM_EMAIL");
@@ -128,6 +129,21 @@ ID do pedido: ${request.id}
       resendFrom: RESEND_FROM,
     },
   );
+
+  if (result.sent && SUPABASE_SERVICE_ROLE_KEY) {
+    try {
+      const adminClient = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
+      const { error: statusErr } = await adminClient
+        .from("support_requests")
+        .update({ status: "sent" })
+        .eq("id", request.id);
+      if (statusErr) {
+        console.error("submit-support: falha ao atualizar status para sent:", statusErr);
+      }
+    } catch (statusEx) {
+      console.error("submit-support: excepção ao atualizar status para sent:", statusEx);
+    }
+  }
 
   return json(
     {
