@@ -392,6 +392,31 @@ export function mapWorkspaceRowToDomain(row: any, context = "workspace"): Worksp
 }
 
 /**
+ * Verifica se o utilizador autenticado está registado na tabela `platform_admins`.
+ * Útil em F5/restauro ou quando o utilizador ainda não tem workspace associado.
+ */
+export async function checkIsPlatformAdmin(user: SessionUser): Promise<boolean> {
+  const c = getClient();
+  if (!c || user.demo) return false;
+
+  try {
+    const { data, error } = await c
+      .from("platform_admins")
+      .select("user_id")
+      .eq("user_id", user.id)
+      .limit(1);
+    if (error) {
+      console.warn(`[auth] platform_admins query falhou (user ${user.id.slice(0, 8)}…): ${error.message}`);
+      return false;
+    }
+    return Boolean(data && data.length > 0);
+  } catch (e) {
+    console.warn(`[auth] exceção ao validar platform_admins (user ${user.id.slice(0, 8)}…):`, e);
+    return false;
+  }
+}
+
+/**
  * Carrega o primeiro workspace do utilizador a partir da cloud.
  * Consulta `workspace_members` → `workspaces` e reconstrói um Workspace
  * completo com valores por omissão para voice e quotas.
@@ -803,6 +828,8 @@ export async function hydrateFromCloud(workspaceId: string, store: AppStore): Pr
       receiptUrl: row.receipt_url ?? undefined,
       receiptStoragePath: row.receipt_storage_path ?? undefined,
       notes: row.notes ?? undefined,
+      rejectionReason: row.rejection_reason ?? null,
+      requestedBy: row.requested_by ?? null,
       decidedBy: row.decided_by ?? null,
       decidedAt: row.decided_at ?? null,
       createdAt: row.created_at,

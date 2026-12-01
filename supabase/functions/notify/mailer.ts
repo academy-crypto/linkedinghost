@@ -1,15 +1,273 @@
-// mailer.ts — lógica de envio de email com fallback (Brevo primário -> Resend fallback).
+// mailer.ts — lógica de envio de email com fallback (Brevo primário -> Resend fallback)
+// e formatação personalizada por operação de faturação/notificação.
 
 export type NotificationEvent =
   | { type: "publish_success"; entryId: string; topic: string; contentId: string }
   | { type: "publish_failure"; entryId: string; topic: string; error: string }
-  | { type: "billing_request_submitted"; plan: string; amountKz: number; paymentRef: string }
-  | { type: "billing_request_decided"; plan: string; amountKz: number; approved: boolean };
+  | {
+      type: "billing_request_submitted";
+      plan: string;
+      amountKz: number;
+      paymentRef: string;
+      billingCycle?: string;
+      paymentMethod?: string;
+      notes?: string | null;
+      workspaceName?: string;
+      requesterEmail?: string;
+    }
+  | {
+      type: "billing_request_decided";
+      plan: string;
+      amountKz: number;
+      approved: boolean;
+      paymentRef?: string;
+      billingCycle?: string;
+      paymentMethod?: string;
+      notes?: string | null;
+      workspaceName?: string;
+      rejectionReason?: string | null;
+    }
+  | {
+      type: "admin_test_email";
+      adminEmail?: string;
+      note?: string;
+    };
 
 export interface EmailData {
   subject: string;
   text: string;
   html?: string;
+}
+
+const PLAN_LABELS: Record<string, string> = {
+  free: "Gratuito",
+  bronze: "Bronze",
+  silver: "Silver",
+  gold: "Gold",
+  platinum: "Platinum",
+};
+
+const PAYMENT_METHOD_LABELS: Record<string, string> = {
+  transferencia: "Transferência Bancária (IBAN)",
+  multicaixa_express: "Multicaixa Express",
+  unitel_money: "UNITEL Money",
+  referencia: "Pagamento por Referência",
+};
+
+export function formatKzPt(amount: number): string {
+  const rounded = Math.round(Number.isFinite(amount) ? amount : 0);
+  const formatted = String(rounded).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+  return `${formatted} Kz`;
+}
+
+export function formatPaymentMethodPt(method?: string | null): string {
+  if (!method) return "Pagamento";
+  return PAYMENT_METHOD_LABELS[method.trim().toLowerCase()] ?? method;
+}
+
+export function detectBoosterLabel(notes?: string | null): string | null {
+  const n = (notes ?? "").trim();
+  if (!n) return null;
+  if (/(\+200[.,]?000([^0-9]|$)|pack\s*master)/i.test(n)) {
+    return "Pack Master (+200.000 tokens)";
+  }
+  if (/(\+75[.,]?000([^0-9]|$)|pack\s*pro)/i.test(n)) {
+    return "Pack Pro (+75.000 tokens)";
+  }
+  if (/(\+25[.,]?000([^0-9]|$)|pack\s*mini)/i.test(n)) {
+    return "Pack Mini (+25.000 tokens)";
+  }
+  if (/booster/i.test(n)) {
+    return "Recarga de tokens";
+  }
+  return null;
+}
+
+export function describeBillingOperationPt(input: {
+  plan?: string | null;
+  billingCycle?: string | null;
+  notes?: string | null;
+}): {
+  title: string;
+  planLabel: string;
+  cycleLabel: string;
+  boosterLabel: string | null;
+  isBoosterOnly: boolean;
+} {
+  const planCode = (input.plan ?? "").trim().toLowerCase();
+  const planLabel = PLAN_LABELS[planCode] ?? (input.plan ? input.plan.toUpperCase() : "Plano");
+  const cycleLabel = (input.billingCycle ?? "").trim().toLowerCase() === "annual" ? "Anual" : "Mensal";
+  const boosterLabel = detectBoosterLabel(input.notes);
+  const isBoosterOnly = planCode === "free" && boosterLabel !== null;
+
+  if (isBoosterOnly) {
+    return {
+      title: `Recarga ${boosterLabel}`,
+      planLabel,
+      cycleLabel: "Recarga avulsa",
+      boosterLabel,
+      isBoosterOnly: true,
+    };
+  }
+
+  if (boosterLabel) {
+    return {
+      title: `Plano ${planLabel} (${cycleLabel}) + ${boosterLabel}`,
+      planLabel,
+      cycleLabel,
+      boosterLabel,
+      isBoosterOnly: false,
+    };
+  }
+
+  return {
+    title: `Plano ${planLabel} (${cycleLabel})`,
+    planLabel,
+    cycleLabel,
+    boosterLabel: null,
+    isBoosterOnly: false,
+  };
+}
+
+export function buildBillingNotificationEmail(
+  kind: "billing_request_submitted" | "billing_request_decided",
+  input: {
+    plan: string;
+    amountKz: number;
+    paymentRef?: string;
+    billingCycle?: string;
+    paymentMethod?: string;
+    notes?: string | null;
+    workspaceName?: string;
+    requesterEmail?: string;
+    approved?: boolean;
+    rejectionReason?: string | null;
+    hasReceipt?: boolean;
+  },
+): EmailData {
+  const op = describeBillingOperationPt({
+    plan: input.plan,
+    billingCycle: input.billingCycle,
+    notes: input.notes,
+  });
+  const amountFormatted = formatKzPt(input.amountKz);
+  const methodLabel = formatPaymentMethodPt(input.paymentMethod);
+  const refLabel = (input.paymentRef ?? "").trim() || "—";
+  const wsLabel = (input.workspaceName ?? "").trim() || "Workspace cliente";
+
+  if (kind === "billing_request_submitted") {
+    const notesClean = (input.notes ?? "").trim();
+    const receiptLine =
+      input.hasReceipt === undefined
+        ? ""
+        : `\nComprovativo: ${input.hasReceipt ? "Anexado" : "Sem anexo"}`;
+    const receiptHtml =
+      input.hasReceipt === undefined
+        ? ""
+        : `<li>Comprovativo: <strong>${input.hasReceipt ? "Anexado" : "Sem anexo"}</strong></li>`;
+    const requesterLine = input.requesterEmail ? `\nSolicitante: ${input.requesterEmail}` : "";
+    const requesterHtml = input.requesterEmail
+      ? `<li>Solicitante: <strong>${escapeHtml(input.requesterEmail)}</strong></li>`
+      : "";
+    const notesLine = notesClean ? `\nNotas: ${notesClean}` : "";
+    const notesHtml = notesClean
+      ? `<p><strong>Notas do cliente:</strong> ${escapeHtml(notesClean)}</p>`
+      : "";
+
+    return {
+      subject: `Novo pagamento pendente: ${op.title} · ${wsLabel} (${refLabel})`,
+      text:
+        `Foi submetido um novo pedido de faturação para revisão na Consola Administrativa.\n\n` +
+        `Operação: ${op.title}\n` +
+        `Workspace: ${wsLabel}${requesterLine}\n` +
+        `Valor: ${amountFormatted}\n` +
+        `Método: ${methodLabel}\n` +
+        `Referência: ${refLabel}${receiptLine}${notesLine}\n\n` +
+        `Acede à Consola de Administração > Faturação para validar o comprovativo e decidir.`,
+      html: `<div style="font-family:Inter,Arial,sans-serif;color:#111827;line-height:1.55;">
+        <h2 style="margin:0 0 12px;font-size:18px;">Novo pagamento pendente para revisão</h2>
+        <p style="margin:0 0 14px;">Foi submetido um novo pedido de faturação na plataforma <strong>Ghost Profile</strong>.</p>
+        <ul style="padding-left:18px;margin:0 0 14px;">
+          <li>Operação: <strong>${escapeHtml(op.title)}</strong></li>
+          <li>Workspace: <strong>${escapeHtml(wsLabel)}</strong></li>
+          ${requesterHtml}
+          <li>Valor: <strong>${escapeHtml(amountFormatted)}</strong></li>
+          <li>Método: <strong>${escapeHtml(methodLabel)}</strong></li>
+          <li>Referência: <code>${escapeHtml(refLabel)}</code></li>
+          ${receiptHtml}
+        </ul>
+        ${notesHtml}
+        <p style="margin:16px 0 0;color:#4b5563;font-size:13px;">Acede à Consola de Administração &gt; Faturação para validar o comprovativo e aprovar ou rejeitar o pedido.</p>
+      </div>`,
+    };
+  }
+
+  const isApproved = Boolean(input.approved);
+  const reasonClean = (input.rejectionReason ?? "").trim();
+
+  if (isApproved) {
+    const activationCopy = op.isBoosterOnly
+      ? `Os créditos de ${op.boosterLabel ?? "tokens"} já foram adicionados ao saldo do workspace "${wsLabel}".`
+      : op.boosterLabel
+        ? `O ${op.title} foi ativado e os créditos extra já estão disponíveis no workspace "${wsLabel}".`
+        : `O ${op.title} foi ativado e já está disponível no workspace "${wsLabel}".`;
+
+    return {
+      subject: `Pagamento aprovado: ${op.title} · Ref. ${refLabel}`,
+      text:
+        `O teu pagamento foi validado com sucesso.\n\n` +
+        `${activationCopy}\n\n` +
+        `Operação: ${op.title}\n` +
+        `Workspace: ${wsLabel}\n` +
+        `Valor confirmado: ${amountFormatted}\n` +
+        `Método: ${methodLabel}\n` +
+        `Referência: ${refLabel}\n\n` +
+        `Podes consultar o detalhe e o novo saldo em Planos & Upgrade na tua conta Ghost Profile.`,
+      html: `<div style="font-family:Inter,Arial,sans-serif;color:#111827;line-height:1.55;">
+        <h2 style="margin:0 0 12px;font-size:18px;color:#065f46;">Pagamento aprovado</h2>
+        <p style="margin:0 0 14px;">${escapeHtml(activationCopy)}</p>
+        <ul style="padding-left:18px;margin:0 0 14px;">
+          <li>Operação: <strong>${escapeHtml(op.title)}</strong></li>
+          <li>Workspace: <strong>${escapeHtml(wsLabel)}</strong></li>
+          <li>Valor confirmado: <strong>${escapeHtml(amountFormatted)}</strong></li>
+          <li>Método: <strong>${escapeHtml(methodLabel)}</strong></li>
+          <li>Referência: <code>${escapeHtml(refLabel)}</code></li>
+        </ul>
+        <p style="margin:16px 0 0;color:#4b5563;font-size:13px;">Podes consultar o estado da subscrição em <strong>Planos &amp; Upgrade</strong> na tua conta Ghost Profile.</p>
+      </div>`,
+    };
+  }
+
+  const reasonDisplay = reasonClean || "Não especificado pela equipa de faturação.";
+  return {
+    subject: `Pedido não aprovado (${op.title}) · Ref. ${refLabel}`,
+    text:
+      `O teu pedido de pagamento (${op.title}) referente ao workspace "${wsLabel}" foi rejeitado durante a validação.\n\n` +
+      `Motivo da rejeição: ${reasonDisplay}\n\n` +
+      `Detalhes da operação:\n` +
+      `- Operação: ${op.title}\n` +
+      `- Workspace: ${wsLabel}\n` +
+      `- Valor declarado: ${amountFormatted}\n` +
+      `- Método: ${methodLabel}\n` +
+      `- Referência: ${refLabel}\n\n` +
+      `Próximo passo: revê o motivo acima e submete um novo comprovativo em Planos & Upgrade ou contacta o Suporte com a referência ${refLabel}.`,
+    html: `<div style="font-family:Inter,Arial,sans-serif;color:#111827;line-height:1.55;">
+      <h2 style="margin:0 0 12px;font-size:18px;color:#991b1b;">Pedido de pagamento rejeitado</h2>
+      <p style="margin:0 0 14px;">O teu pedido de pagamento referente a <strong>${escapeHtml(op.title)}</strong> no workspace <strong>${escapeHtml(wsLabel)}</strong> foi rejeitado durante a validação.</p>
+      <div style="margin:0 0 16px;padding:12px 14px;border-left:4px solid #dc2626;background:#fef2f2;color:#7f1d1d;">
+        <strong>Motivo indicado pela equipa:</strong><br />
+        ${escapeHtml(reasonDisplay)}
+      </div>
+      <ul style="padding-left:18px;margin:0 0 14px;">
+        <li>Operação: <strong>${escapeHtml(op.title)}</strong></li>
+        <li>Workspace: <strong>${escapeHtml(wsLabel)}</strong></li>
+        <li>Valor declarado: <strong>${escapeHtml(amountFormatted)}</strong></li>
+        <li>Método: <strong>${escapeHtml(methodLabel)}</strong></li>
+        <li>Referência: <code>${escapeHtml(refLabel)}</code></li>
+      </ul>
+      <p style="margin:16px 0 0;color:#4b5563;font-size:13px;">Próximo passo: revê o motivo acima e submete um novo pedido com o comprovativo corrigido em <strong>Planos &amp; Upgrade</strong>, ou contacta o suporte indicando a referência <code>${escapeHtml(refLabel)}</code>.</p>
+    </div>`,
+  };
 }
 
 export function buildEmail(event: NotificationEvent): EmailData {
@@ -28,33 +286,53 @@ export function buildEmail(event: NotificationEvent): EmailData {
     };
   }
   if (event.type === "billing_request_submitted") {
-    return {
-      subject: `Novo pedido de pagamento pendente`,
-      text: `Um pedido de pagamento foi submetido.\n\nPlano: ${event.plan}\nValor: ${event.amountKz} Kz\nReferência: ${event.paymentRef}`,
-      html: `<p>Um pedido de pagamento foi submetido.</p>
-             <ul>
-               <li>Plano: <strong>${escapeHtml(event.plan)}</strong></li>
-               <li>Valor: <strong>${event.amountKz} Kz</strong></li>
-               <li>Referência: <strong>${escapeHtml(event.paymentRef)}</strong></li>
-             </ul>`,
-    };
+    return buildBillingNotificationEmail("billing_request_submitted", {
+      plan: event.plan,
+      amountKz: event.amountKz,
+      paymentRef: event.paymentRef,
+      billingCycle: event.billingCycle,
+      paymentMethod: event.paymentMethod,
+      notes: event.notes,
+      workspaceName: event.workspaceName,
+      requesterEmail: event.requesterEmail,
+    });
   }
   if (event.type === "billing_request_decided") {
-    const approved = event.approved;
+    return buildBillingNotificationEmail("billing_request_decided", {
+      plan: event.plan,
+      amountKz: event.amountKz,
+      approved: event.approved,
+      paymentRef: event.paymentRef,
+      billingCycle: event.billingCycle,
+      paymentMethod: event.paymentMethod,
+      notes: event.notes,
+      workspaceName: event.workspaceName,
+      rejectionReason: event.rejectionReason,
+    });
+  }
+  if (event.type === "admin_test_email") {
+    const timestamp = new Date().toISOString();
+    const note = event.note?.trim();
     return {
-      subject: `Pedido de pagamento ${approved ? "aprovado" : "rejeitado"}`,
-      text: `O teu pedido de pagamento foi ${approved ? "aprovado" : "rejeitado"}.\n\nPlano: ${event.plan}\nValor: ${event.amountKz} Kz`,
-      html: `<p>O teu pedido de pagamento foi <strong>${approved ? "aprovado" : "rejeitado"}</strong>.</p>
-             <ul>
-               <li>Plano: <strong>${escapeHtml(event.plan)}</strong></li>
-               <li>Valor: <strong>${event.amountKz} Kz</strong></li>
-             </ul>`,
+      subject: "Teste de e-mail transacional — Ghost Profile (Brevo)",
+      text:
+        `Este é um e-mail de verificação enviado pela Consola de Administração do Ghost Profile.\n\n` +
+        `Data/Hora (UTC): ${timestamp}\n` +
+        (note ? `Nota: ${note}\n` : "") +
+        `\nSe recebeste esta mensagem, o envio transacional está operacional.`,
+      html: `<div style="font-family:Inter,Arial,sans-serif;color:#111827;line-height:1.55;">
+        <h2 style="margin:0 0 10px;font-size:18px;">Teste de e-mail transacional — Ghost Profile</h2>
+        <p style="margin:0 0 12px;">Este é um e-mail de diagnóstico disparado pela <strong>Consola de Administração &amp; Governança</strong>.</p>
+        <p style="margin:0 0 12px;font-size:13px;color:#4b5563;">Data/Hora (UTC): <code>${escapeHtml(timestamp)}</code></p>
+        ${note ? `<p style="margin:0 0 12px;">Nota: ${escapeHtml(note)}</p>` : ""}
+        <p style="margin:0;color:#065f46;font-weight:600;">Se recebeste esta mensagem, a integração de e-mail transacional está operacional.</p>
+      </div>`,
     };
   }
-  throw new Error(`Unknown event type: ${(event as any).type}`);
+  throw new Error(`Unknown event type: ${(event as { type?: string }).type}`);
 }
 
-function escapeHtml(str: string): string {
+export function escapeHtml(str: string): string {
   return str.replace(/[&<>"']/g, (m) => {
     switch (m) {
       case "&": return "&amp;";
@@ -87,6 +365,65 @@ export interface SendEmailResult {
   channel: "email" | "none";
   provider?: "brevo" | "resend";
   error?: string;
+  brevoError?: string;
+  resendError?: string;
+}
+
+export interface BrevoAccountHealth {
+  configured: boolean;
+  valid: boolean;
+  accountEmail?: string;
+  planType?: string;
+  error?: string;
+}
+
+function summarizeHttpError(status: number, rawBody: string): string {
+  const cleaned = rawBody.replace(/\s+/g, " ").trim().slice(0, 180);
+  return cleaned ? `HTTP ${status}: ${cleaned}` : `HTTP ${status}`;
+}
+
+export async function checkBrevoAccountHealth(
+  brevoKey?: string,
+  fetchFn: typeof fetch = fetch,
+): Promise<BrevoAccountHealth> {
+  if (!brevoKey || !brevoKey.trim()) {
+    return { configured: false, valid: false, error: "BREVO_API_KEY ausente" };
+  }
+  try {
+    const res = await fetchFn("https://api.brevo.com/v3/account", {
+      method: "GET",
+      headers: {
+        "api-key": brevoKey.trim(),
+        Accept: "application/json",
+      },
+    });
+    if (!res.ok) {
+      const errText = await res.text().catch(() => "");
+      return {
+        configured: true,
+        valid: false,
+        error: summarizeHttpError(res.status, errText),
+      };
+    }
+    const data = (await res.json().catch(() => ({}))) as {
+      email?: string;
+      plan?: Array<{ type?: string }>;
+    };
+    return {
+      configured: true,
+      valid: true,
+      accountEmail: typeof data.email === "string" ? data.email : undefined,
+      planType: Array.isArray(data.plan) && typeof data.plan[0]?.type === "string"
+        ? data.plan[0].type
+        : undefined,
+    };
+  } catch (err) {
+    return {
+      configured: true,
+      valid: false,
+      error: err instanceof Error ? err.message : "Erro de rede ao contactar Brevo",
+    };
+  }
 }
 
 export async function sendEmailWithFallback(
@@ -95,6 +432,8 @@ export async function sendEmailWithFallback(
   fetchFn: typeof fetch = fetch,
 ): Promise<SendEmailResult> {
   const { to, subject, text, html } = payload;
+  let brevoError: string | undefined;
+  let resendError: string | undefined;
 
   // 1. Provedor primário: Brevo
   if (config.brevoKey) {
@@ -127,10 +466,14 @@ export async function sendEmailWithFallback(
       }
 
       const errText = await res.text().catch(() => "sem corpo");
-      console.error(`notify: erro Brevo HTTP ${res.status}:`, errText);
+      brevoError = summarizeHttpError(res.status, errText);
+      console.error(`notify: erro Brevo ${brevoError}`);
     } catch (err) {
+      brevoError = err instanceof Error ? err.message : "Exceção no envio via Brevo";
       console.error("notify: exceção no envio via Brevo:", err);
     }
+  } else {
+    brevoError = "BREVO_API_KEY não configurada";
   }
 
   // 2. Fallback: Resend
@@ -158,14 +501,18 @@ export async function sendEmailWithFallback(
       });
 
       if (res.ok) {
-        return { sent: true, channel: "email", provider: "resend" };
+        return { sent: true, channel: "email", provider: "resend", brevoError };
       }
 
       const errText = await res.text().catch(() => "sem corpo");
-      console.error(`notify: erro Resend HTTP ${res.status}:`, errText);
+      resendError = summarizeHttpError(res.status, errText);
+      console.error(`notify: erro Resend ${resendError}`);
     } catch (err) {
+      resendError = err instanceof Error ? err.message : "Exceção no envio via Resend";
       console.error("notify: exceção no envio via Resend:", err);
     }
+  } else {
+    resendError = "RESEND_API_KEY não configurada";
   }
 
   // 3. Falha em ambos (ou nenhum configurado)
@@ -176,5 +523,7 @@ export async function sendEmailWithFallback(
     error: noKeysConfigured
       ? "nenhum provedor de email configurado no servidor"
       : "falha ao enviar o email em todos os provedores",
+    brevoError,
+    resendError,
   };
 }

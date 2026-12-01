@@ -300,6 +300,14 @@ export default function AdminBillingTab({
                               {formatDateTimePt(r.decidedAt)}
                             </span>
                           )}
+                          {r.status === "rejected" && r.rejectionReason && (
+                            <p
+                              className="mt-1 text-xs text-error max-w-[220px] line-clamp-2"
+                              title={r.rejectionReason}
+                            >
+                              Motivo: {r.rejectionReason}
+                            </p>
+                          )}
                         </td>
 
                         <td className="py-3.5 px-4 text-right align-top">
@@ -437,6 +445,12 @@ export default function AdminBillingTab({
                   {r.notes && (
                     <p className="text-xs text-on-surface-variant bg-surface-container-low rounded-sm px-2.5 py-1.5">
                       {r.notes}
+                    </p>
+                  )}
+
+                  {r.status === "rejected" && r.rejectionReason && (
+                    <p className="text-xs text-error bg-error/10 border border-error/25 rounded-sm px-2.5 py-1.5">
+                      Motivo da rejeição: {r.rejectionReason}
                     </p>
                   )}
 

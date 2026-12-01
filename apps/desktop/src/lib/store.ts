@@ -1652,9 +1652,36 @@ export class MemoryStore implements AppStore {
   }
 
   async listBillingRequests(workspaceId?: string, status?: PaymentStatus): Promise<BillingRequest[]> {
-    return [...this.billingRequests.values()]
-      .filter((r) => (!workspaceId || r.workspaceId === workspaceId) && (!status || r.status === status))
-      .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    const localList = () =>
+      [...this.billingRequests.values()]
+        .filter((r) => (!workspaceId || r.workspaceId === workspaceId) && (!status || r.status === status))
+        .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+
+    const c = getSupabaseClient();
+    if (!c || typeof c.from !== "function") return localList();
+
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      let query: any = c.from("billing_requests").select("*");
+      if (workspaceId && typeof query?.eq === "function") {
+        query = query.eq("workspace_id", workspaceId);
+      }
+      if (status && typeof query?.eq === "function") {
+        query = query.eq("status", status);
+      }
+      const res =
+        typeof query?.order === "function"
+          ? await query.order("created_at", { ascending: true })
+          : await query;
+      if (res && !res.error && Array.isArray(res.data)) {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const items: BillingRequest[] = res.data.map((row: any) => mapBillingRequestRow(row));
+        for (const item of items) this.billingRequests.set(item.id, item);
+      }
+    } catch {
+      // Mantém cache em memória caso a leitura cloud falhe em modo offline/teste
+    }
+    return localList();
   }
 
   async listAllBillingRequests(): Promise<BillingRequest[]> {
@@ -1692,7 +1719,29 @@ export class MemoryStore implements AppStore {
         p_status: status,
         p_rejection_reason: rejectionReason ?? null,
       });
-      if (error) throw new Error(error.message || "Falha ao registar decisão do pedido.");
+      if (error) {
+        const msg = String(error.message ?? "");
+        if (/rejection_reason is required/i.test(msg)) {
+          throw new Error("Indica o motivo da rejeição antes de confirmar.");
+        }
+        if (/billing_request is already approved/i.test(msg)) {
+          throw new Error("Este pedido já foi aprovado anteriormente.");
+        }
+        if (/billing_request is already rejected/i.test(msg)) {
+          throw new Error("Este pedido já foi rejeitado anteriormente.");
+        }
+        if (/billing_request not found/i.test(msg)) {
+          throw new Error("Pedido de faturação não encontrado.");
+        }
+        if (/forbidden: platform admin/i.test(msg)) {
+          throw new Error(
+            /mfa|aal2/i.test(msg)
+              ? "Autenticação 2FA (MFA) exigida para platform admin decidir pedidos de faturação."
+              : "Acesso restrito a platform admin para decidir pedidos de faturação.",
+          );
+        }
+        throw new Error(msg || "Falha ao registar decisão do pedido.");
+      }
 
       const row = Array.isArray(data) ? data[0] : data;
       if (row) {

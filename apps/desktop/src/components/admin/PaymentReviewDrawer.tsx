@@ -163,6 +163,33 @@ export default function PaymentReviewDrawer({
   const statusMeta = BILLING_STATUS_META[request.status];
   const isThisRowBusy = activeAction?.id === request.id;
 
+  const rejectionSuggestions: Array<{ label: string; text: string }> = [
+    ...(hasAmountMismatch
+      ? [
+          {
+            label: "Valor divergente",
+            text: `O valor transferido (${formatKz(request.amountKz)}) não corresponde ao total previsto para ${planSummary.title} (${formatKz(planSummary.expectedKz!)}).`,
+          },
+        ]
+      : []),
+    ...(!resolvedSafeUrl
+      ? [
+          {
+            label: "Sem comprovativo",
+            text: `Comprovativo de pagamento em falta ou ilegível para a referência ${request.paymentRef}.`,
+          },
+        ]
+      : []),
+    {
+      label: "Referência não localizada",
+      text: `Não foi possível localizar o pagamento com a referência ${request.paymentRef} (${PAYMENT_METHODS[request.paymentMethod]}) no extrato bancário.`,
+    },
+    {
+      label: "Comprovativo inválido",
+      text: `O comprovativo anexado ao pedido ${planSummary.title} (${request.paymentRef}) está cortado ou sem dados legíveis do titular.`,
+    },
+  ];
+
   const handleCopyRef = async () => {
     try {
       await navigator.clipboard?.writeText(request.paymentRef);
@@ -399,6 +426,22 @@ export default function PaymentReviewDrawer({
                 >
                   Motivo da rejeição (obrigatório para rejeitar)
                 </label>
+                <div className="flex flex-wrap gap-1.5" aria-label="Sugestões contextuais de motivo">
+                  {rejectionSuggestions.map((sug) => (
+                    <button
+                      key={sug.label}
+                      type="button"
+                      onClick={() => {
+                        setRejectionReason(sug.text);
+                        setRejectionError(null);
+                        rejectTextareaRef.current?.focus();
+                      }}
+                      className="px-2.5 py-1 rounded-xs border border-outline-variant bg-surface-container-low hover:bg-surface-container-high text-xs text-on-surface-variant hover:text-on-surface transition-colors"
+                    >
+                      {sug.label}
+                    </button>
+                  ))}
+                </div>
                 <textarea
                   ref={rejectTextareaRef}
                   id="billing-rejection-reason"

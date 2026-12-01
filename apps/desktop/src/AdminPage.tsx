@@ -11,7 +11,7 @@ import {
   Terminal,
   Users,
 } from "lucide-react";
-import type { BillingRequest, PaymentStatus } from "@ghost/domain";
+import { formatKz, type BillingRequest, type PaymentStatus } from "@ghost/domain";
 import { useAppStore } from "./lib/appState";
 import { getSupabaseClient } from "./lib/authService";
 import { mensagemDeErro } from "./lib/copy";
@@ -27,6 +27,7 @@ import AdminSystemConfigTab from "./components/admin/AdminSystemConfigTab";
 import AdminAuditTab from "./components/admin/AdminAuditTab";
 import {
   ADMIN_TABS,
+  describeBillingPlan,
   formatTimePt,
   type AdminTabId,
   type BillingActionState,
@@ -237,6 +238,9 @@ function AdminConsoleContent() {
 
   const handleApproveBilling = async (request: BillingRequest) => {
     setBillingAction({ id: request.id, action: "approve" });
+    const planInfo = describeBillingPlan(request);
+    const wsName = workspaceNames[request.workspaceId] ?? "workspace selecionado";
+    const cycleSuffix = planInfo.cycleLabel ? ` (${planInfo.cycleLabel})` : "";
     try {
       const updated = await store.updateBillingRequestStatus(
         request.id,
@@ -255,11 +259,16 @@ function AdminConsoleContent() {
             : r,
         ),
       );
-      toast.success(`Pedido ${request.paymentRef} aprovado com sucesso.`);
+      toast.success(
+        `Aprovado: ${planInfo.title}${cycleSuffix} para ${wsName} (${formatKz(request.amountKz)} · Ref. ${request.paymentRef}).`,
+      );
       void refreshWorkspacesOnly();
     } catch (e) {
       toast.error(
-        mensagemDeErro(e, "Não foi possível aprovar o pedido. Tenta novamente."),
+        mensagemDeErro(
+          e,
+          `Não foi possível aprovar ${planInfo.title} (Ref. ${request.paymentRef}). Tenta novamente.`,
+        ),
       );
     } finally {
       setBillingAction(null);
@@ -268,6 +277,8 @@ function AdminConsoleContent() {
 
   const handleRejectBilling = async (request: BillingRequest, reason: string) => {
     setBillingAction({ id: request.id, action: "reject" });
+    const planInfo = describeBillingPlan(request);
+    const wsName = workspaceNames[request.workspaceId] ?? "workspace selecionado";
     try {
       const updated = await store.updateBillingRequestStatus(
         request.id,
@@ -288,11 +299,16 @@ function AdminConsoleContent() {
             : r,
         ),
       );
-      toast.success(`Pedido ${request.paymentRef} rejeitado.`);
+      toast.success(
+        `Rejeitado: ${planInfo.title} de ${wsName} (Ref. ${request.paymentRef}) — Motivo: ${reason}`,
+      );
       void refreshWorkspacesOnly();
     } catch (e) {
       toast.error(
-        mensagemDeErro(e, "Não foi possível rejeitar o pedido. Tenta novamente."),
+        mensagemDeErro(
+          e,
+          `Não foi possível rejeitar ${planInfo.title} (Ref. ${request.paymentRef}). Tenta novamente.`,
+        ),
       );
     } finally {
       setBillingAction(null);

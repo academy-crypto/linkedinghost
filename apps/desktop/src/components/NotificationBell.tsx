@@ -173,7 +173,10 @@ export default function NotificationBell() {
                         <p className="font-sans text-sm font-medium text-on-surface truncate">
                           {notification.title}
                         </p>
-                        <p className="font-sans text-xs text-on-surface-variant line-clamp-2">
+                        <p
+                          className="font-sans text-xs text-on-surface-variant line-clamp-4"
+                          title={notification.body}
+                        >
                           {notification.body}
                         </p>
                         <p className="font-mono text-xs text-on-surface-variant mt-1">

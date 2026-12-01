@@ -23,6 +23,7 @@ import { refreshWorkspaceQuota } from "./lib/authService";
 import { useToast } from "./components/ToastProvider";
 import Icon from "./components/Icon";
 import ConfirmDialog from "./components/ConfirmDialog";
+import { describeBillingPlan } from "./components/admin/adminTypes";
 import {
   getPlanPrice,
   generatePaymentRef,
@@ -789,30 +790,43 @@ export default function BillingPage() {
               </div>
 
               {latestRequest ? (
-                <dl className="grid grid-cols-2 gap-x-3 gap-y-2 text-xs font-mono border-t border-outline-variant pt-3">
-                  <div>
-                    <dt className="text-on-surface-variant uppercase">Último pedido</dt>
-                    <dd className="text-on-surface font-medium truncate">
-                      Plano {PLANS[latestRequest.plan].label}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-on-surface-variant uppercase">Valor</dt>
-                    <dd className="text-on-surface font-medium tabular-nums">
-                      {formatKz(latestRequest.amountKz)}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-on-surface-variant uppercase">Referência</dt>
-                    <dd className="text-on-surface truncate tabular-nums">{latestRequest.paymentRef}</dd>
-                  </div>
-                  <div>
-                    <dt className="text-on-surface-variant uppercase">Data</dt>
-                    <dd className="text-on-surface tabular-nums">
-                      {new Date(latestRequest.createdAt).toLocaleDateString("pt-PT")}
-                    </dd>
-                  </div>
-                </dl>
+                <>
+                  <dl className="grid grid-cols-2 gap-x-3 gap-y-2 text-xs font-mono border-t border-outline-variant pt-3">
+                    <div>
+                      <dt className="text-on-surface-variant uppercase">Último pedido</dt>
+                      <dd className="text-on-surface font-medium truncate">
+                        {describeBillingPlan(latestRequest).title}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-on-surface-variant uppercase">Valor</dt>
+                      <dd className="text-on-surface font-medium tabular-nums">
+                        {formatKz(latestRequest.amountKz)}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-on-surface-variant uppercase">Referência</dt>
+                      <dd className="text-on-surface truncate tabular-nums">{latestRequest.paymentRef}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-on-surface-variant uppercase">Data</dt>
+                      <dd className="text-on-surface tabular-nums">
+                        {new Date(latestRequest.createdAt).toLocaleDateString("pt-PT")}
+                      </dd>
+                    </div>
+                  </dl>
+                  {latestRequest.status === "rejected" && (
+                    <div
+                      role="alert"
+                      className="rounded-sm border border-error/30 bg-error/10 px-3 py-2 text-xs text-error space-y-0.5"
+                    >
+                      <p className="font-semibold">Motivo da rejeição ({latestRequest.paymentRef})</p>
+                      <p className="text-on-surface">
+                        {latestRequest.rejectionReason?.trim() || "Não especificado pela equipa de faturação."}
+                      </p>
+                    </div>
+                  )}
+                </>
               ) : (
                 <p className="text-xs text-on-surface-variant leading-relaxed border-t border-outline-variant pt-3">
                   Ainda não submeteste nenhum pedido de subscrição ou recarga. Seleciona um plano ou booster acima para gerar uma referência de pagamento.
@@ -895,7 +909,9 @@ export default function BillingPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-outline-variant text-xs">
-                    {requests.map((r) => (
+                    {requests.map((r) => {
+                      const planDesc = describeBillingPlan(r);
+                      return (
                       <tr key={r.id} className="hover:bg-surface-container-low/60 transition-colors group">
                         <td className="py-3 px-2 font-mono whitespace-nowrap tabular-nums">
                           <span className="text-on-surface block">
@@ -905,8 +921,8 @@ export default function BillingPage() {
                         </td>
                         <td className="py-3 px-3">
                           <span className="font-medium text-on-surface block">
-                            Plano {PLANS[r.plan].label}
-                            {r.billingCycle === "annual" && (
+                            {planDesc.title}
+                            {planDesc.cycleLabel === "Anual" && (
                               <span className="ml-1.5 rounded bg-success/10 px-1.5 py-0.5 text-xs font-mono text-success">
                                 Anual
                               </span>
@@ -945,6 +961,11 @@ export default function BillingPage() {
                                 ? "Rejeitado"
                                 : "Pendente"}
                           </span>
+                          {r.status === "rejected" && r.rejectionReason && (
+                            <p className="mt-1 text-xs text-error max-w-[240px]">
+                              Motivo: {r.rejectionReason}
+                            </p>
+                          )}
                         </td>
                         <td className="py-3 px-2 text-right">
                           {r.receiptUrl ? (
@@ -961,7 +982,8 @@ export default function BillingPage() {
                           )}
                         </td>
                       </tr>
-                    ))}
+                    );
+                    })}
                   </tbody>
                 </table>
               )}

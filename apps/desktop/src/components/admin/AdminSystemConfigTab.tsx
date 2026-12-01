@@ -2,12 +2,22 @@ import { useCallback, useEffect, useState } from "react";
 import {
   Activity,
   KeyRound,
+  Mail,
+  RefreshCw,
   Save,
+  Send,
   Shield,
   ShieldPlus,
   Trash2,
 } from "lucide-react";
 import { PAYMENT_METHODS, type PaymentMethod } from "@ghost/domain";
+import { useAppStore } from "../../lib/appState";
+import {
+  checkEmailServiceHealth,
+  sendAdminTestEmail,
+  type AdminTestEmailResult,
+  type EmailServiceHealth,
+} from "../../lib/notifications";
 import type {
   AppStore,
   PlatformAdminUser,
@@ -40,6 +50,7 @@ export default function AdminSystemConfigTab({
   heartbeatStaleMs,
 }: AdminSystemConfigTabProps) {
   const toast = useToast();
+  const user = useAppStore((s) => s.user);
 
   // Platform Admins
   const [admins, setAdmins] = useState<PlatformAdminUser[]>([]);
@@ -71,8 +82,36 @@ export default function AdminSystemConfigTab({
   );
   const [unenrollingFactor, setUnenrollingFactor] = useState(false);
 
+  // Email Transacional (Brevo)
+  const [emailHealth, setEmailHealth] = useState<EmailServiceHealth | null>(null);
+  const [checkingEmail, setCheckingEmail] = useState(false);
+  const [emailHealthError, setEmailHealthError] = useState<string | null>(null);
+  const [sendingTestEmail, setSendingTestEmail] = useState(false);
+  const [lastTestEmailResult, setLastTestEmailResult] = useState<AdminTestEmailResult | null>(null);
+
   const [loadingConfig, setLoadingConfig] = useState(true);
   const [configError, setConfigError] = useState<string | null>(null);
+
+  const loadEmailHealth = useCallback(async () => {
+    const token = useAppStore.getState().user?.accessToken;
+    if (!token) {
+      setEmailHealth(null);
+      setEmailHealthError(null);
+      return;
+    }
+    setCheckingEmail(true);
+    setEmailHealthError(null);
+    try {
+      const health = await checkEmailServiceHealth(token);
+      setEmailHealth(health);
+    } catch (err) {
+      setEmailHealthError(
+        mensagemDeErro(err, "Não foi possível validar a integração com a Brevo."),
+      );
+    } finally {
+      setCheckingEmail(false);
+    }
+  }, []);
 
   const loadConfig = useCallback(async () => {
     setLoadingConfig(true);
@@ -104,7 +143,32 @@ export default function AdminSystemConfigTab({
 
   useEffect(() => {
     void loadConfig();
-  }, [loadConfig]);
+    void loadEmailHealth();
+  }, [loadConfig, loadEmailHealth]);
+
+  const handleSendTestEmail = async () => {
+    const token = useAppStore.getState().user?.accessToken;
+    if (!token) {
+      toast.error("Sessão cloud necessária para disparar e-mail de teste.");
+      return;
+    }
+    setSendingTestEmail(true);
+    setLastTestEmailResult(null);
+    try {
+      const res = await sendAdminTestEmail(token, "Verificação manual na Consola de Administração");
+      setLastTestEmailResult(res);
+      if (res.sent) {
+        const providerLabel = res.provider === "brevo" ? "Brevo" : res.provider === "resend" ? "Resend (fallback)" : "e-mail";
+        toast.success(`E-mail de teste enviado via ${providerLabel} para ${user?.email ?? "a tua caixa de entrada"}.`);
+      } else {
+        toast.error(res.brevoError || res.error || "Não foi possível enviar o e-mail de teste.");
+      }
+    } catch (err) {
+      toast.error(mensagemDeErro(err, "Erro ao disparar o e-mail de teste."));
+    } finally {
+      setSendingTestEmail(false);
+    }
+  };
 
   const handleAddPlatformAdmin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -638,6 +702,140 @@ export default function AdminSystemConfigTab({
           )}
         </section>
       </div>
+
+      {/* 4. Transactional Email (Brevo) Readiness */}
+      <section className="bg-surface-container border border-outline-variant rounded-md p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-outline-variant pb-3">
+          <div className="flex items-center gap-2">
+            <Icon icon={Mail} size={17} className="text-primary" />
+            <div>
+              <h3 className="font-sans text-base font-semibold text-on-surface">
+                Serviço de E-mail Transacional (Brevo)
+              </h3>
+              <p className="text-xs text-on-surface-variant">
+                Notificações de faturação, tickets de suporte e alertas operacionais.
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={checkingEmail || !user?.accessToken}
+              onClick={() => void loadEmailHealth()}
+              className="inline-flex items-center gap-1.5 px-3 h-8 rounded-sm bg-surface border border-outline-variant text-xs font-medium text-on-surface hover:bg-surface-container-low transition-colors disabled:opacity-50"
+            >
+              <Icon icon={RefreshCw} size={13} className={checkingEmail ? "animate-spin" : undefined} />
+              <span>{checkingEmail ? "A validar..." : "Revalidar estado"}</span>
+            </button>
+            <button
+              type="button"
+              disabled={sendingTestEmail || !user?.accessToken}
+              onClick={() => void handleSendTestEmail()}
+              className="inline-flex items-center gap-1.5 px-3 h-8 rounded-sm bg-primary hover:bg-primary-active text-primary-foreground text-xs font-medium transition-colors disabled:opacity-50"
+            >
+              <Icon icon={Send} size={13} />
+              <span>{sendingTestEmail ? "A enviar teste..." : "Enviar e-mail de teste"}</span>
+            </button>
+          </div>
+        </div>
+
+        {!user?.accessToken ? (
+          <p className="text-[13px] text-on-surface-variant">
+            Modo local/offline ativo. Inicia sessão na cloud para inspecionar a conta Brevo e enviar e-mails de teste.
+          </p>
+        ) : emailHealthError ? (
+          <div role="alert" className="rounded-sm border border-error/30 bg-error/10 p-3 text-xs text-error">
+            {emailHealthError}
+          </div>
+        ) : emailHealth ? (
+          <dl className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-[13px]">
+            <div className="rounded-sm bg-surface-container-low p-3">
+              <dt className="text-xs text-on-surface-variant">Ligação Brevo API</dt>
+              <dd
+                className={`mt-1 font-mono text-xs font-semibold ${
+                  emailHealth.brevoValid ? "text-success" : "text-error"
+                }`}
+              >
+                {emailHealth.brevoValid
+                  ? `Operacional${emailHealth.brevoPlanType ? ` (${emailHealth.brevoPlanType})` : ""}`
+                  : emailHealth.brevoConfigured
+                    ? "Chave inválida / erro"
+                    : "Não configurada"}
+              </dd>
+              {(emailHealth.brevoAccountEmail || emailHealth.brevoError) && (
+                <dd className="mt-0.5 text-xs text-on-surface-variant break-all">
+                  {emailHealth.brevoAccountEmail || emailHealth.brevoError}
+                </dd>
+              )}
+            </div>
+
+            <div className="rounded-sm bg-surface-container-low p-3">
+              <dt className="text-xs text-on-surface-variant">Remetente configurado</dt>
+              <dd className="mt-1 font-mono text-xs text-on-surface break-all">
+                {emailHealth.brevoFromEmail
+                  ? `${emailHealth.brevoFromName} <${emailHealth.brevoFromEmail}>`
+                  : "Por omissão (noreply@ghostprofile.app)"}
+              </dd>
+            </div>
+
+            <div className="rounded-sm bg-surface-container-low p-3">
+              <dt className="text-xs text-on-surface-variant">Webhook de Faturação</dt>
+              <dd
+                className={`mt-1 font-mono text-xs font-semibold ${
+                  emailHealth.billingWebhookConfigured ? "text-success" : "text-warning"
+                }`}
+              >
+                {emailHealth.billingWebhookConfigured ? "Ativo e sincronizado" : "Pendente de sincronização"}
+              </dd>
+            </div>
+
+            <div className="rounded-sm bg-surface-container-low p-3">
+              <dt className="text-xs text-on-surface-variant">Fallback Resend</dt>
+              <dd
+                className={`mt-1 font-mono text-xs font-semibold ${
+                  emailHealth.resendConfigured ? "text-success" : "text-on-surface-variant"
+                }`}
+              >
+                {emailHealth.resendConfigured ? "Configurado" : "Não configurado"}
+              </dd>
+              {emailHealth.resendFrom && (
+                <dd className="mt-0.5 text-xs text-on-surface-variant break-all">
+                  {emailHealth.resendFrom}
+                </dd>
+              )}
+            </div>
+          </dl>
+        ) : (
+          <p className="text-[13px] text-on-surface-variant">A verificar estado da Brevo...</p>
+        )}
+
+        {lastTestEmailResult && (
+          <div
+            role="status"
+            className={`rounded-sm border p-3 text-xs space-y-1 ${
+              lastTestEmailResult.sent
+                ? "border-success/30 bg-success/10 text-success"
+                : "border-error/30 bg-error/10 text-error"
+            }`}
+          >
+            <p className="font-semibold">
+              {lastTestEmailResult.sent
+                ? `Envio concluído com sucesso via ${lastTestEmailResult.provider === "brevo" ? "Brevo" : "Resend (fallback)"} para ${user?.email}.`
+                : `Falha no envio de teste: ${lastTestEmailResult.error ?? "erro desconhecido"}`}
+            </p>
+            {lastTestEmailResult.brevoError && (
+              <p className="text-on-surface">
+                Detalhe Brevo: <span className="font-mono">{lastTestEmailResult.brevoError}</span>
+              </p>
+            )}
+            {lastTestEmailResult.resendError && !lastTestEmailResult.sent && (
+              <p className="text-on-surface">
+                Detalhe Resend: <span className="font-mono">{lastTestEmailResult.resendError}</span>
+              </p>
+            )}
+          </div>
+        )}
+      </section>
 
       {/* Confirm Remove Platform Admin */}
       <ConfirmDialog

@@ -7,6 +7,7 @@ import AdminPage from "./AdminPage";
 import App from "./App";
 import AdminMfaGate from "./components/AdminMfaGate";
 import Sidebar from "./components/Sidebar";
+import { ToastProvider } from "./components/ToastProvider";
 import { useAppStore } from "./lib/appState";
 import { MemoryStore, type AuditEventItem, type PlatformAdminUser, type PlatformSettings, type SupportRequestItem } from "./lib/store";
 import * as authService from "./lib/authService";
@@ -367,7 +368,11 @@ describe("RBAC Granular & Consola de Administração — Platform Admin", () => 
         isPlatformAdmin: true,
       });
 
-      render(<AdminPage />);
+      render(
+        <ToastProvider>
+          <AdminPage />
+        </ToastProvider>,
+      );
       await screen.findByRole("heading", { name: /Consola de Administração/i });
 
       // Booster-only não aparece como "Plano Gratuito"
@@ -412,6 +417,10 @@ describe("RBAC Granular & Consola de Administração — Platform Admin", () => 
           "Comprovativo inválido",
         );
       });
+
+      // Toast personalizado com operação, workspace e motivo real + exibição na tabela
+      expect(await screen.findByText(/Rejeitado: Recarga Pack Mini/i)).not.toBeNull();
+      expect(screen.getAllByText(/Motivo: Comprovativo inválido/i).length).toBeGreaterThan(0);
     });
   });
 

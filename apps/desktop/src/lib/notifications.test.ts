@@ -1,6 +1,11 @@
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { notifyPublishCycle, sendNotification } from "./notifications";
+import {
+  checkEmailServiceHealth,
+  notifyPublishCycle,
+  sendAdminTestEmail,
+  sendNotification,
+} from "./notifications";
 
 /**
  * SEC-02 — fronteira server-side.
@@ -139,5 +144,44 @@ describe("notifications — fronteira server-side (SEC-02)", () => {
     expect(src).not.toMatch(/api\.resend\.com/i);
     expect(src).not.toMatch(/RESEND_API_KEY/);
     expect(src).not.toMatch(/setResendApiKey|getResendApiKey|_resendKey/);
+  });
+
+  it("checkEmailServiceHealth consulta ação email_health na Edge Function notify", async () => {
+    vi.stubEnv("VITE_SUPABASE_URL", SUPABASE_URL);
+    const mockHealth = {
+      brevoConfigured: true,
+      brevoValid: true,
+      brevoAccountEmail: "ops@ghostprofile.app",
+      brevoPlanType: "free",
+      brevoError: null,
+      brevoFromEmail: "noreply@ghostprofile.app",
+      brevoFromName: "Ghost Profile",
+      resendConfigured: true,
+      resendFrom: null,
+      billingWebhookConfigured: true,
+      checkedAt: "2026-12-01T21:00:00.000Z",
+    };
+    const fetchSpy = vi.fn().mockResolvedValue(okResponse(mockHealth));
+    vi.stubGlobal("fetch", fetchSpy);
+
+    const health = await checkEmailServiceHealth(TOKEN);
+    expect(health).toEqual(mockHealth);
+    const [, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(init.body as string)).toEqual({ action: "email_health" });
+  });
+
+  it("sendAdminTestEmail envia evento admin_test_email e devolve provedor real", async () => {
+    vi.stubEnv("VITE_SUPABASE_URL", SUPABASE_URL);
+    const fetchSpy = vi.fn().mockResolvedValue(
+      okResponse({ sent: true, channel: "email", provider: "brevo" }),
+    );
+    vi.stubGlobal("fetch", fetchSpy);
+
+    const res = await sendAdminTestEmail(TOKEN, "Teste de produção");
+    expect(res).toEqual({ sent: true, channel: "email", provider: "brevo" });
+    const [, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
+    expect(JSON.parse(init.body as string)).toEqual({
+      event: { type: "admin_test_email", note: "Teste de produção" },
+    });
   });
 });

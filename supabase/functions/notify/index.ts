@@ -9,13 +9,18 @@
 //  2. O destinatário é o email do utilizador autenticado — o cliente NÃO pode
 //     enviar para endereços arbitrários (evita usar o endpoint como spam).
 //  3. As chaves vivem só em secret (BREVO_API_KEY / RESEND_API_KEY / Vault) — nunca no bundle.
-//  4. Erros do provedor são genéricos ao cliente (sem detalhes internos).
+//  4. Ações administrativas (`email_health`, `admin_test_email`) exigem registo em `platform_admins`.
 //
 // Deploy: supabase functions deploy notify --no-verify-jwt
 // (a verificação de JWT é feita aqui explicitamente para 401 claro).
 
 import { createClient } from "jsr:@supabase/supabase-js@2";
-import { buildEmail, sendEmailWithFallback, type NotificationEvent } from "./mailer.ts";
+import {
+  buildEmail,
+  checkBrevoAccountHealth,
+  sendEmailWithFallback,
+  type NotificationEvent,
+} from "./mailer.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SUPABASE_ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY")!;
@@ -27,17 +32,56 @@ const BREVO_FROM_NAME = Deno.env.get("BREVO_FROM_NAME");
 
 const ENV_RESEND_KEY = Deno.env.get("RESEND_API_KEY");
 const RESEND_FROM = Deno.env.get("RESEND_FROM");
+const BILLING_WEBHOOK_SECRET = Deno.env.get("BILLING_NOTIFY_WEBHOOK_SECRET");
 
 // Client apenas para validação do token (auth.getUser não precisa de RLS).
 const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
   global: { headers: { Authorization: `Bearer ${SUPABASE_ANON_KEY}` } },
 });
 
-// Client administrativo (Vault). Só criado se o service_role existir —
-// sem fallback para anon.
+// Client administrativo (Vault + verificação de platform_admins).
 const adminClient = SUPABASE_SERVICE_ROLE_KEY
   ? createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY)
   : null;
+
+async function resolveProviderKeys(): Promise<{ brevoKey?: string; resendKey?: string }> {
+  let brevoKey = ENV_BREVO_KEY?.trim() || undefined;
+  let resendKey = ENV_RESEND_KEY?.trim() || undefined;
+  if ((!brevoKey || !resendKey) && adminClient) {
+    if (!brevoKey) {
+      try {
+        const { data: vKey } = await adminClient.rpc("get_vault_secret", { secret_name: "BREVO_API_KEY" });
+        if (typeof vKey === "string" && vKey.trim()) brevoKey = vKey.trim();
+      } catch {
+        // ignora se ausente
+      }
+    }
+    if (!resendKey) {
+      try {
+        const { data: vKey } = await adminClient.rpc("get_vault_secret", { secret_name: "RESEND_API_KEY" });
+        if (typeof vKey === "string" && vKey.trim()) resendKey = vKey.trim();
+      } catch {
+        // ignora se ausente
+      }
+    }
+  }
+  return { brevoKey, resendKey };
+}
+
+async function isUserPlatformAdmin(userId: string): Promise<boolean> {
+  if (!adminClient) return false;
+  try {
+    const { data, error } = await adminClient
+      .from("platform_admins")
+      .select("user_id")
+      .eq("user_id", userId)
+      .limit(1);
+    if (error) return false;
+    return Boolean(data && data.length > 0);
+  } catch {
+    return false;
+  }
+}
 
 Deno.serve(async (req: Request) => {
   const cors = {
@@ -61,35 +105,72 @@ Deno.serve(async (req: Request) => {
     return json({ error: "sessão sem email — impossível notificar" }, 400, cors);
   }
 
-  // 2) Corpo: apenas o evento. O destinatário vem da sessão, nunca do cliente.
-  let body: { event?: NotificationEvent };
+  // 2) Corpo: `action: "email_health"` (admin) ou `event: NotificationEvent`.
+  let body: { action?: string; event?: NotificationEvent };
   try {
     body = await req.json();
   } catch {
     return json({ error: "JSON inválido" }, 400, cors);
   }
+
+  const { brevoKey, resendKey } = await resolveProviderKeys();
+
+  // 2a) Diagnóstico de saúde do serviço de email (exclusivo para platform_admins).
+  if (body.action === "email_health") {
+    const isAdmin = await isUserPlatformAdmin(user.id);
+    if (!isAdmin) {
+      return json({ error: "acesso reservado a administradores da plataforma" }, 403, cors);
+    }
+
+    const brevoHealth = await checkBrevoAccountHealth(brevoKey);
+    let billingWebhookConfigured = Boolean(
+      BILLING_WEBHOOK_SECRET && BILLING_WEBHOOK_SECRET.length >= 32,
+    );
+    if (billingWebhookConfigured && adminClient) {
+      try {
+        const { data: vaultSecret } = await adminClient.rpc("get_vault_secret", {
+          secret_name: "billing_notify_webhook_secret",
+        });
+        if (typeof vaultSecret !== "string" || vaultSecret.length < 32) {
+          billingWebhookConfigured = false;
+        }
+      } catch {
+        // mantém check da edge env se Vault RPC não existir em ambiente antigo
+      }
+    }
+
+    return json(
+      {
+        brevoConfigured: brevoHealth.configured,
+        brevoValid: brevoHealth.valid,
+        brevoAccountEmail: brevoHealth.accountEmail ?? null,
+        brevoPlanType: brevoHealth.planType ?? null,
+        brevoError: brevoHealth.error ?? null,
+        brevoFromEmail: BREVO_FROM_EMAIL?.trim() || null,
+        brevoFromName: BREVO_FROM_NAME?.trim() || "Ghost Profile",
+        resendConfigured: Boolean(resendKey),
+        resendFrom: RESEND_FROM?.trim() || null,
+        billingWebhookConfigured,
+        checkedAt: new Date().toISOString(),
+      },
+      200,
+      cors,
+    );
+  }
+
   const event = body.event;
   if (!event || !isValidEvent(event)) {
     return json({ error: "evento inválido" }, 400, cors);
   }
 
-  // 3) Resolver chaves (Deno.env com fallback para Vault).
-  let brevoKey = ENV_BREVO_KEY;
-  let resendKey = ENV_RESEND_KEY;
-  if (!brevoKey || !resendKey) {
-    if (adminClient) {
-      if (!brevoKey) {
-        const { data: vKey } = await adminClient.rpc("get_vault_secret", { secret_name: "BREVO_API_KEY" });
-        brevoKey = vKey ?? undefined;
-      }
-      if (!resendKey) {
-        const { data: vKey } = await adminClient.rpc("get_vault_secret", { secret_name: "RESEND_API_KEY" });
-        resendKey = vKey ?? undefined;
-      }
+  if (event.type === "admin_test_email") {
+    const isAdmin = await isUserPlatformAdmin(user.id);
+    if (!isAdmin) {
+      return json({ error: "acesso reservado a administradores da plataforma" }, 403, cors);
     }
   }
 
-  // 4) Enviar com fallback (Brevo primário -> Resend fallback).
+  // 3) Enviar com fallback (Brevo primário -> Resend fallback), SEMPRE para `user.email`.
   const emailData = buildEmail(event);
   const result = await sendEmailWithFallback(
     { to: user.email, ...emailData },
@@ -112,9 +193,6 @@ function json(payload: unknown, status: number, headers: Record<string, string>)
   });
 }
 
-// PLANO-A / item 8: alargar a billing_request_decided (antes só publish_*).
-// Validação por variante — rejeita qualquer evento que não case com um dos
-// formatos conhecidos do NotificationEvent, sem aceitar tipos a mais.
 function isValidEvent(event: unknown): event is NotificationEvent {
   if (typeof event !== "object" || event === null) return false;
   const e = event as Record<string, unknown>;
@@ -127,6 +205,8 @@ function isValidEvent(event: unknown): event is NotificationEvent {
       return typeof e.plan === "string" && typeof e.amountKz === "number" && typeof e.paymentRef === "string";
     case "billing_request_decided":
       return typeof e.plan === "string" && typeof e.amountKz === "number" && typeof e.approved === "boolean";
+    case "admin_test_email":
+      return e.note === undefined || typeof e.note === "string";
     default:
       return false;
   }

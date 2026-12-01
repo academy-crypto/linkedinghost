@@ -12,7 +12,7 @@
  * apanhados pelo código de boot). O projeto real NUNCA é contactado.
  */
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { act, render, cleanup, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createFakeSupabaseState, fakeSupabaseModule, type FakeSession } from "./testing/fakeSupabase";
 
 const WS_ID = "11111111-1111-4111-8111-111111111111";
@@ -29,10 +29,13 @@ function emitAuth(event: string, session: FakeSession | null) {
   state.emit(event, session);
 }
 
-/** Linhas que o fake devolve nos selects do arranque (membro + workspace). */
-function seedCloudWorkspace() {
+/** Linhas que o fake devolve nos selects do arranque (membro + workspace + platform_admins). */
+function seedCloudWorkspace(opts?: { isPlatformAdmin?: boolean }) {
   state.rowsFor = (table: string) => {
-    if (table === "workspace_members") return [{ workspace_id: WS_ID }];
+    if (table === "workspace_members") return [{ workspace_id: WS_ID, role: "owner", welcomed_at: "2026-09-01T00:00:00.000Z" }];
+    if (table === "platform_admins") {
+      return opts?.isPlatformAdmin ? [{ user_id: USER_ID }] : [];
+    }
     if (table === "workspaces") {
       return [
         {
@@ -211,6 +214,49 @@ describe("Sintoma reportado: a app salta sozinha para o dashboard durante ediç�
     // Clientes extra emitem eventos de auth paralelos (BroadcastChannel) que
     // o AppShell lia como "login" — foi um dos gatilhos do salto p/ dashboard.
     expect(callsAfter).toBe(callsAtBoot);
+  });
+
+  it("F5 em page='admin' mantém o platform admin na consola e exibe Administração no menu de perfil (mesmo com INITIAL_SESSION em corrida)", async () => {
+    seedCloudWorkspace({ isPlatformAdmin: true });
+    localStorage.setItem("ghost.page", "admin");
+
+    const { utils, useAppStore } = await bootFreshApp();
+    // Simula a corrida real do supabase-js: INITIAL_SESSION dispara antes de restoreSession() concluir
+    await vi.waitFor(() => expect(state.listeners.length).toBeGreaterThan(0), { timeout: 1000 });
+    act(() => {
+      emitAuth("INITIAL_SESSION", state.session);
+    });
+
+    await vi.waitFor(() => {
+      expect(useAppStore.getState().isPlatformAdmin).toBe(true);
+    }, { timeout: 1500, interval: 25 });
+
+    // O utilizador continua em /admin (não foi expulso para dashboard)
+    expect(useAppStore.getState().page).toBe("admin");
+
+    // No menu de perfil da barra lateral, a secção Administração está visível
+    const profileBtn = await screen.findByRole("button", { name: /Abrir menu do perfil/i });
+    fireEvent.click(profileBtn);
+    expect(screen.getByRole("menuitem", { name: "Administração" })).toBeTruthy();
+
+    utils.unmount();
+  });
+
+  it("F5 em page='admin' redireciona utilizador não-admin para dashboard e oculta Administração", async () => {
+    seedCloudWorkspace({ isPlatformAdmin: false });
+    localStorage.setItem("ghost.page", "admin");
+
+    const { utils, useAppStore } = await bootFreshApp();
+    await vi.waitFor(() => {
+      expect(useAppStore.getState().page).toBe("dashboard");
+    }, { timeout: 1500, interval: 25 });
+
+    expect(useAppStore.getState().isPlatformAdmin).toBe(false);
+    const profileBtn = await screen.findByRole("button", { name: /Abrir menu do perfil/i });
+    fireEvent.click(profileBtn);
+    expect(screen.queryByRole("menuitem", { name: "Administração" })).toBeNull();
+
+    utils.unmount();
   });
 
   it("P2-1: sessão persistida não-demo sem sessão ativa no Supabase é purgada no arranque", async () => {

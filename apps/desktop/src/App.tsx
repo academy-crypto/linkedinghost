@@ -8,6 +8,7 @@ import {
   subscribeAuth,
   handleOAuthCallback,
   fetchWorkspaceFromCloud,
+  checkIsPlatformAdmin,
   hydrateFromCloud,
   hasSupabaseConfig,
 } from "./lib/authService";
@@ -185,6 +186,7 @@ function AppShell() {
 
     // Se já há user+workspace persistidos (localStorage / F5), hidrata a store a partir da cloud
     const isRecalibrating = useOnboardingStore.getState().isRecalibrating;
+    const initialHydratedWorkspaceId = user && workspace ? workspace.id : null;
     if (user && workspace) {
       void hydrateFromCloud(workspace.id, store).catch((e) => {
         console.warn("[appBoot] hidratação inicial da cloud falhou (mantém estado local):", e);
@@ -216,10 +218,19 @@ function AppShell() {
               setIsPlatformAdmin(cloudData.isPlatformAdmin);
               setNeedsWelcome(cloudData.welcomedAt === null);
               setPage("dashboard");
+            } else if (!cancelled) {
+              const isAdmin = await checkIsPlatformAdmin(oauthUser);
+              if (!cancelled) setIsPlatformAdmin(isAdmin);
             }
             // Se não tem workspace na cloud, fica no onboarding (conta nova).
           } catch (e) {
             console.warn("[appBoot] OAuth: falha ao carregar workspace — permanece no onboarding:", e);
+            try {
+              const isAdmin = await checkIsPlatformAdmin(oauthUser);
+              if (!cancelled) setIsPlatformAdmin(isAdmin);
+            } catch {
+              // ignora falha de verificação auxiliar
+            }
           }
           return; // não precisa de restoreSession se já temos o user do OAuth
         }
@@ -238,13 +249,18 @@ function AppShell() {
           setIsPlatformAdmin(false);
           return;
         }
-        if (restored && (!currentUser || currentUser.id !== restored.id || !currentUser.accessToken)) {
+        if (restored) {
+          // Mesmo num F5 em que `INITIAL_SESSION` já preencheu `currentUser.accessToken`
+          // antes de `restoreSession()` resolver, revalidamos sempre `isPlatformAdmin` e o
+          // papel/workspace na cloud antes de libertar `platformAdminResolved`.
           setUser(restored);
           store.bindUser(restored.id); // LEAK-01 (mesma razão do caminho OAuth)
           try {
             const cloudData = await fetchWorkspaceFromCloud(restored);
             if (!cancelled && cloudData) {
-              await hydrateFromCloud(cloudData.workspace.id, store);
+              if (cloudData.workspace.id !== initialHydratedWorkspaceId) {
+                await hydrateFromCloud(cloudData.workspace.id, store);
+              }
               setWorkspace(cloudData.workspace);
               setCurrentUserRole(cloudData.role);
               setIsPlatformAdmin(cloudData.isPlatformAdmin);
@@ -252,9 +268,18 @@ function AppShell() {
               if (useAppStore.getState().page === "onboarding" && !isRecalibrating) {
                 setPage("dashboard");
               }
+            } else if (!cancelled) {
+              const isAdmin = await checkIsPlatformAdmin(restored);
+              if (!cancelled) setIsPlatformAdmin(isAdmin);
             }
           } catch (e) {
             console.warn("[appBoot] restoreSession: falha ao carregar workspace da cloud:", e);
+            try {
+              const isAdmin = await checkIsPlatformAdmin(restored);
+              if (!cancelled) setIsPlatformAdmin(isAdmin);
+            } catch {
+              // ignora falha de verificação auxiliar
+            }
           }
         }
       } finally {

@@ -105,3 +105,96 @@ export function notifyPublishCycle(
     console.debug("[notifications] ciclo sem eventos para notificar");
   }
 }
+
+export interface EmailServiceHealth {
+  brevoConfigured: boolean;
+  brevoValid: boolean;
+  brevoAccountEmail: string | null;
+  brevoPlanType: string | null;
+  brevoError: string | null;
+  brevoFromEmail: string | null;
+  brevoFromName: string;
+  resendConfigured: boolean;
+  resendFrom: string | null;
+  billingWebhookConfigured: boolean;
+  checkedAt: string;
+}
+
+export interface AdminTestEmailResult {
+  sent: boolean;
+  channel: "email" | "none";
+  provider?: "brevo" | "resend";
+  error?: string;
+  brevoError?: string;
+  resendError?: string;
+}
+
+/**
+ * Consulta o estado real da integração de e-mail transacional (Brevo + Webhook de Faturação)
+ * na Edge Function `notify`. Requer sessão de administrador da plataforma.
+ */
+export async function checkEmailServiceHealth(
+  accessToken?: string,
+): Promise<EmailServiceHealth | null> {
+  const url = supabaseUrl();
+  if (!url || !accessToken) return null;
+
+  const res = await fetch(`${url.replace(/\/+$/, "")}/functions/v1/notify`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${accessToken}`,
+    },
+    body: JSON.stringify({ action: "email_health" }),
+  });
+
+  if (!res.ok) {
+    const bodyText = await res.text().catch(() => "");
+    throw new Error(`Falha ao verificar serviço de e-mail (${res.status}): ${bodyText || "sem detalhe"}`);
+  }
+
+  return (await res.json()) as EmailServiceHealth;
+}
+
+/**
+ * Envia um e-mail real de teste para o próprio e-mail do administrador autenticado,
+ * devolvendo o provedor utilizado (`brevo` ou `resend`) e eventuais erros do servidor.
+ */
+export async function sendAdminTestEmail(
+  accessToken?: string,
+  note?: string,
+): Promise<AdminTestEmailResult> {
+  const url = supabaseUrl();
+  if (!url || !accessToken) {
+    return {
+      sent: false,
+      channel: "none",
+      error: "Sessão cloud necessária para testar o envio de e-mail.",
+    };
+  }
+
+  const res = await fetch(`${url.replace(/\/+$/, "")}/functions/v1/notify`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${accessToken}`,
+    },
+    body: JSON.stringify({
+      event: {
+        type: "admin_test_email",
+        ...(note?.trim() ? { note: note.trim() } : {}),
+      },
+    }),
+  });
+
+  if (!res.ok) {
+    const bodyText = await res.text().catch(() => "");
+    return {
+      sent: false,
+      channel: "none",
+      error: `Erro HTTP ${res.status}: ${bodyText || "falha no endpoint de notificação"}`,
+    };
+  }
+
+  return (await res.json()) as AdminTestEmailResult;
+}

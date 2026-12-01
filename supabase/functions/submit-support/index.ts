@@ -90,7 +90,29 @@ Deno.serve(async (req: Request) => {
     return json({ error: "falha ao guardar pedido" }, 500, cors);
   }
 
-  // 4) Enviar email para a equipa interna.
+  // 4) Resolver chaves com fallback ao Vault e enviar email para a equipa interna.
+  let brevoKey = ENV_BREVO_KEY;
+  let resendKey = ENV_RESEND_KEY;
+  if ((!brevoKey || !resendKey) && SUPABASE_SERVICE_ROLE_KEY) {
+    const adminClient = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
+    if (!brevoKey) {
+      try {
+        const { data: vKey } = await adminClient.rpc("get_vault_secret", { secret_name: "BREVO_API_KEY" });
+        if (typeof vKey === "string" && vKey.trim()) brevoKey = vKey.trim();
+      } catch {
+        // ignora
+      }
+    }
+    if (!resendKey) {
+      try {
+        const { data: vKey } = await adminClient.rpc("get_vault_secret", { secret_name: "RESEND_API_KEY" });
+        if (typeof vKey === "string" && vKey.trim()) resendKey = vKey.trim();
+      } catch {
+        // ignora
+      }
+    }
+  }
+
   const emailPayload: EmailPayload = {
     to: INTERNAL_EMAIL,
     subject: body.type === "demo" ? "📥 Novo pedido de demonstração" : "📥 Novo ticket de suporte",
@@ -122,10 +144,10 @@ ID do pedido: ${request.id}
   const result = await sendEmailWithFallback(
     emailPayload,
     {
-      brevoKey: ENV_BREVO_KEY,
+      brevoKey,
       brevoFromEmail: BREVO_FROM_EMAIL,
       brevoFromName: BREVO_FROM_NAME,
-      resendKey: ENV_RESEND_KEY,
+      resendKey,
       resendFrom: RESEND_FROM,
     },
   );
