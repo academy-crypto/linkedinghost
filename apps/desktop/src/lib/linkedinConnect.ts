@@ -26,18 +26,62 @@ export interface AuthorizeRedirectError {
 
 export type AuthorizeRedirectResult = AuthorizeRedirectSuccess | AuthorizeRedirectError;
 
+let cachedServerClientId: string | null = null;
+
+export function resetLinkedInClientIdCache(): void {
+  cachedServerClientId = null;
+}
+
+async function resolveLinkedInClientIdFromServer(supabaseUrl: string): Promise<string | null> {
+  if (cachedServerClientId) return cachedServerClientId;
+  try {
+    const anonKey = (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined)?.trim();
+    const res = await fetch(
+      `${supabaseUrl.replace(/\/+$/, "")}/functions/v1/linkedin-oauth-callback?action=config`,
+      {
+        method: "GET",
+        headers: anonKey ? { apikey: anonKey } : {},
+      },
+    );
+    if (!res.ok) return null;
+    const data = (await res.json()) as { clientId?: unknown };
+    if (typeof data?.clientId === "string" && data.clientId.trim()) {
+      cachedServerClientId = data.clientId.trim();
+      return cachedServerClientId;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 /** Constrói o URL de autorização OAuth. Devolve erro se o client_id ou o redirect_uri (via VITE_SUPABASE_URL) não estiver configurado (WP-05 / F8). */
 export async function buildAuthorizeRedirect(
   config?: LinkedInConfig,
 ): Promise<AuthorizeRedirectResult> {
-  const clientId = config?.clientId ?? import.meta.env.VITE_LINKEDIN_CLIENT_ID;
-  if (!clientId) {
-    return { ok: false, error: "Requer configuração do client_id do LinkedIn (VITE_LINKEDIN_CLIENT_ID)" };
+  const supabaseUrl = ((import.meta.env.VITE_SUPABASE_URL as string | undefined) ||
+    (typeof process !== "undefined" ? process.env.VITE_SUPABASE_URL : undefined))?.trim();
+
+  let clientId =
+    config?.clientId !== undefined
+      ? config.clientId.trim()
+      : (import.meta.env.VITE_LINKEDIN_CLIENT_ID as string | undefined)?.trim() || "";
+
+  if (!clientId && config?.clientId === undefined && supabaseUrl && /^https?:\/\//i.test(supabaseUrl)) {
+    clientId = (await resolveLinkedInClientIdFromServer(supabaseUrl)) ?? "";
   }
 
-  const supabaseUrl = (import.meta.env.VITE_SUPABASE_URL as string | undefined) ||
-    (typeof process !== "undefined" ? process.env.VITE_SUPABASE_URL : undefined);
-  const redirectUri = config?.redirectUri || (supabaseUrl ? `${supabaseUrl}/functions/v1/linkedin-oauth-callback` : undefined);
+  if (!clientId) {
+    return {
+      ok: false,
+      error:
+        "Requer configuração do client_id do LinkedIn (VITE_LINKEDIN_CLIENT_ID na Vercel ou LINKEDIN_CLIENT_ID na Supabase).",
+    };
+  }
+
+  const redirectUri =
+    config?.redirectUri ||
+    (supabaseUrl ? `${supabaseUrl.replace(/\/+$/, "")}/functions/v1/linkedin-oauth-callback` : undefined);
   if (!redirectUri) {
     return { ok: false, error: "Requer configuração do URL do Supabase (VITE_SUPABASE_URL)" };
   }

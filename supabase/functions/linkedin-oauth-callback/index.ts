@@ -34,6 +34,28 @@ Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
 
   const url = new URL(req.url);
+  if (req.method === "GET" && url.searchParams.get("action") === "config") {
+    let clientId = Deno.env.get("LINKEDIN_CLIENT_ID") || ENV_LINKEDIN_CLIENT_ID;
+    if (!clientId) {
+      try {
+        const { data: vId } = await supabase.rpc("get_vault_secret", {
+          secret_name: "LINKEDIN_CLIENT_ID",
+        });
+        if (typeof vId === "string" && vId.trim()) clientId = vId.trim();
+      } catch {
+        // ignora se Vault não tiver a chave
+      }
+    }
+    return json(
+      {
+        clientId: clientId?.trim() || null,
+        redirectUri: REDIRECT_URI,
+      },
+      200,
+      cors,
+    );
+  }
+
   const code = url.searchParams.get("code");
   const state = url.searchParams.get("state");
   const error = url.searchParams.get("error");

@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
-import { buildAuthorizeRedirect, persistOAuthStateBeforeRedirect } from "./linkedinConnect";
+import {
+  buildAuthorizeRedirect,
+  persistOAuthStateBeforeRedirect,
+  resetLinkedInClientIdCache,
+} from "./linkedinConnect";
 
 describe("buildAuthorizeRedirect", () => {
   it("devolve erro quando não há clientId", async () => {
@@ -120,6 +124,42 @@ describe("buildAuthorizeRedirect", () => {
       if (originalProc !== undefined) {
         process.env.VITE_SUPABASE_URL = originalProc;
       }
+    }
+  });
+
+  it("faz fallback para a Edge Function linkedin-oauth-callback?action=config quando VITE_LINKEDIN_CLIENT_ID falta no frontend", async () => {
+    resetLinkedInClientIdCache();
+    const originalClientId = import.meta.env.VITE_LINKEDIN_CLIENT_ID;
+    const originalSupaUrl = import.meta.env.VITE_SUPABASE_URL;
+    import.meta.env.VITE_LINKEDIN_CLIENT_ID = "";
+    import.meta.env.VITE_SUPABASE_URL = "https://example.supabase.co";
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      expect(String(input)).toBe(
+        "https://example.supabase.co/functions/v1/linkedin-oauth-callback?action=config",
+      );
+      return new Response(JSON.stringify({ clientId: "srv-li-client-777" }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    try {
+      const result = await buildAuthorizeRedirect();
+      expect(result.ok).toBe(true);
+      if (result.ok) {
+        const url = new URL(result.url);
+        expect(url.searchParams.get("client_id")).toBe("srv-li-client-777");
+        expect(url.searchParams.get("redirect_uri")).toBe(
+          "https://example.supabase.co/functions/v1/linkedin-oauth-callback",
+        );
+      }
+    } finally {
+      vi.unstubAllGlobals();
+      resetLinkedInClientIdCache();
+      import.meta.env.VITE_LINKEDIN_CLIENT_ID = originalClientId;
+      import.meta.env.VITE_SUPABASE_URL = originalSupaUrl;
     }
   });
 });

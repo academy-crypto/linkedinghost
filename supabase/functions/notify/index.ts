@@ -271,6 +271,15 @@ function isValidEvent(event: unknown): event is NotificationEvent {
       return typeof e.plan === "string" && typeof e.amountKz === "number" && typeof e.approved === "boolean";
     case "admin_test_email":
       return e.note === undefined || typeof e.note === "string";
+    case "linkedin_token_expiring":
+      return (
+        typeof e.workspaceName === "string" &&
+        e.workspaceName.trim().length > 0 &&
+        typeof e.daysRemaining === "number" &&
+        Number.isFinite(e.daysRemaining) &&
+        typeof e.expiresAt === "string" &&
+        e.expiresAt.trim().length > 0
+      );
     default:
       return false;
   }
