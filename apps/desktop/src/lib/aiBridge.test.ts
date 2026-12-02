@@ -91,6 +91,36 @@ describe("generateWithAiBridge (R5)", () => {
     });
   });
 
+  it("(b2) envia preferredModel quando especificado e lê resolvedModel/provider da resposta", async () => {
+    vi.stubEnv("VITE_SUPABASE_URL", SUPABASE_URL);
+    const fetchSpy = vi.fn().mockResolvedValue(
+      okResponse({
+        text: "Rascunho OpenRouter.",
+        runId: RUN_ID,
+        model: "google/gemma-4-31b-it:free",
+        resolvedModel: "google/gemma-4-31b-it:free",
+        provider: "openrouter",
+        fallbackUsed: false,
+        promptVersion: "1.0.0",
+      }),
+    );
+    vi.stubGlobal("fetch", fetchSpy);
+
+    const result = await generateWithAiBridge({
+      ...request,
+      preferredModel: "google/gemma-4-31b-it:free",
+    });
+
+    const sentBody = JSON.parse((fetchSpy.mock.calls[0] as [string, RequestInit])[1].body as string);
+    expect(sentBody.preferredModel).toBe("google/gemma-4-31b-it:free");
+    expect(result).toMatchObject({
+      status: "ok",
+      resolvedModel: "google/gemma-4-31b-it:free",
+      provider: "openrouter",
+      fallbackUsed: false,
+    });
+  });
+
   it("(c) erro de quota (429) é mapeado para resultado tipado", async () => {
     vi.stubEnv("VITE_SUPABASE_URL", SUPABASE_URL);
     vi.stubGlobal(

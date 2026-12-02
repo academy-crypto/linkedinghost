@@ -176,9 +176,10 @@ describe("Concierge — a IA responde ao input do utilizador", () => {
     expect(call!.body.operation).toBe("generate_content");
     expect(variables.topic).toContain("a vaga de engenharia que decidimos não abrir");
 
-    // E é a resposta do modelo que aparece no ecrã.
+    // E é a resposta do modelo que aparece no ecrã (sem expor runId técnico na interface).
     expect(await screen.findByText(/comprar tempo, não capacidade/)).toBeTruthy();
-    expect(await screen.findByText(/run-ai-g/)).toBeTruthy();
+    expect(await screen.findByText(/Rascunho Editorial #1/)).toBeTruthy();
+    expect(screen.queryByText(/run-ai-g/)).toBeNull();
     // Nenhuma frase do catálogo local se mistura com a resposta real.
     expect(screen.queryByText(/A maior mentira que contam aos líderes técnicos/)).toBeNull();
   });
@@ -192,6 +193,7 @@ describe("Concierge — a IA responde ao input do utilizador", () => {
     await waitFor(() => expect(calls.length).toBe(1));
     expect(await screen.findByText(/comprar tempo, não capacidade/)).toBeTruthy();
 
+    fireEvent.click(screen.getByRole("button", { name: /^Avançado$/i }));
     fireEvent.click(screen.getByRole("button", { name: /Auditoria de Hook/i }));
     await sendMessage("onboarding de engenharia");
     await waitFor(() => expect(calls.length).toBe(2));
@@ -228,7 +230,8 @@ describe("Concierge → persistência: proveniência e gate de evidência", () =
     await sendMessage("Escreve um post sobre a vaga que não abrimos");
     await screen.findByText(/comprar tempo, não capacidade/);
 
-    fireEvent.click(await screen.findByRole("button", { name: /Inserir no Calendário/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /Mais ações/i }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Inserir no Calendário/i }));
 
     await waitFor(async () => {
       const items = await store.listContent(ws.id);
@@ -258,7 +261,8 @@ describe("Concierge → persistência: proveniência e gate de evidência", () =
     await sendMessage("Escreve um post sobre a vaga que não abrimos");
     await screen.findByText(/comprar tempo, não capacidade/);
 
-    fireEvent.click(await screen.findByRole("button", { name: /Inserir no Calendário/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /Mais ações/i }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Inserir no Calendário/i }));
 
     await waitFor(() => expect(saveSpy).toHaveBeenCalled());
 
@@ -279,7 +283,8 @@ describe("Handoff Concierge → The Architect", () => {
     await sendMessage("Escreve um post sobre a vaga que não abrimos");
     await screen.findByText(/comprar tempo, não capacidade/);
 
-    fireEvent.click(await screen.findByRole("button", { name: /Abrir no Architect/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /Mais ações/i }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Abrir no Architect/i }));
 
     await waitFor(() => expect(useAppStore.getState().draft?.item.body).toContain("comprar tempo"));
     expect(useAppStore.getState().page).toBe("architect");

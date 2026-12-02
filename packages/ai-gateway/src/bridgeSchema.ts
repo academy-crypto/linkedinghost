@@ -21,6 +21,7 @@ export const AiGatewayRequestSchema = z.object({
   operation: z.string().min(1),
   variables: z.record(z.string()),
   idempotencyKey: z.string().min(1).max(100).optional(),
+  preferredModel: z.string().min(1).max(120).optional(),
 });
 export type AiGatewayRequest = z.infer<typeof AiGatewayRequestSchema>;
 
@@ -29,6 +30,9 @@ export const AiGatewayResponseSchema = z.object({
   text: z.string(),
   runId: z.string(),
   model: z.string().optional(),
+  resolvedModel: z.string().optional(),
+  provider: z.string().optional(),
+  fallbackUsed: z.boolean().optional(),
   promptVersion: z.string(),
   /**
    * Fase 2: avisos de leitura do perfil (voz/evidência malformada na BD). A

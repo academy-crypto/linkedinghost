@@ -1,5 +1,6 @@
 export * from "./prompts.ts";
 export * from "./profileContext.ts";
+export * from "./models.ts";
 
 // `./evidenceGate.ts` fica FORA desta entrada de propósito: a Edge Function
 // importa-o por caminho direto e não há razão para o impor a quem consome os

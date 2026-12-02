@@ -21,9 +21,15 @@
 
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import {
+  DEFAULT_OPENROUTER_FREE_MODEL,
+  OPENROUTER_APP_TITLE,
+  OPENROUTER_DEFAULT_BASE_URL,
+  OPENROUTER_SITE_URL,
   applyRedactionRulesSafe,
   buildMessages,
   findRedactionHitsSafe,
+  isAllowedOpenRouterFreeModel,
+  resolveOpenRouterCandidateChain,
   validatePromptVariables,
   validateWritingServer,
   workspacePromptProfile,
@@ -40,9 +46,16 @@ import { evaluateEvidence } from "../../../packages/ai-gateway/src/evidenceVerdi
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SUPABASE_ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY")!;
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+const ENV_OPENROUTER_KEY = Deno.env.get("OPENROUTER_API_KEY");
+const ENV_OPENROUTER_BASE_URL = Deno.env.get("OPENROUTER_BASE_URL");
+const ENV_OPENROUTER_MODEL = Deno.env.get("OPENROUTER_MODEL");
+const ENV_GROQ_KEY = Deno.env.get("GROQ_API_KEY");
 const ENV_AI_KEY = Deno.env.get("AI_PROVIDER_API_KEY");
+const ENV_AI_API_KEY_ALT = Deno.env.get("AI_API_KEY");
 const ENV_AI_BASE_URL = Deno.env.get("AI_BASE_URL");
 const ENV_AI_MODEL = Deno.env.get("AI_MODEL");
+const OPENROUTER_SITE_HEADER = Deno.env.get("OPENROUTER_SITE_URL") || OPENROUTER_SITE_URL;
+const OPENROUTER_TITLE_HEADER = Deno.env.get("OPENROUTER_APP_NAME") || OPENROUTER_APP_TITLE;
 
 // ── Rate limiter server-side (in-memory por instância Deno) ─────────────
 // Janela deslizante: 10 req/min, 100 req/dia por userId.
@@ -118,6 +131,7 @@ Deno.serve(async (req: Request) => {
     operation?: unknown;
     variables?: unknown;
     idempotencyKey?: unknown;
+    preferredModel?: unknown;
   };
   try {
     body = await req.json();
@@ -140,6 +154,10 @@ Deno.serve(async (req: Request) => {
   ) {
     return json({ error: "idempotencyKey inválida" }, 400, cors);
   }
+  const preferredModelRaw =
+    typeof body.preferredModel === "string" && body.preferredModel.trim().length > 0
+      ? body.preferredModel.trim()
+      : undefined;
   const varCheck = validatePromptVariables(body.operation, body.variables);
   if (!varCheck.ok) {
     return json({ error: varCheck.error }, 400, cors);
@@ -245,57 +263,21 @@ Deno.serve(async (req: Request) => {
     }
   }
 
-  // 5) Chamar o provedor (chave só server-side).
-  // Prioridade: Vault (base de dados viva configurada pelo utilizador) > Deno.env (fallback legado)
-  let apiKey: string | undefined;
-  if (adminClient) {
-    const { data: vaultKey } = await adminClient.rpc("get_vault_secret", { secret_name: "AI_PROVIDER_API_KEY" });
-    apiKey = vaultKey ?? undefined;
-  }
-  if (!apiKey) {
-    apiKey = ENV_AI_KEY;
-  }
-  if (!apiKey) {
-    return json({ error: "AI_PROVIDER_API_KEY não configurada no servidor" }, 500, cors);
+  // 5) Resolver provedor coeso (chave + endpoint + modelo compatível):
+  // OpenRouter gratuito tem prioridade sobre Groq/OpenAI para nunca misturar chaves e URLs.
+  const providerCfg = await resolveAiProviderConfig(adminClient);
+  if (!providerCfg) {
+    return json({ error: "Chave de IA não configurada no servidor (OPENROUTER_API_KEY / AI_PROVIDER_API_KEY)" }, 500, cors);
   }
 
-  let model: string | undefined;
-  if (adminClient) {
-    const { data: vaultModel } = await adminClient.rpc("get_vault_secret", { secret_name: "AI_MODEL" });
-    model = vaultModel ?? undefined;
-  }
-  if (!model) {
-    model = ENV_AI_MODEL;
-  }
-  if (!model) {
-    // CONC-04: fallback de 3.º nível — só ativo se Vault e ENV_AI_MODEL estiverem ambos ausentes.
-    // Prioridade: 1.º Vault (AI_MODEL secret) → 2.º ENV_AI_MODEL → 3.º hardcode por tipo de chave.
-    // llama-3.3-70b-versatile é o modelo Groq de produção (chaves gsk_*); gpt-4o-mini para OpenAI.
-    model = apiKey.startsWith("sk-or-")
-      ? "nvidia/nemotron-3.5-lightning:free"
-      : apiKey.startsWith("gsk_")
-        ? "llama-3.3-70b-versatile"
-        : "gpt-4o-mini";
-  }
-
-  let baseUrl: string | undefined;
-  if (adminClient) {
-    const { data: vaultBaseUrl } = await adminClient.rpc("get_vault_secret", { secret_name: "AI_BASE_URL" });
-    baseUrl = vaultBaseUrl ?? undefined;
-  }
-  if (!baseUrl) {
-    baseUrl = ENV_AI_BASE_URL;
-  }
-  if (!baseUrl) {
-    baseUrl = apiKey.startsWith("sk-or-")
-      ? "https://openrouter.ai/api/v1/chat/completions"
-      : apiKey.startsWith("gsk_")
-        ? "https://api.groq.com/openai/v1/chat/completions"
-        : "https://api.openai.com/v1/chat/completions";
-  }
-  if (!baseUrl.endsWith("/chat/completions")) {
-    baseUrl = baseUrl.replace(/\/+$/, "") + "/chat/completions";
-  }
+  const candidateModels =
+    providerCfg.provider === "openrouter"
+      ? resolveOpenRouterCandidateChain(
+          isAllowedOpenRouterFreeModel(preferredModelRaw) ? preferredModelRaw : undefined,
+          providerCfg.defaultModel,
+        )
+      : [providerCfg.defaultModel];
+  const initialModel = candidateModels[0] ?? providerCfg.defaultModel;
 
   // Sanitização NDA pré-LLM (P0): nenhum termo proibido ou lista de termos proibidos
   // em claro pode chegar ao provedor LLM na nuvem.
@@ -353,7 +335,7 @@ Deno.serve(async (req: Request) => {
     id: runId,
     workspace_id: workspaceId,
     operation: operationName,
-    model: model,
+    model: initialModel.slice(0, 120),
     prompt_version: messages.version,
     input_tokens: 0,
     output_tokens: 0,
@@ -366,13 +348,45 @@ Deno.serve(async (req: Request) => {
     return json({ error: "falha ao registar a execução" }, 500, cors);
   }
 
-  // 5c) Chamar o provedor LLM.
-  let completion: { text: string; inputTokens: number; outputTokens: number };
-  try {
-    completion = await callProvider(baseUrl, apiKey, model, messages.system, messages.user);
-  } catch (err) {
-    // API-02: nunca devolver detalhes internos do provedor ao cliente.
-    console.error("ai-gateway: erro do provedor", err);
+  // 5c) Chamar o provedor LLM (com fallback automático entre modelos gratuitos OpenRouter em 429/404/5xx/vazio).
+  let completion: {
+    text: string;
+    inputTokens: number;
+    outputTokens: number;
+    resolvedModel?: string;
+  } | null = null;
+  let lastProviderError: unknown = null;
+  let fallbackUsed = false;
+
+  for (let i = 0; i < candidateModels.length; i += 1) {
+    const candidate = candidateModels[i]!;
+    try {
+      const res = await callProvider(
+        providerCfg.baseUrl,
+        providerCfg.apiKey,
+        candidate,
+        messages.system,
+        messages.user,
+      );
+      if (!res.text) {
+        throw new ProviderHttpError(200, "empty_response", true);
+      }
+      completion = res;
+      fallbackUsed = i > 0;
+      break;
+    } catch (err) {
+      lastProviderError = err;
+      const canRetry = i < candidateModels.length - 1 && isRetryableProviderError(err);
+      console.warn(
+        `ai-gateway: tentativa ${i + 1}/${candidateModels.length} falhou (${candidate})${canRetry ? " — a tentar fallback" : ""}`,
+        err instanceof Error ? err.message : err,
+      );
+      if (!canRetry) break;
+    }
+  }
+
+  if (!completion) {
+    console.error("ai-gateway: erro do provedor", lastProviderError);
     await userClient
       .from("ai_runs")
       .update({
@@ -380,8 +394,11 @@ Deno.serve(async (req: Request) => {
         completed_at: new Date().toISOString(),
       })
       .eq("id", runId);
+    // Nunca encaminhar 429 do provedor para o cliente (aiBridge interpreta 429 como quota mensal esgotada)
     return json({ error: "provedor de IA indisponível" }, 502, cors);
   }
+
+  const resolvedModel = (completion.resolvedModel || initialModel).slice(0, 120);
 
   // 6) Validar output server-side (redação + escrita + evidência) e aplicar quota/créditos.
   const completedAt = new Date().toISOString();
@@ -479,6 +496,7 @@ Deno.serve(async (req: Request) => {
     .from("ai_runs")
     .update({
       status: "succeeded",
+      model: resolvedModel,
       input_tokens: completion.inputTokens,
       output_tokens: completion.outputTokens,
       completed_at: completedAt,
@@ -550,7 +568,10 @@ Deno.serve(async (req: Request) => {
     {
       text: outputText,
       runId,
-      model,
+      model: resolvedModel,
+      resolvedModel,
+      provider: providerCfg.provider,
+      fallbackUsed,
       promptVersion: messages.version,
       profileWarnings: promptProfile.warnings,
     },
@@ -559,62 +580,174 @@ Deno.serve(async (req: Request) => {
   );
 });
 
+class ProviderHttpError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+    readonly retryable: boolean,
+  ) {
+    super(message);
+  }
+}
+
+function isRetryableProviderError(err: unknown): boolean {
+  if (err instanceof ProviderHttpError) return err.retryable;
+  if (err instanceof DOMException && (err.name === "AbortError" || err.name === "TimeoutError")) {
+    return true;
+  }
+  return err instanceof TypeError; // erro transitório de rede
+}
+
+async function readVaultValue(
+  client: ReturnType<typeof createClient> | null,
+  secretName: string,
+): Promise<string | undefined> {
+  if (!client) return undefined;
+  try {
+    const { data } = await client.rpc("get_vault_secret", { secret_name: secretName });
+    return typeof data === "string" && data.trim() ? data.trim() : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+async function resolveAiProviderConfig(
+  client: ReturnType<typeof createClient> | null,
+): Promise<{
+  provider: "openrouter" | "groq" | "openai";
+  apiKey: string;
+  baseUrl: string;
+  defaultModel: string;
+} | null> {
+  const [
+    vaultOpenRouterKey,
+    vaultOpenRouterBase,
+    vaultOpenRouterModel,
+    vaultGroqKey,
+    vaultLegacyKey,
+    vaultLegacyBase,
+    vaultLegacyModel,
+  ] = await Promise.all([
+    readVaultValue(client, "OPENROUTER_API_KEY"),
+    readVaultValue(client, "OPENROUTER_BASE_URL"),
+    readVaultValue(client, "OPENROUTER_MODEL"),
+    readVaultValue(client, "GROQ_API_KEY"),
+    readVaultValue(client, "AI_PROVIDER_API_KEY"),
+    readVaultValue(client, "AI_BASE_URL"),
+    readVaultValue(client, "AI_MODEL"),
+  ]);
+
+  const legacyKey = vaultLegacyKey || ENV_AI_KEY?.trim() || ENV_AI_API_KEY_ALT?.trim();
+  const openRouterKey =
+    vaultOpenRouterKey ||
+    ENV_OPENROUTER_KEY?.trim() ||
+    (legacyKey && legacyKey.startsWith("sk-or-") ? legacyKey : undefined);
+
+  if (openRouterKey) {
+    const rawBase =
+      vaultOpenRouterBase ||
+      ENV_OPENROUTER_BASE_URL?.trim() ||
+      vaultLegacyBase ||
+      ENV_AI_BASE_URL?.trim() ||
+      "";
+    const baseBase = rawBase.includes("openrouter.ai")
+      ? rawBase.replace(/\/+$/, "")
+      : OPENROUTER_DEFAULT_BASE_URL.replace(/\/chat\/completions$/, "");
+    const baseUrl = baseBase.endsWith("/chat/completions")
+      ? baseBase
+      : `${baseBase}/chat/completions`;
+
+    const rawModel =
+      vaultOpenRouterModel ||
+      ENV_OPENROUTER_MODEL?.trim() ||
+      vaultLegacyModel ||
+      ENV_AI_MODEL?.trim() ||
+      "";
+    const defaultModel =
+      rawModel && isAllowedOpenRouterFreeModel(rawModel)
+        ? rawModel
+        : DEFAULT_OPENROUTER_FREE_MODEL;
+
+    return { provider: "openrouter", apiKey: openRouterKey, baseUrl, defaultModel };
+  }
+
+  const groqKey =
+    vaultGroqKey ||
+    ENV_GROQ_KEY?.trim() ||
+    (legacyKey && legacyKey.startsWith("gsk_") ? legacyKey : undefined);
+
+  if (groqKey) {
+    const rawBase = vaultLegacyBase || ENV_AI_BASE_URL?.trim() || "";
+    const baseBase = rawBase.includes("groq.com")
+      ? rawBase.replace(/\/+$/, "")
+      : "https://api.groq.com/openai/v1";
+    const baseUrl = baseBase.endsWith("/chat/completions")
+      ? baseBase
+      : `${baseBase}/chat/completions`;
+    const rawModel = vaultLegacyModel || ENV_AI_MODEL?.trim() || "";
+    const defaultModel =
+      rawModel && !rawModel.endsWith(":free") && rawModel !== "openrouter/free"
+        ? rawModel
+        : "llama-3.3-70b-versatile";
+    return { provider: "groq", apiKey: groqKey, baseUrl, defaultModel };
+  }
+
+  if (!legacyKey) return null;
+  const rawBase = (vaultLegacyBase || ENV_AI_BASE_URL?.trim() || "https://api.openai.com/v1").replace(
+    /\/+$/,
+    "",
+  );
+  const baseUrl = rawBase.endsWith("/chat/completions") ? rawBase : `${rawBase}/chat/completions`;
+  const defaultModel = vaultLegacyModel || ENV_AI_MODEL?.trim() || "gpt-4o-mini";
+  return { provider: "openai", apiKey: legacyKey, baseUrl, defaultModel };
+}
+
 async function callProvider(
   baseUrl: string,
   apiKey: string,
   model: string,
   systemPrompt: string,
   userPrompt: string,
-): Promise<{ text: string; inputTokens: number; outputTokens: number }> {
+): Promise<{ text: string; inputTokens: number; outputTokens: number; resolvedModel: string }> {
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
     Authorization: `Bearer ${apiKey}`,
   };
   const isOpenRouter = baseUrl.includes("openrouter.ai");
   if (isOpenRouter) {
-    headers["HTTP-Referer"] = "https://ghostprofile.app";
-    headers["X-Title"] = "Ghost Profile LinkedIn";
+    headers["HTTP-Referer"] = OPENROUTER_SITE_HEADER;
+    headers["X-Title"] = OPENROUTER_TITLE_HEADER;
   }
   const resp = await fetch(baseUrl, {
     method: "POST",
     headers,
+    signal: AbortSignal.timeout(18_000),
     body: JSON.stringify({
       model: model,
       messages: [
         { role: "system", content: systemPrompt },
         { role: "user", content: userPrompt },
       ],
-      // CORREÇÃO (raciocínio a vazar para o post): modelos de raciocínio na
-      // OpenRouter (ex.: nvidia/nemotron-3.5-lightning:free) podem devolver o
-      // "pensamento" dentro de `message.content` em vez de só a resposta
-      // final — foi o que aconteceu em produção (o rascunho mostrado ao
-      // utilizador era o raciocínio bruto do modelo, não o post).
-      // `reasoning.exclude` pede à OpenRouter para não incluir esse
-      // raciocínio na resposta. `max_tokens` sobe de 1200 para 2000 porque o
-      // raciocínio continua a consumir tokens de output mesmo quando
-      // excluído da resposta — com o limite antigo o modelo podia esgotar o
-      // orçamento a "pensar" e nunca chegar a escrever o post final.
-      max_tokens: 2000,
+      max_tokens: model.includes("ultra") ? 3200 : 2200,
       ...(isOpenRouter ? { reasoning: { exclude: true } } : {}),
     }),
   });
   if (!resp.ok) {
     const errText = await resp.text().catch(() => "");
     console.error(`ai-gateway: erro do provedor HTTP ${resp.status}`, errText);
-    throw new Error(`HTTP ${resp.status}: ${errText}`);
+    const retryable = [404, 429, 502, 503, 504].includes(resp.status);
+    throw new ProviderHttpError(resp.status, `HTTP ${resp.status}: ${errText}`, retryable);
   }
   const data = await resp.json();
   const usage = data?.usage ?? {};
   const rawText: string = data?.choices?.[0]?.message?.content ?? "";
+  const resolvedModel =
+    typeof data?.model === "string" && data.model.trim() ? data.model.trim() : model;
   return {
-    // Rede de segurança: alguns modelos/provedores não respeitam
-    // `reasoning.exclude` de forma limpa e devolvem o raciocínio embrulhado
-    // em <think>...</think> (ou variantes) dentro do próprio `content`.
-    // `stripReasoning` garante que isso nunca chega ao cliente, mesmo que a
-    // OpenRouter mude de comportamento ou o modelo seja trocado.
     text: stripReasoning(rawText),
     inputTokens: usage.prompt_tokens ?? 0,
     outputTokens: usage.completion_tokens ?? 0,
+    resolvedModel,
   };
 }
 

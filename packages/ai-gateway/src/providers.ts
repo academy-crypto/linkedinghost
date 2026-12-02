@@ -1,4 +1,9 @@
 import type { AiOperation } from "@ghost/domain";
+import {
+  DEFAULT_OPENROUTER_FREE_MODEL,
+  OPENROUTER_APP_TITLE,
+  OPENROUTER_SITE_URL,
+} from "./models.js";
 
 /**
  * Provedor de IA injetável. NUNCA recebe chaves no cliente: a chave vive
@@ -68,6 +73,12 @@ export class OpenAICompatibleProvider implements AiProvider {
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${this.apiKey}`,
+        ...(isOpenRouter
+          ? {
+              "HTTP-Referer": OPENROUTER_SITE_URL,
+              "X-Title": OPENROUTER_APP_TITLE,
+            }
+          : {}),
       },
       body: JSON.stringify({
         model: this.model,
@@ -142,9 +153,31 @@ function readEnv(): Record<string, string | undefined> {
 export function providerFromEnv(
   env: Record<string, string | undefined> = readEnv(),
 ): ProviderFactory {
-  const key = env.AI_PROVIDER_API_KEY;
-  if (!key) return () => new MockProvider();
+  const explicitOpenRouter = env.OPENROUTER_API_KEY?.trim();
+  const genericKey = env.AI_PROVIDER_API_KEY?.trim();
+  const openRouterKey =
+    explicitOpenRouter || (genericKey && genericKey.startsWith("sk-or-") ? genericKey : "");
+
+  if (openRouterKey) {
+    const rawBase = env.OPENROUTER_BASE_URL?.trim() || env.AI_BASE_URL?.trim() || "";
+    const baseUrl = rawBase.includes("openrouter.ai")
+      ? rawBase
+      : "https://openrouter.ai/api/v1";
+    const model = env.OPENROUTER_MODEL?.trim() || env.AI_MODEL?.trim() || DEFAULT_OPENROUTER_FREE_MODEL;
+    return () => new OpenAICompatibleProvider(baseUrl, openRouterKey, model);
+  }
+
+  const groqKey =
+    env.GROQ_API_KEY?.trim() || (genericKey && genericKey.startsWith("gsk_") ? genericKey : "");
+  if (groqKey) {
+    const rawBase = env.AI_BASE_URL?.trim() || "";
+    const baseUrl = rawBase.includes("groq.com") ? rawBase : "https://api.groq.com/openai/v1";
+    const model = env.AI_MODEL?.trim() || "llama-3.3-70b-versatile";
+    return () => new OpenAICompatibleProvider(baseUrl, groqKey, model);
+  }
+
+  if (!genericKey) return () => new MockProvider();
   const baseUrl = env.AI_BASE_URL ?? "https://api.openai.com/v1";
   const model = env.AI_MODEL ?? "gpt-4o-mini";
-  return () => new OpenAICompatibleProvider(baseUrl, key, model);
+  return () => new OpenAICompatibleProvider(baseUrl, genericKey, model);
 }

@@ -9,11 +9,16 @@ import {
   type PackageDraft,
 } from "@ghost/concierge";
 import { applyRedactionRules, runGate, type StoryBankItem, type ContentItem } from "@ghost/domain";
+import {
+  DEFAULT_OPENROUTER_FREE_MODEL,
+  OPENROUTER_FREE_MODELS,
+  formatFriendlyModelName,
+} from "@ghost/ai-gateway";
 import { isConciergeAiConnected } from "./lib/conciergeEngine";
 import { generateWithAiBridge } from "./lib/aiBridge";
 import { refreshWorkspaceQuota } from "./lib/authService";
 import { createPublishTargetsForDraft } from "./lib/composerService";
-import { mensagemDeErro } from "./lib/copy";
+import { estadoGate, mensagemDeErro, rotuloGate } from "./lib/copy";
 import {
   artifactToContentItem,
   hookVariationArtifacts,
@@ -50,12 +55,15 @@ import {
   ArrowUp,
   ArrowRight,
   Bookmark,
-  BookmarkCheck,
   Library,
   ShieldCheck,
-  Zap,
   Users,
   MessageSquare,
+  SlidersHorizontal,
+  MoreHorizontal,
+  X,
+  Cpu,
+  XCircle,
 } from "lucide-react";
 
 type QuickActionIcon = "write" | "comment" | "audit" | "calendar" | "spark";
@@ -73,6 +81,7 @@ interface ChatMessage {
   timestamp: string;
   content: string;
   thoughtItems?: string[];
+  resolvedModel?: string;
   draft?: DraftArtifact;
   /** Mais do que um cartão de artefacto (ex: variações de hook). */
   drafts?: DraftArtifact[];
@@ -84,6 +93,27 @@ interface SendMessageOptions {
   modeOverride?: ConciergeMode;
   storyIdOverride?: string | null;
   extraContext?: string;
+}
+
+const CONCIERGE_MODEL_STORAGE_KEY = "ghost_concierge_preferred_model";
+const ALLOWED_CONCIERGE_MODEL_IDS = new Set(OPENROUTER_FREE_MODELS.map((m) => m.id));
+
+function readStoredPreferredModel(workspaceId?: string | null): string {
+  if (typeof localStorage === "undefined") return DEFAULT_OPENROUTER_FREE_MODEL;
+  try {
+    const keys = workspaceId
+      ? [`${CONCIERGE_MODEL_STORAGE_KEY}_${workspaceId}`, CONCIERGE_MODEL_STORAGE_KEY]
+      : [CONCIERGE_MODEL_STORAGE_KEY];
+    for (const key of keys) {
+      const candidate = localStorage.getItem(key);
+      if (candidate && ALLOWED_CONCIERGE_MODEL_IDS.has(candidate)) {
+        return candidate;
+      }
+    }
+  } catch {
+    // Fallback silencioso para o modelo predefinido
+  }
+  return DEFAULT_OPENROUTER_FREE_MODEL;
 }
 
 /** Identifica cumprimentos ou aberturas conversacionais gerais para acolher o utilizador. */
@@ -226,8 +256,21 @@ export default function ConciergePage() {
   // Visualização ativa: Chat Conversacional vs Pacote Semanal em Bloco
   const [activeTab, setActiveTab] = useState<"chat" | "package">("chat");
 
+  // Painel Avançado colapsável & menu secundário dos cartões
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [openMenuCardId, setOpenMenuCardId] = useState<string | null>(null);
+  const [expandedGateCardId, setExpandedGateCardId] = useState<string | null>(null);
+  const [dynamicGateChecks, setDynamicGateChecks] = useState<
+    Record<string, NonNullable<DraftArtifact["gateChecks"]>>
+  >({});
+
   // Modo de operação do copiloto
   const [mode, setMode] = useState<ConciergeMode>("ghostwriting");
+
+  // Modelo OpenRouter preferido (por defeito Gemma 4 31B gratuito)
+  const [preferredModel, setPreferredModel] = useState<string>(() =>
+    readStoredPreferredModel(useAppStore.getState().workspace?.id),
+  );
 
   // Histórias disponíveis no banco
   const [stories, setStories] = useState<StoryBankItem[]>([]);
@@ -337,6 +380,47 @@ export default function ConciergePage() {
   const [approveConfirmOpen, setApproveConfirmOpen] = useState(false);
   const [pkgApproval, setPkgApproval] = useState<PackageApprovalSummary | null>(null);
 
+  // Persistir seleção de modelo OpenRouter
+  useEffect(() => {
+    if (typeof localStorage === "undefined") return;
+    if (!ALLOWED_CONCIERGE_MODEL_IDS.has(preferredModel)) return;
+    try {
+      localStorage.setItem(CONCIERGE_MODEL_STORAGE_KEY, preferredModel);
+      if (ws?.id) {
+        localStorage.setItem(`${CONCIERGE_MODEL_STORAGE_KEY}_${ws.id}`, preferredModel);
+      }
+    } catch {
+      // Ignora erro de quota no localStorage
+    }
+  }, [preferredModel, ws?.id]);
+
+  // Fechar menu secundário ou painel Avançado com Escape / clique exterior
+  useEffect(() => {
+    if (!openMenuCardId && !advancedOpen) return;
+    const handleDocKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (openMenuCardId) {
+        setOpenMenuCardId(null);
+        return;
+      }
+      if (advancedOpen) {
+        setAdvancedOpen(false);
+      }
+    };
+    const handleDocMouseDown = (e: MouseEvent) => {
+      if (!openMenuCardId) return;
+      const target = e.target as HTMLElement | null;
+      if (target && target.closest(`[data-card-menu-root="${openMenuCardId}"]`)) return;
+      setOpenMenuCardId(null);
+    };
+    document.addEventListener("keydown", handleDocKeyDown);
+    document.addEventListener("mousedown", handleDocMouseDown);
+    return () => {
+      document.removeEventListener("keydown", handleDocKeyDown);
+      document.removeEventListener("mousedown", handleDocMouseDown);
+    };
+  }, [openMenuCardId, advancedOpen]);
+
   // P0-6: reseta estado específico do workspace sempre que ws?.id mudar.
   useEffect(() => {
     sessionEpochRef.current += 1;
@@ -358,6 +442,11 @@ export default function ConciergePage() {
     setPkgLoading(false);
     setStories([]);
     setSelectedStoryId("");
+    setPreferredModel(readStoredPreferredModel(ws?.id));
+    setAdvancedOpen(false);
+    setOpenMenuCardId(null);
+    setExpandedGateCardId(null);
+    setDynamicGateChecks({});
     setCrmTraceModal(null);
     setPausedDraft(null);
     setApproveConfirmOpen(false);
@@ -737,12 +826,12 @@ export default function ConciergePage() {
           id: `msg-${Date.now() + 1}`,
           role: "concierge",
           timestamp: nowLabel(),
-          content: `Gerei três variações de gancho com o motor local determinístico, a partir ${attached ? `da história "${attached.title}"` : "do próprio rascunho"}: estruturas Número & Resultado, Pergunta Provocatória e Contradição.`,
+          content: `Gerei três variações de gancho a partir ${attached ? `da história "${attached.title}"` : "do próprio rascunho"}: Número & Resultado, Pergunta Provocatória e Contradição.`,
           thoughtItems: [
             attached
               ? `História anexada: "${attached.title}".`
               : "Sem história anexada: usei o texto do próprio rascunho como matéria-prima.",
-            "Motor: content-engine local (template_offline).",
+            "Estruturas aplicadas: Número & Resultado, Pergunta Provocatória e Contradição.",
             `Gate editorial aplicado a cada variação: ${approvedCount}/3 aprovadas — o estado real está assinalado em cada cartão.`,
           ],
           drafts: variations,
@@ -806,8 +895,8 @@ export default function ConciergePage() {
             `Identidade: ${displayName || "utilizador autenticado"}.`,
             `Contexto do workspace: ${stories.length} história(s) carregada(s) no banco.`,
             isEngineConnected
-              ? "Motor IA: ai-gateway ativo."
-              : "Modo demonstração local (sem ligação ativa ao ai-gateway).",
+              ? "Assistente editorial ligado e pronto."
+              : "Modo demonstração local (exemplos interativos).",
           ],
           quickActions: [
             {
@@ -858,7 +947,7 @@ export default function ConciergePage() {
         const thoughts: string[] = [];
 
         if (effectiveMode === "audit") {
-          thoughts.push("Modo Auditoria de Hook — resposta de exemplo (sem motor de IA ligado).");
+          thoughts.push("Modo Auditoria de Hook — exemplo local (liga a IA para análise em tempo real).");
           thoughts.push("O gate editorial completo corre quando guardares este rascunho no Calendário ou Editor.");
 
           responseContent =
@@ -883,7 +972,7 @@ export default function ConciergePage() {
             rawText: [hook, ...body, cta, tags.join(" ")].join("\n\n"),
           };
         } else if (effectiveMode === "strategy") {
-          thoughts.push("Modo Estratégia & Teses — proposta offline baseada na estrutura do workspace.");
+          thoughts.push("Modo Estratégia & Teses — proposta local baseada no teu workspace.");
           thoughts.push(`Banco de Histórias real deste workspace: ${stories.length} história(s) carregada(s).`);
 
           responseContent =
@@ -917,7 +1006,7 @@ export default function ConciergePage() {
           thoughts.push(
             attachedStory
               ? `História anexada ao contexto: "${attachedStory.title}".`
-              : "Sem história anexada — resposta do catálogo de exemplos offline.",
+              : "Sem história anexada — exemplo editorial local.",
           );
           if (options?.extraContext) {
             thoughts.push("Contexto incluído: texto do rascunho em pausa do workspace.");
@@ -926,7 +1015,7 @@ export default function ConciergePage() {
 
           responseContent =
             attachedStory
-              ? `Aqui está um rascunho estruturado com referência à história "${attachedStory.title}" (exemplo offline):`
+              ? `Aqui está um rascunho estruturado com referência à história "${attachedStory.title}" (exemplo local):`
               : "Aqui está um rascunho de exemplo, na estrutura em três atos que o Concierge usa:";
 
           const hook = "A maior mentira que contam aos líderes técnicos é que equipas seniores precisam de menos contexto.";
@@ -1019,6 +1108,7 @@ export default function ConciergePage() {
             accessToken,
             workspaceId: targetWs.id,
             operation: "generate_content",
+            preferredModel,
             variables: {
               topic: promptTopic,
               story: storyText,
@@ -1033,10 +1123,13 @@ export default function ConciergePage() {
 
           if (bridgeRes.status === "ok") {
             const rawText = bridgeRes.text.trim();
+            const resolvedModelName = formatFriendlyModelName(
+              bridgeRes.resolvedModel || bridgeRes.model || preferredModel,
+            );
 
             if (effectiveMode === "strategy") {
               const thoughts: string[] = [
-                `Motor IA: ai-gateway ativo (${bridgeRes.model || "NVIDIA Nemotron"}; runId: ${bridgeRes.runId.slice(0, 8)}…).`,
+                `Modelo utilizado: ${resolvedModelName}${bridgeRes.fallbackUsed ? " (alternativa automática)" : ""}.`,
                 attachedStory
                   ? `História contextualizada: "${attachedStory.title}".`
                   : "Análise estratégica calibrada para a tua voz e posicionamento.",
@@ -1047,6 +1140,7 @@ export default function ConciergePage() {
                 role: "concierge",
                 timestamp: nowLabel(),
                 content: rawText,
+                resolvedModel: resolvedModelName,
                 thoughtItems: thoughts,
                 quickActions: buildStrategyQuickActions(rawText, attachedStory?.title ?? text),
               };
@@ -1076,7 +1170,7 @@ export default function ConciergePage() {
             const candidateItem = artifactToContentItem(
               {
                 title: effectiveMode === "audit" ? "Auditoria & Refinamento de Gancho" : `Rascunho Editorial #${draftNumber}`,
-                format: "LinkedIn Post (ai-gateway)",
+                format: "Post para LinkedIn",
                 viralScore: 85,
                 hook,
                 body: body.length > 0 ? body : [hook],
@@ -1108,29 +1202,32 @@ export default function ConciergePage() {
             const calculatedScore = Math.round((passedChecks / Math.max(1, totalChecks)) * 100);
 
             const thoughts: string[] = [
-              `Motor IA: ai-gateway ativo (${bridgeRes.model || "NVIDIA Nemotron"}; runId: ${bridgeRes.runId.slice(0, 8)}…).`,
+              `Modelo utilizado: ${resolvedModelName}${bridgeRes.fallbackUsed ? " (alternativa automática)" : ""}.`,
               attachedStory
                 ? `História contextualizada: "${attachedStory.title}".`
                 : "Contextualizado a partir da tese e voz da marca.",
-              `Gate editorial: ${gateResult.status === "approved" ? "Aprovado ✓" : "Com observações"} (${passedChecks}/${totalChecks} critérios cumpridos).`,
+              `Gate editorial: ${estadoGate(gateResult.status)} (${passedChecks}/${totalChecks} critérios cumpridos).`,
             ];
 
             const responseContent =
               effectiveMode === "audit"
-                ? "Auditei a estrutura proposta com o motor de IA real. Aqui está a versão reestruturada com base na voz e diretrizes editoriais:"
-                : "Aqui está o rascunho gerado em tempo real pelo motor de IA (ai-gateway), calibrado para o teu perfil e audiência:";
+                ? "Auditei a abertura proposta. Aqui está uma versão reestruturada para captar atenção logo nas primeiras linhas:"
+                : "Aqui está um rascunho alinhado com o teu perfil e audiência:";
 
             const conciergeMsg: ChatMessage = {
               id: `msg-${Date.now() + 1}`,
               role: "concierge",
               timestamp: nowLabel(),
               content: responseContent,
+              resolvedModel: resolvedModelName,
               thoughtItems: thoughts,
               draft: {
                 title: effectiveMode === "audit" ? "Auditoria & Refinamento de Gancho" : `Rascunho Editorial #${draftNumber}`,
-                format: "LinkedIn Post (ai-gateway)",
+                format: "Post para LinkedIn",
                 viralScore: calculatedScore,
                 gateStatus: gateResult.status,
+                gateChecks: gateResult.checks,
+                modelLabel: resolvedModelName,
                 hook,
                 body: body.length > 0 ? body : [hook],
                 cta,
@@ -1145,7 +1242,7 @@ export default function ConciergePage() {
             setIsGenerating(false);
             return;
           } else {
-            console.warn("[ConciergePage] ai-gateway retornou status não-ok:", bridgeRes);
+            console.warn("[ConciergePage] falha na geração:", bridgeRes);
             if (bridgeRes.status === "error") {
               if (bridgeRes.code === "unsupported_evidence") {
                 const numbers = bridgeRes.unsupportedNumbers?.join(", ") || "métricas não verificadas";
@@ -1153,7 +1250,8 @@ export default function ConciergePage() {
                   `Proteção editorial ativa: o modelo tentou citar ${numbers} sem evidência registada. A gerar rascunho seguro.`,
                 );
               } else {
-                toast.error(`ai-gateway: ${bridgeRes.message}`);
+                const cleanMsg = bridgeRes.message.replace(/^ai-gateway:\s*/i, "");
+                toast.error(`Não foi possível gerar agora: ${cleanMsg}`);
               }
             }
           }
@@ -1328,327 +1426,552 @@ export default function ConciergePage() {
     }
   };
 
+  const selectedStoryObj = useMemo(
+    () => stories.find((s) => s.id === selectedStoryId) ?? null,
+    [stories, selectedStoryId],
+  );
+  const selectedModelMeta = useMemo(
+    () => OPENROUTER_FREE_MODELS.find((m) => m.id === preferredModel) ?? OPENROUTER_FREE_MODELS[1],
+    [preferredModel],
+  );
+
+  const handleToggleGateChecks = (cardDraft: DraftArtifact, cardId: string) => {
+    setOpenMenuCardId(null);
+    if (expandedGateCardId === cardId) {
+      setExpandedGateCardId(null);
+      return;
+    }
+    setExpandedGateCardId(cardId);
+    if (!cardDraft.gateChecks && !dynamicGateChecks[cardId] && ws) {
+      void buildDraftWithGate(cardDraft)
+        .then(({ gateResult }) => {
+          setDynamicGateChecks((prev) => ({ ...prev, [cardId]: gateResult.checks }));
+        })
+        .catch(() => {
+          // Mantém secção silenciosa se falhar leitura
+        });
+    }
+  };
+
   const draftCards = (msg: ChatMessage) => {
     const cards = [
       ...(msg.draft ? [[msg.id, msg.draft] as const] : []),
       ...(msg.drafts ?? []).map((d, i) => [`${msg.id}-${i + 1}`, d] as const),
     ];
-    return cards.map(([cardId, cardDraft]) => (
-      <div
-        key={cardId}
-        className="rounded-xl border border-outline-variant bg-surface-container shadow-sm overflow-hidden"
-      >
-        <div className="px-5 py-3 border-b border-outline-variant/60 bg-surface-container flex items-center justify-between flex-wrap gap-2">
-          <div className="flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-primary" />
-            <span className="font-mono text-xs uppercase tracking-wider text-on-surface font-semibold">
-              {cardDraft.title}
-            </span>
-            <span className="text-on-surface-variant text-xs font-mono">· {cardDraft.format}</span>
-          </div>
-          <div className="flex items-center gap-3 text-xs font-mono text-on-surface-variant">
-            <span>{cardDraft.rawText.trim().split(/\s+/).length} palavras</span>
-            <span className="inline-flex items-center gap-1 text-on-surface-variant font-medium">
-              <Zap className="h-3.5 w-3.5 text-on-surface-variant" />
-              Score Viral: {cardDraft.viralScore === null ? "indisponível" : `${cardDraft.viralScore}/100`}
-            </span>
-            {cardDraft.gateStatus && (
-              <span
-                className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border font-semibold ${
-                  cardDraft.gateStatus === "approved"
-                    ? "bg-success/15 text-success border-success/30"
-                    : "bg-warning/15 text-on-surface border-warning/40"
-                }`}
-              >
-                Gate editorial: {cardDraft.gateStatus === "approved" ? "aprovado" : "por rever"}
+    return cards.map(([cardId, cardDraft]) => {
+      const wordsCount = cardDraft.rawText.trim().split(/\s+/).filter(Boolean).length;
+      const modelLabel = cardDraft.modelLabel || msg.resolvedModel;
+      const gateChecks = cardDraft.gateChecks ?? dynamicGateChecks[cardId];
+      const isMenuOpen = openMenuCardId === cardId;
+      const isGateExpanded = expandedGateCardId === cardId;
+
+      return (
+        <div
+          key={cardId}
+          className="rounded-2xl border border-outline-variant bg-surface-container shadow-sm"
+        >
+          <div className="rounded-t-2xl px-5 py-3.5 border-b border-outline-variant/60 bg-surface-container flex items-center justify-between flex-wrap gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="w-2 h-2 rounded-full bg-primary shrink-0" />
+              <span className="font-mono text-xs uppercase tracking-wider text-on-surface font-semibold">
+                {cardDraft.title}
               </span>
-            )}
-          </div>
-        </div>
-
-        <div className="p-6 font-serif text-base leading-relaxed text-on-surface space-y-3.5 select-text border-l border-primary/40 ml-4 my-2">
-          <p className="font-semibold text-on-surface text-lg leading-snug">{cardDraft.hook}</p>
-          {cardDraft.body.map((paragraph, pIdx) => (
-            <p key={pIdx}>{paragraph}</p>
-          ))}
-          <p className="text-primary font-medium">{cardDraft.cta}</p>
-
-          <div className="pt-2 text-xs font-mono text-on-surface-variant tracking-wider flex flex-wrap gap-2">
-            {cardDraft.tags.map((tag) => (
-              <span key={tag} className="text-on-surface-variant hover:text-primary transition-colors">
-                {tag}
-              </span>
-            ))}
-          </div>
-        </div>
-
-        <div className="px-5 py-3 bg-surface-container-low/70 border-t border-outline-variant/60 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => void handleInsertInCalendar(cardDraft, cardId)}
-              disabled={scheduledId === cardId}
-              className="min-h-[36px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-primary text-primary-foreground font-sans font-semibold text-xs hover:bg-primary-active transition-colors cursor-pointer disabled:opacity-60"
-            >
-              {scheduledId === cardId ? (
-                <>
-                  <Check className="h-3.5 w-3.5" />
-                  <span>Agendado no Calendário!</span>
-                </>
-              ) : (
-                <>
-                  <CalendarPlus className="h-3.5 w-3.5" />
-                  <span>Inserir no Calendário Editorial</span>
-                </>
+              <span className="text-on-surface-variant text-xs font-sans">· {cardDraft.format}</span>
+              {modelLabel && (
+                <span className="text-on-surface-variant text-xs font-sans">· {modelLabel}</span>
               )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => void handleOpenInRoute(cardDraft, "composer")}
-              className="min-h-[36px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-surface-container border border-outline-variant text-on-surface hover:border-primary hover:bg-surface-container-high transition-colors font-sans text-xs font-medium cursor-pointer"
-            >
-              <PenTool className="h-3.5 w-3.5 text-primary" />
-              <span>Abrir no Compositor</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => void handleOpenInRoute(cardDraft, "architect")}
-              className="min-h-[36px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-surface-container border border-outline-variant text-on-surface hover:bg-surface-container-high transition-colors font-sans text-xs cursor-pointer"
-            >
-              <Compass className="h-3.5 w-3.5" />
-              <span>Abrir no Architect</span>
-            </button>
+            </div>
+            <div className="flex items-center gap-2.5 text-xs font-mono text-on-surface-variant">
+              <span>{wordsCount} palavras</span>
+              {cardDraft.viralScore !== null && (
+                <span className="text-on-surface-variant font-medium">
+                  {cardDraft.viralScore}% editorial
+                </span>
+              )}
+              {cardDraft.gateStatus && (
+                <span
+                  className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border font-sans font-medium ${
+                    cardDraft.gateStatus === "approved"
+                      ? "bg-success/15 text-success border-success/30"
+                      : "bg-warning/15 text-on-surface border-warning/40"
+                  }`}
+                >
+                  Gate editorial: {estadoGate(cardDraft.gateStatus)}
+                </span>
+              )}
+            </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => void handleHookVariations(cardDraft)}
-              className="min-h-[36px] inline-flex items-center gap-1 text-on-surface-variant hover:text-on-surface text-xs font-sans px-2.5 py-1.5 rounded-lg hover:bg-surface-container transition-colors cursor-pointer"
-            >
-              <Sparkles className="h-3.5 w-3.5 text-primary" />
-              <span>Variação de Hook</span>
-            </button>
+          <div className="px-5 py-5">
+            <div className="font-serif text-base leading-relaxed text-on-surface space-y-3.5 select-text border-l-2 border-primary/35 pl-4">
+              <p className="font-semibold text-on-surface text-lg leading-snug">{cardDraft.hook}</p>
+              {cardDraft.body.map((paragraph, pIdx) => (
+                <p key={pIdx}>{paragraph}</p>
+              ))}
+              <p className="text-primary font-medium">{cardDraft.cta}</p>
 
-            <button
-              type="button"
-              onClick={() => handleCopyDraft(cardDraft.rawText, cardId)}
-              className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center text-on-surface-variant hover:text-on-surface p-1.5 rounded-lg hover:bg-surface-container transition-colors cursor-pointer"
-              title="Copiar texto completo"
-              aria-label="Copiar texto completo do rascunho"
-            >
-              {copiedId === cardId ? <Check className="h-4 w-4 text-success" /> : <Copy className="h-4 w-4" />}
-            </button>
+              <div className="pt-1 text-xs font-mono text-on-surface-variant tracking-wider flex flex-wrap gap-2">
+                {cardDraft.tags.map((tag) => (
+                  <span key={tag} className="text-on-surface-variant">
+                    {tag}
+                  </span>
+                ))}
+              </div>
+            </div>
+          </div>
 
-            <button
-              type="button"
-              onClick={() => setCrmTraceModal({ draftHook: cardDraft.hook, draftTitle: cardDraft.title })}
-              className="min-h-[36px] inline-flex items-center gap-1 text-on-surface-variant hover:text-primary text-xs font-sans px-2.5 py-1.5 rounded-lg hover:bg-surface-container transition-colors cursor-pointer"
-              title="Registar no CRM"
-            >
-              <Users className="h-3.5 w-3.5" />
-              <span>CRM</span>
-            </button>
+          {isGateExpanded && (
+            <div className="mx-5 mb-4 p-3.5 rounded-xl bg-surface-container-low border border-outline-variant/60 space-y-2 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-on-surface font-sans">
+                  Critérios do Gate editorial
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setExpandedGateCardId(null)}
+                  className="text-on-surface-variant hover:text-on-surface font-sans cursor-pointer"
+                >
+                  Fechar
+                </button>
+              </div>
+              {gateChecks ? (
+                <ul className="space-y-1.5">
+                  {gateChecks.map((chk) => (
+                    <li key={chk.key} className="flex items-start gap-2 text-on-surface-variant font-sans">
+                      {chk.passed ? (
+                        <CheckCircle2 className="h-3.5 w-3.5 text-success shrink-0 mt-0.5" />
+                      ) : (
+                        <XCircle className="h-3.5 w-3.5 text-warning shrink-0 mt-0.5" />
+                      )}
+                      <span>
+                        <strong className="font-medium text-on-surface">{rotuloGate(chk.key)}:</strong>{" "}
+                        {chk.message}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-on-surface-variant font-sans">A avaliar critérios editoriais…</p>
+              )}
+            </div>
+          )}
+
+          <div className="rounded-b-2xl px-5 py-3 bg-surface-container-low/70 border-t border-outline-variant/60 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void handleOpenInRoute(cardDraft, "composer")}
+                className="min-h-[36px] inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-primary text-primary-foreground font-sans font-semibold text-xs hover:bg-primary-active transition-colors cursor-pointer"
+              >
+                <PenTool className="h-3.5 w-3.5" />
+                <span>Abrir no Compositor</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleCopyDraft(cardDraft.rawText, cardId)}
+                className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-container border border-outline-variant text-on-surface hover:border-outline hover:bg-surface-container-high transition-colors font-sans text-xs font-medium cursor-pointer"
+                title="Copiar texto completo"
+                aria-label="Copiar texto completo do rascunho"
+              >
+                {copiedId === cardId ? (
+                  <>
+                    <Check className="h-3.5 w-3.5 text-success" />
+                    <span>Copiado</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-3.5 w-3.5" />
+                    <span>Copiar</span>
+                  </>
+                )}
+              </button>
+            </div>
+
+            <div className="relative" data-card-menu-root={cardId}>
+              <button
+                type="button"
+                aria-haspopup="menu"
+                aria-expanded={isMenuOpen}
+                onClick={() => setOpenMenuCardId((prev) => (prev === cardId ? null : cardId))}
+                className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-outline-variant bg-surface-container text-on-surface-variant hover:text-on-surface hover:border-outline transition-colors font-sans text-xs font-medium cursor-pointer"
+              >
+                <MoreHorizontal className="h-3.5 w-3.5" />
+                <span>Mais ações</span>
+              </button>
+
+              {isMenuOpen && (
+                <div
+                  role="menu"
+                  aria-label="Mais ações do rascunho"
+                  className="absolute right-0 bottom-full mb-2 w-60 rounded-xl border border-outline-variant bg-surface-container shadow-lg py-1.5 z-30"
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={scheduledId === cardId}
+                    onClick={() => {
+                      setOpenMenuCardId(null);
+                      void handleInsertInCalendar(cardDraft, cardId);
+                    }}
+                    className="w-full min-h-[36px] px-3.5 py-2 text-left text-xs font-sans text-on-surface hover:bg-surface-container-high flex items-center gap-2 cursor-pointer disabled:opacity-60"
+                  >
+                    {scheduledId === cardId ? (
+                      <>
+                        <Check className="h-3.5 w-3.5 text-success shrink-0" />
+                        <span>Agendado no Calendário!</span>
+                      </>
+                    ) : (
+                      <>
+                        <CalendarPlus className="h-3.5 w-3.5 text-primary shrink-0" />
+                        <span>Inserir no Calendário Editorial</span>
+                      </>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setOpenMenuCardId(null);
+                      void handleHookVariations(cardDraft);
+                    }}
+                    className="w-full min-h-[36px] px-3.5 py-2 text-left text-xs font-sans text-on-surface hover:bg-surface-container-high flex items-center gap-2 cursor-pointer"
+                  >
+                    <Sparkles className="h-3.5 w-3.5 text-primary shrink-0" />
+                    <span>Variação de Hook</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => handleToggleGateChecks(cardDraft, cardId)}
+                    className="w-full min-h-[36px] px-3.5 py-2 text-left text-xs font-sans text-on-surface hover:bg-surface-container-high flex items-center gap-2 cursor-pointer"
+                  >
+                    <ShieldCheck className="h-3.5 w-3.5 text-primary shrink-0" />
+                    <span>{isGateExpanded ? "Ocultar critérios do Gate" : "Ver critérios do Gate"}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setOpenMenuCardId(null);
+                      void handleOpenInRoute(cardDraft, "architect");
+                    }}
+                    className="w-full min-h-[36px] px-3.5 py-2 text-left text-xs font-sans text-on-surface hover:bg-surface-container-high flex items-center gap-2 cursor-pointer"
+                  >
+                    <Compass className="h-3.5 w-3.5 shrink-0" />
+                    <span>Abrir no Architect</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setOpenMenuCardId(null);
+                      setCrmTraceModal({ draftHook: cardDraft.hook, draftTitle: cardDraft.title });
+                    }}
+                    className="w-full min-h-[36px] px-3.5 py-2 text-left text-xs font-sans text-on-surface hover:bg-surface-container-high flex items-center gap-2 cursor-pointer"
+                  >
+                    <Users className="h-3.5 w-3.5 shrink-0" />
+                    <span>Registar no CRM</span>
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </div>
-      </div>
-    ));
+      );
+    });
   };
 
   return (
     <div className="flex flex-col gap-5 min-h-[calc(100dvh-7rem)] lg:min-h-[calc(100dvh-3.5rem)] bg-surface text-on-surface">
-      {/* Cabeçalho alinhado ao shell principal (sem scroll duplo nem recorte superior) */}
-      <header className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-outline-variant/60">
-        <div className="flex flex-wrap items-center gap-3 min-w-0">
+      {/* Cabeçalho minimalista alinhado à largura editorial */}
+      <header
+        className={`${
+          activeTab === "chat" ? "max-w-[740px]" : "max-w-5xl"
+        } w-full mx-auto flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-outline-variant/60`}
+      >
+        <div className="min-w-0">
           <h1 className="font-serif text-2xl font-bold text-on-surface tracking-tight">
             Editorial Concierge
           </h1>
-          <span className="px-2.5 py-0.5 rounded-full bg-surface-container text-on-surface-variant text-xs font-mono font-medium border border-outline-variant/60">
-            Ghostwriter
-          </span>
-          <p className="text-xs sm:text-sm text-on-surface-variant font-sans w-full sm:w-auto">
-            Copiloto de estratégia e ghostwriting executivo para LinkedIn
+          <p className="mt-0.5 text-xs sm:text-sm text-on-surface-variant font-sans">
+            O teu estrategista e ghostwriter executivo
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5 flex-wrap">
-          <div
-            role="tablist"
-            aria-label="Modos do Editorial Concierge"
-            className="flex items-center bg-surface-container-lowest p-1 rounded-xl border border-outline-variant gap-1"
-          >
+        {activeTab === "chat" && (
+          <div className="flex items-center gap-2 flex-wrap">
             <button
-              id="concierge-tab-chat"
               type="button"
-              role="tab"
-              aria-selected={activeTab === "chat"}
-              aria-controls="concierge-panel-chat"
-              onClick={() => setActiveTab("chat")}
-              className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 transition-all cursor-pointer ${
-                activeTab === "chat"
-                  ? "bg-surface-container-high text-on-surface shadow-sm"
-                  : "text-on-surface-variant hover:text-on-surface hover:bg-surface-container"
+              aria-expanded={advancedOpen}
+              aria-controls="concierge-advanced-panel"
+              onClick={() => setAdvancedOpen((prev) => !prev)}
+              className={`min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-medium transition-colors cursor-pointer ${
+                advancedOpen
+                  ? "bg-surface-container-high border-primary/50 text-on-surface"
+                  : "bg-surface-container border-outline-variant text-on-surface-variant hover:text-on-surface hover:border-outline"
               }`}
             >
-              <Sparkles className={`h-3.5 w-3.5 ${activeTab === "chat" ? "text-primary fill-primary" : "text-primary"}`} />
-              <span>Chat Copiloto</span>
+              <SlidersHorizontal className="h-3.5 w-3.5 text-primary" />
+              <span>Avançado</span>
             </button>
-            <button
-              id="concierge-tab-package"
-              type="button"
-              role="tab"
-              aria-selected={activeTab === "package"}
-              aria-controls="concierge-panel-package"
-              onClick={() => setActiveTab("package")}
-              className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 transition-all cursor-pointer ${
-                activeTab === "package"
-                  ? "bg-surface-container-high text-on-surface shadow-sm"
-                  : "text-on-surface-variant hover:text-on-surface hover:bg-surface-container"
-              }`}
-            >
-              <Layers className="h-3.5 w-3.5" />
-              <span className="sr-only">Pacote em Bloco</span>
-              <span>Gerar semana em bloco</span>
-            </button>
-          </div>
 
-          {activeTab === "chat" && (
-            <button
-              type="button"
-              onClick={handleRequestResetSession}
-              className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-outline-variant bg-surface-container text-on-surface hover:border-outline transition-all text-xs font-medium cursor-pointer"
-              title="Limpar conversa e iniciar nova sessão"
-              aria-label="Limpar conversa e iniciar nova sessão"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Nova Sessão</span>
-            </button>
-          )}
-        </div>
+            {messages.length > 0 && (
+              <button
+                type="button"
+                onClick={handleRequestResetSession}
+                className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-outline-variant bg-surface-container text-on-surface-variant hover:text-on-surface hover:border-outline transition-colors text-xs font-medium cursor-pointer"
+                title="Limpar conversa e iniciar nova sessão"
+                aria-label="Limpar conversa e iniciar nova sessão"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                <span>Nova conversa</span>
+              </button>
+            )}
+          </div>
+        )}
       </header>
 
       {activeTab === "chat" ? (
         <div
           id="concierge-panel-chat"
-          role="tabpanel"
-          aria-labelledby="concierge-tab-chat"
-          className="flex-1 flex flex-col justify-between gap-6"
+          className="flex-1 flex flex-col justify-between gap-5 max-w-[740px] w-full mx-auto"
         >
-          <div className="max-w-4xl w-full mx-auto flex flex-col gap-6">
+          {advancedOpen && (
+            <section
+              id="concierge-advanced-panel"
+              aria-label="Configurações avançadas do Concierge"
+              className="rounded-2xl border border-outline-variant bg-surface-container p-5 shadow-sm space-y-5"
+            >
+              <div className="flex items-center justify-between gap-2 pb-3 border-b border-outline-variant/60">
+                <div>
+                  <h2 className="text-sm font-semibold text-on-surface font-sans">
+                    Configurações editoriais
+                  </h2>
+                  <p className="text-xs text-on-surface-variant font-sans">
+                    Ajusta o modo de escrita, modelo de IA, história de contexto ou geração semanal.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Fechar painel avançado"
+                  onClick={() => setAdvancedOpen(false)}
+                  className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              {/* 1. Modo de escrita */}
+              <div className="space-y-2">
+                <p className="text-xs font-medium text-on-surface font-sans">Modo de escrita</p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    aria-pressed={mode === "ghostwriting"}
+                    onClick={() => setMode("ghostwriting")}
+                    className={`min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium transition-all cursor-pointer ${
+                      mode === "ghostwriting"
+                        ? "bg-primary text-primary-foreground shadow-sm"
+                        : "border border-outline-variant bg-surface-container-low text-on-surface-variant hover:text-on-surface hover:border-outline"
+                    }`}
+                  >
+                    <span>Ghostwriting</span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={mode === "strategy"}
+                    onClick={() => setMode("strategy")}
+                    className={`min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium transition-all cursor-pointer ${
+                      mode === "strategy"
+                        ? "bg-primary text-primary-foreground shadow-sm"
+                        : "border border-outline-variant bg-surface-container-low text-on-surface-variant hover:text-on-surface hover:border-outline"
+                    }`}
+                  >
+                    <span>Estratégia &amp; Teses</span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={mode === "audit"}
+                    onClick={() => setMode("audit")}
+                    className={`min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium transition-all cursor-pointer ${
+                      mode === "audit"
+                        ? "bg-primary text-primary-foreground shadow-sm"
+                        : "border border-outline-variant bg-surface-container-low text-on-surface-variant hover:text-on-surface hover:border-outline"
+                    }`}
+                  >
+                    <span>Auditoria de Hook</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* 2. Modelo de IA (OpenRouter gratuito) */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <label htmlFor="concierge-model-select" className="text-xs font-medium text-on-surface font-sans">
+                    Modelo de IA
+                  </label>
+                  {!isEngineConnected && (
+                    <span className="text-xs text-on-surface-variant font-sans">
+                      Disponível com ligação à IA ativa
+                    </span>
+                  )}
+                </div>
+                <select
+                  id="concierge-model-select"
+                  aria-label="Modelo de IA"
+                  value={preferredModel}
+                  onChange={(e) => setPreferredModel(e.target.value)}
+                  disabled={!isEngineConnected}
+                  className="w-full min-h-[38px] px-3 py-2 rounded-xl bg-surface-container-lowest border border-outline-variant text-on-surface text-xs font-sans focus:outline-none focus:border-primary disabled:opacity-60 cursor-pointer"
+                >
+                  {OPENROUTER_FREE_MODELS.map((opt) => (
+                    <option key={opt.id} value={opt.id} className="bg-surface-container text-on-surface">
+                      {opt.label} · {opt.tag} ({opt.contextLabel})
+                    </option>
+                  ))}
+                </select>
+                {selectedModelMeta && (
+                  <p className="text-xs text-on-surface-variant font-sans">{selectedModelMeta.description}</p>
+                )}
+              </div>
+
+              {/* 3. Banco de Histórias */}
+              <div className="space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <label htmlFor="concierge-story-select" className="text-xs font-medium text-on-surface font-sans flex items-center gap-1.5">
+                    <Library className="h-3.5 w-3.5 text-primary" />
+                    <span>História do Banco em contexto</span>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setPage("stories")}
+                    className="text-xs text-primary hover:underline font-sans cursor-pointer"
+                  >
+                    Ver todas ({stories.length}) →
+                  </button>
+                </div>
+
+                <select
+                  id="concierge-story-select"
+                  aria-label="História anexada ao contexto"
+                  value={selectedStoryId}
+                  onChange={(e) => setSelectedStoryId(e.target.value)}
+                  className="w-full min-h-[38px] px-3 py-2 rounded-xl bg-surface-container-lowest border border-outline-variant text-on-surface text-xs font-sans focus:outline-none focus:border-primary cursor-pointer"
+                >
+                  <option value="" className="bg-surface-container text-on-surface">
+                    Sem história anexada...
+                  </option>
+                  {stories.map((s) => (
+                    <option key={s.id} value={s.id} className="bg-surface-container text-on-surface">
+                      {formatStoryOptionLabel(s.title)}
+                    </option>
+                  ))}
+                </select>
+
+                {stories.length === 0 ? (
+                  <div className="flex items-center justify-between gap-3 rounded-xl border border-outline-variant/60 bg-surface-container-low px-3.5 py-2.5 text-xs">
+                    <span className="text-on-surface-variant font-sans">
+                      Ainda não tens histórias registadas neste workspace.
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setPage("stories")}
+                      className="text-primary font-medium hover:underline shrink-0 cursor-pointer"
+                    >
+                      Adicionar histórias ao banco
+                    </button>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {stories.slice(0, 4).map((story) => {
+                      const catMeta = getStoryCategoryMeta(story.categories?.[0]);
+                      return (
+                        <button
+                          key={story.id}
+                          type="button"
+                          disabled={isGenerating}
+                          onClick={() => {
+                            setSelectedStoryId(story.id);
+                            setMode("ghostwriting");
+                            setAdvancedOpen(false);
+                            handleSendMessage(
+                              `Destilar a história "${story.title}" num post executivo de alto impacto`,
+                              { modeOverride: "ghostwriting", storyIdOverride: story.id },
+                            );
+                          }}
+                          className="w-full min-h-[36px] text-left p-3 rounded-xl bg-surface-container-low border border-outline-variant hover:border-primary cursor-pointer transition-colors group min-w-0 disabled:opacity-50"
+                        >
+                          <div className="flex items-center justify-between gap-2 mb-1">
+                            <span
+                              className={`text-[11px] font-mono font-medium uppercase tracking-wider px-2 py-0.5 rounded border whitespace-nowrap ${catMeta.badgeClass}`}
+                            >
+                              {catMeta.label}
+                            </span>
+                            <span className="text-xs text-on-surface-variant group-hover:text-primary inline-flex items-center gap-0.5 font-medium whitespace-nowrap">
+                              Destilar <ArrowRight className="h-3 w-3" />
+                            </span>
+                          </div>
+                          <p className="text-xs text-on-surface font-normal leading-snug line-clamp-2">
+                            {story.title}
+                          </p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* 4. Produção em lote */}
+              <div className="pt-3 border-t border-outline-variant/60 flex flex-wrap items-center justify-between gap-3">
+                <p className="text-xs text-on-surface-variant font-sans">
+                  Precisas de preparar vários posts de uma vez?
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAdvancedOpen(false);
+                    setActiveTab("package");
+                  }}
+                  className="min-h-[36px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-surface-container-high border border-outline-variant hover:border-primary text-xs font-medium text-on-surface transition-colors cursor-pointer"
+                >
+                  <Layers className="h-3.5 w-3.5 text-primary" />
+                  <span>Gerar semana em bloco</span>
+                </button>
+              </div>
+            </section>
+          )}
+
+          <div className="flex-1 flex flex-col gap-5">
             {!isEngineConnected && (
               <div
                 role="status"
-                className="rounded-xl border border-warning/40 bg-warning/10 px-4 py-2.5 font-mono text-xs text-on-surface"
+                className="rounded-xl border border-warning/40 bg-warning/10 px-4 py-2.5 text-xs text-on-surface font-sans"
               >
-                <strong className="font-semibold">Modo demonstração:</strong> as respostas abaixo são texto de
-                exemplo — não análise dos teus dados. A ligação ao motor de IA (ai-gateway) está pendente.
+                <strong className="font-semibold">Modo demonstração:</strong> respostas de exemplo para
+                explorares o fluxo. Liga a tua conta para gerar com a IA em tempo real.
               </div>
             )}
 
-            {/* Boas-vindas & pontos de partida */}
-            <div className="bg-surface-container border border-outline-variant rounded-2xl p-6">
-              <div className="flex items-start gap-4 mb-6">
-                <div className="w-10 h-10 rounded-xl bg-primary/10 border border-primary/30 flex items-center justify-center text-primary shrink-0">
+            {messages.length === 0 && !isGenerating ? (
+              <div className="my-auto py-8 flex flex-col items-center text-center gap-5">
+                <div className="w-11 h-11 rounded-2xl bg-primary/10 border border-primary/25 flex items-center justify-center text-primary">
                   <Sparkles className="h-5 w-5 fill-primary text-primary" />
                 </div>
-                <div>
-                  <h2 className="font-serif text-xl md:text-2xl text-on-surface font-normal leading-tight">
-                    Olá{displayName ? `, ${displayName}` : ""}. Qual é a tese ou história que queres explorar hoje?
+
+                <div className="space-y-2 max-w-lg">
+                  <h2 className="font-serif text-2xl sm:text-3xl text-on-surface font-normal leading-tight">
+                    Olá{displayName ? `, ${displayName}` : ""}. O que vamos escrever hoje?
                   </h2>
-                  <p className="mt-1.5 text-xs md:text-sm text-on-surface-variant leading-relaxed font-sans">
-                    Conectado às tuas histórias registadas e calibrado para o teu tom de voz executivo. Pronto para
-                    destilar ideias em posts com autoridade.
+                  <p className="text-sm text-on-surface-variant font-sans leading-relaxed">
+                    Conversa naturalmente sobre uma ideia ou história — ou começa por uma sugestão abaixo.
                   </p>
                 </div>
-              </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMode("strategy");
-                    handleSendMessage(
-                      "Explorar 3 ângulos editoriais para esta semana com base nas tuas experiências recentes",
-                      { modeOverride: "strategy" },
-                    );
-                  }}
-                  className="group min-h-[36px] text-left p-4 rounded-xl bg-surface-container-high border border-outline-variant hover:border-primary transition-colors duration-150 flex flex-col justify-between cursor-pointer"
-                >
-                  <div>
-                    <div className="flex items-center gap-1.5 text-secondary font-mono text-xs uppercase tracking-wider mb-2 font-semibold">
-                      <Lightbulb className="h-4 w-4" />
-                      <span>Ideação</span>
-                    </div>
-                    <p className="text-xs text-on-surface leading-snug font-sans">
-                      Explorar 3 ângulos editoriais para esta semana com base nas tuas experiências recentes
-                    </p>
-                  </div>
-                  <div className="mt-4 flex items-center gap-1 text-xs text-on-surface-variant group-hover:text-primary transition-colors font-sans">
-                    <span>Destilar ângulos</span>
-                    <ArrowRight className="h-3.5 w-3.5 group-hover:translate-x-0.5 transition-transform" />
-                  </div>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    const targetMode = mode === "audit" ? "audit" : "ghostwriting";
-                    setMode(targetMode);
-                    handleSendMessage(
-                      "Reescrever um rascunho com tom assertivo, provocador e sem lugares-comuns",
-                      { modeOverride: targetMode },
-                    );
-                  }}
-                  className="group min-h-[36px] text-left p-4 rounded-xl bg-surface-container-high border border-outline-variant hover:border-primary transition-colors duration-150 flex flex-col justify-between cursor-pointer"
-                >
-                  <div>
-                    <div className="flex items-center gap-1.5 text-primary font-mono text-xs uppercase tracking-wider mb-2 font-semibold">
-                      <PenTool className="h-4 w-4" />
-                      <span>Refinamento</span>
-                    </div>
-                    <p className="text-xs text-on-surface leading-snug font-sans">
-                      Reescrever um rascunho com tom assertivo, provocador e sem lugares-comuns
-                      <span className="sr-only"> — Reescrever o rascunho com tom mais afirmativo</span>
-                    </p>
-                  </div>
-                  <div className="mt-4 flex items-center gap-1 text-xs text-on-surface-variant group-hover:text-primary transition-colors font-sans">
-                    <span>Aperfeiçoar tom</span>
-                    <ArrowRight className="h-3.5 w-3.5 group-hover:translate-x-0.5 transition-transform" />
-                  </div>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMode("audit");
-                    handleSendMessage(
-                      "Avaliar o gancho de abertura para captar a atenção de founders e C-levels",
-                      { modeOverride: "audit" },
-                    );
-                  }}
-                  className="group min-h-[36px] text-left p-4 rounded-xl bg-surface-container-high border border-outline-variant hover:border-primary transition-colors duration-150 flex flex-col justify-between cursor-pointer"
-                >
-                  <div>
-                    <div className="flex items-center gap-1.5 text-secondary font-mono text-xs uppercase tracking-wider mb-2 font-semibold">
-                      <BarChart3 className="h-4 w-4" />
-                      <span>Auditoria</span>
-                    </div>
-                    <p className="text-xs text-on-surface leading-snug font-sans">
-                      Avaliar o gancho de abertura para captar a atenção de founders e C-levels
-                    </p>
-                  </div>
-                  <div className="mt-4 flex items-center gap-1 text-xs text-on-surface-variant group-hover:text-primary transition-colors font-sans">
-                    <span>Auditar gancho</span>
-                    <ArrowRight className="h-3.5 w-3.5 group-hover:translate-x-0.5 transition-transform" />
-                  </div>
-                </button>
-              </div>
-            </div>
-
-            {messages.length === 0 && !isGenerating && (
-              <div className="flex flex-col items-center justify-center py-1 space-y-4">
                 {pausedDraft && (
                   <button
                     type="button"
@@ -1668,7 +1991,7 @@ export default function ConciergePage() {
                     <span className="text-xs text-on-surface-variant font-sans shrink-0">
                       Continuar rascunho em pausa:
                     </span>
-                    <span className="text-xs text-on-surface font-medium group-hover:text-primary transition-colors italic truncate max-w-[200px] sm:max-w-xs md:max-w-md">
+                    <span className="text-xs text-on-surface font-medium group-hover:text-primary transition-colors italic truncate max-w-[200px] sm:max-w-xs">
                       &quot;
                       {pausedDraft.topic ||
                         pausedDraft.structure?.hook ||
@@ -1676,291 +1999,231 @@ export default function ConciergePage() {
                         "Rascunho recente"}
                       &quot;
                     </span>
-                    <ChevronRight className="h-3.5 w-3.5 text-on-surface-variant group-hover:translate-x-0.5 transition-transform shrink-0" />
+                    <ChevronRight className="h-3.5 w-3.5 text-on-surface-variant shrink-0" />
                   </button>
                 )}
 
-                <div className="w-full bg-surface-container border border-outline-variant rounded-xl p-4 text-left">
-                  <div className="flex items-center justify-between pb-3 mb-3 border-b border-outline-variant/60">
-                    <div className="flex items-center gap-2 text-xs text-on-surface font-sans">
-                      <Library className="h-4 w-4 text-primary shrink-0" />
-                      <span className="font-medium">
-                        Do teu Banco de Histórias — prontas para destilar em post
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setPage("stories")}
-                      className="min-h-[36px] px-2 text-xs text-on-surface-variant hover:text-on-surface cursor-pointer transition-colors font-sans whitespace-nowrap ml-2 rounded-lg"
-                    >
-                      Ver todas ({stories.length}) →
-                    </button>
-                  </div>
-
-                  {stories.length === 0 ? (
-                    <div className="py-3 text-center space-y-2.5">
-                      <p className="text-xs text-on-surface-variant font-sans">
-                        Ainda não tens histórias registadas no teu banco. Adiciona experiências para criar posts
-                        autênticos.
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => setPage("stories")}
-                        className="min-h-[36px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-surface-container-high border border-outline-variant hover:border-primary text-primary text-xs font-medium transition-colors cursor-pointer"
-                      >
-                        <span>Adicionar histórias ao banco</span>
-                        <ArrowRight className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                      {stories.slice(0, 2).map((story) => {
-                        const catMeta = getStoryCategoryMeta(story.categories?.[0]);
-                        return (
-                          <button
-                            key={story.id}
-                            type="button"
-                            disabled={isGenerating}
-                            onClick={() => {
-                              setSelectedStoryId(story.id);
-                              setMode("ghostwriting");
-                              handleSendMessage(
-                                `Destilar a história "${story.title}" num post executivo de alto impacto`,
-                                { modeOverride: "ghostwriting", storyIdOverride: story.id },
-                              );
-                            }}
-                            className="w-full min-h-[36px] text-left p-3.5 rounded-xl bg-surface-container-high border border-outline-variant hover:border-primary cursor-pointer transition-colors group min-w-0 disabled:opacity-50"
-                          >
-                            <div className="flex items-center justify-between gap-2 mb-1.5 min-w-0">
-                              <span
-                                className={`text-xs font-mono font-medium uppercase tracking-wider px-2 py-0.5 rounded border whitespace-nowrap shrink-0 ${catMeta.badgeClass}`}
-                              >
-                                {catMeta.label}
-                              </span>
-                              <span className="text-xs text-on-surface-variant group-hover:text-primary flex items-center gap-0.5 font-medium whitespace-nowrap shrink-0 transition-colors">
-                                Destilar{" "}
-                                <ArrowRight className="h-3 w-3 group-hover:translate-x-0.5 transition-transform" />
-                              </span>
-                            </div>
-                            <p className="text-xs text-on-surface font-normal leading-snug line-clamp-2">
-                              {story.title}
-                            </p>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-
-                <div className="rounded-xl border border-dashed border-outline-variant bg-surface-container-low px-4 py-3 text-center w-full">
-                  <p className="font-sans text-xs text-on-surface-variant">
-                    Ainda não há conversa. Começa com um dos pontos de partida acima — ou escreve no campo em baixo.
-                  </p>
-                </div>
-              </div>
-            )}
-
-            {messages.map((msg) => {
-              if (msg.role === "user") {
-                return (
-                  <div key={msg.id} className="flex justify-end gap-3 max-w-2xl ml-auto">
-                    <div className="flex flex-col items-end">
-                      <div className="bg-surface-container-high border border-outline-variant text-on-surface p-4 rounded-2xl rounded-tr-sm shadow-sm">
-                        <p className="font-sans text-sm md:text-[15px] leading-relaxed">{msg.content}</p>
-                      </div>
-                      <span className="font-mono text-on-surface-variant text-xs mt-1.5 mr-1">{msg.timestamp}</span>
-                    </div>
-                    <div className="w-8 h-8 rounded-full bg-surface-container-high border border-outline-variant flex items-center justify-center shrink-0 text-xs font-semibold text-primary">
-                      {userInitials}
-                    </div>
-                  </div>
-                );
-              }
-
-              return (
-                <div key={msg.id} className="flex gap-4 items-start">
-                  <div className="w-8 h-8 rounded-xl bg-primary/10 border border-primary/30 flex items-center justify-center text-primary shrink-0 mt-1">
-                    <Sparkles className="h-4 w-4 fill-primary text-primary" />
-                  </div>
-
-                  <div className="flex-1 space-y-4 min-w-0">
-                    {msg.thoughtItems && msg.thoughtItems.length > 0 && (
-                      <details className="group bg-surface-container-lowest rounded-xl border border-outline-variant/60 overflow-hidden">
-                        <summary className="min-h-[36px] flex items-center justify-between px-3.5 py-2 cursor-pointer text-xs font-mono text-on-surface select-none hover:bg-surface-container/60 transition-colors">
-                          <div className="flex items-center gap-2">
-                            <Brain className="h-4 w-4 text-primary" />
-                            <span className="font-semibold">Raciocínio Concierge &amp; Contexto Recuperado</span>
-                          </div>
-                          <ChevronDown className="h-4 w-4 text-on-surface-variant transition-transform group-open:rotate-180" />
-                        </summary>
-                        <div className="px-3.5 pb-3 pt-2 text-xs text-on-surface-variant font-sans border-t border-outline-variant/40 space-y-1.5 bg-surface">
-                          {msg.thoughtItems.map((item, idx) => (
-                            <div key={idx} className="flex items-start gap-2">
-                              <CheckCircle2 className="h-3.5 w-3.5 text-primary shrink-0 mt-0.5" />
-                              <span>{item}</span>
-                            </div>
-                          ))}
-                        </div>
-                      </details>
-                    )}
-
-                    <div className="font-sans text-sm md:text-[15px] text-on-surface space-y-3 leading-relaxed whitespace-pre-line">
-                      {msg.content}
-                    </div>
-
-                    {msg.quickActions && msg.quickActions.length > 0 && (
-                      <div className="flex flex-wrap gap-2 pt-1">
-                        {msg.quickActions.map((qa, i) => (
-                          <button
-                            key={i}
-                            type="button"
-                            onClick={() => {
-                              if (qa.modeOverride) setMode(qa.modeOverride);
-                              handleSendMessage(qa.actionText, { modeOverride: qa.modeOverride });
-                            }}
-                            className="min-h-[36px] text-xs px-3.5 py-2 rounded-xl bg-surface-container border border-outline-variant hover:border-primary hover:bg-surface-container-high text-on-surface hover:text-primary transition-all font-medium inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
-                          >
-                            {renderQuickActionIcon(qa.icon)}
-                            <span>{qa.label}</span>
-                          </button>
-                        ))}
-                      </div>
-                    )}
-
-                    <div className="space-y-4">{draftCards(msg)}</div>
-                  </div>
-                </div>
-              );
-            })}
-
-            {isGenerating && (
-              <div className="flex gap-4 items-start" aria-live="polite" aria-label="A pensar na resposta">
-                <div className="w-8 h-8 rounded-xl bg-primary/10 border border-primary/30 flex items-center justify-center text-primary shrink-0">
-                  <Sparkles className="h-4 w-4 fill-primary text-primary" />
-                </div>
-                <div className="flex-1 space-y-2">
-                  <div className="h-4 w-1/3 bg-surface-container-high rounded" />
-                  <div className="h-4 w-2/3 bg-surface-container rounded" />
-                </div>
-              </div>
-            )}
-
-            <div ref={chatBottomRef} />
-          </div>
-
-          {/* Sticky Composer com fundo 100% opaco (sem vazamento de texto por trás) */}
-          <div className="sticky bottom-0 z-20 bg-surface pt-3 pb-1 border-t border-outline-variant/60">
-            <div className="max-w-4xl mx-auto">
-              <div className="bg-surface-container border border-outline-variant rounded-2xl p-4 shadow-sm">
-                <div className="flex items-center justify-between pb-3 border-b border-outline-variant/60 text-xs flex-wrap gap-2">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <button
-                      type="button"
-                      aria-pressed={mode === "ghostwriting"}
-                      onClick={() => setMode("ghostwriting")}
-                      className={`min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium transition-all cursor-pointer ${
-                        mode === "ghostwriting"
-                          ? "bg-primary text-primary-foreground shadow-sm"
-                          : "border border-outline-variant bg-surface-container-low text-on-surface-variant hover:text-on-surface hover:border-outline"
-                      }`}
-                    >
-                      <span
-                        className={`w-1.5 h-1.5 rounded-full ${
-                          mode === "ghostwriting" ? "bg-primary-foreground" : "bg-outline"
-                        }`}
-                      />
-                      <span>Ghostwriting</span>
-                    </button>
-                    <button
-                      type="button"
-                      aria-pressed={mode === "strategy"}
-                      onClick={() => setMode("strategy")}
-                      className={`min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium transition-all cursor-pointer ${
-                        mode === "strategy"
-                          ? "bg-primary text-primary-foreground shadow-sm"
-                          : "border border-outline-variant bg-surface-container-low text-on-surface-variant hover:text-on-surface hover:border-outline"
-                      }`}
-                    >
-                      <span
-                        className={`w-1.5 h-1.5 rounded-full ${
-                          mode === "strategy" ? "bg-primary-foreground" : "bg-outline"
-                        }`}
-                      />
-                      <span>Estratégia &amp; Teses</span>
-                    </button>
-                    <button
-                      type="button"
-                      aria-pressed={mode === "audit"}
-                      onClick={() => setMode("audit")}
-                      className={`min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium transition-all cursor-pointer ${
-                        mode === "audit"
-                          ? "bg-primary text-primary-foreground shadow-sm"
-                          : "border border-outline-variant bg-surface-container-low text-on-surface-variant hover:text-on-surface hover:border-outline"
-                      }`}
-                    >
-                      <span
-                        className={`w-1.5 h-1.5 rounded-full ${
-                          mode === "audit" ? "bg-primary-foreground" : "bg-outline"
-                        }`}
-                      />
-                      <span>Auditoria de Hook</span>
-                    </button>
-                  </div>
-
-                  <div className="relative flex items-center">
-                    <BookmarkCheck className="h-3.5 w-3.5 text-primary absolute left-2.5 pointer-events-none" />
-                    <select
-                      id="concierge-story-select"
-                      aria-label="História anexada ao contexto"
-                      value={selectedStoryId}
-                      onChange={(e) => setSelectedStoryId(e.target.value)}
-                      className="min-h-[36px] pl-8 pr-7 py-1.5 rounded-lg bg-surface-container-lowest border border-outline-variant text-on-surface text-xs transition-colors appearance-none cursor-pointer focus:ring-0 focus:border-primary"
-                    >
-                      <option value="" className="bg-surface-container text-on-surface">
-                        Tema ou História do Banco...
-                      </option>
-                      {stories.map((s) => (
-                        <option key={s.id} value={s.id} className="bg-surface-container text-on-surface">
-                          {formatStoryOptionLabel(s.title)}
-                        </option>
-                      ))}
-                    </select>
-                    <ChevronDown className="h-3.5 w-3.5 text-on-surface-variant absolute right-2 pointer-events-none" />
-                  </div>
-                </div>
-
-                <div className="relative mt-3">
-                  <textarea
-                    id="concierge-composer"
-                    aria-label="Mensagem para o Concierge"
-                    value={inputMessage}
-                    onChange={(e) => setInputMessage(e.target.value)}
-                    onKeyDown={handleKeyDown}
-                    className="w-full bg-transparent border-0 resize-none text-on-surface placeholder:text-on-surface-variant/80 focus:ring-0 text-sm font-sans p-1 pr-14 leading-relaxed max-h-36"
-                    placeholder="Conversa com o teu estrategista editorial (ex: 'Ajuda-me a transformar a conversa com o nosso cliente de ontem numa tese de liderança')..."
-                    rows={3}
-                  />
+                <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMode("strategy");
+                      handleSendMessage(
+                        "Explorar 3 ângulos editoriais para esta semana com base nas tuas experiências recentes",
+                        { modeOverride: "strategy" },
+                      );
+                    }}
+                    className="min-h-[38px] inline-flex items-center gap-2 px-4 py-2 rounded-full bg-surface-container border border-outline-variant hover:border-primary hover:bg-surface-container-high text-xs font-sans font-medium text-on-surface transition-colors cursor-pointer"
+                  >
+                    <Lightbulb className="h-3.5 w-3.5 text-secondary shrink-0" />
+                    <span>Ideação · Explorar 3 ângulos</span>
+                  </button>
 
                   <button
                     type="button"
-                    aria-label="Enviar mensagem"
-                    onClick={() => handleSendMessage()}
-                    disabled={!inputMessage.trim() || isGenerating}
-                    className="absolute bottom-1 right-1 w-10 h-10 rounded-full bg-primary hover:bg-primary-active disabled:opacity-40 disabled:hover:bg-primary text-primary-foreground flex items-center justify-center transition-all shadow-sm active:scale-95 group cursor-pointer"
+                    onClick={() => {
+                      const targetMode = mode === "audit" ? "audit" : "ghostwriting";
+                      setMode(targetMode);
+                      handleSendMessage(
+                        "Reescrever um rascunho com tom assertivo, provocador e sem lugares-comuns",
+                        { modeOverride: targetMode },
+                      );
+                    }}
+                    className="min-h-[38px] inline-flex items-center gap-2 px-4 py-2 rounded-full bg-surface-container border border-outline-variant hover:border-primary hover:bg-surface-container-high text-xs font-sans font-medium text-on-surface transition-colors cursor-pointer"
                   >
-                    <ArrowUp className="h-5 w-5 group-hover:-translate-y-0.5 transition-transform" />
+                    <PenTool className="h-3.5 w-3.5 text-primary shrink-0" />
+                    <span>Refinamento · Aperfeiçoar rascunho</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMode("audit");
+                      handleSendMessage(
+                        "Avaliar o gancho de abertura para captar a atenção de founders e C-levels",
+                        { modeOverride: "audit" },
+                      );
+                    }}
+                    className="min-h-[38px] inline-flex items-center gap-2 px-4 py-2 rounded-full bg-surface-container border border-outline-variant hover:border-primary hover:bg-surface-container-high text-xs font-sans font-medium text-on-surface transition-colors cursor-pointer"
+                  >
+                    <BarChart3 className="h-3.5 w-3.5 text-secondary shrink-0" />
+                    <span>Auditoria · Avaliar o gancho de abertura</span>
                   </button>
                 </div>
+              </div>
+            ) : (
+              <div className="flex flex-col gap-6">
+                {messages.map((msg) => {
+                  if (msg.role === "user") {
+                    return (
+                      <div key={msg.id} className="flex justify-end gap-3 max-w-2xl ml-auto">
+                        <div className="flex flex-col items-end">
+                          <div className="bg-surface-container-high border border-outline-variant text-on-surface px-4 py-3 rounded-2xl rounded-tr-sm shadow-sm">
+                            <p className="font-sans text-sm md:text-[15px] leading-relaxed">{msg.content}</p>
+                          </div>
+                          <span className="font-mono text-on-surface-variant text-xs mt-1.5 mr-1">
+                            {msg.timestamp}
+                          </span>
+                        </div>
+                        <div className="w-8 h-8 rounded-full bg-surface-container-high border border-outline-variant flex items-center justify-center shrink-0 text-xs font-semibold text-primary">
+                          {userInitials}
+                        </div>
+                      </div>
+                    );
+                  }
 
-                <div className="flex items-center justify-between pt-2 mt-1 border-t border-outline-variant/40 text-xs">
-                  <div className="flex items-center gap-1.5 text-on-surface-variant">
-                    <ShieldCheck className="h-3.5 w-3.5 text-primary shrink-0" />
-                    <span>Calibrado com o teu tom de voz e evidências do workspace</span>
+                  return (
+                    <div key={msg.id} className="flex gap-3.5 items-start">
+                      <div className="w-8 h-8 rounded-xl bg-primary/10 border border-primary/30 flex items-center justify-center text-primary shrink-0 mt-1">
+                        <Sparkles className="h-4 w-4 fill-primary text-primary" />
+                      </div>
+
+                      <div className="flex-1 space-y-4 min-w-0">
+                        <div className="font-sans text-sm md:text-[15px] text-on-surface space-y-3 leading-relaxed whitespace-pre-line">
+                          {msg.content}
+                        </div>
+
+                        {msg.thoughtItems && msg.thoughtItems.length > 0 && (
+                          <details className="group bg-surface-container-lowest rounded-xl border border-outline-variant/60 overflow-hidden">
+                            <summary className="min-h-[36px] flex items-center justify-between px-3.5 py-2 cursor-pointer text-xs font-sans text-on-surface-variant select-none hover:text-on-surface hover:bg-surface-container/50 transition-colors">
+                              <div className="flex items-center gap-2">
+                                <Brain className="h-3.5 w-3.5 text-primary" />
+                                <span className="font-medium">Ver contexto usado</span>
+                              </div>
+                              <ChevronDown className="h-4 w-4 text-on-surface-variant transition-transform group-open:rotate-180" />
+                            </summary>
+                            <div className="px-3.5 pb-3 pt-2 text-xs text-on-surface-variant font-sans border-t border-outline-variant/40 space-y-1.5 bg-surface">
+                              {msg.thoughtItems.map((item, idx) => (
+                                <div key={idx} className="flex items-start gap-2">
+                                  <CheckCircle2 className="h-3.5 w-3.5 text-primary shrink-0 mt-0.5" />
+                                  <span>{item}</span>
+                                </div>
+                              ))}
+                            </div>
+                          </details>
+                        )}
+
+                        {msg.quickActions && msg.quickActions.length > 0 && (
+                          <div className="flex flex-wrap gap-2 pt-1">
+                            {msg.quickActions.map((qa, i) => (
+                              <button
+                                key={i}
+                                type="button"
+                                onClick={() => {
+                                  if (qa.modeOverride) setMode(qa.modeOverride);
+                                  handleSendMessage(qa.actionText, { modeOverride: qa.modeOverride });
+                                }}
+                                className="min-h-[36px] text-xs px-3.5 py-2 rounded-xl bg-surface-container border border-outline-variant hover:border-primary hover:bg-surface-container-high text-on-surface hover:text-primary transition-all font-medium inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
+                              >
+                                {renderQuickActionIcon(qa.icon)}
+                                <span>{qa.label}</span>
+                              </button>
+                            ))}
+                          </div>
+                        )}
+
+                        <div className="space-y-4">{draftCards(msg)}</div>
+                      </div>
+                    </div>
+                  );
+                })}
+
+                {isGenerating && (
+                  <div className="flex gap-3.5 items-start" aria-live="polite" aria-label="A pensar na resposta">
+                    <div className="w-8 h-8 rounded-xl bg-primary/10 border border-primary/30 flex items-center justify-center text-primary shrink-0">
+                      <Sparkles className="h-4 w-4 fill-primary text-primary" />
+                    </div>
+                    <div className="flex-1 space-y-2 pt-1.5">
+                      <div className="h-3.5 w-1/3 bg-surface-container-high rounded" />
+                      <div className="h-3.5 w-2/3 bg-surface-container rounded" />
+                    </div>
                   </div>
-                  <div className="text-on-surface-variant text-xs font-normal hidden sm:inline">
-                    Shift + Enter para nova linha
-                  </div>
+                )}
+
+                <div ref={chatBottomRef} />
+              </div>
+            )}
+          </div>
+
+          {/* Composer fixo e limpo */}
+          <div className="sticky bottom-0 z-20 bg-surface pt-3 pb-1 border-t border-outline-variant/60">
+            <div className="bg-surface-container border border-outline-variant rounded-2xl p-3.5 shadow-sm">
+              {(mode !== "ghostwriting" || selectedStoryObj) && (
+                <div className="flex flex-wrap items-center gap-2 pb-2.5 mb-2 border-b border-outline-variant/50 text-xs">
+                  {mode !== "ghostwriting" && (
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-primary/10 border border-primary/25 text-primary font-medium">
+                      <span>{mode === "strategy" ? "Modo: Estratégia & Teses" : "Modo: Auditoria de Hook"}</span>
+                      <button
+                        type="button"
+                        aria-label="Repor modo predefinido"
+                        onClick={() => setMode("ghostwriting")}
+                        className="hover:text-on-surface cursor-pointer"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </span>
+                  )}
+
+                  {selectedStoryObj && (
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-container-high border border-outline-variant text-on-surface max-w-full">
+                      <span className="truncate max-w-[260px]">
+                        História: {selectedStoryObj.title}
+                      </span>
+                      <button
+                        type="button"
+                        aria-label="Remover história do contexto"
+                        onClick={() => setSelectedStoryId("")}
+                        className="text-on-surface-variant hover:text-on-surface cursor-pointer shrink-0"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </span>
+                  )}
                 </div>
+              )}
+
+              <div className="relative">
+                <textarea
+                  id="concierge-composer"
+                  aria-label="Mensagem para o Concierge"
+                  value={inputMessage}
+                  onChange={(e) => setInputMessage(e.target.value)}
+                  onKeyDown={handleKeyDown}
+                  className="w-full bg-transparent border-0 resize-none text-on-surface placeholder:text-on-surface-variant/80 focus:ring-0 text-sm font-sans p-1 pr-14 leading-relaxed max-h-36"
+                  placeholder="Escreve uma ideia, uma conversa recente ou cola um rascunho..."
+                  rows={2}
+                />
+
+                <button
+                  type="button"
+                  aria-label="Enviar mensagem"
+                  onClick={() => handleSendMessage()}
+                  disabled={!inputMessage.trim() || isGenerating}
+                  className="absolute bottom-1 right-1 w-9 h-9 rounded-full bg-primary hover:bg-primary-active disabled:opacity-40 disabled:hover:bg-primary text-primary-foreground flex items-center justify-center transition-all shadow-sm active:scale-95 group cursor-pointer"
+                >
+                  <ArrowUp className="h-4 w-4 group-hover:-translate-y-0.5 transition-transform" />
+                </button>
+              </div>
+
+              <div className="flex items-center justify-between pt-2 mt-1 border-t border-outline-variant/40 text-xs text-on-surface-variant">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <button
+                    type="button"
+                    aria-label="Alterar modelo de IA"
+                    onClick={() => setAdvancedOpen((prev) => !prev)}
+                    className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg hover:bg-surface-container-high text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer font-sans"
+                  >
+                    <Cpu className="h-3.5 w-3.5 text-primary shrink-0" />
+                    <span>{formatFriendlyModelName(preferredModel)}</span>
+                  </button>
+                  <span className="hidden sm:inline-flex items-center gap-1 text-on-surface-variant">
+                    <ShieldCheck className="h-3.5 w-3.5 text-primary shrink-0" />
+                    <span>Calibrado com a tua voz editorial</span>
+                  </span>
+                </div>
+                <span className="text-xs font-normal hidden sm:inline">
+                  Shift + Enter · nova linha
+                </span>
               </div>
             </div>
           </div>
@@ -1968,9 +2231,7 @@ export default function ConciergePage() {
       ) : (
         <div
           id="concierge-panel-package"
-          role="tabpanel"
-          aria-labelledby="concierge-tab-package"
-          className="flex-1"
+          className="flex-1 max-w-5xl w-full mx-auto"
         >
           <ConciergePackageView
             weekKey={weekKey}
@@ -1993,6 +2254,7 @@ export default function ConciergePage() {
             onOpenDraftInComposer={(draftPkg) => handleOpenPackageDraft(draftPkg, "composer")}
             onOpenDraftInArchitect={(draftPkg) => handleOpenPackageDraft(draftPkg, "architect")}
             onNavigate={(dest: Page) => setPage(dest)}
+            onBackToChat={() => setActiveTab("chat")}
           />
         </div>
       )}

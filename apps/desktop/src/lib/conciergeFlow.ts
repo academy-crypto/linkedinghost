@@ -53,16 +53,13 @@ export interface DraftArtifact {
    * corre gate até ser persistido.
    */
   gateStatus?: ContentGateResult["status"];
+  gateChecks?: ContentGateResult["checks"];
   hook: string;
   body: string[];
   cta: string;
   tags: string[];
   rawText: string;
-  /**
-   * Origem real do texto. Ausente = motor local/texto de exemplo; presente e
-   * com `source: "ai_generated"` = veio do `ai-gateway` e o runId tem de
-   * sobreviver à persistência.
-   */
+  modelLabel?: string;
   provenance?: DraftProvenance;
 }
 

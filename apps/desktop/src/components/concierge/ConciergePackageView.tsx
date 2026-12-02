@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { ConciergePackage, PackageCalendarSuggestion, PackageDraft } from "@ghost/concierge";
-import { AlertTriangle, CheckCircle2, Compass, FileText, PenTool, RefreshCw, ArrowRight } from "lucide-react";
+import { AlertTriangle, ArrowLeft, CheckCircle2, Compass, FileText, PenTool, RefreshCw, ArrowRight } from "lucide-react";
 import type { Page } from "../../lib/appState";
 import { estadoGate, rotuloGate } from "../../lib/copy";
 import { formatDate } from "../../lib/dates";
@@ -34,6 +34,7 @@ interface ConciergePackageViewProps {
   onOpenDraftInComposer: (draft: PackageDraft) => void;
   onOpenDraftInArchitect: (draft: PackageDraft) => void;
   onNavigate: (page: Page) => void;
+  onBackToChat?: () => void;
 }
 
 export default function ConciergePackageView({
@@ -52,6 +53,7 @@ export default function ConciergePackageView({
   onOpenDraftInComposer,
   onOpenDraftInArchitect,
   onNavigate,
+  onBackToChat,
 }: ConciergePackageViewProps) {
   const [expandedPackageDrafts, setExpandedPackageDrafts] = useState<Record<string, boolean>>({});
 
@@ -65,6 +67,18 @@ export default function ConciergePackageView({
 
   return (
     <div className="space-y-6 pb-8">
+      {onBackToChat && (
+        <div>
+          <button
+            type="button"
+            onClick={onBackToChat}
+            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-sm border border-outline-variant bg-surface px-3 py-1.5 text-xs font-medium text-on-surface-variant hover:text-on-surface hover:bg-surface-container-low transition-colors"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Voltar ao Chat</span>
+          </button>
+        </div>
+      )}
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
           <h2 className="font-serif text-xl font-bold text-on-surface">Pacote Editorial Semanal</h2>

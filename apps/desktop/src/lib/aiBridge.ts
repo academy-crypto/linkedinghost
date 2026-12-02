@@ -25,6 +25,8 @@ export interface AiBridgeInput {
   operation: AiOperation;
   variables: Record<string, string>;
   idempotencyKey?: string;
+  /** Modelo preferencial opcional dentro da allowlist gratuita OpenRouter. */
+  preferredModel?: string;
 }
 
 export type AiBridgeErrorCode =
@@ -45,7 +47,17 @@ export type AiResult =
   /** Sem VITE_SUPABASE_URL ou sem token → o chamador usa o caminho offline. */
   | { status: "offline"; reason: "no_env" | "no_token" }
   /** Sucesso: texto gerado pela Edge Function. */
-  | { status: "ok"; text: string; runId: string; model?: string; promptVersion: string; profileWarnings?: string[] }
+  | {
+      status: "ok";
+      text: string;
+      runId: string;
+      model?: string;
+      resolvedModel?: string;
+      provider?: string;
+      fallbackUsed?: boolean;
+      promptVersion: string;
+      profileWarnings?: string[];
+    }
   /**
    * Falha mapeada (quota, auth, rede, servidor...).
    * `unsupportedNumbers` só existe para `code: "unsupported_evidence"` e é o
@@ -74,8 +86,16 @@ export async function generateWithAiBridge(input: AiBridgeInput): Promise<AiResu
   if (!url) return { status: "offline", reason: "no_env" };
   if (!input.accessToken) return { status: "offline", reason: "no_token" };
 
+  const requestPayload = {
+    workspaceId: input.workspaceId,
+    operation: input.operation,
+    variables: input.variables,
+    ...(input.idempotencyKey !== undefined ? { idempotencyKey: input.idempotencyKey } : {}),
+    ...(input.preferredModel?.trim() ? { preferredModel: input.preferredModel.trim() } : {}),
+  };
+
   // Validar com o schema partilhado (mesmo contrato da Edge Function).
-  const parsed = AiGatewayRequestSchema.safeParse(input);
+  const parsed = AiGatewayRequestSchema.safeParse(requestPayload);
   if (!parsed.success) {
     return {
       status: "error",
@@ -127,6 +147,13 @@ export async function generateWithAiBridge(input: AiBridgeInput): Promise<AiResu
     text: response.data.text,
     runId: response.data.runId,
     model: response.data.model,
+    ...(response.data.resolvedModel !== undefined
+      ? { resolvedModel: response.data.resolvedModel }
+      : {}),
+    ...(response.data.provider !== undefined ? { provider: response.data.provider } : {}),
+    ...(response.data.fallbackUsed !== undefined
+      ? { fallbackUsed: response.data.fallbackUsed }
+      : {}),
     promptVersion: response.data.promptVersion,
     profileWarnings: response.data.profileWarnings,
   };

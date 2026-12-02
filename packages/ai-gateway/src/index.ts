@@ -9,5 +9,6 @@ export * from "./gateway.js";
 export * from "./generateWithValidation.js";
 export * from "./rateLimiter.js";
 export * from "./bridgeSchema.js";
+export * from "./models.js";
 export type { AiOperation } from "@ghost/domain";
 

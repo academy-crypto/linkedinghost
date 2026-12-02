@@ -15,7 +15,7 @@
  *  - Bloco 3/4 (via chat): "Inserir no Calendário" persiste o CONTEÚDO com
  *    weekKey derivado do scheduledFor (helper partilhado de dates.ts).
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import ConciergePage from "./ConciergePage";
 import { ToastProvider } from "./components/ToastProvider";
@@ -91,27 +91,45 @@ beforeEach(() => {
   Element.prototype.scrollIntoView = () => { };
 });
 
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
+
+function openAdvancedPanel() {
+  const btn = screen.getByRole("button", { name: /^Avançado$/i });
+  if (btn.getAttribute("aria-expanded") !== "true") {
+    fireEvent.click(btn);
+  }
+  return btn;
+}
+
 describe("ConciergePage — integridade da copy e estado vazio (Blocos 1 e 6)", () => {
   it("abre sem conversa seed, sem claims falsos e com identidade real", async () => {
     await seedWorkspace();
     renderPage();
 
-    // Estado vazio REAL (Bloco 6) em vez da conversa seed dos 250k€.
-    expect(await screen.findByText(/Ainda não há conversa/)).toBeTruthy();
+    // Estado vazio REAL e minimalista em vez da conversa seed dos 250k€.
+    expect(await screen.findByText(/O que vamos escrever hoje\?/)).toBeTruthy();
     expect(screen.queryByText(/250\.000/)).toBeNull();
     expect(screen.queryByText(/contrato governamental/)).toBeNull();
 
-    // Bloco 1: zero copy que afirme capacidades inexistentes.
+    // Painel Avançado colapsado por defeito.
+    expect(screen.getByRole("button", { name: /^Avançado$/i }).getAttribute("aria-expanded")).toBe("false");
+    expect(document.getElementById("concierge-advanced-panel")).toBeNull();
+
+    // Bloco 1: zero copy que afirme capacidades inexistentes ou jargão técnico.
     expect(screen.queryByText(/Claude 3\.7/)).toBeNull();
     expect(screen.queryByText(/persona P2/i)).toBeNull();
     expect(screen.queryByText(/Gate Editorial RF-03 validad/i)).toBeNull();
     expect(screen.queryByText(/118%/)).toBeNull();
     expect(screen.queryByText(/perdemos 15%/i)).toBeNull();
     expect(screen.queryByText(/90% das empresas/i)).toBeNull();
+    expect(screen.queryByText(/ai-gateway/i)).toBeNull();
+    expect(screen.queryByText(/NVIDIA Nemotron/i)).toBeNull();
 
     // Identidade vem da sessão (avatar/nome deixam de ser "LA"/"Luciano").
-    // O avatar com iniciais reais só aparece em mensagens do utilizador,
-    // portanto aqui provamos pela saudação e pela ABSENCIA do hardcode.
     expect(screen.getByText(/Olá, Ana Teste/)).toBeTruthy();
     expect(screen.queryByText(/^LA$/)).toBeNull();
     expect(screen.queryByText(/Luciano/)).toBeNull();
@@ -148,14 +166,13 @@ describe("ConciergePage — Pacote em Bloco (Blocos 2 e 5)", () => {
     const { store, ws } = await seedWorkspace();
     renderPage();
 
-    fireEvent.click(await screen.findByText("Pacote em Bloco"));
+    openAdvancedPanel();
+    fireEvent.click(await screen.findByRole("button", { name: /Gerar semana em bloco/i }));
 
-    // O pacote é gerado ao abrir o separador (comportamento canónico —
-    // Decisão 0.4) com o motor determinístico.
+    // O pacote é gerado ao abrir a vista em bloco com o motor determinístico.
     const approveBtn = await screen.findByText(/Aprovar pacote em bloco/, undefined, { timeout: 10000 });
 
-    // RF-06 SÓ conta na aprovação única: abrir o separador/gerar não pode
-    // inflacionar a rotação (code-review spec c4).
+    // RF-06 SÓ conta na aprovação única: gerar o pacote não pode inflacionar a rotação.
     const storiesAfterGen = await store.listStories(ws.id);
     expect(storiesAfterGen.every((s) => s.reuseCount === 0)).toBe(true);
 
@@ -164,7 +181,7 @@ describe("ConciergePage — Pacote em Bloco (Blocos 2 e 5)", () => {
 
     const approvedMatch = approveBtn.textContent?.match(/\((\d+)\)/);
     const approvedCount = Number(approvedMatch?.[1] ?? 0);
-    expect(approvedCount).toBeGreaterThan(0); // os fixtures passam o gate
+    expect(approvedCount).toBeGreaterThan(0);
 
     fireEvent.click(approveBtn);
 
@@ -177,7 +194,6 @@ describe("ConciergePage — Pacote em Bloco (Blocos 2 e 5)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Confirmar e agendar lote" }));
 
     await waitFor(
-      // Banner de aprovação (distinto do toast, mesma frase em parte).
       () => expect(screen.getByText(/rascunhos guardados como aprovados/)).toBeTruthy(),
       { timeout: 4000 },
     );
@@ -186,17 +202,15 @@ describe("ConciergePage — Pacote em Bloco (Blocos 2 e 5)", () => {
     const storiesAfterApprove = await store.listStories(ws.id);
     expect(storiesAfterApprove.filter((s) => s.reuseCount >= 1).length).toBeGreaterThan(0);
 
-    // Bloco 2: rascunhos gateados → ContentItem `approved` (regressão CO1/R4
-    // encerrada: saveDraft + aprovação explícita do utilizador).
+    // Bloco 2: rascunhos gateados → ContentItem `approved`.
     const contents = await store.listContent(ws.id);
     expect(contents.length).toBe(approvedCount);
     for (const item of contents) {
       expect(item.status).toBe("approved");
-      expect(item.lastGateResultId).not.toBeNull(); // RF-03: aprovado tem gate
+      expect(item.lastGateResultId).not.toBeNull();
     }
 
-    // Bloco 2: calendário sugerido entra no calendário REAL, com o conteúdo
-    // da mesma história ligado (contentItemId), não só o título.
+    // Bloco 2: calendário sugerido entra no calendário REAL com o conteúdo ligado.
     const entries = await allEntryWeeks(store, ws.id);
     expect(entries.length).toBeGreaterThan(0);
     const linked = entries.filter((e) => e.contentItemId !== null);
@@ -204,17 +218,14 @@ describe("ConciergePage — Pacote em Bloco (Blocos 2 e 5)", () => {
     for (const e of linked) {
       const item = contents.find((c) => c.id === e.contentItemId);
       expect(item).toBeDefined();
-      expect(item!.body.length).toBeGreaterThan(50); // conteúdo completo, não placeholder
+      expect(item!.body.length).toBeGreaterThan(50);
       expect(e.weekKey).toBe(formatWeekKey(new Date(e.scheduledFor)));
-      // code-review spec c2: aprovar LIBERTA para agendamento futuro — nunca
-      // slots passados que o ciclo de 60s publicaria de imediato.
       expect(new Date(e.scheduledFor).getTime()).toBeGreaterThan(Date.now() - 120_000);
     }
   }, 15000);
 });
 
-/** Todas as entradas do workspace nas semanas em torno de agora (os slots
- * repositionados podem atravessar a virada de semana). */
+/** Todas as entradas do workspace nas semanas em torno de agora. */
 async function allEntryWeeks(
   store: ReturnType<typeof useAppStore.getState>["store"],
   workspaceId: string,
@@ -233,15 +244,15 @@ describe("ConciergePage — ações do chat (Blocos 3 e 4)", () => {
     const { store, ws } = await seedWorkspace();
     renderPage();
 
-    fireEvent.click(await screen.findByText("Pacote em Bloco")); // garante load de stories
-    fireEvent.click(screen.getByText("Chat Copiloto"));
-
-    // Mudar para o modo Auditoria para escolher o canned de auditoria.
+    // Ativar modo Auditoria no painel Avançado e enviar sugestão de Refinamento.
+    openAdvancedPanel();
     fireEvent.click(screen.getByRole("button", { name: /Auditoria de Hook/i }));
-    fireEvent.click(screen.getByText(/Reescrever o rascunho com tom mais afirmativo/));
-    const insertBtn = await screen.findByText("Inserir no Calendário Editorial", undefined, { timeout: 4000 });
+    fireEvent.click(screen.getByRole("button", { name: /Refinamento/i }));
 
-    fireEvent.click(insertBtn);
+    const moreBtn = await screen.findByRole("button", { name: /Mais ações/i }, { timeout: 4000 });
+    fireEvent.click(moreBtn);
+    const insertItem = screen.getByRole("menuitem", { name: /Inserir no Calendário Editorial/i });
+    fireEvent.click(insertItem);
 
     await waitFor(async () => {
       const contents = await store.listContent(ws.id);
@@ -251,15 +262,11 @@ describe("ConciergePage — ações do chat (Blocos 3 e 4)", () => {
     // O corpo guardado é o texto completo visto no ecrã (não só o título).
     expect(item!.body).toContain("O erro mais comum ao escalar");
 
-    // Bloco 4: a entrada é recuperável pela semana do SEU scheduledFor,
-    // mesmo gerada num sábado (invariant provado em dates.test.ts).
+    // Bloco 4: entrada recuperável pela semana do scheduledFor em estado draft (RF-05).
     const entries = await allEntryWeeks(store, ws.id);
     expect(entries.length).toBe(1);
     expect(entries[0]!.contentItemId).toBe(item!.id);
     expect(entries[0]!.weekKey).toBe(formatWeekKey(new Date(entries[0]!.scheduledFor)));
-    // Domínio (entities/calendar.ts): "scheduled" exige conteúdo APROVADO.
-    // O rascunho do chat está em draft (RF-05 proíbe aprovação implícita),
-    // logo a entrada nasce "draft" — posição marcada, publicação bloqueada.
     expect(entries[0]!.status).toBe("draft");
     expect(new Date(entries[0]!.scheduledFor).getTime()).toBeGreaterThan(Date.now());
   }, 15000);
@@ -268,10 +275,10 @@ describe("ConciergePage — ações do chat (Blocos 3 e 4)", () => {
     await seedWorkspace();
     renderPage();
 
-    fireEvent.click(screen.getByText("Refinamento")); // dispara resposta de ghostwriting com cartão
-    const hookBtn = await screen.findByText("Variação de Hook", undefined, { timeout: 4000 });
-
-    fireEvent.click(hookBtn);
+    fireEvent.click(screen.getByRole("button", { name: /Refinamento/i }));
+    const moreBtn = await screen.findByRole("button", { name: /Mais ações/i }, { timeout: 4000 });
+    fireEvent.click(moreBtn);
+    fireEvent.click(screen.getByRole("menuitem", { name: /Variação de Hook/i }));
 
     const titles = await screen.findAllByText(/^Variação de Hook · /, undefined, { timeout: 4000 });
     expect(titles.length).toBe(3);
@@ -290,16 +297,17 @@ describe("ConciergePage — P0-6 reset por workspace e P0-8 pacote expansível",
     });
     renderPage();
 
-    fireEvent.click(await screen.findByText("Pacote em Bloco"));
+    openAdvancedPanel();
+    fireEvent.click(await screen.findByRole("button", { name: /Gerar semana em bloco/i }));
     await screen.findByText(/Rascunhos Gerados em Bloco/, undefined, { timeout: 10000 });
 
     // Custo total em créditos visível
     expect(screen.getByTestId("package-credit-cost")).toBeTruthy();
 
-    // Motivos do gate por rascunho visíveis (regra de redação "mentoria" bloqueia pelo menos um)
+    // Motivos do gate por rascunho visíveis
     expect(screen.getAllByText(/critérios do Gate/i).length).toBeGreaterThan(0);
 
-    // Texto expansível: por defeito tem "Ler texto integral", ao clicar remove line-clamp-3
+    // Texto expansível
     const expandBtns = screen.getAllByRole("button", { name: "Ler texto integral" });
     expect(expandBtns.length).toBeGreaterThan(0);
     fireEvent.click(expandBtns[0]!);
@@ -353,8 +361,9 @@ describe("ConciergePage — P0-6 reset por workspace e P0-8 pacote expansível",
 
     await waitFor(() => {
       expect(screen.queryByText(/Rascunho privado de Conta Ana/)).toBeNull();
-      expect(screen.getAllByText("História exclusiva da Conta B").length).toBeGreaterThan(0);
+      expect(screen.getAllByText(/História exclusiva da Conta B/).length).toBeGreaterThan(0);
     });
+    openAdvancedPanel();
     const select = document.getElementById("concierge-story-select") as HTMLSelectElement;
     expect(select.value).toBe(sB.id);
   });
@@ -379,28 +388,27 @@ describe("ConciergePage — P1-5, P1-9, P2-1, P2-7, P2-8 resiliência e a11y", (
     fireEvent.click(screen.getByRole("button", { name: /Limpar conversa e iniciar nova sessão/i }));
     await screen.findByRole("dialog");
     fireEvent.click(screen.getByRole("button", { name: "Limpar conversa" }));
-    expect(await screen.findByText(/Ainda não há conversa/)).toBeTruthy();
+    expect(await screen.findByText(/O que vamos escrever hoje\?/)).toBeTruthy();
 
     // Mesmo após o tempo da resposta simulada, nenhuma mensagem antiga deve reaparecer
     await new Promise((r) => setTimeout(r, 1400));
     expect(screen.queryByText(/Rascunho Editorial #1/)).toBeNull();
-    expect(screen.getByText(/Ainda não há conversa/)).toBeTruthy();
+    expect(screen.getByText(/O que vamos escrever hoje\?/)).toBeTruthy();
   });
 
   it("P1-5: bloqueia geração se getCreditBalance falhar e bloqueia aprovação se deductCredits falhar", async () => {
     const { store, ws } = await seedWorkspace();
 
-    // 1. Falha ao ler saldo bloqueia geração do pacote (sem .catch(() => Infinity))
     const balanceSpy = vi.spyOn(store, "getCreditBalance").mockRejectedValueOnce(new Error("RPC saldo offline"));
     const firstRender = renderPage();
-    fireEvent.click(await screen.findByText("Pacote em Bloco"));
+    openAdvancedPanel();
+    fireEvent.click(await screen.findByRole("button", { name: /Gerar semana em bloco/i }));
 
     await waitFor(() => {
       expect(balanceSpy).toHaveBeenCalledWith(ws.id);
       expect(screen.queryByText(/Aprovar pacote em bloco/)).toBeNull();
     });
 
-    // 2. Gera normalmente, mas falha em deductCredits bloqueia a aprovação (nenhum conteúdo guardado)
     balanceSpy.mockRestore();
     const deductSpy = vi.spyOn(store, "deductCredits").mockRejectedValueOnce(new Error("Créditos insuficientes"));
 
@@ -423,22 +431,21 @@ describe("ConciergePage — P1-5, P1-9, P2-1, P2-7, P2-8 resiliência e a11y", (
     const createLeadSpy = vi.spyOn(store, "createLead").mockRejectedValueOnce(new Error("Falha de rede CRM"));
 
     renderPage();
+    openAdvancedPanel();
 
-    // Story cards são botões nativos acessíveis por teclado
     const storyBtn = await screen.findByRole("button", { name: /Como reduzimos o onboarding/i });
     expect(storyBtn.tagName).toBe("BUTTON");
 
-    // Clica para gerar rascunho (double-click rápido só envia 1 vez graças ao guard síncrono)
     fireEvent.click(storyBtn);
     fireEvent.click(storyBtn);
 
-    const crmBtn = await screen.findByRole("button", { name: /^CRM$/i }, { timeout: 4000 });
-    // Brain na mensagem concluída não deve ter animate-spin
+    const moreBtn = await screen.findByRole("button", { name: /Mais ações/i }, { timeout: 4000 });
     const details = document.querySelector("details");
     expect(details?.querySelector(".animate-spin")).toBeNull();
 
-    // Abre CrmTraceModal e testa toast de erro real
-    fireEvent.click(crmBtn);
+    fireEvent.click(moreBtn);
+    fireEvent.click(screen.getByRole("menuitem", { name: /Registar no CRM/i }));
+
     const modal = await screen.findByRole("dialog");
     expect(modal.textContent).toContain("Registar no CRM");
 
@@ -450,13 +457,11 @@ describe("ConciergePage — P1-5, P1-9, P2-1, P2-7, P2-8 resiliência e a11y", (
       expect(screen.getByText(/Não foi possível registar no CRM/i)).toBeTruthy();
     });
 
-    // Fecha CrmTraceModal com Escape a nível de document
     fireEvent.keyDown(document, { key: "Escape" });
     await waitFor(() => {
       expect(screen.queryByRole("dialog")).toBeNull();
     });
 
-    // P2-1: purgeOnLogout limpa chaves ghost_concierge_chat_* do localStorage
     localStorage.setItem(`ghost_concierge_chat_${ws.id}`, JSON.stringify([{ id: "1" }]));
     store.purgeOnLogout();
     expect(localStorage.getItem(`ghost_concierge_chat_${ws.id}`)).toBeNull();
@@ -465,7 +470,7 @@ describe("ConciergePage — P1-5, P1-9, P2-1, P2-7, P2-8 resiliência e a11y", (
 
 describe("ConciergePage — P0–P2 closures, modo strategy, compositor e pacote semanal", () => {
   it("traduz categorias de história para PT-PT, limpa labels do dropdown e envia a 2.ª história sem bug de closure", async () => {
-    const { store, ws, s2 } = await seedWorkspace();
+    const { store, ws } = await seedWorkspace();
     const sLearning = await store.createStory({
       workspaceId: ws.id,
       title: "Curto",
@@ -476,30 +481,32 @@ describe("ConciergePage — P0–P2 closures, modo strategy, compositor e pacote
     expect(sLearning).toBeTruthy();
 
     renderPage();
+    openAdvancedPanel();
 
-    // Categorias PT-PT nos cards (win -> Resultado, decision -> Decisão)
     expect(await screen.findByText("Resultado")).toBeTruthy();
     expect(screen.getByText("Decisão")).toBeTruthy();
     expect(screen.queryByText(/^LEARNING$/i)).toBeNull();
 
-    // Dropdown não coloca "#" em opções nem "…" em títulos curtos; títulos longos truncam apenas aos >36 chars
     const optionS2 = screen.getByRole("option", { name: /A decisão de liderança que duplicou/i }) as HTMLOptionElement;
     expect(optionS2.textContent).not.toContain("#");
-    const optionShort = await screen.findByRole("option", { name: "Curto" }) as HTMLOptionElement;
+    const optionShort = (await screen.findByRole("option", { name: "Curto" })) as HTMLOptionElement;
     expect(optionShort.textContent).toBe("Curto");
 
-    // Clica em "Destilar →" na 2.ª história mesmo tendo a 1.ª selecionada inicialmente
     const secondStoryBtn = await screen.findByRole("button", {
       name: /A decisão de liderança que duplicou a velocidade de entrega/i,
     });
     fireEvent.click(secondStoryBtn);
 
     expect(
-      await screen.findByText(/História anexada ao contexto: "A decisão de liderança que duplicou a velocidade de entrega"/, undefined, { timeout: 4000 }),
+      await screen.findByText(
+        /História anexada ao contexto: "A decisão de liderança que duplicou a velocidade de entrega"/,
+        undefined,
+        { timeout: 4000 },
+      ),
     ).toBeTruthy();
   }, 15000);
 
-  it("cartões Ideação e Auditoria ativam o respetivo modo; saudação demo não mente sobre ai-gateway", async () => {
+  it("sugestões Ideação e Auditoria ativam o respetivo modo; saudação demo não mente sobre ai-gateway", async () => {
     await seedWorkspace();
     renderPage();
 
@@ -511,15 +518,27 @@ describe("ConciergePage — P0–P2 closures, modo strategy, compositor e pacote
     expect(await screen.findByText(/Modo demonstração local/, undefined, { timeout: 4000 })).toBeTruthy();
     expect(screen.queryByText(/ai-gateway ativo/)).toBeNull();
 
-    // 2. Cartão Ideação muda modo para strategy e gera ângulos acionáveis sem cartão de post pronto
-    fireEvent.click(screen.getByRole("button", { name: /Ideação/i }));
+    // Limpar sessão para voltar aos chips iniciais
+    fireEvent.click(screen.getByRole("button", { name: /Limpar conversa e iniciar nova sessão/i }));
+    await screen.findByRole("dialog");
+    fireEvent.click(screen.getByRole("button", { name: "Limpar conversa" }));
+
+    // 2. Ideação muda modo para strategy e gera ângulos acionáveis sem cartão de post pronto
+    fireEvent.click(await screen.findByRole("button", { name: /Ideação · Explorar 3 ângulos/i }));
     expect(await screen.findByText(/Redigir ângulo 1: A Dor Operacional/, undefined, { timeout: 4000 })).toBeTruthy();
+    expect(screen.getByText("Modo: Estratégia & Teses")).toBeTruthy();
+    openAdvancedPanel();
     expect(screen.getByRole("button", { name: /Estratégia & Teses/i }).getAttribute("aria-pressed")).toBe("true");
     expect(screen.queryByText(/Rascunho Editorial #1/)).toBeNull();
 
-    // 3. Cartão Auditoria muda modo para audit
-    fireEvent.click(screen.getByRole("button", { name: /Avaliar o gancho de abertura/i }));
+    // 3. Limpar e testar Auditoria
+    fireEvent.click(screen.getByRole("button", { name: /Limpar conversa e iniciar nova sessão/i }));
+    await screen.findByRole("dialog");
+    fireEvent.click(screen.getByRole("button", { name: "Limpar conversa" }));
+
+    fireEvent.click(await screen.findByRole("button", { name: /Auditoria · Avaliar o gancho de abertura/i }));
     await screen.findByText(/Auditoria & Refinamento de Gancho/, undefined, { timeout: 4000 });
+    expect(screen.getByText("Modo: Auditoria de Hook")).toBeTruthy();
     expect(screen.getByRole("button", { name: /Auditoria de Hook/i }).getAttribute("aria-pressed")).toBe("true");
   }, 15000);
 
@@ -527,7 +546,7 @@ describe("ConciergePage — P0–P2 closures, modo strategy, compositor e pacote
     await seedWorkspace();
     renderPage();
 
-    fireEvent.click(screen.getByText("Refinamento"));
+    fireEvent.click(screen.getByRole("button", { name: /Refinamento/i }));
     const openComposerBtn = await screen.findByRole("button", { name: /Abrir no Compositor/i }, { timeout: 4000 });
     fireEvent.click(openComposerBtn);
 
@@ -540,7 +559,6 @@ describe("ConciergePage — P0–P2 closures, modo strategy, compositor e pacote
 
   it("Pacote Editorial Semanal valida créditos pelas histórias reais, permite desmarcar, cria PublishTarget e sincroniza auditoria", async () => {
     const { store, ws } = await seedWorkspace();
-    // Regista evidências reais para os números das 2 histórias (assim ambas passam no Gate)
     await store.createEvidence({
       workspaceId: ws.id,
       claim: "Reduzimos o onboarding de 3 semanas para 5 dias",
@@ -562,31 +580,27 @@ describe("ConciergePage — P0–P2 closures, modo strategy, compositor e pacote
       source: "Métricas de sprint",
       date: "2026-10-15",
     });
-    // 2 histórias no seed -> 2 créditos devem bastar (antes exigia 5 e bloqueava)
     vi.spyOn(store, "getCreditBalance").mockResolvedValue(2);
 
     renderPage();
-    fireEvent.click(await screen.findByRole("tab", { name: /Gerar semana em bloco/i }));
+    openAdvancedPanel();
+    fireEvent.click(await screen.findByRole("button", { name: /Gerar semana em bloco/i }));
 
     expect(await screen.findByText("Pacote Editorial Semanal")).toBeTruthy();
     await screen.findByText(/Rascunhos Gerados em Bloco \(2\)/, undefined, { timeout: 10000 });
 
-    // Custo inicial = 2
     expect(screen.getByTestId("package-credit-cost").textContent).toBe("2");
 
-    // Auditoria sincronizada no store (para Dashboard/Progresso)
     await waitFor(async () => {
       const latestAudit = await store.getLatestAudit(ws.id);
       expect(latestAudit).not.toBeNull();
     });
 
-    // Desmarca 1 dos 2 rascunhos -> custo cai para 1
     const checkboxes = screen.getAllByRole("checkbox") as HTMLInputElement[];
     expect(checkboxes.length).toBe(2);
     fireEvent.click(checkboxes[0]!);
     expect(screen.getByTestId("package-credit-cost").textContent).toBe("1");
 
-    // Aprova lote -> guarda só 1 conteúdo e cria PublishTarget na Fila & Entregas
     fireEvent.click(screen.getByRole("button", { name: /Aprovar pacote em bloco \(1\)/i }));
     await screen.findByRole("dialog");
     fireEvent.click(screen.getByRole("button", { name: "Confirmar e agendar lote" }));
@@ -601,5 +615,167 @@ describe("ConciergePage — P0–P2 closures, modo strategy, compositor e pacote
     const targets = await listPublishTargets(ws.id);
     expect(targets.length).toBe(1);
     expect(targets[0]!.contentItemId).toBe(contents[0]!.id);
+  }, 15000);
+});
+
+describe("ConciergePage — interface simplificada e modelos OpenRouter gratuitos", () => {
+  it("painel Avançado inicia fechado, abre no clique e fecha com Escape", async () => {
+    await seedWorkspace();
+    renderPage();
+
+    const advBtn = screen.getByRole("button", { name: /^Avançado$/i });
+    expect(advBtn.getAttribute("aria-expanded")).toBe("false");
+    expect(document.getElementById("concierge-advanced-panel")).toBeNull();
+
+    fireEvent.click(advBtn);
+    expect(advBtn.getAttribute("aria-expanded")).toBe("true");
+    expect(document.getElementById("concierge-advanced-panel")).not.toBeNull();
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => {
+      expect(advBtn.getAttribute("aria-expanded")).toBe("false");
+      expect(document.getElementById("concierge-advanced-panel")).toBeNull();
+    });
+  });
+
+  it("desmonta o estado vazio após enviar mensagem e gere chips de contexto ativo", async () => {
+    await seedWorkspace();
+    renderPage();
+
+    // Seleciona modo Estratégia e verifica remoção pelos chips de contexto
+    openAdvancedPanel();
+    fireEvent.click(screen.getByRole("button", { name: /Estratégia & Teses/i }));
+    expect(screen.getByText("Modo: Estratégia & Teses")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Repor modo predefinido" }));
+    expect(screen.queryByText("Modo: Estratégia & Teses")).toBeNull();
+
+    // Desanexa história pelo chip e envia mensagem para desmontar empty state
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Remover história do contexto" })).toBeTruthy();
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Remover história do contexto" }));
+    expect(screen.queryByRole("button", { name: "Remover história do contexto" })).toBeNull();
+
+    const composer = screen.getByLabelText("Mensagem para o Concierge");
+    fireEvent.change(composer, { target: { value: "Nova tese editorial" } });
+    fireEvent.click(screen.getByLabelText("Enviar mensagem"));
+
+    await waitFor(() => {
+      expect(screen.queryByText(/O que vamos escrever hoje\?/)).toBeNull();
+    });
+  });
+
+  it("permite escolher modelo OpenRouter gratuito, reencaminha preferredModel e não expõe jargão técnico", async () => {
+    const { store, ws } = await seedWorkspace();
+    act(() => {
+      useAppStore.setState({
+        workspace: ws,
+        user: {
+          id: crypto.randomUUID(),
+          email: "ana@teste.pt",
+          demo: false,
+          accessToken: "jwt-openrouter",
+          name: "Ana Teste",
+        },
+      });
+    });
+
+    vi.stubEnv("VITE_SUPABASE_URL", "https://stub.supabase.co");
+    const fetchCalls: Array<Record<string, unknown>> = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (String(input).includes("ai-gateway")) {
+          const parsed = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+          fetchCalls.push(parsed);
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              text: "Cortar ruído é a forma mais rápida de escalar.\n\nQuando reduzimos reuniões pela metade, a entrega ganhou ritmo.\n\nQue reunião tiravas esta semana?",
+              runId: "run-or-12345678",
+              model: "nvidia/nemotron-3-ultra-550b-a55b:free",
+              resolvedModel: "nvidia/nemotron-3-ultra-550b-a55b:free",
+              provider: "openrouter",
+              promptVersion: "generate_content@v3",
+            }),
+          } as unknown as Response;
+        }
+        return { ok: true, status: 200, json: async () => ({}) } as unknown as Response;
+      }),
+    );
+
+    renderPage();
+    openAdvancedPanel();
+
+    const modelSelect = document.getElementById("concierge-model-select") as HTMLSelectElement;
+    expect(modelSelect.disabled).toBe(false);
+    expect(modelSelect.value).toBe("google/gemma-4-31b-it:free");
+
+    fireEvent.change(modelSelect, { target: { value: "nvidia/nemotron-3-ultra-550b-a55b:free" } });
+    expect(modelSelect.value).toBe("nvidia/nemotron-3-ultra-550b-a55b:free");
+
+    const composer = screen.getByLabelText("Mensagem para o Concierge");
+    fireEvent.change(composer, { target: { value: "Escreve sobre foco executivo" } });
+    fireEvent.click(screen.getByLabelText("Enviar mensagem"));
+
+    await waitFor(() => expect(fetchCalls.length).toBe(1));
+    expect(fetchCalls[0]!.preferredModel).toBe("nvidia/nemotron-3-ultra-550b-a55b:free");
+
+    expect(await screen.findByText(/Cortar ruído é a forma mais rápida de escalar/)).toBeTruthy();
+    expect(screen.getAllByText(/Nemotron 3 Ultra/).length).toBeGreaterThan(0);
+
+    // Zero jargão técnico na interface visível
+    const textContent = document.body.textContent ?? "";
+    expect(textContent).not.toContain("ai-gateway");
+    expect(textContent).not.toContain("runId");
+    expect(textContent).not.toContain("template_offline");
+    expect(textContent).not.toContain("NVIDIA Nemotron");
+    expect(store).toBeTruthy();
+  });
+
+  it("desativa seletor de modelo em modo demonstração, fecha Mais ações com Escape e expande critérios do Gate", async () => {
+    await seedWorkspace();
+    renderPage();
+
+    openAdvancedPanel();
+    const modelSelect = document.getElementById("concierge-model-select") as HTMLSelectElement;
+    expect(modelSelect.disabled).toBe(true);
+    expect(screen.getByText(/Disponível com ligação à IA ativa/)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: /Refinamento/i }));
+    const moreBtn = await screen.findByRole("button", { name: /Mais ações/i }, { timeout: 4000 });
+    expect(moreBtn.getAttribute("aria-expanded")).toBe("false");
+
+    fireEvent.click(moreBtn);
+    expect(moreBtn.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByRole("menu", { name: /Mais ações do rascunho/i })).toBeTruthy();
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => {
+      expect(screen.queryByRole("menu")).toBeNull();
+      expect(moreBtn.getAttribute("aria-expanded")).toBe("false");
+    });
+
+    fireEvent.click(moreBtn);
+    fireEvent.click(screen.getByRole("menuitem", { name: /Ver critérios do Gate/i }));
+
+    expect(await screen.findByText(/Critérios do Gate editorial/i)).toBeTruthy();
+    expect(await screen.findByText(/Gancho nas primeiras linhas/)).toBeTruthy();
+  }, 15000);
+
+  it("botão Voltar ao Chat regressa do Pacote em Bloco para o Chat", async () => {
+    await seedWorkspace();
+    renderPage();
+
+    openAdvancedPanel();
+    fireEvent.click(await screen.findByRole("button", { name: /Gerar semana em bloco/i }));
+    expect(await screen.findByText("Pacote Editorial Semanal")).toBeTruthy();
+
+    const backBtn = await screen.findByRole("button", { name: /Voltar ao Chat/i });
+    fireEvent.click(backBtn);
+
+    expect(await screen.findByLabelText("Mensagem para o Concierge")).toBeTruthy();
   }, 15000);
 });
