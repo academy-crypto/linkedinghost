@@ -313,7 +313,7 @@ function PostDrawer({
               </div>
               {media.length === 0 ? (
                 <p className="py-1 text-center font-mono text-xs text-on-surface-variant" role="status">
-                  Sem imagens anexadas. Seleciona na Media em "Editar Rascunho" (Dashboard).
+                  Sem imagens anexadas. Anexa no Compositor ou seleciona a partir do Acervo Editorial.
                 </p>
               ) : (
                 <div className="flex flex-wrap gap-1.5">

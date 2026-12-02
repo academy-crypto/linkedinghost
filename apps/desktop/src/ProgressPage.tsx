@@ -101,7 +101,7 @@ const CRITERION_DEFAULT_HREF: Record<MaturityCriterionKey, string> = {
   self_nomination_submitted: "/progress",
 };
 
-export default function ProgressPage() {
+export default function ProgressPage({ embedded = false }: { embedded?: boolean }) {
   const store = useAppStore((s) => s.store);
   const ws = useAppStore((s) => s.workspace);
   const user = useAppStore((s) => s.user);
@@ -323,33 +323,56 @@ export default function ProgressPage() {
 
   return (
     <div className="mx-auto max-w-7xl space-y-6 pb-12">
-      {/* Cabeçalho Unificado */}
-      <PageHeader
-        title="Progresso & Maturidade Editorial"
-        subtitle="Evolução objetiva da tua autoridade no LinkedIn — critérios mensuráveis sem falsas promessas de badges."
-        action={
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div className="inline-flex min-h-[36px] items-center gap-2 rounded-lg border border-outline-variant bg-surface-container px-3 py-1.5">
-              <span className="h-2 w-2 shrink-0 rounded-full bg-primary" />
-              <span className="font-serif text-sm font-medium text-on-surface">
-                Nível {currentConfig.code} — {currentConfig.title}
-              </span>
-              <span className="rounded border border-outline-variant bg-surface-container-low px-2 py-0.5 font-mono text-xs font-semibold tabular-nums text-on-surface">
-                {calculatedScore}/100
-              </span>
-            </div>
+      {/* Cabeçalho Unificado (oculto quando embutido em Analítica & Progresso) */}
+      {!embedded ? (
+        <PageHeader
+          title="Progresso & Maturidade Editorial"
+          subtitle="Evolução objetiva da tua autoridade no LinkedIn — critérios mensuráveis sem falsas promessas de badges."
+          action={
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div className="inline-flex min-h-[36px] items-center gap-2 rounded-lg border border-outline-variant bg-surface-container px-3 py-1.5">
+                <span className="h-2 w-2 shrink-0 rounded-full bg-primary" />
+                <span className="font-serif text-sm font-medium text-on-surface">
+                  Nível {currentConfig.code} — {currentConfig.title}
+                </span>
+                <span className="rounded border border-outline-variant bg-surface-container-low px-2 py-0.5 font-mono text-xs font-semibold tabular-nums text-on-surface">
+                  {calculatedScore}/100
+                </span>
+              </div>
 
-            <button
-              type="button"
-              onClick={() => setPage("architect")}
-              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-primary px-3.5 py-1.5 font-sans text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary-active"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              <span>Novo Rascunho</span>
-            </button>
+              <button
+                type="button"
+                onClick={() => setPage("architect")}
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-primary px-3.5 py-1.5 font-sans text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary-active"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>Novo Rascunho</span>
+              </button>
+            </div>
+          }
+        />
+      ) : (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="inline-flex min-h-[36px] items-center gap-2 rounded-md border border-outline-variant bg-surface-container px-3 py-1.5">
+            <span className="h-2 w-2 shrink-0 rounded-full bg-primary" aria-hidden="true" />
+            <span className="font-serif text-sm font-medium text-on-surface">
+              Nível {currentConfig.code} — {currentConfig.title}
+            </span>
+            <span className="rounded border border-outline-variant bg-surface-container-low px-2 py-0.5 font-mono text-xs font-semibold tabular-nums text-on-surface">
+              {calculatedScore}/100
+            </span>
           </div>
-        }
-      />
+
+          <button
+            type="button"
+            onClick={() => setPage("architect")}
+            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md bg-primary px-3.5 py-1.5 font-sans text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary-active"
+          >
+            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Novo Rascunho</span>
+          </button>
+        </div>
+      )}
 
       {/* Faixa informativa honesta sobre LinkedIn (nunca bloqueia níveis) */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-outline-variant bg-surface-container-low px-4 py-2.5 text-xs">

@@ -39,17 +39,14 @@ const DashboardPage = lazy(() => import("./DashboardPage"));
 const ComposerPage = lazy(() => import("./ComposerPage"));
 const QueuePage = lazy(() => import("./QueuePage"));
 const CalendarPage = lazy(() => import("./CalendarPage"));
-const StoriesPage = lazy(() => import("./StoriesPage"));
-const ContactsPage = lazy(() => import("./ContactsPage"));
-const LeadsPage = lazy(() => import("./LeadsPage"));
-const AnalyticsPage = lazy(() => import("./AnalyticsPage"));
+const NetworkPipelinePage = lazy(() => import("./NetworkPipelinePage"));
+const PerformancePage = lazy(() => import("./PerformancePage"));
+const EditorialVaultPage = lazy(() => import("./EditorialVaultPage"));
 const ArchitectPage = lazy(() => import("./ArchitectPage"));
 const BillingPage = lazy(() => import("./BillingPage"));
 const AdminPage = lazy(() => import("./AdminPage"));
-const MediaPage = lazy(() => import("./MediaPage"));
 const ConciergePage = lazy(() => import("./ConciergePage"));
 const SettingsPage = lazy(() => import("./SettingsPage"));
-const ProgressPage = lazy(() => import("./ProgressPage"));
 
 /**
  * Shell da aplicação (Editorial Instrument — Light Editorial por defeito + Dark Studio).
@@ -253,7 +250,7 @@ function AppShell() {
       setSidebarBadges({
         ...(queueIssues > 0 ? { queue: queueIssues } : {}),
         ...(dueCount > 0 ? { calendar: dueCount } : {}),
-        ...(readyContacts > 0 ? { contacts: readyContacts } : {}),
+        ...(readyContacts > 0 ? { network: readyContacts } : {}),
       });
     });
     return () => {
@@ -767,16 +764,19 @@ function AppShell() {
     composer: "Compositor Multi-Canal",
     queue: "Fila & Entregas",
     calendar: "Calendário Editorial",
-    stories: "Banco de Histórias",
-    contacts: "Contactos & Rede",
-    leads: "Leads & CRM Social",
-    analytics: "Analítica",
+    vault: "Acervo Editorial",
+    stories: "Acervo Editorial · Histórias",
+    media: "Acervo Editorial · Media",
+    network: "Rede & Pipeline",
+    contacts: "Rede & Pipeline · Contactos",
+    leads: "Rede & Pipeline · Pipeline",
+    performance: "Analítica & Progresso",
+    analytics: "Analítica & Progresso",
+    progress: "Analítica & Progresso · Maturidade",
     architect: "Arquiteto Editorial",
     billing: "Planos & Upgrade",
     admin: "Administração",
-    media: "Biblioteca de Media",
     concierge: "Modo Concierge",
-    progress: "Progresso & SSI",
     settings: "Definições",
     termos: "Termos de Uso",
     privacidade: "Política de Privacidade",
@@ -928,24 +928,26 @@ function AppShell() {
             {page === "composer" && <ComposerPage />}
             {page === "queue" && <QueuePage />}
             {page === "calendar" && <CalendarPage />}
-            {page === "stories" && <StoriesPage />}
-            {page === "contacts" && (
-              <ContactsPage
-                onConvertToLead={() => setPage("leads")}
-                onNavigateToLeads={() => setPage("leads")}
+            {(page === "vault" || page === "stories" || page === "media") && (
+              <EditorialVaultPage initialTab={page === "media" ? "media" : "stories"} />
+            )}
+            {(page === "network" || page === "contacts" || page === "leads") && (
+              <NetworkPipelinePage
+                initialTab={
+                  page === "contacts" ? "directory" : page === "leads" ? "pipeline" : "today"
+                }
               />
             )}
-            {page === "leads" && <LeadsPage />}
-            {page === "analytics" && <AnalyticsPage />}
+            {(page === "performance" || page === "analytics" || page === "progress") && (
+              <PerformancePage initialTab={page === "progress" ? "progress" : "analytics"} />
+            )}
             {page === "architect" && <ArchitectPage />}
             {page === "billing" && <BillingPage />}
             {page === "admin" && !platformAdminResolved && (
               <LoadingState message="A verificar permissões de administração..." />
             )}
             {page === "admin" && platformAdminResolved && isPlatformAdmin && <AdminPage />}
-            {page === "media" && <MediaPage />}
             {page === "concierge" && <ConciergePage />}
-            {page === "progress" && <ProgressPage />}
             {page === "settings" && <SettingsPage />}
             {page === "termos" && <TermsPage />}
             {page === "privacidade" && <PrivacyPage />}

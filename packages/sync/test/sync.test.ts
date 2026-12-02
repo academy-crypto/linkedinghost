@@ -366,4 +366,34 @@ describe("SyncEngine", () => {
     expect(gateway.updates[0]?.row.id).toBeUndefined();
     expect(gateway.updates[0]?.row.name).toBe("Marca Atualizada");
   });
+
+  it("upsert preserva null explícito para limpar campos opcionais na cloud", async () => {
+    const outbox = new FakeOutbox();
+    outbox.entries = [
+      {
+        id: "o-contact-null",
+        operation: "upsert",
+        entity: "contact",
+        entityId: "ct-1",
+        payload: {
+          id: "ct-1",
+          workspaceId: WS,
+          name: "Maria Silva",
+          commentActivityStartedAt: null,
+          email: null,
+          notes: undefined,
+        },
+      },
+    ];
+    const gateway = new FakeGateway();
+    const engine = new SyncEngine(outbox, gateway);
+
+    const result = await engine.runOnce();
+
+    expect(result.sent).toBe(1);
+    expect(gateway.upserts[0]?.table).toBe("contacts");
+    expect(gateway.upserts[0]?.row.comment_activity_started_at).toBeNull();
+    expect(gateway.upserts[0]?.row.email).toBeNull();
+    expect("notes" in (gateway.upserts[0]?.row ?? {})).toBe(false);
+  });
 });

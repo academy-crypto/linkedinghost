@@ -8,7 +8,7 @@ import {
   type ConciergePackage,
   type PackageDraft,
 } from "@ghost/concierge";
-import { runGate, type StoryBankItem, type ContentItem } from "@ghost/domain";
+import { applyRedactionRules, runGate, type StoryBankItem, type ContentItem } from "@ghost/domain";
 import { isConciergeAiConnected } from "./lib/conciergeEngine";
 import { generateWithAiBridge } from "./lib/aiBridge";
 import { refreshWorkspaceQuota } from "./lib/authService";
@@ -987,10 +987,7 @@ export default function ConciergePage() {
           const keywords = kw?.priorityKeywords?.length
             ? kw.priorityKeywords
             : ["liderança", "estratégia"];
-          const redactionText = rules
-            .filter((r) => r.isActive)
-            .map((r) => `${r.forbiddenTerm} → ${r.substituteTerm}`)
-            .join("; ");
+          const activeRules = rules.filter((r) => r.isActive);
 
           const baseStoryText = attachedStory
             ? `${attachedStory.title}\nContexto: ${attachedStory.context}\nFacto: ${attachedStory.fact}`
@@ -1003,13 +1000,14 @@ export default function ConciergePage() {
           if (recentHistory) {
             contextParts.push(`Contexto recente da conversa: ${recentHistory}`);
           }
-          const storyText = contextParts.join("\n\n");
+          // NDA pré-envio no cliente: termos confidenciais não viajam em claro para o servidor
+          const storyText = applyRedactionRules(contextParts.join("\n\n"), activeRules);
 
-          let promptTopic = text;
+          let promptTopic = applyRedactionRules(text, activeRules);
           if (effectiveMode === "audit") {
-            promptTopic = `Audita e refina este gancho/ideia editorial para máximo impacto no LinkedIn: "${text}"`;
+            promptTopic = `Audita e refina este gancho/ideia editorial para máximo impacto no LinkedIn: "${promptTopic}"`;
           } else if (effectiveMode === "strategy") {
-            promptTopic = `Propõe 3 ângulos editoriais estratégicos e estruturados para o tema: "${text}"`;
+            promptTopic = `Propõe 3 ângulos editoriais estratégicos e estruturados para o tema: "${promptTopic}"`;
           }
 
           if (rawEvidence.length === 0) {
@@ -1025,7 +1023,10 @@ export default function ConciergePage() {
               topic: promptTopic,
               story: storyText,
               keywords: keywords.join(", "),
-              redaction: redactionText || "—",
+              redaction:
+                activeRules.length > 0
+                  ? `${activeRules.length} regra(s) NDA aplicadas no cliente`
+                  : "—",
             },
           });
           if (sessionEpochRef.current !== requestEpoch) return;

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Check, ImageIcon, Upload } from "lucide-react";
 import { useAppStore } from "../lib/appState";
+import { registerSessionResetHook } from "../lib/store";
 import { mediaCloudAvailable, signMediaPaths } from "../lib/mediaStorage";
 import Icon from "./Icon";
 import type { MediaItem } from "@ghost/domain";
@@ -47,6 +48,22 @@ export function setMediaAltText(workspaceId: string, mediaId: string, altText: s
 export function removeMediaAltText(workspaceId: string, mediaId: string): Record<string, string> {
   return setMediaAltText(workspaceId, mediaId, "");
 }
+
+function clearAllMediaAltTexts(): void {
+  try {
+    if (typeof localStorage === "undefined") return;
+    const toRemove: string[] = [];
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith(MEDIA_ALT_STORAGE_PREFIX)) toRemove.push(k);
+    }
+    for (const k of toRemove) localStorage.removeItem(k);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+registerSessionResetHook(clearAllMediaAltTexts);
 
 /**
  * Galeria de imagens do post (Bloco 2 — decisão 15/09: um post leva várias
@@ -100,13 +117,13 @@ export function MediaGalleryPicker({ workspaceId, postId }: MediaGalleryPickerPr
       return;
     }
     let cancelled = false;
-    signMediaPaths(paths).then((map) => {
+    signMediaPaths(paths, workspaceId).then((map) => {
       if (!cancelled) setSignedUrls(map);
     });
     return () => {
       cancelled = true;
     };
-  }, [library, cloud]);
+  }, [library, cloud, workspaceId]);
 
   const toggle = (id: string) => {
     const next = selected.includes(id)

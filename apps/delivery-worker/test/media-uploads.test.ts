@@ -751,4 +751,111 @@ describe("media-uploads R2 direct & multipart", () => {
     expect(r2.activeUploads.has(uploadId)).toBe(false);
     expect(r2.abortedUploadIds).toContain(uploadId);
   });
+
+  it("signs workspace R2 keys via POST /api/media/sign and rejects cross-workspace keys", async () => {
+    const r2 = createMockR2();
+    const env = makeEnv(r2.bucket);
+    const key = "workspaces/ws-1/media/sample-image.png";
+
+    const signRes = await handleMediaUploadRoute(
+      new Request("https://worker.example/api/media/sign", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer jwt-user-1",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ workspaceId: "ws-1", keys: [key] }),
+      }),
+      env,
+      new URL("https://worker.example/api/media/sign"),
+    );
+    expect(signRes?.status).toBe(200);
+    const signedBody = (await signRes!.json()) as { urls: Record<string, string> };
+    expect(signedBody.urls[key]).toContain("/media/public/");
+
+    const crossRes = await handleMediaUploadRoute(
+      new Request("https://worker.example/api/media/sign", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer jwt-user-1",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          workspaceId: "ws-1",
+          keys: ["workspaces/ws-2/media/secret.png"],
+        }),
+      }),
+      env,
+      new URL("https://worker.example/api/media/sign"),
+    );
+    expect(crossRes?.status).toBe(403);
+  });
+
+  it("enforces owner/admin RBAC and workspace prefix on POST /api/media/delete", async () => {
+    const r2 = createMockR2();
+    const env = makeEnv(r2.bucket);
+    const keyWs1 = "workspaces/ws-1/media/asset.png";
+    const coverWs1 = "workspaces/ws-1/media/asset-cover.jpg";
+    const keyWs2 = "workspaces/ws-2/media/member-asset.png";
+    await r2.bucket.put(keyWs1, pngBytes());
+    await r2.bucket.put(coverWs1, jpegBytes());
+    await r2.bucket.put(keyWs2, pngBytes());
+
+    // Member in ws-2 cannot delete -> 403
+    const memberDelete = await handleMediaUploadRoute(
+      new Request("https://worker.example/api/media/delete", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer jwt-user-1",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ workspaceId: "ws-2", key: keyWs2 }),
+      }),
+      env,
+      new URL("https://worker.example/api/media/delete"),
+    );
+    expect(memberDelete?.status).toBe(403);
+    expect(r2.objects.has(keyWs2)).toBe(true);
+
+    // Owner of ws-1 cannot delete ws-2 key -> 403
+    const crossDelete = await handleMediaUploadRoute(
+      new Request("https://worker.example/api/media/delete", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer jwt-user-1",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ workspaceId: "ws-1", key: keyWs2 }),
+      }),
+      env,
+      new URL("https://worker.example/api/media/delete"),
+    );
+    expect(crossDelete?.status).toBe(403);
+    expect(r2.objects.has(keyWs2)).toBe(true);
+
+    // Owner of ws-1 deletes key + coverStorageKey -> 200
+    const ownerDelete = await handleMediaUploadRoute(
+      new Request("https://worker.example/api/media/delete", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer jwt-user-1",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          workspaceId: "ws-1",
+          key: keyWs1,
+          coverStorageKey: coverWs1,
+        }),
+      }),
+      env,
+      new URL("https://worker.example/api/media/delete"),
+    );
+    expect(ownerDelete?.status).toBe(200);
+    expect(await ownerDelete!.json()).toMatchObject({
+      ok: true,
+      deleted: [keyWs1, coverWs1],
+    });
+    expect(r2.objects.has(keyWs1)).toBe(false);
+    expect(r2.objects.has(coverWs1)).toBe(false);
+  });
 });

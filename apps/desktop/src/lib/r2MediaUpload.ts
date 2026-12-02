@@ -904,3 +904,110 @@ export async function abortComposerMediaUpload(
     // Best-effort abort: local checkpoint is already cleared
   }
 }
+
+/** Extrai a chave R2 canónica (`workspaces/...`) a partir de uma chave ou URL público `/media/public/...`. */
+export function extractR2StorageKey(value: string | null | undefined): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith("workspaces/")) return trimmed;
+  try {
+    const parsed = new URL(trimmed);
+    const marker = "/media/public/";
+    const idx = parsed.pathname.indexOf(marker);
+    if (idx !== -1) {
+      const decoded = decodeURIComponent(parsed.pathname.slice(idx + marker.length));
+      if (decoded.startsWith("workspaces/")) return decoded;
+    }
+  } catch {
+    // Not a URL
+  }
+  return null;
+}
+
+export function isR2StorageKey(value: string | null | undefined): boolean {
+  return extractR2StorageKey(value) !== null;
+}
+
+export async function signR2MediaKeys(input: {
+  workspaceId: string;
+  keys: string[];
+  accessToken?: string;
+  fetchImpl?: typeof fetch;
+}): Promise<Record<string, string>> {
+  const baseUrl = getDeliveryWorkerUrlForUpload();
+  const authToken = await resolveUploadAccessToken(input.accessToken);
+  if (!baseUrl || !authToken || input.keys.length === 0) return {};
+
+  const fetchImpl = input.fetchImpl ?? fetch;
+  try {
+    const { response } = await fetchWithJwtRetry(
+      `${baseUrl}/api/media/sign`,
+      (bearerToken) => ({
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${bearerToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          workspaceId: input.workspaceId,
+          keys: input.keys.slice(0, 50),
+        }),
+      }),
+      authToken,
+      fetchImpl,
+    );
+    if (!response.ok) return {};
+    const data = (await response.json()) as { urls?: Record<string, string> };
+    return data.urls && typeof data.urls === "object" ? data.urls : {};
+  } catch {
+    return {};
+  }
+}
+
+export async function deleteR2MediaObject(input: {
+  workspaceId: string;
+  key: string;
+  coverStorageKey?: string | null;
+  accessToken?: string;
+  fetchImpl?: typeof fetch;
+}): Promise<{ ok: boolean; error?: string }> {
+  const baseUrl = getDeliveryWorkerUrlForUpload();
+  const authToken = await resolveUploadAccessToken(input.accessToken);
+  if (!baseUrl) {
+    return { ok: false, error: "Serviço de ficheiros R2 não configurado." };
+  }
+  if (!authToken) {
+    return { ok: false, error: "Sessão expirada. Inicia sessão novamente para eliminar ficheiros." };
+  }
+
+  const fetchImpl = input.fetchImpl ?? fetch;
+  try {
+    const { response } = await fetchWithJwtRetry(
+      `${baseUrl}/api/media/delete`,
+      (bearerToken) => ({
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${bearerToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          workspaceId: input.workspaceId,
+          key: input.key,
+          ...(input.coverStorageKey ? { coverStorageKey: input.coverStorageKey } : {}),
+        }),
+      }),
+      authToken,
+      fetchImpl,
+    );
+    if (!response.ok) {
+      return { ok: false, error: await readErrorMessage(response, "Falha ao eliminar ficheiro R2") };
+    }
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "Erro ao eliminar ficheiro R2.",
+    };
+  }
+}

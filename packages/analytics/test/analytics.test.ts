@@ -156,7 +156,43 @@ describe("computeContactsAnalytics", () => {
     const a = computeContactsAnalytics(input);
     expect(a.total).toBe(2);
     expect(a.byTier.find((d) => d.label === "Tier 3")?.value).toBe(1);
-    expect(a.byPhase.find((d) => d.label === "Relação")?.value).toBe(1);
+    expect(a.byPhase.find((d) => d.label === "Relação ativa")?.value).toBe(1);
+  });
+
+  it("filtra publishedPosts, totalLeads e engagements pela janela temporal days", () => {
+    const ws = crypto.randomUUID();
+    const recentPost = crypto.randomUUID();
+    const oldPost = crypto.randomUUID();
+    const input: AnalyticsInput = {
+      contents: [
+        { id: recentPost, workspaceId: ws, status: "published", createdAt: iso(2), publishedAt: iso(2) },
+        { id: oldPost, workspaceId: ws, status: "published", createdAt: iso(45), publishedAt: iso(45) },
+      ] as never,
+      engagements: [
+        { contentItemId: recentPost, recordedAt: iso(1), likes: 10, comments: 2, shares: 1, saves: 2, impressions: 500 },
+        { contentItemId: oldPost, recordedAt: iso(40), likes: 100, comments: 20, shares: 5, saves: 10, impressions: 5000 },
+      ] as never,
+      contacts: [],
+      leads: [
+        { id: crypto.randomUUID(), workspaceId: ws, status: "converted", createdAt: iso(3) },
+        { id: crypto.randomUUID(), workspaceId: ws, status: "new", createdAt: iso(60) },
+      ] as never,
+      aiRuns: [],
+    };
+    const m7 = computeMetrics(input, 7);
+    expect(m7.publishedPosts).toBe(1);
+    expect(m7.allTimePublishedPosts).toBe(2);
+    expect(m7.totalImpressions).toBe(500);
+    expect(m7.totalEngagements).toBe(15); // 10 + 2 + 1 + 2
+    expect(m7.totalLeads).toBe(1);
+    expect(m7.allTimeTotalLeads).toBe(2);
+    expect(m7.conversionRate).toBe(100);
+
+    const m90 = computeMetrics(input, 90);
+    expect(m90.publishedPosts).toBe(2);
+    expect(m90.totalImpressions).toBe(5500);
+    expect(m90.totalLeads).toBe(2);
+    expect(m90.conversionRate).toBe(50);
   });
 });
 

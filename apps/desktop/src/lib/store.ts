@@ -206,7 +206,11 @@ export interface AppStore {
   updateStory(id: string, patch: Partial<Pick<StoryBankItem, "title" | "context" | "fact" | "number" | "categories" | "sensitive">>): Promise<StoryBankItem>;
   removeStory(id: string): Promise<void>;
   registerStoryUse(storyId: string): Promise<void>;
-  suggestLeastUsedStory(workspaceId: string, idempotencyKey: string): Promise<StoryBankItem | null>;
+  suggestLeastUsedStory(
+    workspaceId: string,
+    idempotencyKey: string,
+    options?: { returnExisting?: boolean },
+  ): Promise<StoryBankItem | null>;
 
   // RPC calls to Supabase
   rpc(name: string, args: Record<string, unknown>): Promise<{ data: unknown; error: unknown }>;
@@ -280,20 +284,31 @@ export interface AppStore {
       | "connectionPhase"
       | "lastDMAt"
       | "commentActivityStartedAt"
+      | "company"
+      | "role"
+      | "linkedinUrl"
+      | "email"
+      | "notes"
     > & {
       priority?: Contact["priority"];
       tier?: Contact["tier"];
       connectionPhase?: Contact["connectionPhase"];
       lastDMAt?: Contact["lastDMAt"];
       commentActivityStartedAt?: Contact["commentActivityStartedAt"];
+      company?: string | null;
+      role?: string | null;
+      linkedinUrl?: string | null;
+      email?: string | null;
+      notes?: string | null;
     },
   ): Promise<Contact>;
   listContacts(workspaceId: string): Promise<Contact[]>;
-  removeContact(id: string): Promise<void>;
+  removeContact(id: string, workspaceId?: string): Promise<void>;
 
   // Leads (Lead Magnet — funil de captação)
   createLead(input: {
     workspaceId: string;
+    contactId?: string | null;
     name: string;
     email?: string;
     linkedinUrl?: string;
@@ -304,8 +319,24 @@ export interface AppStore {
     notes?: string;
   }): Promise<Lead>;
   listLeads(workspaceId: string, status?: Lead["status"]): Promise<Lead[]>;
-  updateLead(id: string, patch: { status?: Lead["status"]; tier?: Lead["tier"]; notes?: string; lastContactAt?: string | null }): Promise<Lead | null>;
-  removeLead(id: string): Promise<void>;
+  updateLead(
+    id: string,
+    patch: {
+      contactId?: string | null;
+      name?: string;
+      email?: string | null;
+      linkedinUrl?: string | null;
+      company?: string | null;
+      position?: string | null;
+      source?: Lead["source"];
+      status?: Lead["status"];
+      tier?: Lead["tier"];
+      notes?: string | null;
+      lastContactAt?: string | null;
+    },
+    workspaceId?: string,
+  ): Promise<Lead | null>;
+  removeLead(id: string, workspaceId?: string): Promise<void>;
   leadStats(workspaceId: string): { total: number; byStatus: Record<Lead["status"], number>; conversionRate: number };
 
   // Analytics (offline, local-first) — agregações determinísticas dos dados locais
@@ -720,6 +751,25 @@ export class MemoryStore implements AppStore {
     this.journalOwner = null;
     this.clearMemory();
     for (const hook of sessionResetHooks) hook();
+    try {
+      if (typeof localStorage !== "undefined") {
+        const toRemove: string[] = [];
+        for (let i = 0; i < localStorage.length; i += 1) {
+          const k = localStorage.key(i);
+          if (
+            k &&
+            (k.startsWith("ghost_ssi_history_") ||
+              k.startsWith("ghost_ssi_pillars_") ||
+              k.startsWith("ghost.mediaAlt."))
+          ) {
+            toRemove.push(k);
+          }
+        }
+        for (const k of toRemove) localStorage.removeItem(k);
+      }
+    } catch {
+      // ignore storage errors
+    }
   }
 
   async rpc(name: string, args: Record<string, unknown>): Promise<{ data: unknown; error: unknown }> {
@@ -1172,9 +1222,20 @@ export class MemoryStore implements AppStore {
     this.enqueue("update", "story_bank_item", storyId, story as unknown as Record<string, unknown>);
   }
 
-  async suggestLeastUsedStory(workspaceId: string, idempotencyKey: string): Promise<StoryBankItem | null> {
+  async suggestLeastUsedStory(
+    workspaceId: string,
+    idempotencyKey: string,
+    options?: { returnExisting?: boolean },
+  ): Promise<StoryBankItem | null> {
     const key = `${workspaceId}:${idempotencyKey}`;
-    if (this.storySuggestions.has(key)) return null;
+    const existingId = this.storySuggestions.get(key);
+    if (existingId) {
+      if (options?.returnExisting) {
+        const existing = this.stories.get(existingId);
+        if (existing && existing.workspaceId === workspaceId) return existing;
+      }
+      return null;
+    }
     const available = [...this.stories.values()]
       .filter((s) => s.workspaceId === workspaceId)
       .sort((a, b) => a.reuseCount - b.reuseCount || a.createdAt.localeCompare(b.createdAt));
@@ -1468,16 +1529,40 @@ export class MemoryStore implements AppStore {
       | "connectionPhase"
       | "lastDMAt"
       | "commentActivityStartedAt"
+      | "company"
+      | "role"
+      | "linkedinUrl"
+      | "email"
+      | "notes"
     > & {
       priority?: Contact["priority"];
       tier?: Contact["tier"];
       connectionPhase?: Contact["connectionPhase"];
       lastDMAt?: Contact["lastDMAt"];
       commentActivityStartedAt?: Contact["commentActivityStartedAt"];
+      company?: string | null;
+      role?: string | null;
+      linkedinUrl?: string | null;
+      email?: string | null;
+      notes?: string | null;
     },
   ): Promise<Contact> {
     const now = new Date().toISOString();
     const existing = this.contacts.get(contact.id);
+    const cleanOptional = (
+      next: string | null | undefined,
+      prev: string | undefined,
+    ): string | undefined => {
+      if (next === null) return undefined;
+      if (next === undefined) return prev;
+      const trimmed = next.trim();
+      return trimmed.length > 0 ? trimmed : undefined;
+    };
+    const company = cleanOptional(contact.company, existing?.company);
+    const role = cleanOptional(contact.role, existing?.role);
+    const linkedinUrl = cleanOptional(contact.linkedinUrl, existing?.linkedinUrl);
+    const email = cleanOptional(contact.email, existing?.email);
+    const notes = cleanOptional(contact.notes, existing?.notes);
     const full: Contact = {
       priority: "medium",
       tier: 2,
@@ -1486,11 +1571,24 @@ export class MemoryStore implements AppStore {
       commentActivityStartedAt: null,
       ...existing,
       ...contact,
+      company,
+      role,
+      linkedinUrl,
+      email,
+      notes,
       createdAt: existing?.createdAt ?? now,
       updatedAt: now,
     };
     this.contacts.set(full.id, full);
-    this.enqueue("upsert", "contact", full.id, full as unknown as Record<string, unknown>);
+    const syncPayload: Record<string, unknown> = {
+      ...full,
+      company: full.company ?? null,
+      role: full.role ?? null,
+      linkedinUrl: full.linkedinUrl ?? null,
+      email: full.email ?? null,
+      notes: full.notes ?? null,
+    };
+    this.enqueue("upsert", "contact", full.id, syncPayload);
     return full;
   }
 
@@ -1500,14 +1598,24 @@ export class MemoryStore implements AppStore {
       .sort((a, b) => a.name.localeCompare(b.name));
   }
 
-  async removeContact(id: string): Promise<void> {
+  async removeContact(id: string, workspaceId?: string): Promise<void> {
+    const existing = this.contacts.get(id);
+    if (workspaceId && existing && existing.workspaceId !== workspaceId) {
+      throw new Error("Contacto não pertence ao workspace ativo.");
+    }
     this.contacts.delete(id);
+    for (const [leadId, lead] of this.leads.entries()) {
+      if (lead.contactId === id) {
+        this.leads.set(leadId, { ...lead, contactId: null });
+      }
+    }
     this.enqueue("delete", "contact", id, {});
   }
 
   // ── Leads (Lead Magnet — funil de captação) ────────────────────────────
   async createLead(input: {
     workspaceId: string;
+    contactId?: string | null;
     name: string;
     email?: string;
     linkedinUrl?: string;
@@ -1521,6 +1629,7 @@ export class MemoryStore implements AppStore {
     const full: Lead = {
       id: crypto.randomUUID(),
       workspaceId: input.workspaceId,
+      contactId: input.contactId ?? null,
       name: input.name,
       email: input.email,
       linkedinUrl: input.linkedinUrl,
@@ -1546,10 +1655,38 @@ export class MemoryStore implements AppStore {
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
 
-  async updateLead(id: string, patch: { status?: Lead["status"]; tier?: Lead["tier"]; notes?: string; lastContactAt?: string | null }): Promise<Lead | null> {
+  async updateLead(
+    id: string,
+    patch: {
+      contactId?: string | null;
+      name?: string;
+      email?: string | null;
+      linkedinUrl?: string | null;
+      company?: string | null;
+      position?: string | null;
+      source?: Lead["source"];
+      status?: Lead["status"];
+      tier?: Lead["tier"];
+      notes?: string | null;
+      lastContactAt?: string | null;
+    },
+    workspaceId?: string,
+  ): Promise<Lead | null> {
     const existing = this.leads.get(id);
     if (!existing) return null;
+    if (workspaceId && existing.workspaceId !== workspaceId) {
+      throw new Error("Lead não pertence ao workspace ativo.");
+    }
     const now = new Date().toISOString();
+    const cleanOpt = (
+      next: string | null | undefined,
+      prev: string | undefined,
+    ): string | undefined => {
+      if (next === null) return undefined;
+      if (next === undefined) return prev;
+      const trimmed = next.trim();
+      return trimmed.length > 0 ? trimmed : undefined;
+    };
     // CRM-03: `lastContactAt` era um campo fantasma — lido no hydrate mas
     // nunca escrito por nenhuma rota. Ao avançar para "contacted" sem um
     // timestamp explícito, regista a abordagem agora ("Marcar Enviada" e
@@ -1562,19 +1699,39 @@ export class MemoryStore implements AppStore {
           : existing.lastContactAt;
     const updated: Lead = {
       ...existing,
+      contactId: patch.contactId !== undefined ? patch.contactId : existing.contactId,
+      name: patch.name !== undefined && patch.name.trim() ? patch.name.trim() : existing.name,
+      email: cleanOpt(patch.email, existing.email),
+      linkedinUrl: cleanOpt(patch.linkedinUrl, existing.linkedinUrl),
+      company: cleanOpt(patch.company, existing.company),
+      position: cleanOpt(patch.position, existing.position),
+      source: patch.source ?? existing.source,
       status: patch.status ?? existing.status,
       tier: patch.tier ?? existing.tier,
-      notes: patch.notes !== undefined ? patch.notes : existing.notes,
+      notes: cleanOpt(patch.notes, existing.notes),
       lastContactAt,
       updatedAt: now,
     };
     this.leads.set(id, updated);
-    // SYNC-02: propaga alterações de estado/tier/notas do lead.
-    this.enqueue("update", "lead", id, updated as unknown as Record<string, unknown>);
+    const syncPayload: Record<string, unknown> = {
+      ...updated,
+      email: updated.email ?? null,
+      linkedinUrl: updated.linkedinUrl ?? null,
+      company: updated.company ?? null,
+      position: updated.position ?? null,
+      notes: updated.notes ?? null,
+      contactId: updated.contactId ?? null,
+    };
+    // SYNC-02: propaga alterações de estado/tier/notas/identidade do lead.
+    this.enqueue("update", "lead", id, syncPayload);
     return updated;
   }
 
-  async removeLead(id: string): Promise<void> {
+  async removeLead(id: string, workspaceId?: string): Promise<void> {
+    const existing = this.leads.get(id);
+    if (workspaceId && existing && existing.workspaceId !== workspaceId) {
+      throw new Error("Lead não pertence ao workspace ativo.");
+    }
     this.leads.delete(id);
     // SYNC-02: remoção propaga delete à cloud (payload não é usado no delete).
     this.enqueue("delete", "lead", id, {});

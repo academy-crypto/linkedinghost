@@ -129,7 +129,7 @@ describe("ContactsPage (CRM-10)", () => {
     fireEvent.click(screen.getByText("Atualizar Contacto"));
 
     // O guard bloqueia: toast de aviso e a fase NÃO avança na store.
-    expect(await screen.findByText(/Não é possível pedir conexão/)).toBeDefined();
+    expect(await screen.findByText(/Não é possível pedir ligação/)).toBeDefined();
     const list = await store.listContacts(ws.id);
     expect(list.find((c) => c.id === contact.id)!.connectionPhase).toBe("commenting");
   });
@@ -178,7 +178,7 @@ describe("ContactsPage (CRM-10)", () => {
     fireEvent.change(screen.getByTestId("contact-phase"), { target: { value: "connect_requested" } });
     fireEvent.click(screen.getByText("Guardar Contacto"));
 
-    expect(await screen.findByText(/Não é possível pedir conexão/)).toBeDefined();
+    expect(await screen.findByText(/Não é possível pedir ligação/)).toBeDefined();
     const list = await store.listContacts(ws.id);
     expect(list.some((c) => c.name === "Carlos Elite")).toBe(false);
   });

@@ -80,7 +80,11 @@ export class SyncEngine {
     }
 
     // insert/update/upsert convergem para upsert idempotente por id (ou client_operation_id para credit_transaction).
-    const row = toDbRow(entry.payload, { preserveNulls: entry.operation === "update" });
+    // Preserva null em update e upsert para que limpar campos opcionais (ex: commentActivityStartedAt = null)
+    // limpe efetivamente a coluna na cloud em vez de ressuscitar após F5.
+    const row = toDbRow(entry.payload, {
+      preserveNulls: entry.operation === "update" || entry.operation === "upsert",
+    });
     if (!row.id) row.id = entry.entityId;
     const onConflict =
       entry.entity === "credit_transaction" && row.client_operation_id

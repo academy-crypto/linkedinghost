@@ -55,13 +55,20 @@ interface NavCategory {
   items: NavItem[];
 }
 
+export function canonicalNavKey(page: Page): Page {
+  if (page === "contacts" || page === "leads") return "network";
+  if (page === "analytics" || page === "progress") return "performance";
+  if (page === "stories" || page === "media") return "vault";
+  return page;
+}
+
 export const NAV: NavCategory[] = [
   {
     id: "overview",
     title: "Visão Geral",
     items: [
       { key: "dashboard", label: "Centro de Ações", icon: LayoutDashboard },
-      { key: "progress", label: "Progresso & SSI", icon: TrendingUp },
+      { key: "performance", label: "Analítica & Progresso", icon: TrendingUp },
     ],
   },
   {
@@ -71,23 +78,20 @@ export const NAV: NavCategory[] = [
       { key: "composer", label: "Compositor Multi-Canal", icon: PenSquare },
       { key: "queue", label: "Fila & Entregas", icon: ListChecks },
       { key: "calendar", label: "Calendário Editorial", icon: CalendarDays },
-      { key: "stories", label: "Banco de Histórias", icon: Library },
+      { key: "vault", label: "Acervo Editorial", icon: Library },
       { key: "architect", label: "Arquiteto Editorial", icon: HardHat, usesAi: true },
       {
         key: "concierge",
         label: "Modo Concierge",
         icon: Sparkles,
       },
-      { key: "media", label: "Biblioteca de Media", icon: Image },
     ],
   },
   {
     id: "network",
     title: "Rede & Crescimento",
     items: [
-      { key: "contacts", label: "Contactos & Rede", icon: Users },
-      { key: "leads", label: "Leads & CRM Social", icon: UserPlus },
-      { key: "analytics", label: "Analítica", icon: BarChart3 },
+      { key: "network", label: "Rede & Pipeline", icon: Users },
     ],
   },
 ];
@@ -348,7 +352,7 @@ export default function Sidebar({
                   {isOpen && (
                     <div id={`sidebar-group-${cat.id}`} className="flex flex-col gap-0.5">
                       {cat.items.map((item) => {
-                        const isActive = page === item.key;
+                        const isActive = canonicalNavKey(page) === item.key;
                         return (
                           <button
                             key={item.key}
@@ -387,7 +391,7 @@ export default function Sidebar({
                                     let badgeText = item.badge;
                                     let badgeColor = item.badgeColor;
 
-                                    if (item.key === "analytics" && ssi) {
+                                    if (item.key === "performance" && ssi) {
                                       badgeText = `SSI ${ssi}`;
                                       badgeColor = "accent";
                                     } else {

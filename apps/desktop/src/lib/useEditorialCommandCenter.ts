@@ -23,6 +23,7 @@ import {
   type Workspace,
 } from "@ghost/domain";
 import { useAppStore, type Page, type SessionUser } from "./appState";
+import { LEAD_STATUS_LABELS_PT } from "./urlSafety";
 import {
   CHANNEL_PLATFORMS,
   computeDeliveryInsights,
@@ -614,7 +615,7 @@ export function buildActionQueue(params: {
       badge: "P3 · Rede",
       title: `${readyContacts.length} contacto(s) prontos para pedido de ligação`,
       summary: `Ex.: ${readyContacts[0]!.name} cumpriu os critérios de abordagem ética.`,
-      primaryLabel: "Abrir Contactos",
+      primaryLabel: "Abrir Rede & Pipeline",
       targetPage: "contacts",
     });
   }
@@ -630,8 +631,8 @@ export function buildActionQueue(params: {
       kind: "followup_priority_lead",
       badge: "P3 · CRM",
       title: `${hotLeads.length} lead(s) prioritária(s) aguarda(m) seguimento`,
-      summary: `${hotLeads[0]!.name} está na etapa "${hotLeads[0]!.status}".`,
-      primaryLabel: "Abrir Leads",
+      summary: `${hotLeads[0]!.name} está na etapa "${LEAD_STATUS_LABELS_PT[hotLeads[0]!.status]}".`,
+      primaryLabel: "Abrir Pipeline",
       targetPage: "leads",
     });
   }
@@ -1115,7 +1116,18 @@ export function useEditorialCommandCenter() {
   }, [workspace, profile, store, setAudit]);
 
   const recordEngagement = useCallback(
-    async (itemId: string, likes: number, comments: number) => {
+    async (
+      itemId: string,
+      likes: number,
+      comments: number,
+      extras?: {
+        shares?: number;
+        impressions?: number;
+        saves?: number;
+        longComments?: number;
+        repliedWithin90min?: boolean;
+      },
+    ) => {
       if (!workspace) return null;
       const eng = await store.recordEngagement({
         id: crypto.randomUUID(),
@@ -1123,8 +1135,11 @@ export function useEditorialCommandCenter() {
         contentItemId: itemId,
         likes,
         comments,
-        shares: 0,
-        impressions: 0,
+        shares: extras?.shares ?? 0,
+        impressions: extras?.impressions ?? 0,
+        saves: extras?.saves ?? 0,
+        longComments: extras?.longComments ?? 0,
+        repliedWithin90min: extras?.repliedWithin90min ?? false,
         recordedAt: new Date().toISOString(),
       });
       setEngagements((prev) => [eng, ...prev]);

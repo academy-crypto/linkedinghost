@@ -10,6 +10,7 @@ import {
   AlertCircle,
   CheckCircle2,
   Film,
+  FolderOpen,
   ImagePlus,
   Pause,
   Play,
@@ -17,11 +18,17 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import type { MediaItem } from "@ghost/domain";
+import { useAppStore } from "../../lib/appState";
+import { signMediaPaths } from "../../lib/mediaStorage";
 import Icon from "../Icon";
+import ModalDialog from "../ModalDialog";
 import {
   abortComposerMediaUpload,
+  extractR2StorageKey,
   getMediaUploadFingerprint,
   hasPendingUploadCheckpoint,
+  isR2StorageKey,
   isR2UploadConfigured,
   isUploadPausedError,
   readUploadCheckpoint,
@@ -100,7 +107,65 @@ export function MediaAttachmentBar({
   const itemsRef = useRef<ComposerMediaItem[]>(items);
   itemsRef.current = items;
 
+  const store = useAppStore((s) => s.store);
   const [uploadNotice, setUploadNotice] = useState<string | null>(null);
+  const [vaultOpen, setVaultOpen] = useState(false);
+  const [vaultItems, setVaultItems] = useState<MediaItem[]>([]);
+  const [vaultUrls, setVaultUrls] = useState<Map<string, string>>(new Map());
+  const [vaultLoading, setVaultLoading] = useState(false);
+
+  const openVaultPicker = async () => {
+    setVaultOpen(true);
+    setVaultLoading(true);
+    try {
+      const all = await store.listMediaItems(workspaceId);
+      const compatible = all.filter(
+        (m) => m.mime.startsWith("image/") || m.mime === "video/mp4",
+      );
+      setVaultItems(compatible);
+      const paths = [
+        ...new Set(compatible.map((m) => m.remoteUrl).filter((p): p is string => Boolean(p))),
+      ];
+      if (paths.length > 0) {
+        const signed = await signMediaPaths(paths, workspaceId);
+        setVaultUrls(signed);
+      } else {
+        setVaultUrls(new Map());
+      }
+    } finally {
+      setVaultLoading(false);
+    }
+  };
+
+  const attachFromVault = (m: MediaItem) => {
+    if (itemsRef.current.some((it) => it.id === m.id)) {
+      setVaultOpen(false);
+      return;
+    }
+    const isVideo = m.mime === "video/mp4" || m.mime.startsWith("video/");
+    const r2Key = extractR2StorageKey(m.remoteUrl);
+    const provider: ComposerMediaItem["storageProvider"] = isR2StorageKey(m.remoteUrl)
+      ? "r2"
+      : m.remoteUrl
+        ? "supabase"
+        : "local";
+    const resolvedUrl = m.remoteUrl ? vaultUrls.get(m.remoteUrl) ?? undefined : undefined;
+    const attached: ComposerMediaItem = {
+      id: m.id,
+      name: m.originalName,
+      mime: m.mime,
+      size: m.size,
+      altText: "",
+      kind: isVideo ? "video" : "image",
+      storageProvider: provider,
+      storageKey: r2Key ?? m.remoteUrl ?? undefined,
+      url: resolvedUrl,
+      uploadStatus: provider === "local" ? "local" : "uploaded",
+      uploadProgress: provider === "local" ? undefined : 100,
+    };
+    commitItems([...itemsRef.current, attached]);
+    setVaultOpen(false);
+  };
 
   useEffect(() => {
     const controllers = controllersRef.current;
@@ -409,6 +474,14 @@ export function MediaAttachmentBar({
             <Icon icon={ImagePlus} size={14} />
             <span>Anexar media</span>
           </button>
+          <button
+            type="button"
+            onClick={() => void openVaultPicker()}
+            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-outline-variant bg-surface px-3 py-1.5 text-xs font-medium text-on-surface transition-colors hover:bg-surface-container-low"
+          >
+            <Icon icon={FolderOpen} size={14} />
+            <span>Escolher do Acervo</span>
+          </button>
           <span className="font-mono text-xs tabular-nums text-on-surface-variant">
             {items.length} anexo(s)
           </span>
@@ -577,6 +650,55 @@ export function MediaAttachmentBar({
           })}
         </ul>
       )}
+
+      <ModalDialog
+        open={vaultOpen}
+        title="Escolher do Acervo Editorial"
+        subtitle="Seleciona uma imagem ou vídeo já carregado neste workspace."
+        onClose={() => setVaultOpen(false)}
+        maxWidthClass="max-w-xl"
+      >
+        {vaultLoading ? (
+          <p className="py-6 text-center text-xs text-on-surface-variant" role="status">
+            A carregar ficheiros do acervo...
+          </p>
+        ) : vaultItems.length === 0 ? (
+          <p className="py-6 text-center text-xs text-on-surface-variant">
+            Sem imagens ou vídeos compatíveis no Acervo Editorial ainda.
+          </p>
+        ) : (
+          <ul className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 max-h-[60vh] overflow-y-auto">
+            {vaultItems.map((m) => {
+              const preview = m.remoteUrl ? vaultUrls.get(m.remoteUrl) : undefined;
+              const alreadyAttached = items.some((it) => it.id === m.id);
+              return (
+                <li key={m.id}>
+                  <button
+                    type="button"
+                    disabled={alreadyAttached}
+                    onClick={() => attachFromVault(m)}
+                    className="w-full text-left rounded-md border border-outline-variant bg-surface p-2 hover:border-primary transition-colors disabled:opacity-50 space-y-1.5"
+                  >
+                    <div className="h-20 w-full flex items-center justify-center rounded bg-surface-container overflow-hidden">
+                      {preview && m.mime.startsWith("image/") ? (
+                        <img src={preview} alt={m.originalName} className="h-full w-full object-cover" />
+                      ) : (
+                        <Icon icon={m.mime.startsWith("video/") ? Film : ImagePlus} size={22} className="text-on-surface-variant" />
+                      )}
+                    </div>
+                    <p className="truncate text-xs font-medium text-on-surface" title={m.originalName}>
+                      {m.originalName}
+                    </p>
+                    <p className="font-mono text-[11px] text-on-surface-variant">
+                      {alreadyAttached ? "Já anexado" : formatBytes(m.size)}
+                    </p>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </ModalDialog>
     </div>
   );
 }

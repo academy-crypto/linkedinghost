@@ -13,6 +13,7 @@ import {
   extractBearerToken,
   HttpAuthError,
   isHttpAuthError,
+  isWorkspaceAdminRole,
 } from "./auth-user.js";
 import {
   assertSafeStorageKey,
@@ -719,6 +720,86 @@ async function handleMultipartAbort(
   });
 }
 
+async function handleMediaDelete(
+  request: Request,
+  env: MediaUploadEnv,
+): Promise<Response> {
+  if (request.method !== "POST") return methodNotAllowed("POST");
+  requireBearerHeader(request);
+
+  const body = await readJsonBody(request);
+  const explicitWorkspaceId = typeof body.workspaceId === "string" ? body.workspaceId.trim() : undefined;
+  const rawKey = typeof body.key === "string" ? body.key.trim() : "";
+  const rawCoverKey = typeof body.coverStorageKey === "string" ? body.coverStorageKey.trim() : "";
+  if (!rawKey) {
+    return Response.json({ error: "key is required" }, { status: 400 });
+  }
+
+  const key = assertSafeStorageKey(rawKey);
+  const coverKey = rawCoverKey ? assertSafeStorageKey(rawCoverKey) : null;
+
+  const auth = await authenticateWorkspaceUser(request, env, explicitWorkspaceId);
+  if (!isWorkspaceAdminRole(auth.role)) {
+    throw new HttpAuthError(
+      403,
+      "Apenas proprietários ou administradores podem eliminar ficheiros.",
+      "forbidden",
+    );
+  }
+
+  const expectedPrefix = `workspaces/${auth.workspaceId}/`;
+  if (!key.startsWith(expectedPrefix) || (coverKey && !coverKey.startsWith(expectedPrefix))) {
+    throw new HttpAuthError(403, "Acesso negado a este ficheiro.", "forbidden");
+  }
+
+  const bucket = requireMediaBucket(env);
+  const keysToDelete = coverKey ? [key, coverKey] : [key];
+  await bucket.delete(keysToDelete);
+
+  return Response.json({
+    ok: true,
+    deleted: keysToDelete,
+  });
+}
+
+async function handleMediaSign(
+  request: Request,
+  env: MediaUploadEnv,
+  url: URL,
+  nowMs: number,
+): Promise<Response> {
+  if (request.method !== "POST") return methodNotAllowed("POST");
+  requireBearerHeader(request);
+
+  const body = await readJsonBody(request);
+  const explicitWorkspaceId = typeof body.workspaceId === "string" ? body.workspaceId.trim() : undefined;
+  const auth = await authenticateWorkspaceUser(request, env, explicitWorkspaceId);
+
+  if (!Array.isArray(body.keys)) {
+    return Response.json({ error: "keys array is required" }, { status: 400 });
+  }
+
+  const expectedPrefix = `workspaces/${auth.workspaceId}/`;
+  const uniqueKeys = Array.from(
+    new Set(
+      body.keys
+        .filter((item): item is string => typeof item === "string" && item.trim().length > 0)
+        .map((item) => item.trim()),
+    ),
+  ).slice(0, 50);
+
+  const urls: Record<string, string> = {};
+  for (const rawKey of uniqueKeys) {
+    const key = assertSafeStorageKey(rawKey);
+    if (!key.startsWith(expectedPrefix)) {
+      throw new HttpAuthError(403, "Acesso negado a um ou mais ficheiros.", "forbidden");
+    }
+    urls[key] = await buildUploadedMediaUrl(env, url, key, nowMs);
+  }
+
+  return Response.json({ urls });
+}
+
 export async function handleMediaUploadRoute(
   request: Request,
   env: MediaUploadEnv,
@@ -733,6 +814,10 @@ export async function handleMediaUploadRoute(
     switch (path) {
       case "/api/media/upload":
         return await handleDirectImageUpload(request, env, url, nowMs);
+      case "/api/media/delete":
+        return await handleMediaDelete(request, env);
+      case "/api/media/sign":
+        return await handleMediaSign(request, env, url, nowMs);
       case "/api/media/multipart/start":
         return await handleMultipartStart(request, env, nowMs);
       case "/api/media/multipart/status":

@@ -6,6 +6,7 @@ export {
   computeAiAnalytics,
   computeSeries,
   computeWorkspaceAnalytics,
+  countEngagementInteractions,
 } from "./analytics.js";
 export type {
   AiAnalytics,

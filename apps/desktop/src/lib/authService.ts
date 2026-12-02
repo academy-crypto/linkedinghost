@@ -773,6 +773,7 @@ export async function hydrateFromCloud(workspaceId: string, store: AppStore): Pr
     const items: Lead[] = leadsRes.value.data.map((row: any) => ({
       id: row.id,
       workspaceId: row.workspace_id,
+      contactId: row.contact_id ?? null,
       name: row.name,
       email: row.email ?? undefined,
       linkedinUrl: row.linkedin_url ?? undefined,
@@ -941,6 +942,23 @@ export async function hydrateFromCloud(workspaceId: string, store: AppStore): Pr
       postId: row.post_id,
       mediaId: row.media_id,
       position: Number(row.position ?? 0),
+      segmentIndex:
+        row.segment_index !== null && row.segment_index !== undefined
+          ? Number(row.segment_index)
+          : undefined,
+      altText: row.alt_text ?? null,
+      width: row.width !== null && row.width !== undefined ? Number(row.width) : null,
+      height: row.height !== null && row.height !== undefined ? Number(row.height) : null,
+      storageProvider:
+        row.storage_provider === "r2" || row.storage_provider === "supabase"
+          ? row.storage_provider
+          : undefined,
+      storageKey: row.storage_key ?? null,
+      coverStorageKey: row.cover_storage_key ?? null,
+      videoMetaJson:
+        row.video_meta_json && typeof row.video_meta_json === "object"
+          ? (row.video_meta_json as Record<string, unknown>)
+          : null,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     }));

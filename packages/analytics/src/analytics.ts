@@ -44,10 +44,10 @@ const STATUS_COLORS: Record<string, string> = {
 };
 
 const LEAD_STATUS_LABELS: Record<string, string> = {
-  new: "Novo",
-  contacted: "Contactado",
-  qualified: "Qualificado",
-  nurturing: "Nurturing",
+  new: "Descoberta",
+  contacted: "Abordagem realizada",
+  qualified: "Qualificado / Reunião",
+  nurturing: "Em aquecimento",
   converted: "Convertido",
   lost: "Perdido",
 };
@@ -64,7 +64,7 @@ const LEAD_STATUS_COLORS: Record<string, string> = {
 const LEAD_SOURCE_LABELS: Record<string, string> = {
   post_comment: "Comentário em post",
   dm_inbound: "DM recebida",
-  connection_request: "Pedido de conexão",
+  connection_request: "Pedido de ligação",
   manual: "Manual",
   campaign: "Campanha",
 };
@@ -90,11 +90,11 @@ const TIER_COLORS: Record<string, string> = {
 };
 
 const PHASE_LABELS: Record<string, string> = {
-  observing: "Observando",
-  commenting: "Comentando",
-  connect_requested: "Conexão pedida",
-  connected: "Conectado",
-  relationship: "Relação",
+  observing: "A observar",
+  commenting: "Em aquecimento",
+  connect_requested: "Ligação pedida",
+  connected: "Ligado",
+  relationship: "Relação ativa",
 };
 
 const PHASE_COLORS: Record<string, string> = {
@@ -156,24 +156,47 @@ function calcPercentageChange(current: number, previous: number): number {
   return Math.round(((current - previous) / previous) * 100);
 }
 
-/** Métricas de resumo (cards do dashboard com variação temporal real). */
+/** Fórmula canónica de interações num registo de engagement. */
+export function countEngagementInteractions(
+  e: Pick<PostEngagement, "likes" | "comments" | "shares"> & Partial<Pick<PostEngagement, "saves">>,
+): number {
+  return (e.likes ?? 0) + (e.comments ?? 0) + (e.shares ?? 0) + (e.saves ?? 0);
+}
+
+/** Métricas de resumo filtradas pela janela temporal `days` (vs período anterior). */
 export function computeMetrics(input: AnalyticsInput, days = 30): DashboardMetrics {
   const { contents, engagements, contacts, leads, aiRuns } = input;
 
-  const publishedPosts = contents.filter((c) => c.status === "published").length;
+  const nowMs = Date.now();
+  const safeDays = Math.max(1, days);
+  const periodMs = safeDays * 24 * 60 * 60 * 1000;
+  const currentStart = nowMs - periodMs;
+  const prevStart = currentStart - periodMs;
+
+  const inPeriod = (dateStr: string | null | undefined, start: number, end: number) => {
+    if (!dateStr) return false;
+    const t = new Date(dateStr).getTime();
+    return Number.isFinite(t) && t >= start && t <= end;
+  };
+
+  const allPublished = contents.filter((c) => c.status === "published");
+  const publishedPosts = allPublished.filter((c) =>
+    inPeriod(c.publishedAt ?? c.updatedAt ?? c.createdAt, currentStart, nowMs + 1000),
+  ).length;
   const pendingPosts = contents.filter(
     (c) => c.status === "draft" || c.status === "ready" || c.status === "approved" || c.status === "scheduled",
   ).length;
 
-  // Engagement: usa a última leitura registada por post (não soma leituras repetidas).
+  // Engagement: usa a última leitura registada no período por post (não soma leituras repetidas).
   const latestByPost = new Map<string, PostEngagement>();
   for (const e of engagements) {
+    if (!inPeriod(e.recordedAt, currentStart, nowMs + 1000)) continue;
     const current = latestByPost.get(e.contentItemId);
     if (!current || e.recordedAt > current.recordedAt) latestByPost.set(e.contentItemId, e);
   }
   const latest = [...latestByPost.values()];
   const totalImpressions = latest.reduce((acc, e) => acc + (e.impressions ?? 0), 0);
-  const totalInteractions = latest.reduce((acc, e) => acc + e.likes + e.comments + e.shares, 0);
+  const totalInteractions = latest.reduce((acc, e) => acc + countEngagementInteractions(e), 0);
   const avgEngagementRate =
     totalImpressions > 0
       ? Math.round((totalInteractions / totalImpressions) * 10000) / 100
@@ -181,51 +204,44 @@ export function computeMetrics(input: AnalyticsInput, days = 30): DashboardMetri
       ? Math.round((totalInteractions / latest.length) * 100) / 100
       : 0;
 
-  const totalLeads = leads.length;
-  const convertedLeads = leads.filter((l) => l.status === "converted").length;
+  const leadsInPeriod = leads.filter((l) => inPeriod(l.createdAt, currentStart, nowMs + 1000));
+  const totalLeads = leadsInPeriod.length;
+  const convertedLeads = leadsInPeriod.filter((l) => l.status === "converted").length;
   const conversionRate = totalLeads > 0 ? Math.round((convertedLeads / totalLeads) * 100) : 0;
 
-  const totalAiTokens = aiRuns.reduce((acc, r) => acc + r.inputTokens + r.outputTokens, 0);
-  const succeeded = aiRuns.filter((r) => r.status === "succeeded").length;
-  const aiSuccessRate = aiRuns.length > 0 ? Math.round((succeeded / aiRuns.length) * 100) : 0;
+  const aiInPeriod = aiRuns.filter((r) => inPeriod(r.createdAt, currentStart, nowMs + 1000));
+  const totalAiTokens = aiInPeriod.reduce((acc, r) => acc + r.inputTokens + r.outputTokens, 0);
+  const succeeded = aiInPeriod.filter((r) => r.status === "succeeded").length;
+  const aiSuccessRate = aiInPeriod.length > 0 ? Math.round((succeeded / aiInPeriod.length) * 100) : 0;
 
   // Cálculo da variação temporal real: período atual vs período imediatamente anterior
-  const nowMs = Date.now();
-  const periodMs = days * 24 * 60 * 60 * 1000;
-  const currentStart = nowMs - periodMs;
-  const prevStart = currentStart - periodMs;
+  const currPosts = contents.filter((c) => inPeriod(c.createdAt, currentStart, nowMs + 1000)).length;
+  const prevPosts = contents.filter((c) => inPeriod(c.createdAt, prevStart, currentStart - 1)).length;
 
-  const inPeriod = (dateStr: string, start: number, end: number) => {
-    const t = new Date(dateStr).getTime();
-    return t >= start && t < end;
-  };
+  const currLeads = leadsInPeriod.length;
+  const prevLeads = leads.filter((l) => inPeriod(l.createdAt, prevStart, currentStart - 1)).length;
 
-  const currPosts = contents.filter((c) => inPeriod(c.createdAt, currentStart, nowMs)).length;
-  const prevPosts = contents.filter((c) => inPeriod(c.createdAt, prevStart, currentStart)).length;
-
-  const currLeads = leads.filter((l) => inPeriod(l.createdAt, currentStart, nowMs)).length;
-  const prevLeads = leads.filter((l) => inPeriod(l.createdAt, prevStart, currentStart)).length;
-
-  const currContacts = contacts.filter((c) => inPeriod(c.createdAt, currentStart, nowMs)).length;
-  const prevContacts = contacts.filter((c) => inPeriod(c.createdAt, prevStart, currentStart)).length;
+  const currContacts = contacts.filter((c) => inPeriod(c.createdAt, currentStart, nowMs + 1000)).length;
+  const prevContacts = contacts.filter((c) => inPeriod(c.createdAt, prevStart, currentStart - 1)).length;
 
   const currEngagements = engagements
-    .filter((e) => inPeriod(e.recordedAt, currentStart, nowMs))
-    .reduce((acc, e) => acc + e.likes + e.comments + e.shares, 0);
+    .filter((e) => inPeriod(e.recordedAt, currentStart, nowMs + 1000))
+    .reduce((acc, e) => acc + countEngagementInteractions(e), 0);
   const prevEngagements = engagements
-    .filter((e) => inPeriod(e.recordedAt, prevStart, currentStart))
-    .reduce((acc, e) => acc + e.likes + e.comments + e.shares, 0);
+    .filter((e) => inPeriod(e.recordedAt, prevStart, currentStart - 1))
+    .reduce((acc, e) => acc + countEngagementInteractions(e), 0);
 
   const currImpressions = engagements
-    .filter((e) => inPeriod(e.recordedAt, currentStart, nowMs))
+    .filter((e) => inPeriod(e.recordedAt, currentStart, nowMs + 1000))
     .reduce((acc, e) => acc + (e.impressions ?? 0), 0);
   const prevImpressions = engagements
-    .filter((e) => inPeriod(e.recordedAt, prevStart, currentStart))
+    .filter((e) => inPeriod(e.recordedAt, prevStart, currentStart - 1))
     .reduce((acc, e) => acc + (e.impressions ?? 0), 0);
 
   return {
     totalPosts: contents.length,
     publishedPosts,
+    allTimePublishedPosts: allPublished.length,
     pendingPosts,
     totalImpressions,
     totalEngagements: totalInteractions,
@@ -235,6 +251,7 @@ export function computeMetrics(input: AnalyticsInput, days = 30): DashboardMetri
       (c) => c.connectionPhase === "connected" || c.connectionPhase === "relationship",
     ).length,
     totalLeads,
+    allTimeTotalLeads: leads.length,
     convertedLeads,
     conversionRate,
     totalAiTokens,

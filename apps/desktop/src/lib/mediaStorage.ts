@@ -1,17 +1,20 @@
 /**
- * Bloco 2 (MEDIA-01): acesso ao Supabase Storage — bucket privada "media".
+ * Camada unificada de acesso a ficheiros de media (Cloudflare R2 + Supabase Storage legado).
  *
- * Convenção de caminho: `<workspaceId>/<mediaItemId>.<ext>` — o 1º segmento é
- * o escopo de RLS (políticas da migração 20260915160000). `MediaItem.remoteUrl`
- * guarda este CAMINHO (não um URL público); a visualização assina URLs
- * temporários (createSignedUrls) porque a bucket é privada.
+ * - Anexos R2: `workspaces/<workspaceId>/media/<uuid>-<ficheiro>` (ou URL público /media/public/...).
+ * - Ficheiros legados/PDF Supabase Storage: `<workspaceId>/<mediaItemId>.<ext>` na bucket privada "media".
  *
- * Modo demo (sem cloud configurada): todas as funções degradam honestamente —
- * upload lança erro claro, sign devolve mapa vazio. Bytes de ficheiro nunca
- * passam por localStorage/journal (MEDIA-02).
+ * Em modo demo (sem cloud configurada), todas as funções degradam honestamente sem gravar bytes
+ * em localStorage.
  */
 import type { MediaItem } from "@ghost/domain";
 import { getSupabaseClient } from "./authService";
+import {
+  deleteR2MediaObject,
+  extractR2StorageKey,
+  isR2StorageKey,
+  signR2MediaKeys,
+} from "./r2MediaUpload";
 
 export const MEDIA_BUCKET = "media";
 
@@ -33,10 +36,10 @@ export function mediaObjectPath(item: MediaItem): string {
   return `${item.workspaceId}/${item.id}.${ext}`;
 }
 
-/** Envia o ficheiro para o Storage. Devolve o caminho do objeto. Lança em falha. */
+/** Envia o ficheiro para o Supabase Storage. Devolve o caminho do objeto. Lança em falha. */
 export async function uploadMediaFile(item: MediaItem, file: File): Promise<string> {
   const c = getSupabaseClient();
-  if (!c) throw new Error("Sem ligação cloud — em modo demo o ficheiro não é armazenado.");
+  if (!c) throw new Error("Sem ligação à cloud — em modo de demonstração o ficheiro não é guardado.");
   const path = mediaObjectPath(item);
   const { error } = await c.storage
     .from(MEDIA_BUCKET)
@@ -45,32 +48,104 @@ export async function uploadMediaFile(item: MediaItem, file: File): Promise<stri
   return path;
 }
 
-/** Melhor-esforço: apagar o objeto quando o registo é removido. Nunca lança. */
-export async function deleteMediaFile(objectPath: string): Promise<void> {
+/** Remove o objeto no provedor certo (R2 ou Supabase Storage). Devolve estado explícito. */
+export async function deleteMediaFile(
+  objectPath: string,
+  workspaceId?: string,
+  coverStorageKey?: string | null,
+): Promise<{ ok: boolean; error?: string }> {
+  const r2Key = extractR2StorageKey(objectPath);
+  if (r2Key) {
+    const inferredWs = workspaceId ?? r2Key.split("/")[1];
+    if (!inferredWs) {
+      return { ok: false, error: "Workspace inválido para remoção R2." };
+    }
+    return deleteR2MediaObject({
+      workspaceId: inferredWs,
+      key: r2Key,
+      coverStorageKey,
+    });
+  }
+
   const c = getSupabaseClient();
-  if (!c) return;
+  if (!c) return { ok: true };
   try {
-    await c.storage.from(MEDIA_BUCKET).remove([objectPath]);
-  } catch {
-    /* órfão de storage: recolhido por rotina administrativa, não bloqueia o utilizador */
+    const { error } = await c.storage.from(MEDIA_BUCKET).remove([objectPath]);
+    if (error) return { ok: false, error: error.message };
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "Não foi possível eliminar o ficheiro.",
+    };
   }
 }
 
 /**
- * Assina URLs temporários para preview (bucket privada). Devolve Map
- * caminho→URL; falhas individuais são omitidas (a UI cai para ícone).
+ * Assina URLs temporários para preview (híbrido R2 + bucket privada Supabase).
+ * Devolve Map caminho→URL; falhas individuais são omitidas.
  */
-export async function signMediaPaths(objectPaths: string[]): Promise<Map<string, string>> {
+export async function signMediaPaths(
+  objectPaths: string[],
+  workspaceId?: string,
+): Promise<Map<string, string>> {
   const out = new Map<string, string>();
-  const c = getSupabaseClient();
-  if (!c || objectPaths.length === 0) return out;
-  const { data, error } = await c.storage
-    .from(MEDIA_BUCKET)
-    .createSignedUrls(objectPaths, 120);
-  if (error || !data) return out;
-  for (const entry of data) {
-    if (entry.error || !entry.signedUrl || !entry.path) continue;
-    out.set(entry.path, entry.signedUrl);
+  if (objectPaths.length === 0) return out;
+
+  const r2Inputs: Array<{ original: string; key: string }> = [];
+  const supabasePaths: string[] = [];
+
+  for (const raw of objectPaths) {
+    if (!raw) continue;
+    if (isR2StorageKey(raw)) {
+      const key = extractR2StorageKey(raw);
+      if (key) {
+        r2Inputs.push({ original: raw, key });
+      }
+      if (/^https?:\/\//i.test(raw)) {
+        // Caso já seja URL assinado/CDN e o sign falhe, mantém fallback visível se válido
+        out.set(raw, raw);
+      }
+    } else {
+      supabasePaths.push(raw);
+    }
   }
+
+  const jobs: Promise<void>[] = [];
+
+  if (r2Inputs.length > 0) {
+    const ws = workspaceId ?? r2Inputs[0]?.key.split("/")[1];
+    if (ws) {
+      jobs.push(
+        signR2MediaKeys({
+          workspaceId: ws,
+          keys: r2Inputs.map((entry) => entry.key),
+        }).then((signed) => {
+          for (const entry of r2Inputs) {
+            const url = signed[entry.key];
+            if (url) out.set(entry.original, url);
+          }
+        }),
+      );
+    }
+  }
+
+  const c = getSupabaseClient();
+  if (c && supabasePaths.length > 0) {
+    jobs.push(
+      c.storage
+        .from(MEDIA_BUCKET)
+        .createSignedUrls(supabasePaths, 600)
+        .then(({ data, error }) => {
+          if (error || !data) return;
+          for (const entry of data) {
+            if (entry.error || !entry.signedUrl || !entry.path) continue;
+            out.set(entry.path, entry.signedUrl);
+          }
+        }),
+    );
+  }
+
+  await Promise.allSettled(jobs);
   return out;
 }

@@ -22,6 +22,7 @@ export interface TimePoint {
 export interface DashboardMetrics {
   totalPosts: number;
   publishedPosts: number;
+  allTimePublishedPosts?: number;
   pendingPosts: number;
   totalImpressions: number;
   totalEngagements: number;
@@ -29,6 +30,7 @@ export interface DashboardMetrics {
   totalContacts: number;
   connectedContacts: number;
   totalLeads: number;
+  allTimeTotalLeads?: number;
   convertedLeads: number;
   conversionRate: number;
   totalAiTokens: number;

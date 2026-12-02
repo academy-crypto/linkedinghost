@@ -41,6 +41,7 @@ export type LeadSource = z.infer<typeof LeadSourceSchema>;
 export const LeadSchema = z.object({
   id: z.string().uuid(),
   workspaceId: z.string().uuid(),
+  contactId: z.string().uuid().nullable().optional(),
   name: z.string().min(1).max(200),
   email: z.string().email().max(320).optional(),
   linkedinUrl: z.string().url().max(500).optional(),
