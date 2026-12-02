@@ -30,6 +30,7 @@ import {
   findRedactionHitsSafe,
   isAllowedOpenRouterFreeModel,
   resolveOpenRouterCandidateChain,
+  sanitizeServerPunctuation,
   validatePromptVariables,
   validateWritingServer,
   workspacePromptProfile,
@@ -403,9 +404,11 @@ Deno.serve(async (req: Request) => {
   // 6) Validar output server-side (redação + escrita + evidência) e aplicar quota/créditos.
   const completedAt = new Date().toISOString();
 
-  // 5d-1) Redação e regras de escrita server-side (P1-6).
-  const outputText = applyRedactionRulesSafe(completion.text, activeRedactionRules);
-  const redactionHits = findRedactionHitsSafe(outputText, activeRedactionRules);
+  // 5d-1) Redação, normalização leve de pontuação e regras de escrita server-side (P1-6).
+  let outputText = sanitizeServerPunctuation(
+    applyRedactionRulesSafe(completion.text, activeRedactionRules),
+  );
+  let redactionHits = findRedactionHitsSafe(outputText, activeRedactionRules);
   if (redactionHits.length > 0) {
     const errMsg = `Termos confidenciais proibidos no output: ${redactionHits.join(", ")}`;
     await userClient
@@ -427,9 +430,57 @@ Deno.serve(async (req: Request) => {
 
   const writingType = writingOutputTypeForOperation(operationName);
   if (writingType !== null) {
-    const blockingViolations = validateWritingServer(outputText, writingType).filter(
+    let blockingViolations = validateWritingServer(outputText, writingType).filter(
       (v) => v.blocking,
     );
+
+    if (blockingViolations.length > 0) {
+      const violationSummary = blockingViolations.map((v) => v.message).join("; ");
+      console.warn(
+        `ai-gateway: regras de escrita violadas (${resolvedModel}), a tentar correção única: ${violationSummary}`,
+      );
+      try {
+        const corrected = await callProvider(
+          providerCfg.baseUrl,
+          providerCfg.apiKey,
+          resolvedModel,
+          messages.system,
+          `${messages.user}\n\n[Correção obrigatória: reescreve a resposta removendo exatamente estas violações: ${violationSummary}]`,
+        );
+        completion.inputTokens += corrected.inputTokens;
+        completion.outputTokens += corrected.outputTokens;
+        if (corrected.text) {
+          outputText = sanitizeServerPunctuation(
+            applyRedactionRulesSafe(corrected.text, activeRedactionRules),
+          );
+          redactionHits = findRedactionHitsSafe(outputText, activeRedactionRules);
+          if (redactionHits.length > 0) {
+            const errMsg = `Termos confidenciais proibidos no output: ${redactionHits.join(", ")}`;
+            await userClient
+              .from("ai_runs")
+              .update({
+                status: "failed",
+                input_tokens: completion.inputTokens,
+                output_tokens: completion.outputTokens,
+                completed_at: completedAt,
+                error: errMsg,
+              })
+              .eq("id", runId);
+            return json(
+              { error: errMsg, code: "redaction_violation", redactionHits, runId },
+              422,
+              cors,
+            );
+          }
+          blockingViolations = validateWritingServer(outputText, writingType).filter(
+            (v) => v.blocking,
+          );
+        }
+      } catch (retryErr) {
+        console.warn("ai-gateway: falha na tentativa de correção de escrita:", retryErr);
+      }
+    }
+
     if (blockingViolations.length > 0) {
       const errMsg = `Regras de escrita violadas: ${blockingViolations.map((v) => v.message).join("; ")}`;
       await userClient
@@ -718,10 +769,14 @@ async function callProvider(
     headers["HTTP-Referer"] = OPENROUTER_SITE_HEADER;
     headers["X-Title"] = OPENROUTER_TITLE_HEADER;
   }
+  const openRouterReasoning =
+    model.startsWith("nvidia/nemotron") || model.startsWith("baidu/")
+      ? { enabled: false }
+      : { effort: "low", exclude: true };
   const resp = await fetch(baseUrl, {
     method: "POST",
     headers,
-    signal: AbortSignal.timeout(18_000),
+    signal: AbortSignal.timeout(25_000),
     body: JSON.stringify({
       model: model,
       messages: [
@@ -729,13 +784,14 @@ async function callProvider(
         { role: "user", content: userPrompt },
       ],
       max_tokens: model.includes("ultra") ? 3200 : 2200,
-      ...(isOpenRouter ? { reasoning: { exclude: true } } : {}),
+      ...(isOpenRouter ? { reasoning: openRouterReasoning } : {}),
     }),
   });
   if (!resp.ok) {
     const errText = await resp.text().catch(() => "");
     console.error(`ai-gateway: erro do provedor HTTP ${resp.status}`, errText);
-    const retryable = [404, 429, 502, 503, 504].includes(resp.status);
+    const isReasoning400 = resp.status === 400 && /reasoning/i.test(errText);
+    const retryable = [404, 429, 502, 503, 504].includes(resp.status) || isReasoning400;
     throw new ProviderHttpError(resp.status, `HTTP ${resp.status}: ${errText}`, retryable);
   }
   const data = await resp.json();

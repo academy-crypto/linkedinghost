@@ -39,23 +39,21 @@ export interface PromptTemplate {
   user: (vars: Record<string, string>) => string;
 }
 
-const GENERATION_SYSTEM = `És o Ghost Profile, um ghostwriter especialista em LinkedIn.
-Escreve na primeira pessoa, no idioma e tom definidos no perfil abaixo (por omissão em português europeu).
-Usa a estrutura: hook (primeiras duas linhas), desenvolvimento, conclusão e CTA-pergunta.
-O desenvolvimento tem de conter um caso real ou um número tirado do perfil (Banco de evidências).
-Respeita obrigatoriamente as keywords fornecidas e NUNCA uses os termos proibidos nem as frases banidas do perfil.`;
-
-/**
- * Regras de escrita partilhadas (RF-1.1) — referenciadas, não duplicadas.
- * Os catálogos vivem em `packages/domain/src/writing/rules.ts` (fonte única);
- * o validador determinístico `validateWriting` corre depois de cada geração.
- */
 const WRITING_RULES = `Regras de escrita obrigatórias (Regra de Escrita):
 - Sem palavras ou expressões banidas (catálogo BANNED_WORDS: ex. "robusto", "holístico", "transformador", "no cenário atual").
 - Sem travessões (— ou –) nem hífen no início de linha (BANNED_PUNCTUATION).
 - Sem transições de "assinatura de IA" (catálogo BANNED_TRANSITIONS: ex. "a verdade é que", "foi aí que percebi", "exatamente isso").
 - Sem clichês da lista de voz (FORBIDDEN_CLICHES).
 - Título em frase normal, nunca title case (maiúscula em cada palavra).`;
+
+const GENERATION_SYSTEM = `És o Ghost Profile, um ghostwriter e estrategista editorial especialista em LinkedIn.
+Escreve na primeira pessoa, no idioma e tom definidos no perfil abaixo (por omissão em português europeu).
+Quando o utilizador fizer uma pergunta livre ou conversa exploratória marcada como conversa livre, responde diretamente de forma natural, clara e útil sem forçar estrutura de post nem hashtags.
+Quando o utilizador pedir um post, rascunho ou auditoria, usa a estrutura: hook (primeiras duas linhas), desenvolvimento, conclusão e CTA-pergunta.
+Se o banco de evidências tiver casos ou números reais, aproveita-os; se estiver vazio, desenvolve com raciocínio prático sem inventar estatísticas.
+Respeita obrigatoriamente as keywords fornecidas e NUNCA uses os termos proibidos nem as frases banidas do perfil.
+
+${WRITING_RULES}`;
 
 /** Regra específica para DM: nunca abrir com fórmula de agradecimento vazia. */
 const DM_RULES = `${WRITING_RULES}
@@ -640,4 +638,19 @@ export function validateWritingServer(
   }
 
   return violations;
+}
+
+/**
+ * Normaliza pontuação proibida que LLMs produzem com frequência (travessões —/–
+ * e listas com hífen no início da linha) antes da validação editorial estrita,
+ * preservando quebras de parágrafo sem gerar pontuação dupla.
+ */
+export function sanitizeServerPunctuation(text: string): string {
+  return text
+    .replace(/[ \t]*—[ \t]*/g, ", ")
+    .replace(/[ \t]*–[ \t]*/g, " - ")
+    .replace(/(^|\n)([ \t]*)-\s+/g, "$1$2• ")
+    .replace(/([,:;.!?])[ \t]*,[ \t]*/g, "$1 ")
+    .replace(/[ \t]+\n/g, "\n")
+    .trim();
 }

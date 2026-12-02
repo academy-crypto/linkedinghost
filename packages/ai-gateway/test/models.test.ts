@@ -5,17 +5,28 @@ import {
   OPENROUTER_FREE_MODELS,
   formatFriendlyModelName,
   isAllowedOpenRouterFreeModel,
+  promptFor,
   providerFromEnv,
   resolveOpenRouterCandidateChain,
+  sanitizeServerPunctuation,
 } from "../src/index.js";
 
 describe("OpenRouter curated free models catalog", () => {
-  it("contém apenas modelos gratuitos verificados e inclui gemma-4-31b-it:free como padrão", () => {
-    expect(DEFAULT_OPENROUTER_FREE_MODEL).toBe("google/gemma-4-31b-it:free");
+  it("contém apenas modelos gratuitos verificados e inclui nemotron-3.5-super-vl:free como padrão", () => {
+    expect(DEFAULT_OPENROUTER_FREE_MODEL).toBe("nvidia/nemotron-3.5-super-vl:free");
     expect(OPENROUTER_FREE_MODELS.length).toBeGreaterThanOrEqual(5);
     for (const model of OPENROUTER_FREE_MODELS) {
       expect(model.id === AUTO_OPENROUTER_FREE_MODEL || model.id.endsWith(":free")).toBe(true);
     }
+  });
+
+  it("sanitizeServerPunctuation remove travessões e listas com hífen preservando validação", () => {
+    const raw = "O silêncio não é ausência — é ambiguidade.\n- Primeiro ponto\n- Segundo ponto — claro.";
+    const clean = sanitizeServerPunctuation(raw);
+    expect(clean).not.toContain("—");
+    expect(clean).not.toMatch(/(^|\n)\s*-\s/);
+    expect(clean).toContain("• Primeiro ponto");
+    expect(promptFor("generate_content").system).toContain("Sem travessões");
   });
 
   it("valida allowlist de forma estrita (rejeita modelos pagos arbitrários)", () => {

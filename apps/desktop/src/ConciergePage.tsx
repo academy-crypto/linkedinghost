@@ -64,6 +64,7 @@ import {
   X,
   Cpu,
   XCircle,
+  Loader2,
 } from "lucide-react";
 
 type QuickActionIcon = "write" | "comment" | "audit" | "calendar" | "spark";
@@ -147,6 +148,24 @@ const isGreetingMessage = (text: string): boolean => {
   ];
   return greetings.some(
     (g) => clean === g || clean.startsWith(g + " ") || clean.endsWith(" " + g),
+  );
+};
+
+/**
+ * Identifica perguntas abertas e cumprimentos em conversa livre (modo predefinido),
+ * distinguindo-os de pedidos explícitos de post/rascunho/hook para o LinkedIn.
+ */
+const isConversationalPrompt = (text: string, effectiveMode: ConciergeMode): boolean => {
+  if (effectiveMode !== "ghostwriting") return false;
+  const trimmed = text.trim();
+  if (!trimmed) return false;
+  if (/\b(escreve|redige|cria|gera|destila|reescreve|rascunho|post|publica[çc][aã]o|gancho|hook)\b/i.test(trimmed)) {
+    return false;
+  }
+  if (isGreetingMessage(trimmed)) return true;
+  if (trimmed.endsWith("?")) return true;
+  return /^(como|o que|qual|quais|quem|por ?que|porque|quando|onde|podes|pode|poderias|explica|ajuda(?:-me)?|diz(?:-me)?|d[aá](?:-me)?|sugere|ser[aá] que|vale a pena|tenho uma d[uú]vida)\b/i.test(
+    trimmed,
   );
 };
 
@@ -873,18 +892,27 @@ export default function ConciergePage() {
     setInputMessage("");
     setIsGenerating(true);
 
-    if (isGreetingMessage(text)) {
+    const isFreeChat = isConversationalPrompt(text, effectiveMode);
+
+    if (!isEngineConnected && isGreetingMessage(text)) {
       if (replyTimerRef.current) clearTimeout(replyTimerRef.current);
       replyTimerRef.current = setTimeout(() => {
         replyTimerRef.current = null;
         if (sessionEpochRef.current !== requestEpoch) return;
         const firstName = displayName ? displayName.split(" ")[0] : "";
         const cleanLower = text.trim().toLowerCase();
+        const hour = new Date().getHours();
         const greetingWord = cleanLower.includes("bom dia")
           ? "Bom dia"
           : cleanLower.includes("boa noite")
             ? "Boa noite"
-            : "Boa tarde";
+            : cleanLower.includes("boa tarde")
+              ? "Boa tarde"
+              : hour < 12
+                ? "Bom dia"
+                : hour < 19
+                  ? "Boa tarde"
+                  : "Boa noite";
 
         const welcomeReply: ChatMessage = {
           id: `msg-${Date.now() + 1}`,
@@ -894,9 +922,7 @@ export default function ConciergePage() {
           thoughtItems: [
             `Identidade: ${displayName || "utilizador autenticado"}.`,
             `Contexto do workspace: ${stories.length} história(s) carregada(s) no banco.`,
-            isEngineConnected
-              ? "Assistente editorial ligado e pronto."
-              : "Modo demonstração local (exemplos interativos).",
+            "Modo demonstração local (exemplos interativos).",
           ],
           quickActions: [
             {
@@ -1097,6 +1123,8 @@ export default function ConciergePage() {
             promptTopic = `Audita e refina este gancho/ideia editorial para máximo impacto no LinkedIn: "${promptTopic}"`;
           } else if (effectiveMode === "strategy") {
             promptTopic = `Propõe 3 ângulos editoriais estratégicos e estruturados para o tema: "${promptTopic}"`;
+          } else if (isFreeChat) {
+            promptTopic = `[Conversa livre no Concierge — responde diretamente ao utilizador em português europeu de forma natural, clara e útil, sem forçar formato de post LinkedIn nem hashtags]: "${promptTopic}"`;
           }
 
           if (rawEvidence.length === 0) {
@@ -1126,6 +1154,30 @@ export default function ConciergePage() {
             const resolvedModelName = formatFriendlyModelName(
               bridgeRes.resolvedModel || bridgeRes.model || preferredModel,
             );
+
+            if (isFreeChat) {
+              const thoughts: string[] = [
+                `Modelo utilizado: ${resolvedModelName}${bridgeRes.fallbackUsed ? " (alternativa automática)" : ""}.`,
+                attachedStory
+                  ? `História contextualizada: "${attachedStory.title}".`
+                  : "Conversa livre calibrada para o teu perfil editorial.",
+              ];
+
+              const conciergeMsg: ChatMessage = {
+                id: `msg-${Date.now() + 1}`,
+                role: "concierge",
+                timestamp: nowLabel(),
+                content: rawText,
+                resolvedModel: resolvedModelName,
+                thoughtItems: thoughts,
+              };
+
+              void refreshWorkspaceQuota(targetWs.id);
+              setMessages((prev) => [...prev, conciergeMsg]);
+              sendingRef.current = false;
+              setIsGenerating(false);
+              return;
+            }
 
             if (effectiveMode === "strategy") {
               const thoughts: string[] = [
@@ -1243,26 +1295,66 @@ export default function ConciergePage() {
             return;
           } else {
             console.warn("[ConciergePage] falha na geração:", bridgeRes);
+            let errorExplanation =
+              "Não foi possível obter resposta da IA neste momento. Podes tentar novamente ou selecionar outro modelo em Avançado.";
             if (bridgeRes.status === "error") {
               if (bridgeRes.code === "unsupported_evidence") {
                 const numbers = bridgeRes.unsupportedNumbers?.join(", ") || "métricas não verificadas";
-                toast.info(
-                  `Proteção editorial ativa: o modelo tentou citar ${numbers} sem evidência registada. A gerar rascunho seguro.`,
-                );
+                errorExplanation = `A proteção editorial bloqueou esta resposta porque o modelo citou números sem evidência registada (${numbers}). Regista esses números no Banco de Evidências ou reformula o pedido sem métricas.`;
+                toast.info(errorExplanation);
+              } else if (bridgeRes.code === "quota") {
+                errorExplanation =
+                  "Os créditos ou o limite de utilização de IA deste workspace estão esgotados. Consulta Planos & Subscrição ou tenta novamente mais tarde.";
+                toast.error(errorExplanation);
               } else {
                 const cleanMsg = bridgeRes.message.replace(/^ai-gateway:\s*/i, "");
+                errorExplanation = `Não foi possível obter resposta da IA agora (${cleanMsg}). Podes tentar novamente ou escolher outro modelo em Avançado.`;
                 toast.error(`Não foi possível gerar agora: ${cleanMsg}`);
               }
             }
+            const errReply: ChatMessage = {
+              id: `msg-${Date.now() + 1}`,
+              role: "concierge",
+              timestamp: nowLabel(),
+              content: errorExplanation,
+              quickActions: [
+                {
+                  label: "Tentar novamente",
+                  actionText: text,
+                  modeOverride: effectiveMode,
+                  icon: "spark",
+                },
+              ],
+            };
+            setMessages((prev) => [...prev, errReply]);
+            sendingRef.current = false;
+            setIsGenerating(false);
+            return;
           }
         } catch (err) {
           if (sessionEpochRef.current !== requestEpoch) return;
           console.warn("[ConciergePage] erro ao chamar ai-gateway:", err);
-          toast.error(`Não foi possível falar com a IA: ${errMsg(err)}`);
+          const friendly = errMsg(err);
+          toast.error(`Não foi possível falar com a IA: ${friendly}`);
+          const errReply: ChatMessage = {
+            id: `msg-${Date.now() + 1}`,
+            role: "concierge",
+            timestamp: nowLabel(),
+            content: `Ocorreu uma falha na ligação ao assistente editorial (${friendly}). Tenta novamente ou escolhe outro modelo em Avançado.`,
+            quickActions: [
+              {
+                label: "Tentar novamente",
+                actionText: text,
+                modeOverride: effectiveMode,
+                icon: "spark",
+              },
+            ],
+          };
+          setMessages((prev) => [...prev, errReply]);
+          sendingRef.current = false;
+          setIsGenerating(false);
+          return;
         }
-
-        if (sessionEpochRef.current !== requestEpoch) return;
-        runCannedFallback();
       })();
       return;
     }
@@ -2129,13 +2221,30 @@ export default function ConciergePage() {
                 })}
 
                 {isGenerating && (
-                  <div className="flex gap-3.5 items-start" aria-live="polite" aria-label="A pensar na resposta">
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    aria-label="A pensar na resposta"
+                    className="flex gap-3.5 items-start"
+                  >
                     <div className="w-8 h-8 rounded-xl bg-primary/10 border border-primary/30 flex items-center justify-center text-primary shrink-0">
-                      <Sparkles className="h-4 w-4 fill-primary text-primary" />
+                      <Loader2 className="h-4 w-4 text-primary animate-spin" />
                     </div>
-                    <div className="flex-1 space-y-2 pt-1.5">
-                      <div className="h-3.5 w-1/3 bg-surface-container-high rounded" />
-                      <div className="h-3.5 w-2/3 bg-surface-container rounded" />
+                    <div className="flex-1 space-y-2 pt-0.5">
+                      <div className="flex items-center gap-2 text-xs font-medium text-on-surface font-sans">
+                        <span>
+                          {isEngineConnected
+                            ? `A pensar com ${formatFriendlyModelName(preferredModel)}…`
+                            : "A preparar resposta de exemplo…"}
+                        </span>
+                      </div>
+                      <p className="text-xs text-on-surface-variant font-sans">
+                        A analisar o teu contexto editorial…
+                      </p>
+                      <div className="space-y-1.5 pt-1 animate-pulse">
+                        <div className="h-3 w-1/3 bg-surface-container-high rounded" />
+                        <div className="h-3 w-2/3 bg-surface-container rounded" />
+                      </div>
                     </div>
                   </div>
                 )}
@@ -2201,7 +2310,11 @@ export default function ConciergePage() {
                   disabled={!inputMessage.trim() || isGenerating}
                   className="absolute bottom-1 right-1 w-9 h-9 rounded-full bg-primary hover:bg-primary-active disabled:opacity-40 disabled:hover:bg-primary text-primary-foreground flex items-center justify-center transition-all shadow-sm active:scale-95 group cursor-pointer"
                 >
-                  <ArrowUp className="h-4 w-4 group-hover:-translate-y-0.5 transition-transform" />
+                  {isGenerating ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <ArrowUp className="h-4 w-4 group-hover:-translate-y-0.5 transition-transform" />
+                  )}
                 </button>
               </div>
 

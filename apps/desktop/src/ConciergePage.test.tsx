@@ -711,7 +711,7 @@ describe("ConciergePage — interface simplificada e modelos OpenRouter gratuito
 
     const modelSelect = document.getElementById("concierge-model-select") as HTMLSelectElement;
     expect(modelSelect.disabled).toBe(false);
-    expect(modelSelect.value).toBe("google/gemma-4-31b-it:free");
+    expect(modelSelect.value).toBe("nvidia/nemotron-3.5-super-vl:free");
 
     fireEvent.change(modelSelect, { target: { value: "nvidia/nemotron-3-ultra-550b-a55b:free" } });
     expect(modelSelect.value).toBe("nvidia/nemotron-3-ultra-550b-a55b:free");
@@ -778,4 +778,107 @@ describe("ConciergePage — interface simplificada e modelos OpenRouter gratuito
 
     expect(await screen.findByLabelText("Mensagem para o Concierge")).toBeTruthy();
   }, 15000);
+
+  it("em sessão cloud envia cumprimentos/perguntas livres à IA sem forçar cartão de post e mostra estado a pensar", async () => {
+    const { ws } = await seedWorkspace();
+    act(() => {
+      useAppStore.setState({
+        workspace: ws,
+        user: {
+          id: crypto.randomUUID(),
+          email: "ana@teste.pt",
+          demo: false,
+          accessToken: "jwt-openrouter",
+          name: "Ana Teste",
+        },
+      });
+    });
+
+    vi.stubEnv("VITE_SUPABASE_URL", "https://stub.supabase.co");
+    let resolvePending: ((value: Response) => void) | null = null;
+    const fetchCalls: Array<Record<string, unknown>> = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (String(input).includes("ai-gateway")) {
+          fetchCalls.push(JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>);
+          return await new Promise<Response>((resolve) => {
+            resolvePending = resolve;
+          });
+        }
+        return { ok: true, status: 200, json: async () => ({}) } as unknown as Response;
+      }),
+    );
+
+    renderPage();
+
+    const composer = screen.getByLabelText("Mensagem para o Concierge");
+    fireEvent.change(composer, { target: { value: "Como posso melhorar a comunicação numa equipa remota?" } });
+    fireEvent.click(screen.getByLabelText("Enviar mensagem"));
+
+    // Mostra estado visível "A pensar com ..." enquanto aguarda
+    expect(await screen.findByText(/A pensar com Nemotron 3\.5 Super/)).toBeTruthy();
+
+    await waitFor(() => expect(fetchCalls.length).toBe(1));
+    expect((fetchCalls[0]!.variables as Record<string, string>).topic).toContain("Conversa livre");
+
+    act(() => {
+      resolvePending!({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          text: "Define canais claros para comunicação assíncrona e reserva síncrono só para decisões bloqueadas.",
+          runId: "run-chat-0001",
+          model: "nvidia/nemotron-3.5-super-vl:free",
+          resolvedModel: "nvidia/nemotron-3.5-super-vl:free",
+          provider: "openrouter",
+          promptVersion: "1.1.0",
+        }),
+      } as unknown as Response);
+    });
+
+    expect(await screen.findByText(/Define canais claros para comunicação assíncrona/)).toBeTruthy();
+    expect(screen.queryByText(/Rascunho Editorial #1/)).toBeNull();
+  });
+
+  it("em erro da IA online explica a falha em vez de responder com exemplo offline genérico", async () => {
+    const { ws } = await seedWorkspace();
+    act(() => {
+      useAppStore.setState({
+        workspace: ws,
+        user: {
+          id: crypto.randomUUID(),
+          email: "ana@teste.pt",
+          demo: false,
+          accessToken: "jwt-openrouter",
+          name: "Ana Teste",
+        },
+      });
+    });
+
+    vi.stubEnv("VITE_SUPABASE_URL", "https://stub.supabase.co");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        if (String(input).includes("ai-gateway")) {
+          return {
+            ok: false,
+            status: 502,
+            json: async () => ({ error: "provedor de IA indisponível" }),
+          } as unknown as Response;
+        }
+        return { ok: true, status: 200, json: async () => ({}) } as unknown as Response;
+      }),
+    );
+
+    renderPage();
+
+    const composer = screen.getByLabelText("Mensagem para o Concierge");
+    fireEvent.change(composer, { target: { value: "olá" } });
+    fireEvent.click(screen.getByLabelText("Enviar mensagem"));
+
+    expect(await screen.findByText(/Não foi possível obter resposta da IA agora/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Tentar novamente/i })).toBeTruthy();
+    expect(screen.queryByText(/A maior mentira que contam aos líderes técnicos/)).toBeNull();
+  });
 });

@@ -18,25 +18,25 @@ export interface OpenRouterFreeModelOption {
 export const OPENROUTER_DEFAULT_BASE_URL = "https://openrouter.ai/api/v1/chat/completions";
 export const OPENROUTER_SITE_URL = "https://ghostprofile.app";
 export const OPENROUTER_APP_TITLE = "Ghost Profile LinkedIn";
-export const DEFAULT_OPENROUTER_FREE_MODEL = "google/gemma-4-31b-it:free";
+export const DEFAULT_OPENROUTER_FREE_MODEL = "nvidia/nemotron-3.5-super-vl:free";
 export const AUTO_OPENROUTER_FREE_MODEL = "openrouter/free";
 
 export const OPENROUTER_FREE_MODELS: readonly OpenRouterFreeModelOption[] = [
   {
-    id: AUTO_OPENROUTER_FREE_MODEL,
-    label: "Automático (Grátis)",
-    shortLabel: "Automático",
-    tag: "Router",
-    description: "Seleciona automaticamente o melhor modelo gratuito disponível no momento.",
-    contextLabel: "200k",
+    id: "nvidia/nemotron-3.5-super-vl:free",
+    label: "Nemotron 3.5 Super",
+    shortLabel: "Nemotron Super",
+    tag: "Recomendado · Rápido",
+    description: "Rápido, fiável e com excelente fluência em português para conversa e posts.",
+    contextLabel: "1M",
   },
   {
-    id: "google/gemma-4-31b-it:free",
-    label: "Gemma 4 31B",
-    shortLabel: "Gemma 4 31B",
-    tag: "Recomendado · PT",
-    description: "Melhor fluência executiva em português e rigor nas regras editoriais.",
-    contextLabel: "262k",
+    id: "nvidia/nemotron-3.5-lightning:free",
+    label: "Nemotron 3.5 Lightning",
+    shortLabel: "Nemotron Lightning",
+    tag: "Ultra Ágil",
+    description: "Respostas muito rápidas para perguntas livres, ideias e refinamento.",
+    contextLabel: "1M",
   },
   {
     id: "nvidia/nemotron-3-ultra-550b-a55b:free",
@@ -48,35 +48,35 @@ export const OPENROUTER_FREE_MODELS: readonly OpenRouterFreeModelOption[] = [
     isReasoning: true,
   },
   {
-    id: "google/gemma-4-26b-a4b-it:free",
-    label: "Gemma 4 26B Rápido",
-    shortLabel: "Gemma 4 26B",
-    tag: "Chat Ágil",
-    description: "Respostas rápidas mantendo a fluência editorial da família Gemma 4.",
+    id: "google/gemma-4-31b-it:free",
+    label: "Gemma 4 31B",
+    shortLabel: "Gemma 4 31B",
+    tag: "Fluência PT",
+    description: "Boa escrita editorial em português quando disponível sem limite temporário.",
     contextLabel: "262k",
   },
   {
-    id: "nvidia/nemotron-3.5-super-vl:free",
-    label: "Nemotron 3.5 Super",
-    shortLabel: "Nemotron Super",
-    tag: "Alta Capacidade",
-    description: "Alternativa de 120B para conversas longas e estruturação de ideias.",
-    contextLabel: "1M",
-    isReasoning: true,
+    id: AUTO_OPENROUTER_FREE_MODEL,
+    label: "Automático (Grátis)",
+    shortLabel: "Automático",
+    tag: "Router",
+    description: "Seleciona automaticamente o melhor modelo gratuito disponível no momento.",
+    contextLabel: "200k",
   },
 ];
 
 export const OPENROUTER_FALLBACK_CHAIN: readonly string[] = [
-  "google/gemma-4-31b-it:free",
-  "google/gemma-4-26b-a4b-it:free",
   "nvidia/nemotron-3.5-super-vl:free",
   "nvidia/nemotron-3.5-lightning:free",
+  "nvidia/nemotron-3-ultra-550b-a55b:free",
+  "google/gemma-4-31b-it:free",
   AUTO_OPENROUTER_FREE_MODEL,
 ];
 
 export const ALLOWED_OPENROUTER_FREE_MODELS: ReadonlySet<string> = new Set<string>([
   ...OPENROUTER_FREE_MODELS.map((m) => m.id),
   ...OPENROUTER_FALLBACK_CHAIN,
+  "google/gemma-4-26b-a4b-it:free",
   "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
 ]);
 
@@ -126,9 +126,9 @@ export function resolveOpenRouterCandidateChain(
 }
 
 export function formatFriendlyModelName(modelId?: string | null): string {
-  if (!modelId || typeof modelId !== "string") return "Gemma 4 31B";
+  if (!modelId || typeof modelId !== "string") return "Nemotron 3.5 Super";
   const trimmed = modelId.trim();
-  if (!trimmed) return "Gemma 4 31B";
+  if (!trimmed) return "Nemotron 3.5 Super";
   if (FRIENDLY_NAMES[trimmed]) return FRIENDLY_NAMES[trimmed]!;
   const noVendor = trimmed.includes("/") ? trimmed.split("/").slice(1).join("/") : trimmed;
   return noVendor.replace(/:free$/i, "").replace(/-it$/i, "");
