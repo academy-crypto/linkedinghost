@@ -1,1059 +1,1702 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  CreditCard,
-  Star,
-  Eye,
-  UploadCloud,
-  Info,
-  Zap,
-  Shield,
-  Download,
-  FileText,
-  Lock,
   Building,
-  User,
-  Sparkles,
   Check,
   CheckCircle2,
+  Copy,
+  CreditCard,
+  Download,
+  ExternalLink,
+  Eye,
+  FileText,
+  Lock,
+  Printer,
+  RefreshCw,
+  RotateCcw,
+  Shield,
+  Sparkles,
+  Star,
+  UploadCloud,
   X,
+  Zap,
 } from "lucide-react";
-import { useAppStore } from "./lib/appState";
-import { EmptyState } from "./components/ui";
-import { refreshWorkspaceQuota } from "./lib/authService";
-import { useToast } from "./components/ToastProvider";
-import Icon from "./components/Icon";
-import ConfirmDialog from "./components/ConfirmDialog";
-import { describeBillingPlan } from "./components/admin/adminTypes";
 import {
-  getPlanPrice,
-  generatePaymentRef,
-  formatKz,
-  PLANS,
+  BOOSTER_LIST,
+  CAREER_LEVEL_LABELS,
   PAYMENT_METHODS,
-  PLAN_TIERS,
+  PLANS,
+  computeExpectedBillingAmountKz,
+  computePlanTotalKz,
+  formatKz,
+  generatePaymentRef,
+  getBoosterConfig,
+  getPlanPrice,
   type BillingRequest,
+  type BillingRequestType,
+  type BoosterId,
   type PaymentMethod,
   type PlanTier,
 } from "@ghost/domain";
+import { useAppStore } from "./lib/appState";
+import { refreshWorkspaceQuota } from "./lib/authService";
+import { mensagemDeErro } from "./lib/copy";
+import { sanitizeHttpUrl } from "./lib/urlSafety";
+import type { PublicBillingConfig, WorkspaceBillingSummary } from "./lib/store";
+import {
+  BILLING_STATUS_META,
+  describeBillingPlan,
+  formatDateTimePt,
+} from "./components/admin/adminTypes";
+import { useToast } from "./components/ToastProvider";
+import ConfirmDialog from "./components/ConfirmDialog";
+import Icon from "./components/Icon";
+import { EmptyState } from "./components/ui";
 
-/**
- * Ecrã "Planos & Subscrição Executiva" (Billing & Upgrade)
- * Design System: Editorial Instrument
- * Suporta planos em Kwanzas (KZ), recargas de tokens, instruções bancárias angolanas e histórico fiscal.
- */
+type BillingTabId = "plans" | "boosters" | "history";
 
-interface TokenBooster {
-  id: "mini" | "pro" | "master";
-  name: string;
-  tokensLabel: string;
-  priceKz: number;
-  description: string;
-  popular?: boolean;
+interface PaymentChannelSpec {
+  title: string;
+  badge: string;
+  summary: string;
+  copyLabel: string;
+  copyValue: string | null;
 }
 
-const TOKEN_BOOSTERS: TokenBooster[] = [
-  {
-    id: "mini",
-    name: "Pack Mini",
-    tokensLabel: "+25.000 tokens",
-    priceKz: 4_900,
-    description: "Ideal para ~15 posts aprofundados ou 2 artigos de liderança de pensamento.",
-  },
-  {
-    id: "pro",
-    name: "Pack Pro",
-    tokensLabel: "+75.000 tokens",
-    priceKz: 9_900,
-    description: "Potência ideal para semanas intensivas de social selling e prospeção C-Level.",
-    popular: true,
-  },
-  {
-    id: "master",
-    name: "Pack Master",
-    tokensLabel: "+200.000 tokens",
-    priceKz: 19_900,
-    description: "Volume máximo para transcrições em lote e relatórios executivos omni-canal.",
-  },
-];
+const CORE_PAID_TIERS: PlanTier[] = ["bronze", "silver", "gold"];
 
-const PAYMENT_INSTRUCTIONS: Record<PaymentMethod, { title: string; details: string; badge: string }> = {
+const PAYMENT_CHANNELS: Record<PaymentMethod, PaymentChannelSpec> = {
   transferencia: {
     title: "Transferência Bancária (IBAN)",
-    details: "IBAN: AO06.0000.9926.8878.1416.8 · Banco: BIC · Beneficiário: Ghost Profile — Faturação",
     badge: "BIC Angola",
+    summary: "Banco: BIC · Beneficiário: Ghost Profile — Faturação",
+    copyLabel: "Copiar IBAN",
+    copyValue: "AO06.0000.9926.8878.1416.8",
   },
   multicaixa_express: {
     title: "Multicaixa Express",
-    details: "Envia o montante para o terminal associado ao número 951 387 893 no aplicativo Multicaixa Express.",
     badge: "Instantâneo",
+    summary: "Envia o montante para o terminal associado na aplicação Multicaixa Express.",
+    copyLabel: "Copiar número MCX",
+    copyValue: "951 387 893",
   },
   unitel_money: {
     title: "UNITEL Money",
-    details: "Transfere o valor para a carteira móvel UNITEL Money: 942 479 552 (Ghost Profile Oficial).",
     badge: "Carteira Móvel",
+    summary: "Transfere o valor para a carteira móvel oficial Ghost Profile.",
+    copyLabel: "Copiar número UNITEL",
+    copyValue: "942 479 552",
   },
   referencia: {
-    title: "Pagamento por Referência Bancária",
-    details: "Entidade: 00142 · A referência única é gerada automaticamente no momento da submissão do pedido.",
+    title: "Pagamento por Referência",
     badge: "Rede Multicaixa",
+    summary: "Entidade: 00142 · Usa a referência GP gerada abaixo no teu pagamento.",
+    copyLabel: "Copiar Entidade",
+    copyValue: "00142",
   },
 };
+
+function validateHttpsReceiptUrl(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const sanitized = sanitizeHttpUrl(trimmed);
+  if (!sanitized || !/^https:\/\//i.test(sanitized)) return null;
+  return sanitized;
+}
+
+function csvCell(value: string | number | null | undefined): string {
+  const raw = String(value ?? "").replace(/"/g, '""');
+  return `"${raw}"`;
+}
 
 export default function BillingPage() {
   const store = useAppStore((s) => s.store);
   const ws = useAppStore((s) => s.workspace);
+  const user = useAppStore((s) => s.user);
+  const currentUserRole = useAppStore((s) => s.currentUserRole);
   const setPage = useAppStore((s) => s.setPage);
   const toast = useToast();
 
+  const canManageBilling =
+    currentUserRole === "owner" || (Boolean(user?.demo) && currentUserRole === null);
+
+  const [activeTab, setActiveTab] = useState<BillingTabId>("plans");
   const [cycle, setCycle] = useState<"monthly" | "annual">("monthly");
-  const [selectedPlan, setSelectedPlan] = useState<PlanTier>("silver");
-  const [selectedBoosterId, setSelectedBoosterId] = useState<TokenBooster["id"] | null>(null);
+  const [selectedPlan, setSelectedPlan] = useState<PlanTier | null>(null);
+  const [selectedBoosterId, setSelectedBoosterId] = useState<BoosterId | null>(null);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("transferencia");
+  const [draftRequestId, setDraftRequestId] = useState<string>(() => crypto.randomUUID());
+  const [paymentRef, setPaymentRef] = useState<string>(() => generatePaymentRef());
+  const [receiptFile, setReceiptFile] = useState<File | null>(null);
   const [receiptUrl, setReceiptUrl] = useState("");
   const [notes, setNotes] = useState("");
+  const [formError, setFormError] = useState<string | null>(null);
+  const [submittedConfirmation, setSubmittedConfirmation] = useState<{
+    paymentRef: string;
+    title: string;
+    amountKz: number;
+  } | null>(null);
+
+  const [billingConfig, setBillingConfig] = useState<PublicBillingConfig>({
+    annualDiscountPct: 20,
+    enabledPaymentMethods: ["transferencia", "multicaixa_express", "unitel_money", "referencia"],
+    defaultMonthlyTokens: 100_000,
+  });
   const [requests, setRequests] = useState<BillingRequest[]>([]);
   const [creditBalance, setCreditBalance] = useState<number>(0);
   const [activePlan, setActivePlan] = useState<PlanTier>("free");
-  const [loadingBalance, setLoadingBalance] = useState<boolean>(true);
-  const [loading, setLoading] = useState(false);
-  const [confirmSuspendOpen, setConfirmSuspendOpen] = useState(false);
+  const [teamSummary, setTeamSummary] = useState<WorkspaceBillingSummary | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [cancelingRequest, setCancelingRequest] = useState<BillingRequest | null>(null);
+  const [openingReceiptId, setOpeningReceiptId] = useState<string | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [corporateNif, setCorporateNif] = useState("");
 
-  const checkoutRef = useRef<HTMLElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const checkoutSectionRef = useRef<HTMLDivElement | null>(null);
+  const loadEpochRef = useRef(0);
 
+  // Isolamento ao trocar de workspace
   useEffect(() => {
-    try {
-      const raw =
-        localStorage.getItem("gp:selected-plan") ?? sessionStorage.getItem("gp:selected-plan");
-      if (
-        raw === "bronze" ||
-        raw === "silver" ||
-        raw === "gold" ||
-        raw === "platinum"
-      ) {
-        setSelectedPlan(raw);
-        localStorage.removeItem("gp:selected-plan");
-        sessionStorage.removeItem("gp:selected-plan");
+    setActiveTab("plans");
+    setSelectedPlan(null);
+    setSelectedBoosterId(null);
+    setReceiptFile(null);
+    setReceiptUrl("");
+    setNotes("");
+    setFormError(null);
+    setSubmittedConfirmation(null);
+    setCancelingRequest(null);
+    setDraftRequestId(crypto.randomUUID());
+    setPaymentRef(generatePaymentRef());
+    if (ws?.id) {
+      try {
+        setCorporateNif(localStorage.getItem(`ghost.billingNif.${ws.id}`) ?? "");
+      } catch {
+        setCorporateNif("");
       }
-    } catch {
-      // ignora ambientes sem storage
+    } else {
+      setCorporateNif("");
     }
-  }, []);
+  }, [ws?.id]);
+
+  const loadBillingData = useCallback(
+    async (isManualRefresh = false) => {
+      if (!ws) {
+        setRequests([]);
+        setCreditBalance(0);
+        setActivePlan("free");
+        setTeamSummary(null);
+        setLoading(false);
+        return;
+      }
+
+      const epoch = ++loadEpochRef.current;
+      if (isManualRefresh) {
+        setRefreshing(true);
+      } else {
+        setLoading(true);
+      }
+      setLoadError(null);
+
+      try {
+        if (canManageBilling) {
+          const [cfg, reqs] = await Promise.all([
+            store.getPublicBillingConfig(),
+            store.listBillingRequests(ws.id),
+          ]);
+          await store.listCreditTransactions(ws.id, { forceRefresh: true });
+          const [planTier, bal] = await Promise.all([
+            store.getActivePlan(ws.id),
+            store.getCreditBalance(ws.id),
+          ]);
+          if (user && !user.demo) {
+            void refreshWorkspaceQuota(ws.id);
+          }
+          if (loadEpochRef.current !== epoch) return;
+
+          setBillingConfig(cfg);
+          if (
+            cfg.enabledPaymentMethods.length > 0 &&
+            !cfg.enabledPaymentMethods.includes(paymentMethod)
+          ) {
+            setPaymentMethod(cfg.enabledPaymentMethods[0]!);
+          }
+          setRequests(reqs);
+          setActivePlan(planTier);
+          setCreditBalance(bal);
+        } else {
+          const summary = await store.getWorkspaceBillingSummary(ws.id);
+          if (loadEpochRef.current !== epoch) return;
+          setTeamSummary(summary);
+          setActivePlan(summary.activePlan);
+          setCreditBalance(summary.creditBalance);
+          setRequests([]);
+        }
+      } catch (e) {
+        if (loadEpochRef.current !== epoch) return;
+        const msg = mensagemDeErro(e, "Não foi possível carregar os dados de faturação.");
+        setLoadError(msg);
+      } finally {
+        if (loadEpochRef.current === epoch) {
+          setLoading(false);
+          setRefreshing(false);
+        }
+      }
+    },
+    [ws?.id, canManageBilling, store, user?.demo, paymentMethod],
+  );
 
   useEffect(() => {
-    if (!ws) return;
-    let cancelled = false;
-    setLoadingBalance(true);
+    void loadBillingData(false);
+  }, [loadBillingData]);
 
-    void Promise.all([
-      store.listBillingRequests(ws.id),
-      store.getCreditBalance(ws.id),
-      store.getActivePlan(ws.id),
-    ])
-      .then(([all, balance, plan]) => {
-        if (cancelled) return;
-        setRequests(all);
-        setCreditBalance(balance);
-        setActivePlan(plan);
-      })
-      .catch(() => {
-        if (!cancelled) {
-          toast.error("Erro ao carregar histórico de pedidos.");
-        }
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setLoadingBalance(false);
-        }
-      });
+  const sortedRequests = useMemo(() => {
+    return [...requests].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }, [requests]);
 
-    void refreshWorkspaceQuota(ws.id);
+  const newestRequest = sortedRequests[0] ?? null;
 
-    return () => {
-      cancelled = true;
-    };
-  }, [ws?.id, store]);
+  const checkoutRequestType: BillingRequestType | null = useMemo(() => {
+    if (selectedPlan && selectedBoosterId) return "plan_and_booster";
+    if (selectedPlan) return "plan";
+    if (selectedBoosterId) return "booster";
+    return null;
+  }, [selectedPlan, selectedBoosterId]);
 
-  const sortedRequests = useMemo(
-    () => [...requests].sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
-    [requests],
-  );
-  const latestRequest = sortedRequests[0] ?? null;
-  const latestApprovedRequest = useMemo(
-    () => sortedRequests.find((r) => r.status === "approved") ?? null,
-    [sortedRequests],
-  );
-
-  if (!ws) return <EmptyState message="Escolhe uma conta para veres o plano e os créditos." />;
-
-  const selectedBooster = TOKEN_BOOSTERS.find((b) => b.id === selectedBoosterId) ?? null;
-  const planPrice =
-    selectedPlan === "free"
-      ? 0
-      : cycle === "annual"
-        ? PLANS[selectedPlan].totalAnnualKz
-        : getPlanPrice(selectedPlan, "monthly");
-  const boosterPrice = selectedBooster?.priceKz ?? 0;
-  const totalAmountKz = planPrice + boosterPrice;
-  const canCheckout = selectedPlan !== "free" || selectedBooster !== null;
-  const isUnlimitedCredits = activePlan === "platinum" || creditBalance >= 999_000;
-
-  const handleSelectBooster = (boosterId: TokenBooster["id"]) => {
-    setSelectedBoosterId((prev) => {
-      const next = prev === boosterId ? null : boosterId;
-      if (next !== null) {
-        setTimeout(() => {
-          if (checkoutRef.current && typeof checkoutRef.current.scrollIntoView === "function") {
-            checkoutRef.current.scrollIntoView({ behavior: "smooth", block: "nearest" });
-          }
-        }, 0);
-      }
-      return next;
+  const totalAmountKz = useMemo(() => {
+    if (!checkoutRequestType) return 0;
+    return computeExpectedBillingAmountKz({
+      requestType: checkoutRequestType,
+      plan: selectedPlan ?? activePlan,
+      billingCycle: cycle,
+      boosterId: selectedBoosterId,
+      annualDiscountPct: billingConfig.annualDiscountPct,
     });
-  };
+  }, [
+    checkoutRequestType,
+    selectedPlan,
+    activePlan,
+    cycle,
+    selectedBoosterId,
+    billingConfig.annualDiscountPct,
+  ]);
 
-  const handleExportJson = () => {
-    if (requests.length === 0) return;
-    const payload = {
-      workspaceId: ws.id,
-      workspaceName: ws.name,
-      exportedAt: new Date().toISOString(),
-      totalRequests: requests.length,
-      requests: sortedRequests,
-    };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `ghost-profile-faturacao-${new Date().toISOString().slice(0, 10)}.json`;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    URL.revokeObjectURL(url);
-    toast.success(`${requests.length} registo(s) de faturação exportado(s) em JSON.`);
-  };
+  const currentPlanCfg = PLANS[activePlan] ?? PLANS.free;
+  const planCreditsDisplay =
+    currentPlanCfg.limits.aiCredits < 0 ? "Ilimitado" : String(currentPlanCfg.limits.aiCredits);
+  const monthlyTokens = canManageBilling
+    ? ws?.aiQuotaMonthlyTokens ?? billingConfig.defaultMonthlyTokens
+    : teamSummary?.monthlyTokens ?? ws?.aiQuotaMonthlyTokens ?? billingConfig.defaultMonthlyTokens;
+  const usedTokens = canManageBilling
+    ? ws?.aiQuotaUsedTokens ?? 0
+    : teamSummary?.usedTokens ?? ws?.aiQuotaUsedTokens ?? 0;
+  const usagePct =
+    activePlan === "platinum"
+      ? 0
+      : monthlyTokens > 0
+        ? Math.min(100, Math.round((usedTokens / monthlyTokens) * 100))
+        : usedTokens > 0
+          ? 100
+          : 0;
+  const quotaTextTone =
+    activePlan === "platinum"
+      ? "text-primary"
+      : usagePct >= 90
+        ? "text-error"
+        : usagePct >= 75
+          ? "text-warning"
+          : "text-primary";
+  const quotaBarTone =
+    activePlan === "platinum"
+      ? "bg-primary"
+      : usagePct >= 90
+        ? "bg-error"
+        : usagePct >= 75
+          ? "bg-warning"
+          : "bg-primary";
 
-  const handleSubmit = async () => {
-    if (!ws) return;
-    if (!canCheckout) return;
-
-    setLoading(true);
+  const copyToClipboard = async (key: string, value: string, label: string) => {
     try {
-      const paymentRef = generatePaymentRef();
-      const boosterNote = selectedBooster
-        ? `Booster: ${selectedBooster.name} (${selectedBooster.tokensLabel}, ${formatKz(selectedBooster.priceKz)})`
-        : "";
-      const combinedNotes = [boosterNote, notes.trim()].filter(Boolean).join(" · ") || undefined;
+      await navigator.clipboard.writeText(value);
+      setCopiedKey(key);
+      toast.success(`${label} copiado.`);
+      window.setTimeout(() => {
+        setCopiedKey((prev) => (prev === key ? null : prev));
+      }, 1800);
+    } catch {
+      toast.error("Não foi possível copiar para a área de transferência.");
+    }
+  };
 
-      const req = await store.createBillingRequest({
+  const resetCheckoutDraft = () => {
+    setDraftRequestId(crypto.randomUUID());
+    setPaymentRef(generatePaymentRef());
+    setReceiptFile(null);
+    setReceiptUrl("");
+    setFormError(null);
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  };
+
+  const handleSelectCorePlan = (tier: PlanTier) => {
+    setSelectedPlan(tier);
+    setSelectedBoosterId(null);
+    setSubmittedConfirmation(null);
+    setFormError(null);
+    if (!paymentRef) {
+      setPaymentRef(generatePaymentRef());
+      setDraftRequestId(crypto.randomUUID());
+    }
+    window.setTimeout(() => {
+      checkoutSectionRef.current?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+    }, 30);
+  };
+
+  const handleSelectBooster = (boosterId: BoosterId) => {
+    // Regra crítica: Recarga avulsa NUNCA seleciona nem rebaixa plano.
+    setSelectedPlan(null);
+    setSelectedBoosterId(boosterId);
+    setSubmittedConfirmation(null);
+    setFormError(null);
+    if (!paymentRef) {
+      setPaymentRef(generatePaymentRef());
+      setDraftRequestId(crypto.randomUUID());
+    }
+    window.setTimeout(() => {
+      checkoutSectionRef.current?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+    }, 30);
+  };
+
+  const handleResubmitRejected = (req: BillingRequest) => {
+    const reqInfo = describeBillingPlan(req);
+    const inferredBoosterId: BoosterId | null =
+      req.boosterId ??
+      (reqInfo.booster?.name === "Pack Master"
+        ? "master"
+        : reqInfo.booster?.name === "Pack Pro"
+          ? "pro"
+          : reqInfo.booster?.name === "Pack Mini"
+            ? "mini"
+            : null);
+    const isBoosterOnly =
+      req.requestType === "booster" || (req.plan === "free" && inferredBoosterId !== null);
+
+    setCycle(req.billingCycle);
+    setPaymentMethod(req.paymentMethod);
+    setNotes(req.notes ?? "");
+    setSubmittedConfirmation(null);
+    resetCheckoutDraft();
+
+    if (isBoosterOnly && inferredBoosterId) {
+      setSelectedPlan(null);
+      setSelectedBoosterId(inferredBoosterId);
+      setActiveTab("boosters");
+    } else {
+      setSelectedPlan(req.plan === "free" ? "silver" : req.plan);
+      setSelectedBoosterId(inferredBoosterId);
+      setActiveTab("plans");
+    }
+    toast.info("Dados do pedido rejeitado preenchidos. Anexa o novo comprovativo.");
+  };
+
+  const handleNifChange = (value: string) => {
+    setCorporateNif(value);
+    if (!ws) return;
+    try {
+      localStorage.setItem(`ghost.billingNif.${ws.id}`, value);
+    } catch {
+      // ignora armazenamento indisponível
+    }
+  };
+
+  const handleSubmitOrder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!ws || !checkoutRequestType) return;
+
+    setFormError(null);
+    const rawUrl = receiptUrl.trim();
+    const safeUrl = validateHttpsReceiptUrl(rawUrl);
+    if (rawUrl && !safeUrl) {
+      setFormError(
+        "O link externo do comprovativo é inválido. Usa um endereço https:// completo ou carrega o ficheiro PDF/imagem.",
+      );
+      return;
+    }
+
+    if (!receiptFile && !safeUrl) {
+      setFormError(
+        "Anexa o comprovativo da transferência (PDF ou imagem) ou indica um link https:// válido antes de submeter.",
+      );
+      return;
+    }
+
+    const boosterCfg = getBoosterConfig(selectedBoosterId);
+    const targetPlan: PlanTier = selectedPlan ?? activePlan;
+    const effectiveTitle =
+      checkoutRequestType === "booster" && boosterCfg
+        ? `Recarga ${boosterCfg.name}`
+        : checkoutRequestType === "plan_and_booster" && boosterCfg
+          ? `Plano ${PLANS[targetPlan].label} + ${boosterCfg.name}`
+          : `Plano ${PLANS[targetPlan].label}`;
+
+    setSubmitting(true);
+    try {
+      let receiptStoragePath: string | undefined;
+      if (receiptFile) {
+        receiptStoragePath = await store.uploadBillingReceipt(ws.id, draftRequestId, receiptFile);
+      }
+
+      const created = await store.createBillingRequest({
         workspaceId: ws.id,
-        plan: selectedPlan,
+        requestType: checkoutRequestType,
+        plan: targetPlan,
         billingCycle: cycle,
+        boosterId: selectedBoosterId,
         paymentMethod,
         paymentRef,
         amountKz: totalAmountKz,
-        receiptUrl: receiptUrl.trim() || undefined,
-        notes: combinedNotes,
+        receiptUrl: safeUrl ?? undefined,
+        receiptStoragePath,
+        notes: notes.trim() || undefined,
       });
 
-      setRequests((prev) => [...prev, req]);
+      setRequests((prev) => [created, ...prev.filter((r) => r.id !== created.id)]);
+      setSubmittedConfirmation({
+        paymentRef: created.paymentRef,
+        title: effectiveTitle,
+        amountKz: created.amountKz,
+      });
+      setSelectedPlan(null);
       setSelectedBoosterId(null);
-      setReceiptUrl("");
       setNotes("");
-      toast.success(`Pedido submetido com sucesso! Ref: ${req.paymentRef}`);
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Falha ao criar pedido.");
+      resetCheckoutDraft();
+      toast.success(
+        `Comprovativo submetido para validação (${created.paymentRef}). A análise ocorre em até 24h úteis.`,
+      );
+    } catch (err) {
+      const msg = mensagemDeErro(err, "Erro ao submeter pedido de pagamento.");
+      setFormError(msg);
+      toast.error(msg);
     } finally {
-      setLoading(false);
+      setSubmitting(false);
     }
   };
 
+  const handleConfirmCancelRequest = async () => {
+    if (!cancelingRequest) return;
+    try {
+      const updated = await store.cancelBillingRequest(cancelingRequest.id);
+      setRequests((prev) =>
+        prev.map((r) =>
+          r.id === cancelingRequest.id
+            ? updated ?? { ...r, status: "canceled", updatedAt: new Date().toISOString() }
+            : r,
+        ),
+      );
+      toast.success(`Pedido ${cancelingRequest.paymentRef} cancelado.`);
+    } catch (e) {
+      toast.error(mensagemDeErro(e, "Não foi possível cancelar o pedido."));
+    } finally {
+      setCancelingRequest(null);
+    }
+  };
+
+  const handleOpenStorageReceipt = async (req: BillingRequest) => {
+    if (!ws || !req.receiptStoragePath) return;
+    setOpeningReceiptId(req.id);
+    try {
+      const signed = await store.getReceiptSignedUrl(req.receiptStoragePath, ws.id);
+      const safeSigned = validateHttpsReceiptUrl(signed ?? "") ?? sanitizeHttpUrl(signed ?? "");
+      if (!safeSigned) {
+        toast.error("Não foi possível gerar o link seguro para este comprovativo.");
+        return;
+      }
+      window.open(safeSigned, "_blank", "noopener,noreferrer");
+    } catch (e) {
+      toast.error(mensagemDeErro(e, "Falha ao abrir comprovativo."));
+    } finally {
+      setOpeningReceiptId(null);
+    }
+  };
+
+  const handleExportCsv = () => {
+    if (!ws) return;
+    const header = [
+      "Referência",
+      "Operação",
+      "Ciclo",
+      "Método",
+      "Valor (Kz)",
+      "Estado",
+      "Data Submissão",
+      "Data Decisão",
+      "NIF Corporativo",
+      "Motivo Rejeição",
+    ]
+      .map(csvCell)
+      .join(",");
+
+    const lines = sortedRequests.map((r) => {
+      const desc = describeBillingPlan(r);
+      const statusLabel = BILLING_STATUS_META[r.status]?.label ?? r.status;
+      return [
+        r.paymentRef,
+        desc.title,
+        desc.cycleLabel ?? "",
+        PAYMENT_METHODS[r.paymentMethod] ?? r.paymentMethod,
+        r.amountKz,
+        statusLabel,
+        r.createdAt,
+        r.decidedAt ?? "",
+        corporateNif.trim(),
+        r.rejectionReason ?? "",
+      ]
+        .map(csvCell)
+        .join(",");
+    });
+
+    const csvContent = "\uFEFF" + [header, ...lines].join("\n");
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `ghost-faturacao-${ws.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    toast.success("Extrato CSV de faturação exportado.");
+  };
+
+  if (!ws) {
+    return (
+      <div className="max-w-3xl mx-auto mt-12">
+        <EmptyState
+          icon={<Icon icon={CreditCard} size={18} />}
+          message="Nenhum workspace ativo. Seleciona um workspace na barra lateral para consultar os planos e a capacidade de IA."
+        />
+      </div>
+    );
+  }
+
+  // Vista read-only segura para membros e administradores da equipa (não-owners)
+  if (!canManageBilling) {
+    return (
+      <div className="max-w-4xl mx-auto space-y-6 pb-16">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-outline-variant pb-4">
+          <div>
+            <h1 className="font-serif text-2xl font-bold text-on-surface tracking-tight">
+              Planos &amp; Subscrição
+            </h1>
+            <p className="text-sm text-on-surface-variant mt-1">
+              Resumo da subscrição ativa e dos créditos de IA do workspace {ws.name}.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void loadBillingData(true)}
+            disabled={refreshing}
+            className="inline-flex min-h-[38px] items-center gap-2 rounded-md border border-outline-variant bg-surface-container px-3.5 py-2 text-xs font-medium text-on-surface hover:border-primary/40 transition-colors disabled:opacity-60"
+          >
+            <Icon icon={RefreshCw} size={14} className={refreshing ? "animate-spin" : ""} />
+            <span>Atualizar estado</span>
+          </button>
+        </div>
+
+        {loadError && (
+          <div
+            role="alert"
+            className="rounded-md border border-error/40 bg-error/10 p-4 flex flex-wrap items-center justify-between gap-3 text-sm text-error"
+          >
+            <span>{loadError}</span>
+            <button
+              type="button"
+              onClick={() => void loadBillingData(true)}
+              className="px-3 py-1.5 rounded-sm border border-error/40 bg-surface text-xs font-medium text-error hover:bg-error/5"
+            >
+              Tentar novamente
+            </button>
+          </div>
+        )}
+
+        {loading ? (
+          <div
+            role="status"
+            aria-busy="true"
+            className="rounded-lg border border-outline-variant bg-surface-container p-6 text-sm text-on-surface-variant"
+          >
+            A carregar resumo do plano...
+          </div>
+        ) : (
+          <section className="rounded-lg border border-outline-variant bg-surface-container p-6 space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <p className="text-xs font-medium text-on-surface-variant">Plano ativo da equipa</p>
+                <p className="font-serif text-xl font-bold text-on-surface mt-0.5">
+                  Plano {currentPlanCfg.label}
+                </p>
+                {teamSummary?.currentPeriodEnd && (
+                  <p className="text-xs text-on-surface-variant mt-1">
+                    Período válido até {formatDateTimePt(teamSummary.currentPeriodEnd)}
+                  </p>
+                )}
+              </div>
+              <div className="text-right">
+                <p className="text-xs font-medium text-on-surface-variant">Créditos de IA disponíveis</p>
+                <p className="font-mono text-2xl font-bold text-primary tabular-nums mt-0.5">
+                  {activePlan === "platinum" ? "Ilimitado" : creditBalance.toLocaleString("pt-PT")}
+                </p>
+              </div>
+            </div>
+
+            {activePlan !== "platinum" && (
+              <div className="space-y-1.5 pt-3 border-t border-outline-variant/60">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="text-on-surface-variant">Capacidade técnica mensal utilizada</span>
+                  <span className={`font-mono font-semibold tabular-nums ${quotaTextTone}`}>
+                    {usedTokens.toLocaleString("pt-PT")} / {monthlyTokens.toLocaleString("pt-PT")} tokens ({usagePct}%)
+                  </span>
+                </div>
+                <div
+                  role="progressbar"
+                  aria-label="Capacidade mensal de IA utilizada"
+                  aria-valuenow={usagePct}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  className="h-2 w-full rounded-full bg-surface-container-low overflow-hidden border border-outline-variant/50"
+                >
+                  <div
+                    className={`h-full transition-all duration-300 ${quotaBarTone}`}
+                    style={{ width: `${usagePct}%` }}
+                  />
+                </div>
+              </div>
+            )}
+
+            <div
+              role="status"
+              className="rounded-md bg-surface-container-low p-4 flex items-start gap-3 text-xs text-on-surface-variant"
+            >
+              <Icon icon={Lock} size={16} className="text-primary shrink-0 mt-0.5" />
+              <p>
+                Apenas o proprietário (Owner) deste workspace pode contratar upgrades, comprar recargas de créditos, consultar referências bancárias ou aceder a comprovativos fiscais.
+              </p>
+            </div>
+          </section>
+        )}
+      </div>
+    );
+  }
+
+  const enabledMethods = billingConfig.enabledPaymentMethods;
+  const activeChannel = PAYMENT_CHANNELS[paymentMethod] ?? PAYMENT_CHANNELS.transferencia;
+  const txCount = sortedRequests.length;
+
   return (
-    <div className="space-y-10 pb-12">
-      {/* TOP SYSTEM BAR */}
-      <section className="border-b border-outline-variant pb-6 flex flex-col md:flex-row md:items-end justify-between gap-5">
+    <div className="max-w-6xl mx-auto space-y-6 pb-20">
+      {/* Cabeçalho */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-outline-variant pb-4">
         <div>
-          <h1 className="text-3xl font-serif font-medium text-on-surface tracking-tight">
+          <h1 className="font-serif text-2xl sm:text-3xl font-bold text-on-surface tracking-tight">
             Planos &amp; Subscrição Executiva
           </h1>
-          <p className="mt-2 text-sm text-on-surface-variant max-w-2xl leading-relaxed font-sans">
-            Capacidade editorial, assistência de escrita e social CRM para líderes, fundadores e equipas executivas.
+          <p className="text-sm text-on-surface-variant mt-1">
+            Gere o plano do teu workspace, adquire recargas de Créditos de IA e envia comprovativos de pagamento em Kwanzas (AOA).
           </p>
         </div>
 
-        {/* Telemetria de Segurança & Gateways */}
-        <div className="flex flex-col items-start md:items-end gap-2 shrink-0">
-          <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-md bg-surface-container border border-outline-variant">
-            <span className="w-2 h-2 rounded-full bg-success" />
-            <span className="font-mono text-xs text-on-surface">Pagamento seguro</span>
-            <span className="text-on-surface-variant font-mono">·</span>
-            <span className="font-mono text-xs text-on-surface-variant flex items-center gap-1">
-              <Icon icon={Lock} size={12} className="text-success" />
-              Pagamentos Locais &amp; IBAN Seguro
-            </span>
-          </div>
-        </div>
-      </section>
-
-      {/* HEADER CONTROLS & BILLING SWITCHER */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 rounded-lg bg-surface-container border border-outline-variant">
         <div className="flex items-center gap-2.5">
-          <div className="w-7 h-7 rounded-md bg-surface-container-low border border-outline-variant flex items-center justify-center text-primary">
-            <Icon icon={Zap} size={15} />
-          </div>
-          <span className="font-mono text-xs uppercase tracking-wider text-on-surface font-semibold">
-            Ciclo de Faturação da Organização
-          </span>
-        </div>
-
-        {/* Segmented Control */}
-        <div className="flex items-center gap-1 p-1 rounded-md bg-surface-container-low border border-outline-variant self-start sm:self-auto">
           <button
             type="button"
-            onClick={() => setCycle("monthly")}
-            aria-pressed={cycle === "monthly"}
-            className={`px-4 py-2 rounded-sm text-xs font-medium transition-colors ${
-              cycle === "monthly"
-                ? "bg-primary text-primary-foreground font-semibold"
-                : "text-on-surface-variant hover:text-on-surface"
-            }`}
+            onClick={() => void loadBillingData(true)}
+            disabled={refreshing}
+            className="inline-flex min-h-[38px] items-center gap-2 rounded-md border border-outline-variant bg-surface-container px-3.5 py-2 text-xs font-medium text-on-surface hover:border-primary/40 transition-colors disabled:opacity-60"
           >
-            Faturação Mensal
+            <Icon icon={RefreshCw} size={14} className={refreshing ? "animate-spin" : ""} />
+            <span>Atualizar estado</span>
           </button>
           <button
             type="button"
-            onClick={() => setCycle("annual")}
-            aria-pressed={cycle === "annual"}
-            className={`px-4 py-2 rounded-sm text-xs font-medium transition-colors flex items-center gap-2 ${
-              cycle === "annual"
-                ? "bg-primary text-primary-foreground font-semibold"
-                : "text-on-surface-variant hover:text-on-surface"
-            }`}
+            onClick={() => setPage("suporte")}
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-md border border-outline-variant bg-surface px-3.5 py-2 text-xs font-medium text-on-surface-variant hover:text-on-surface hover:border-primary/40 transition-colors"
           >
-            <span>Faturação Anual</span>
-            <span
-              className={`text-xs font-mono uppercase px-1.5 py-0.5 rounded border ${
-                cycle === "annual"
-                  ? "bg-primary-foreground/15 text-primary-foreground border-primary-foreground/25"
-                  : "bg-surface-container text-on-surface-variant border-outline-variant"
-              }`}
-            >
-              -20% OFF
-            </span>
+            <Icon icon={Building} size={14} />
+            <span>Apoio Comercial</span>
           </button>
         </div>
       </div>
 
-      {/* PRICING GRID (EXECUTIVE PLANS) */}
-      <section aria-labelledby="billing-plans-heading">
-        <h2 id="billing-plans-heading" className="sr-only">
-          Planos disponíveis
-        </h2>
-        <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-5 items-stretch">
-        {PLAN_TIERS.map((tier) => {
-          const plan = PLANS[tier];
-          const isSelected = tier === selectedPlan;
-          const isHero = plan.popular;
-          const price = getPlanPrice(tier, cycle);
-
-          return (
-            <div
-              key={tier}
-              className={`rounded-lg p-5 flex flex-col justify-between transition-colors relative bg-surface-container ${
-                isSelected
-                  ? "border-2 border-primary"
-                  : isHero
-                    ? "border-2 border-secondary"
-                    : "border border-outline-variant hover:border-outline"
-              }`}
-            >
-              {/* Badge Popular / Hero */}
-              {isHero && (
-                <div className="absolute -top-3 left-1/2 -translate-x-1/2 bg-secondary text-secondary-foreground px-3 py-0.5 rounded-full font-mono text-xs font-semibold uppercase tracking-wider flex items-center gap-1 whitespace-nowrap">
-                  <Icon icon={Star} size={11} className="fill-current" />
-                  <span>Escolha dos Fundadores</span>
-                </div>
-              )}
-
-              <div className="space-y-4">
-                <div className="flex items-center justify-between pt-1 gap-2">
-                  <div>
-                    <h3 className="font-serif text-lg font-semibold text-on-surface">{plan.label}</h3>
-                    <p className="text-xs text-on-surface-variant mt-0.5 leading-snug">{plan.description}</p>
-                  </div>
-                  <div
-                    className={`w-8 h-8 rounded-md flex items-center justify-center text-xs shrink-0 border ${
-                      isHero
-                        ? "bg-secondary/10 text-secondary border-secondary/25"
-                        : "bg-surface-container-low text-on-surface-variant border-outline-variant"
-                    }`}
-                  >
-                    <Icon icon={tier === "free" ? User : tier === "platinum" ? Building : Sparkles} size={16} />
-                  </div>
-                </div>
-
-                {/* Preço em Kwanzas */}
-                <div className="py-2.5 border-y border-outline-variant -mx-5 px-5 bg-surface-container-low">
-                  <div className="flex items-baseline gap-1">
-                    <span className="font-mono text-2xl font-semibold tracking-tight text-on-surface tabular-nums">
-                      {formatKz(price)}
-                    </span>
-                  </div>
-                  <span className="font-mono text-xs uppercase tracking-wider text-on-surface-variant block mt-0.5">
-                    {cycle === "annual" ? "por mês (anual faturado hoje)" : "por mês"}
-                  </span>
-                </div>
-
-                {/* Lista de Features */}
-                <div className="space-y-2 pt-1">
-                  <span className="font-mono text-xs uppercase tracking-wider text-on-surface-variant block font-semibold">
-                    Incluído no plano:
-                  </span>
-                  <ul className="space-y-2 text-xs text-on-surface">
-                    {plan.features.map((f, i) => (
-                      <li key={i} className="flex items-start gap-2 leading-relaxed">
-                        <Icon
-                          icon={Check}
-                          size={13}
-                          className={`shrink-0 mt-0.5 stroke-[2.5] ${isHero ? "text-primary" : "text-success"}`}
-                        />
-                        <span>{f}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              </div>
-
-              {/* Ação de Seleção */}
-              <div className="mt-6 pt-3 border-t border-outline-variant">
-                <button
-                  type="button"
-                  onClick={() => setSelectedPlan(tier)}
-                  aria-pressed={isSelected}
-                  className={`w-full py-2.5 px-3 rounded-md font-mono text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 ${
-                    isSelected
-                      ? "bg-primary text-primary-foreground"
-                      : isHero
-                        ? "bg-secondary hover:bg-secondary/90 text-secondary-foreground"
-                        : "bg-surface-container-low hover:bg-surface-container-high text-on-surface border border-outline-variant"
-                  }`}
-                >
-                  {isSelected ? (
-                    <>
-                      <Icon icon={Check} size={14} className="stroke-[2.5]" />
-                      <span>Plano Selecionado</span>
-                    </>
-                  ) : (
-                    <span>{plan.cta}</span>
-                  )}
-                </button>
-              </div>
-            </div>
-          );
-        })}
-        </div>
-      </section>
-
-      {/* RECARGA IMEDIATA DE TOKENS & QUOTA (ADD-ONS) */}
-      <section className="p-6 rounded-lg bg-surface-container border border-outline-variant space-y-6">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-2">
-              <Icon icon={Sparkles} size={18} className="text-primary" />
-              <h2 className="font-serif text-xl font-medium text-on-surface">
-                Recarga Imediata de Tokens &amp; Quota
-              </h2>
-            </div>
-            <p className="text-xs text-on-surface-variant mt-1">
-              Expande a tua capacidade computacional instantaneamente sem alterar a estrutura do teu plano base.
-            </p>
-          </div>
-          <span className="font-mono text-xs text-on-surface-variant bg-surface-container-low px-3 py-1.5 rounded-md border border-outline-variant shrink-0">
-            Validade: Acumulável · Não expira no fim do ciclo
-          </span>
-        </div>
-
-        {/* Quota Progress Bar */}
-        <div className="p-4 rounded-md bg-surface-container-low space-y-2">
-          <div className="flex flex-wrap items-center justify-between font-mono text-xs gap-2">
-            <span className="text-on-surface flex items-center gap-2 tabular-nums">
-              <span className="w-2 h-2 rounded-full bg-primary" />
-              Quota Mensal Vigente: <strong className="text-primary">{(ws?.aiQuotaUsedTokens ?? 0).toLocaleString()}</strong> / {(ws?.aiQuotaMonthlyTokens ?? 100000).toLocaleString()} tokens
-            </span>
-            <span className="text-on-surface-variant font-medium flex items-center gap-2 tabular-nums">
-              <span>
-                Saldo IA:{" "}
-                <strong className="text-on-surface">
-                  {loadingBalance ? (
-                    <span className="inline-block text-on-surface-variant">A carregar...</span>
-                  ) : isUnlimitedCredits ? (
-                    "Ilimitado"
-                  ) : (
-                    `${creditBalance} créditos`
-                  )}
-                </strong>
-              </span>
-              <span className="text-outline">·</span>
-              <span className="text-success font-semibold">
-                {Math.min(100, Math.round(((ws?.aiQuotaUsedTokens ?? 0) / (ws?.aiQuotaMonthlyTokens ?? 100000)) * 100))}% consumido
-              </span>
-            </span>
-          </div>
-          <div className="w-full h-2 bg-surface-container-high rounded-full overflow-hidden flex">
-            <div
-              className="h-full bg-primary rounded-full transition-all duration-300"
-              style={{
-                width: `${Math.min(100, Math.round(((ws?.aiQuotaUsedTokens ?? 0) / (ws?.aiQuotaMonthlyTokens ?? 100000)) * 100))}%`,
-              }}
-            />
-          </div>
-          <div className="flex items-center justify-between text-xs font-mono text-on-surface-variant pt-1 tabular-nums">
-            <span>Renovação automática no início do próximo ciclo</span>
-            <span>Resta: {Math.max(0, (ws?.aiQuotaMonthlyTokens ?? 100000) - (ws?.aiQuotaUsedTokens ?? 0)).toLocaleString()} tokens</span>
-          </div>
-        </div>
-
-        {/* Booster Options Grid */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-1">
-          {TOKEN_BOOSTERS.map((booster) => {
-            const isBoosterSelected = selectedBoosterId === booster.id;
-            return (
-              <div
-                key={booster.id}
-                data-testid={`booster-card-${booster.id}`}
-                className={`p-4 rounded-md bg-surface-container-low relative flex flex-col justify-between transition-colors ${
-                  isBoosterSelected
-                    ? "ring-2 ring-primary"
-                    : booster.popular
-                      ? "ring-1 ring-primary/40"
-                      : ""
-                }`}
-              >
-                {booster.popular && (
-                  <span className="absolute -top-2.5 right-3 bg-primary text-primary-foreground text-xs font-mono uppercase px-2 py-0.5 rounded font-semibold">
-                    Mais Popular
-                  </span>
-                )}
-                <div>
-                  <div className="flex items-center justify-between">
-                    <span
-                      className={`font-mono text-xs uppercase font-semibold ${
-                        booster.popular || isBoosterSelected ? "text-primary" : "text-on-surface-variant"
-                      }`}
-                    >
-                      {booster.name}
-                    </span>
-                    <span
-                      className={`font-mono text-xs font-semibold tabular-nums ${
-                        booster.popular || isBoosterSelected ? "text-primary" : "text-on-surface"
-                      }`}
-                    >
-                      {formatKz(booster.priceKz)}
-                    </span>
-                  </div>
-                  <h3 className="font-serif text-base text-on-surface font-semibold mt-2 tabular-nums">
-                    {booster.tokensLabel}
-                  </h3>
-                  <p className="text-xs text-on-surface-variant mt-1 leading-relaxed">
-                    {booster.description}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  aria-pressed={isBoosterSelected}
-                  onClick={() => handleSelectBooster(booster.id)}
-                  className={`mt-4 w-full py-2 px-3 rounded-md font-mono text-xs transition-colors flex items-center justify-center gap-1.5 ${
-                    isBoosterSelected
-                      ? "bg-primary text-primary-foreground font-semibold"
-                      : booster.popular
-                        ? "bg-primary hover:bg-primary-active text-primary-foreground font-semibold"
-                        : "bg-surface-container hover:bg-surface-container-high text-on-surface border border-outline-variant"
-                  }`}
-                >
-                  {isBoosterSelected ? (
-                    <>
-                      <Icon icon={Check} size={14} className="stroke-[2.5]" />
-                      <span>Booster Selecionado</span>
-                    </>
-                  ) : (
-                    <>
-                      {booster.popular && <Icon icon={Zap} size={14} />}
-                      <span>Selecionar Booster</span>
-                    </>
-                  )}
-                </button>
-              </div>
-            );
-          })}
-        </div>
-      </section>
-
-      {/* CHECKOUT & CONFIRMAÇÃO DE PEDIDO */}
-      {canCheckout && (
-        <section
-          ref={checkoutRef}
-          data-testid="billing-checkout-section"
-          className="bg-surface-container border border-outline-variant rounded-lg p-6 lg:p-7 space-y-6"
+      {loadError && (
+        <div
+          role="alert"
+          className="rounded-md border border-error/40 bg-error/10 p-4 flex flex-wrap items-center justify-between gap-3 text-sm text-error"
         >
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-outline-variant pb-4">
-            <div>
-              <h2 className="font-serif text-xl font-medium text-on-surface">
-                {selectedPlan !== "free" && selectedBooster
-                  ? `Confirmar Pedido — Plano ${PLANS[selectedPlan].label} + ${selectedBooster.name}`
-                  : selectedBooster
-                    ? `Confirmar Pedido — Recarga ${selectedBooster.name} (${selectedBooster.tokensLabel})`
-                    : `Confirmar Pedido — Plano ${PLANS[selectedPlan].label}`}
-              </h2>
-              <p className="text-xs text-on-surface-variant mt-0.5">
-                Total a liquidar:{" "}
-                <strong className="text-on-surface font-mono tabular-nums">{formatKz(totalAmountKz)}</strong>
-                {selectedPlan !== "free" && (
-                  <span> ({cycle === "annual" ? "Compromisso Anual" : "Mensal"})</span>
-                )}
-                {selectedPlan !== "free" && selectedBooster && (
-                  <span className="font-mono">
-                    {" "}
-                    · Plano {formatKz(planPrice)} + {selectedBooster.name} {formatKz(boosterPrice)}
-                  </span>
-                )}
+          <span>{loadError}</span>
+          <button
+            type="button"
+            onClick={() => void loadBillingData(true)}
+            className="px-3 py-1.5 rounded-sm border border-error/40 bg-surface text-xs font-medium text-error hover:bg-error/5"
+          >
+            Tentar novamente
+          </button>
+        </div>
+      )}
+
+      {submittedConfirmation && (
+        <div
+          role="status"
+          className="rounded-lg border border-success/40 bg-success/10 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+        >
+          <div className="flex items-start gap-3">
+            <Icon icon={CheckCircle2} size={18} className="text-success shrink-0 mt-0.5" />
+            <div className="text-xs space-y-1 text-on-surface">
+              <p className="font-semibold text-sm">
+                Comprovativo submetido para validação ({submittedConfirmation.paymentRef})
+              </p>
+              <p className="text-on-surface-variant">
+                {submittedConfirmation.title} · {formatKz(submittedConfirmation.amountKz)}. A validação manual demora em média até 24h úteis e atualiza os teus Créditos de IA automaticamente após aprovação.
               </p>
             </div>
-            <span className="font-mono text-xs uppercase tracking-wider text-on-surface-variant bg-surface-container-low px-3 py-1 rounded-md border border-outline-variant shrink-0">
-              Pagamento Angolano em Kwanzas
-            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setActiveTab("history")}
+            className="self-start sm:self-center shrink-0 px-3 py-2 rounded-sm bg-surface border border-outline-variant text-xs font-medium text-primary hover:bg-surface-container-low"
+          >
+            Ver no Histórico
+          </button>
+        </div>
+      )}
+
+      {/* Barra unificada de estado do plano & Créditos de IA */}
+      <section
+        aria-label="Resumo do plano atual e saldo de Créditos de IA"
+        className="rounded-lg border border-outline-variant bg-surface-container p-5 space-y-4"
+      >
+        {loading ? (
+          <div role="status" aria-busy="true" className="text-xs text-on-surface-variant py-2">
+            A carregar plano ativo e saldo de Créditos de IA...
+          </div>
+        ) : (
+          <>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-center">
+              <div className="space-y-1">
+                <span className="text-xs text-on-surface-variant">Subscrição atual</span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-serif text-lg font-bold text-on-surface">
+                    Plano {currentPlanCfg.label}
+                  </span>
+                  <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium border bg-success/10 text-success border-success/30">
+                    Ativo
+                  </span>
+                </div>
+                <p className="text-xs text-on-surface-variant">
+                  {activePlan === "free"
+                    ? "Renovação base mensal de 10 créditos de IA."
+                    : `Inclui ${planCreditsDisplay} créditos de IA base por ciclo.`}
+                </p>
+              </div>
+
+              <div className="space-y-1.5 md:border-x md:border-outline-variant/60 md:px-5">
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="text-xs text-on-surface-variant">Saldo de Créditos de IA</span>
+                  <span
+                    data-testid="billing-credit-balance"
+                    className="font-mono text-lg font-bold text-on-surface tabular-nums"
+                  >
+                    {activePlan === "platinum"
+                      ? "Ilimitado"
+                      : `${creditBalance.toLocaleString("pt-PT")} ${creditBalance === 1 ? "crédito" : "créditos"}`}
+                  </span>
+                </div>
+                {activePlan !== "platinum" && (
+                  <>
+                    <div
+                      role="progressbar"
+                      aria-label="Percentagem mensal de capacidade técnica de IA utilizada"
+                      aria-valuenow={usagePct}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      className="h-2 w-full rounded-full bg-surface-container-low overflow-hidden border border-outline-variant/50"
+                    >
+                      <div
+                        className={`h-full transition-all duration-300 ${quotaBarTone}`}
+                        style={{ width: `${usagePct}%` }}
+                      />
+                    </div>
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="text-on-surface-variant">Teto técnico de geração</span>
+                      <span className={`font-mono font-medium tabular-nums ${quotaTextTone}`}>
+                        {usedTokens.toLocaleString("pt-PT")} / {monthlyTokens.toLocaleString("pt-PT")} tokens ({usagePct}%)
+                      </span>
+                    </div>
+                  </>
+                )}
+              </div>
+
+              <div className="space-y-1">
+                <span className="text-xs text-on-surface-variant">Último movimento</span>
+                {newestRequest ? (
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-xs font-semibold text-on-surface">
+                        {newestRequest.paymentRef}
+                      </span>
+                      <span
+                        className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium border ${
+                          BILLING_STATUS_META[newestRequest.status]?.className ?? ""
+                        }`}
+                      >
+                        {BILLING_STATUS_META[newestRequest.status]?.label ?? newestRequest.status}
+                      </span>
+                    </div>
+                    <p className="text-xs text-on-surface-variant">
+                      {describeBillingPlan(newestRequest).title} · {formatKz(newestRequest.amountKz)}
+                    </p>
+                    {newestRequest.status === "rejected" && (
+                      <button
+                        type="button"
+                        onClick={() => handleResubmitRejected(newestRequest)}
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
+                      >
+                        <Icon icon={RotateCcw} size={12} />
+                        <span>Corrigir e reenviar</span>
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <p className="text-xs text-on-surface-variant">
+                    Ainda não submeteste pedidos de upgrade ou recarga.
+                  </p>
+                )}
+              </div>
+            </div>
+          </>
+        )}
+      </section>
+
+      {/* Navegação em 3 abas para reduzir carga cognitiva */}
+      <div
+        role="tablist"
+        aria-label="Secções de Planos e Faturação"
+        className="flex flex-wrap items-center gap-2 border-b border-outline-variant pb-2"
+      >
+        {[
+          { id: "plans" as const, label: "Planos de Subscrição" },
+          { id: "boosters" as const, label: "Recarga Avulsa (Boosters)" },
+          { id: "history" as const, label: `Histórico & Faturação (${txCount})` },
+        ].map((tab) => {
+          const isSelected = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={isSelected}
+              onClick={() => setActiveTab(tab.id)}
+              className={`min-h-[38px] rounded-md px-4 py-1.5 text-xs transition-colors ${
+                isSelected
+                  ? "bg-primary text-primary-foreground font-semibold"
+                  : "text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface font-medium"
+              }`}
+            >
+              {tab.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* ABA 1 — PLANOS DE SUBSCRIÇÃO */}
+      {activeTab === "plans" && (
+        <div role="tabpanel" aria-label="Planos de Subscrição" className="space-y-6">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <h2 className="font-serif text-xl font-bold text-on-surface">
+                Escolhe o ritmo do teu posicionamento
+              </h2>
+              <p className="text-xs text-on-surface-variant mt-0.5">
+                Cada plano renova os Créditos de IA mensalmente e alarga o teto técnico de gerações.
+              </p>
+            </div>
+
+            <div
+              role="group"
+              aria-label="Ciclo de faturação"
+              className="inline-flex items-center rounded-md border border-outline-variant bg-surface-container p-1 self-start"
+            >
+              <button
+                type="button"
+                aria-pressed={cycle === "monthly"}
+                onClick={() => setCycle("monthly")}
+                className={`min-h-[36px] px-3.5 py-1.5 rounded text-xs transition-colors ${
+                  cycle === "monthly"
+                    ? "bg-surface-container-high text-primary font-semibold"
+                    : "text-on-surface-variant hover:text-on-surface font-medium"
+                }`}
+              >
+                Mensal
+              </button>
+              <button
+                type="button"
+                aria-pressed={cycle === "annual"}
+                onClick={() => setCycle("annual")}
+                className={`min-h-[36px] px-3.5 py-1.5 rounded text-xs transition-colors flex items-center gap-1.5 ${
+                  cycle === "annual"
+                    ? "bg-surface-container-high text-primary font-semibold"
+                    : "text-on-surface-variant hover:text-on-surface font-medium"
+                }`}
+              >
+                <span>Anual</span>
+                <span className="px-1.5 py-0.5 rounded bg-primary/10 text-primary font-mono text-xs font-semibold">
+                  -{billingConfig.annualDiscountPct}%
+                </span>
+              </button>
+            </div>
           </div>
 
-          {selectedBooster && (
-            <div className="flex items-center justify-between gap-3 rounded-md bg-primary/10 border border-primary/25 px-3.5 py-2.5 text-xs">
-              <div className="flex items-center gap-2 text-on-surface">
-                <Icon icon={Zap} size={14} className="text-primary shrink-0" />
-                <span>
-                  Recarga incluída:{" "}
-                  <strong className="font-semibold">
-                    {selectedBooster.name} ({selectedBooster.tokensLabel})
-                  </strong>{" "}
-                  — <span className="font-mono tabular-nums">{formatKz(selectedBooster.priceKz)}</span>
+          {/* Faixa compacta do plano base Gratuito */}
+          <div className="rounded-lg border border-outline-variant bg-surface-container-low px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="font-serif text-base font-bold text-on-surface">
+                Plano {PLANS.free.label}
+              </span>
+              {activePlan === "free" && (
+                <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-success/10 text-success border border-success/30">
+                  Plano Atual
+                </span>
+              )}
+              <span className="text-xs text-on-surface-variant">
+                10 créditos de IA/mês · Voice DNA, regras NDA e Content Gate completos.
+              </span>
+            </div>
+            <span className="font-mono text-sm font-semibold text-on-surface">Grátis</span>
+          </div>
+
+          {/* Grelha principal em 3 colunas (Bronze, Silver, Gold) */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+            {CORE_PAID_TIERS.map((tier) => {
+              const cfg = PLANS[tier];
+              const monthlyEq = getPlanPrice(tier, cycle, billingConfig.annualDiscountPct);
+              const annualTotal = computePlanTotalKz(tier, "annual", billingConfig.annualDiscountPct);
+              const isCurrent = activePlan === tier;
+              const isSelected = selectedPlan === tier;
+
+              return (
+                <article
+                  key={tier}
+                  className={`rounded-lg border p-5 flex flex-col justify-between transition-colors ${
+                    isSelected
+                      ? "border-primary bg-surface-container"
+                      : cfg.popular
+                        ? "border-primary/40 bg-surface-container"
+                        : "border-outline-variant bg-surface-container"
+                  }`}
+                >
+                  <div className="space-y-4">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <h3 className="font-serif text-xl font-bold text-on-surface">{cfg.label}</h3>
+                        <p className="text-xs text-on-surface-variant mt-0.5">{cfg.description}</p>
+                      </div>
+                      <div className="flex flex-col items-end gap-1 shrink-0">
+                        {isCurrent && (
+                          <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-success/10 text-success border border-success/30">
+                            Plano Atual
+                          </span>
+                        )}
+                        {!isCurrent && cfg.popular && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-primary/10 text-primary border border-primary/25">
+                            <Icon icon={Star} size={12} />
+                            <span>Recomendado</span>
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="pt-2 border-t border-outline-variant/60 space-y-1">
+                      <div className="flex items-baseline gap-1.5">
+                        <span className="font-mono text-2xl font-bold text-on-surface tabular-nums">
+                          {formatKz(monthlyEq)}
+                        </span>
+                        <span className="text-xs text-on-surface-variant">/mês</span>
+                      </div>
+                      {cycle === "annual" ? (
+                        <p className="font-mono text-xs text-primary font-medium tabular-nums">
+                          Total anual a transferir: {formatKz(annualTotal)}
+                        </p>
+                      ) : (
+                        <p className="text-xs text-on-surface-variant">
+                          Faturação mensal sem fidelização
+                        </p>
+                      )}
+                    </div>
+
+                    <ul className="space-y-2 text-xs text-on-surface">
+                      {cfg.features.map((feat) => (
+                        <li key={feat} className="flex items-start gap-2">
+                          <Icon icon={Check} size={14} className="text-primary shrink-0 mt-0.5" />
+                          <span>{feat}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={isCurrent}
+                    onClick={() => handleSelectCorePlan(tier)}
+                    className={`mt-5 w-full min-h-[40px] rounded-md px-4 py-2 text-xs font-semibold transition-colors ${
+                      isCurrent
+                        ? "bg-surface-container-low text-on-surface-variant border border-outline-variant cursor-not-allowed"
+                        : isSelected
+                          ? "bg-primary-active text-primary-foreground"
+                          : "bg-primary text-primary-foreground hover:bg-primary-active"
+                    }`}
+                  >
+                    {isCurrent
+                      ? "Plano atual ativo"
+                      : isSelected
+                        ? `Selecionado · ${cfg.label}`
+                        : `Selecionar ${cfg.label}`}
+                  </button>
+                </article>
+              );
+            })}
+          </div>
+
+          {/* Faixa corporativa Platinum — atendimento comercial dedicado */}
+          <div className="rounded-lg border border-outline-variant bg-surface-container p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="space-y-1.5">
+              <div className="flex items-center gap-2">
+                <h3 className="font-serif text-lg font-bold text-on-surface">
+                  Platinum Corporativo
+                </h3>
+                {activePlan === "platinum" && (
+                  <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-success/10 text-success border border-success/30">
+                    Plano Atual
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-on-surface-variant max-w-2xl">
+                {PLANS.platinum.description}. Créditos de IA ilimitados, múltiplos workspaces isolados para executivos e onboarding assistido ({formatKz(PLANS.platinum.priceKz.monthly)}/mês ou {formatKz(computePlanTotalKz("platinum", "annual", billingConfig.annualDiscountPct))}/ano).
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setPage("suporte")}
+              className="shrink-0 inline-flex min-h-[40px] items-center justify-center gap-2 rounded-md border border-primary/40 bg-surface px-4 py-2 text-xs font-semibold text-primary hover:bg-primary/5 transition-colors"
+            >
+              <Icon icon={Building} size={14} />
+              <span>{PLANS.platinum.cta}</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* ABA 2 — RECARGA AVULSA (BOOSTERS) */}
+      {activeTab === "boosters" && (
+        <div role="tabpanel" aria-label="Recarga Avulsa de Créditos de IA" className="space-y-5">
+          <div className="space-y-1">
+            <h2 className="font-serif text-xl font-bold text-on-surface">
+              Recargas avulsas de Créditos de IA
+            </h2>
+            <p className="text-xs text-on-surface-variant">
+              Adiciona créditos extra imediatamente sem alterar nem rebaixar o teu plano atual (Plano {currentPlanCfg.label}).
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+            {BOOSTER_LIST.map((booster) => {
+              const isSelected = selectedBoosterId === booster.id && selectedPlan === null;
+              return (
+                <article
+                  key={booster.id}
+                  className={`rounded-lg border p-5 flex flex-col justify-between transition-colors ${
+                    isSelected
+                      ? "border-primary bg-surface-container"
+                      : "border-outline-variant bg-surface-container"
+                  }`}
+                >
+                  <div className="space-y-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <h3 className="font-serif text-lg font-bold text-on-surface">
+                          {booster.name}
+                        </h3>
+                        <p className="font-mono text-xs font-semibold text-primary mt-0.5 tabular-nums">
+                          +{booster.credits} créditos IA (+{booster.tokens.toLocaleString("pt-PT")} tokens)
+                        </p>
+                      </div>
+                      {booster.popular && (
+                        <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-primary/10 text-primary border border-primary/25">
+                          Mais escolhido
+                        </span>
+                      )}
+                    </div>
+
+                    <p className="text-xs text-on-surface-variant">{booster.description}</p>
+
+                    <div className="pt-2 border-t border-outline-variant/60">
+                      <span className="font-mono text-xl font-bold text-on-surface tabular-nums">
+                        {formatKz(booster.priceKz)}
+                      </span>
+                      <span className="text-xs text-on-surface-variant ml-1.5">pagamento único</span>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => handleSelectBooster(booster.id)}
+                    className={`mt-5 w-full min-h-[40px] rounded-md px-4 py-2 text-xs font-semibold transition-colors inline-flex items-center justify-center gap-1.5 ${
+                      isSelected
+                        ? "bg-primary-active text-primary-foreground"
+                        : "bg-primary text-primary-foreground hover:bg-primary-active"
+                    }`}
+                  >
+                    <Icon icon={Zap} size={14} />
+                    <span>{isSelected ? `Selecionado · ${booster.name}` : `Comprar ${booster.name}`}</span>
+                  </button>
+                </article>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* CHECKOUT EM 2 PASSOS (REVELAÇÃO PROGRESSIVA APÓS ESCOLHA EXPLÍCITA) */}
+      {checkoutRequestType && activeTab !== "history" && (
+        <section
+          ref={checkoutSectionRef}
+          aria-label="Talão de Pagamento e Submissão de Comprovativo"
+          className="rounded-lg border border-primary/40 bg-surface-container p-6 space-y-6"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-4 border-b border-outline-variant pb-4">
+            <div className="space-y-1">
+              <h2 className="font-serif text-xl font-bold text-on-surface">
+                {checkoutRequestType === "booster"
+                  ? `Finalizar ${getBoosterConfig(selectedBoosterId)?.name ?? "Recarga Avulsa"}`
+                  : `Finalizar Plano ${PLANS[selectedPlan!].label} (${cycle === "annual" ? "Anual" : "Mensal"})`}
+              </h2>
+              <p className="text-xs text-on-surface-variant">
+                Passo 1: Copia a referência e os dados bancários para efetuar a transferência. Passo 2: Anexa o comprovativo para validação.
+              </p>
+            </div>
+            <div className="flex items-center gap-3">
+              <div className="text-right">
+                <span className="block text-xs text-on-surface-variant">Total a transferir</span>
+                <span className="font-mono text-xl font-bold text-primary tabular-nums">
+                  {formatKz(totalAmountKz)}
                 </span>
               </div>
               <button
                 type="button"
-                onClick={() => setSelectedBoosterId(null)}
-                aria-label="Remover booster selecionado"
-                className="inline-flex items-center gap-1 px-2 py-1 rounded text-xs font-mono text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors"
+                aria-label="Fechar resumo de pagamento"
+                onClick={() => {
+                  setSelectedPlan(null);
+                  setSelectedBoosterId(null);
+                  setFormError(null);
+                }}
+                className="min-h-[36px] min-w-[36px] rounded-md border border-outline-variant bg-surface flex items-center justify-center text-on-surface-variant hover:text-on-surface"
               >
-                <Icon icon={X} size={12} />
-                <span>Remover</span>
+                <Icon icon={X} size={16} />
               </button>
             </div>
-          )}
+          </div>
 
-          <div className="space-y-5">
-            {/* Método de Pagamento */}
-            <div>
-              <label
-                htmlFor="billing-method-select"
-                className="mb-1.5 block text-xs font-mono uppercase tracking-wider text-on-surface-variant"
-              >
-                Método de Pagamento
-              </label>
-              <select
-                id="billing-method-select"
-                value={paymentMethod}
-                onChange={(e) => setPaymentMethod(e.target.value as PaymentMethod)}
-                aria-label="Método de pagamento"
-                data-testid="billing-method"
-                className="w-full bg-surface border border-outline-variant rounded-md px-3.5 py-2 text-sm font-mono text-on-surface focus:border-primary transition-colors"
-              >
-                {(Object.keys(PAYMENT_METHODS) as PaymentMethod[]).map((m) => (
-                  <option key={m} value={m}>
-                    {PAYMENT_METHODS[m]}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {/* Caixa de Instruções Bancárias */}
-            <div className="flex items-start gap-3.5 rounded-md bg-surface-container-low p-4">
-              <div className="w-8 h-8 rounded-md bg-surface-container border border-outline-variant flex items-center justify-center text-primary shrink-0 mt-0.5">
-                <Icon icon={Info} size={16} />
-              </div>
-              <div className="text-xs space-y-1">
-                <div className="flex items-center gap-2">
-                  <p className="font-semibold text-on-surface">{PAYMENT_INSTRUCTIONS[paymentMethod].title}</p>
-                  <span className="font-mono text-xs uppercase px-1.5 py-0.5 rounded bg-surface-container text-on-surface-variant border border-outline-variant">
-                    {PAYMENT_INSTRUCTIONS[paymentMethod].badge}
+          <form onSubmit={handleSubmitOrder} className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            {/* Passo 1: Referência pré-gerada & dados copiáveis */}
+            <div className="space-y-4">
+              <div className="rounded-md bg-surface-container-low p-4 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-on-surface-variant">
+                    1. Referência do teu pedido (inclui no descritivo)
                   </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDraftRequestId(crypto.randomUUID());
+                      setPaymentRef(generatePaymentRef());
+                    }}
+                    className="text-xs text-primary hover:underline"
+                  >
+                    Gerar nova ref.
+                  </button>
                 </div>
-                <p className="text-on-surface-variant font-mono leading-relaxed">
-                  {PAYMENT_INSTRUCTIONS[paymentMethod].details}
-                </p>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span
+                    data-testid="billing-payment-ref"
+                    className="font-mono text-base font-bold text-on-surface tracking-wide"
+                  >
+                    {paymentRef}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void copyToClipboard("ref", paymentRef, "Referência")}
+                    className="inline-flex min-h-[36px] items-center gap-1.5 px-3 py-1.5 rounded-sm bg-surface border border-outline-variant text-xs font-medium text-on-surface hover:border-primary/40"
+                  >
+                    <Icon icon={copiedKey === "ref" ? Check : Copy} size={13} />
+                    <span>{copiedKey === "ref" ? "Copiado" : "Copiar referência"}</span>
+                  </button>
+                </div>
               </div>
-            </div>
 
-            {/* Comprovativo e Notas */}
-            <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
-              <div>
+              <div className="space-y-2">
                 <label
-                  htmlFor="receipt-url-input"
-                  className="mb-1.5 block text-xs font-mono uppercase tracking-wider text-on-surface-variant"
+                  htmlFor="billing-payment-method"
+                  className="block text-xs font-medium text-on-surface"
                 >
-                  Comprovativo de Pagamento (URL ou Identificador)
+                  Meio de pagamento em Angola
                 </label>
-                <div className="relative">
-                  <input
-                    id="receipt-url-input"
-                    value={receiptUrl}
-                    onChange={(e) => setReceiptUrl(e.target.value)}
-                    placeholder="https://... ou caminho do comprovativo"
-                    aria-label="Comprovativo de pagamento"
-                    className="w-full bg-surface border border-outline-variant rounded-md px-3.5 py-2 text-sm font-mono text-on-surface placeholder:text-outline focus:border-primary transition-colors pr-10"
-                  />
-                  <span className="absolute right-3.5 top-2.5 text-on-surface-variant pointer-events-none">
-                    <Icon icon={UploadCloud} size={16} />
+                <select
+                  id="billing-payment-method"
+                  value={paymentMethod}
+                  onChange={(e) => setPaymentMethod(e.target.value as PaymentMethod)}
+                  className="w-full min-h-[40px] rounded-md border border-outline-variant bg-surface px-3 py-2 text-sm text-on-surface focus:border-primary"
+                >
+                  {enabledMethods.map((m) => (
+                    <option key={m} value={m}>
+                      {PAYMENT_METHODS[m] ?? m}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="rounded-md bg-surface-container-low p-4 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-on-surface">
+                    {activeChannel.title}
                   </span>
+                  <span className="px-2 py-0.5 rounded-full text-xs bg-primary/10 text-primary font-medium">
+                    {activeChannel.badge}
+                  </span>
+                </div>
+                <p className="text-xs text-on-surface-variant">{activeChannel.summary}</p>
+                {activeChannel.copyValue && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <span className="font-mono text-xs font-semibold text-on-surface">
+                      {activeChannel.copyValue}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void copyToClipboard(
+                          paymentMethod,
+                          activeChannel.copyValue!,
+                          activeChannel.copyLabel,
+                        )
+                      }
+                      className="inline-flex min-h-[36px] items-center gap-1.5 px-3 py-1.5 rounded-sm bg-surface border border-outline-variant text-xs font-medium text-on-surface hover:border-primary/40"
+                    >
+                      <Icon icon={copiedKey === paymentMethod ? Check : Copy} size={13} />
+                      <span>
+                        {copiedKey === paymentMethod ? "Copiado" : activeChannel.copyLabel}
+                      </span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Passo 2: Upload real de comprovativo + URL opcional + notas */}
+            <div className="space-y-4">
+              <div className="space-y-2">
+                <label
+                  htmlFor="billing-receipt-file"
+                  className="block text-xs font-medium text-on-surface"
+                >
+                  2. Carregar comprovativo (PDF, PNG, JPG ou WebP até 10 MB)
+                </label>
+                <div className="rounded-md bg-surface-container-low p-4 space-y-2.5 border border-dashed border-outline-variant">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-xs text-on-surface-variant">
+                      <Icon icon={UploadCloud} size={16} className="text-primary shrink-0" />
+                      <span>
+                        {receiptFile
+                          ? `${receiptFile.name} (${Math.max(1, Math.round(receiptFile.size / 1024))} KB)`
+                          : "Seleciona o recibo emitido pelo banco ou carteira móvel."}
+                      </span>
+                    </div>
+                    {receiptFile && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setReceiptFile(null);
+                          if (fileInputRef.current) fileInputRef.current.value = "";
+                        }}
+                        className="text-xs text-error hover:underline"
+                      >
+                        Remover ficheiro
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    ref={fileInputRef}
+                    id="billing-receipt-file"
+                    type="file"
+                    accept=".pdf,image/png,image/jpeg,image/webp"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0] ?? null;
+                      setReceiptFile(file);
+                      setFormError(null);
+                    }}
+                    className="block w-full text-xs text-on-surface file:mr-3 file:rounded-sm file:border file:border-outline-variant file:bg-surface file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-on-surface hover:file:border-primary/40"
+                  />
                 </div>
               </div>
 
-              <div>
+              <div className="space-y-1.5">
                 <label
-                  htmlFor="billing-notes-input"
-                  className="mb-1.5 block text-xs font-mono uppercase tracking-wider text-on-surface-variant"
+                  htmlFor="billing-receipt-url"
+                  className="block text-xs font-medium text-on-surface"
                 >
-                  Observações do Pedido (Opcional)
+                  Ou link externo seguro (opcional, https://)
                 </label>
                 <input
-                  id="billing-notes-input"
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  placeholder="Ex: Titular da conta de envio ou código da operação"
-                  aria-label="Notas do pedido"
-                  data-testid="billing-notes"
-                  className="w-full bg-surface border border-outline-variant rounded-md px-3.5 py-2 text-sm font-mono text-on-surface placeholder:text-outline focus:border-primary transition-colors"
+                  id="billing-receipt-url"
+                  type="url"
+                  value={receiptUrl}
+                  onChange={(e) => {
+                    setReceiptUrl(e.target.value);
+                    if (formError) setFormError(null);
+                  }}
+                  placeholder="https://exemplo.com/comprovativo.pdf"
+                  className="w-full min-h-[38px] rounded-md border border-outline-variant bg-surface px-3 py-2 text-xs text-on-surface placeholder:text-on-surface-variant focus:border-primary"
                 />
               </div>
-            </div>
 
-            {/* Botão de Envio & Confirmação */}
-            <button
-              type="button"
-              onClick={() => void handleSubmit()}
-              disabled={loading}
-              data-testid="billing-submit"
-              className="w-full py-3 px-4 bg-primary hover:bg-primary-active disabled:opacity-50 text-primary-foreground font-semibold rounded-md text-xs font-mono transition-colors flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <Icon icon={CheckCircle2} size={16} className={loading ? "animate-spin" : ""} />
-              <span>
-                {loading
-                  ? "A processar submissão..."
-                  : `Enviar Comprovativo & Ativar Pedido (${formatKz(totalAmountKz)})`}
-              </span>
-            </button>
-          </div>
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="billing-order-notes"
+                  className="block text-xs font-medium text-on-surface"
+                >
+                  Observações do pedido (opcional)
+                </label>
+                <textarea
+                  id="billing-order-notes"
+                  rows={2}
+                  maxLength={500}
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  placeholder="Ex.: Titular da conta emissora ou pedido de emissão de fatura com NIF."
+                  className="w-full rounded-md border border-outline-variant bg-surface px-3 py-2 text-xs text-on-surface placeholder:text-on-surface-variant focus:border-primary"
+                />
+              </div>
+
+              {formError && (
+                <p role="alert" className="text-xs font-medium text-error">
+                  {formError}
+                </p>
+              )}
+
+              <button
+                type="submit"
+                disabled={submitting}
+                className="w-full min-h-[42px] rounded-md bg-primary hover:bg-primary-active text-primary-foreground px-4 py-2.5 text-xs font-semibold transition-colors disabled:opacity-50 inline-flex items-center justify-center gap-2"
+              >
+                <Icon icon={Sparkles} size={15} />
+                <span>
+                  {submitting
+                    ? "A enviar comprovativo..."
+                    : "Submeter Comprovativo para Validação"}
+                </span>
+              </button>
+            </div>
+          </form>
         </section>
       )}
 
-      {/* ESTADO DA SUBSCRIÇÃO & HISTÓRICO DE PEDIDOS */}
-      <section className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Left: Estado Real do Plano & Último Pedido (4 cols) */}
-        <div className="lg:col-span-4 p-6 rounded-lg bg-surface-container border border-outline-variant flex flex-col justify-between space-y-6">
-          <div>
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="font-serif text-lg font-medium text-on-surface">Estado da Subscrição</h2>
-              <span
-                className={`px-2 py-0.5 rounded font-mono text-xs font-semibold border ${
-                  latestApprovedRequest
-                    ? "bg-success/10 text-success border-success/25"
-                    : latestRequest?.status === "pending"
-                      ? "bg-warning/10 text-warning border-warning/25"
-                      : "bg-surface-container-low text-on-surface-variant border-outline-variant"
-                }`}
-              >
-                {latestApprovedRequest
-                  ? `PLANO ${PLANS[latestApprovedRequest.plan].label.toUpperCase()}`
-                  : latestRequest?.status === "pending"
-                    ? "PENDENTE"
-                    : "GRATUITO"}
-              </span>
-            </div>
-            <p className="text-xs text-on-surface-variant mt-1">
-              Situação atual do workspace e último pedido de faturação
-            </p>
-
-            {/* Real Subscription / Latest Request Summary */}
-            <div className="mt-5 p-4 rounded-md bg-surface-container-low space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-on-surface">
-                  <Icon icon={CreditCard} size={16} className="text-primary shrink-0" />
-                  <span className="font-mono text-xs font-semibold">
-                    {latestRequest
-                      ? PAYMENT_METHODS[latestRequest.paymentMethod]
-                      : "Sem método registado"}
-                  </span>
-                </div>
-                {latestRequest && (
-                  <span
-                    className={`font-mono text-xs font-medium ${
-                      latestRequest.status === "approved"
-                        ? "text-success"
-                        : latestRequest.status === "rejected"
-                          ? "text-error"
-                          : "text-warning"
-                    }`}
-                  >
-                    {latestRequest.status === "approved"
-                      ? "Aprovado"
-                      : latestRequest.status === "rejected"
-                        ? "Rejeitado"
-                        : "Pendente"}
-                  </span>
-                )}
-              </div>
-
-              {latestRequest ? (
-                <>
-                  <dl className="grid grid-cols-2 gap-x-3 gap-y-2 text-xs font-mono border-t border-outline-variant pt-3">
-                    <div>
-                      <dt className="text-on-surface-variant uppercase">Último pedido</dt>
-                      <dd className="text-on-surface font-medium truncate">
-                        {describeBillingPlan(latestRequest).title}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="text-on-surface-variant uppercase">Valor</dt>
-                      <dd className="text-on-surface font-medium tabular-nums">
-                        {formatKz(latestRequest.amountKz)}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="text-on-surface-variant uppercase">Referência</dt>
-                      <dd className="text-on-surface truncate tabular-nums">{latestRequest.paymentRef}</dd>
-                    </div>
-                    <div>
-                      <dt className="text-on-surface-variant uppercase">Data</dt>
-                      <dd className="text-on-surface tabular-nums">
-                        {new Date(latestRequest.createdAt).toLocaleDateString("pt-PT")}
-                      </dd>
-                    </div>
-                  </dl>
-                  {latestRequest.status === "rejected" && (
-                    <div
-                      role="alert"
-                      className="rounded-sm border border-error/30 bg-error/10 px-3 py-2 text-xs text-error space-y-0.5"
-                    >
-                      <p className="font-semibold">Motivo da rejeição ({latestRequest.paymentRef})</p>
-                      <p className="text-on-surface">
-                        {latestRequest.rejectionReason?.trim() || "Não especificado pela equipa de faturação."}
-                      </p>
-                    </div>
-                  )}
-                </>
-              ) : (
-                <p className="text-xs text-on-surface-variant leading-relaxed border-t border-outline-variant pt-3">
-                  Ainda não submeteste nenhum pedido de subscrição ou recarga. Seleciona um plano ou booster acima para gerar uma referência de pagamento.
-                </p>
-              )}
-            </div>
-
-            {/* Dados Fiscais */}
-            <div className="mt-4 p-3.5 rounded-md bg-surface-container-low space-y-1 text-xs">
-              <div className="flex items-center gap-1.5 text-on-surface font-medium">
-                <Icon icon={FileText} size={14} className="text-primary" />
-                <span>Dados de Faturação Corporativa</span>
-              </div>
-              <p className="font-mono text-xs text-on-surface-variant leading-relaxed pt-1">
-                Organização: {ws.name}<br />
-                Persona: {ws.persona} · Mercado: Angola (KZ)
-              </p>
-            </div>
-          </div>
-
-          <div className="space-y-2 pt-2">
-            <button
-              type="button"
-              onClick={() => {
-                if (!canCheckout) {
-                  setSelectedPlan("silver");
-                }
-                setTimeout(() => {
-                  if (checkoutRef.current && typeof checkoutRef.current.scrollIntoView === "function") {
-                    checkoutRef.current.scrollIntoView({ behavior: "smooth", block: "nearest" });
-                  }
-                }, 0);
-              }}
-              className="w-full py-2.5 px-3 rounded-md bg-surface-container-low hover:bg-surface-container-high text-on-surface font-mono text-xs border border-outline-variant transition-colors flex items-center justify-center gap-2"
-            >
-              <Icon icon={CreditCard} size={14} />
-              <span>Ir para Formulário de Pagamento</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Right: Histórico de Subscrições (8 cols) */}
-        <div className="lg:col-span-8 p-6 rounded-lg bg-surface-container border border-outline-variant flex flex-col justify-between space-y-4">
-          <div>
-            <div className="flex items-center justify-between pb-3 border-b border-outline-variant gap-4">
-              <div>
-                <h2 className="font-serif text-lg font-medium text-on-surface">
-                  Histórico de Faturação &amp; Pedidos ({requests.length})
+      {/* ABA 3 — HISTÓRICO & FATURAÇÃO CORPORATIVA */}
+      {activeTab === "history" && (
+        <div role="tabpanel" aria-label="Histórico e Dados Fiscais" className="space-y-6">
+          {/* Dados corporativos + Exportação CSV / Impressão */}
+          <section className="rounded-lg border border-outline-variant bg-surface-container p-5 space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div className="space-y-1">
+                <h2 className="font-serif text-lg font-bold text-on-surface">
+                  Dados Fiscais do Workspace
                 </h2>
-                <p className="text-xs text-on-surface-variant mt-0.5">
-                  Subscrições e comprovativos submetidos à validação
+                <p className="text-xs text-on-surface-variant">
+                  Conta: <strong className="text-on-surface">{ws.name}</strong> · Perfil:{" "}
+                  <strong className="text-on-surface">
+                    {CAREER_LEVEL_LABELS[ws.persona] ?? "Perfil Executivo"}
+                  </strong>
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={handleExportJson}
-                disabled={requests.length === 0}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-surface-container-low border border-outline-variant text-on-surface-variant hover:text-on-surface disabled:opacity-40 font-mono text-xs transition-colors shrink-0"
-              >
-                <Icon icon={Download} size={14} />
-                <span>Exportar JSON</span>
-              </button>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleExportCsv}
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-md border border-outline-variant bg-surface px-3.5 py-2 text-xs font-medium text-on-surface hover:border-primary/40"
+                >
+                  <Icon icon={Download} size={14} />
+                  <span>Exportar CSV</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-md border border-outline-variant bg-surface px-3.5 py-2 text-xs font-medium text-on-surface hover:border-primary/40"
+                >
+                  <Icon icon={Printer} size={14} />
+                  <span>Imprimir resumo</span>
+                </button>
+              </div>
             </div>
 
-            {/* Invoices Table */}
-            <div className="overflow-x-auto mt-2">
-              {requests.length === 0 ? (
-                <div className="py-12 text-center text-xs text-on-surface-variant font-mono">
-                  Nenhum pedido de subscrição efetuado ainda.
-                </div>
-              ) : (
-                <table className="w-full min-w-[600px] text-left border-collapse">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-3 border-t border-outline-variant/60">
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="billing-corporate-nif"
+                  className="block text-xs font-medium text-on-surface"
+                >
+                  NIF / Identificação fiscal para recibos (opcional)
+                </label>
+                <input
+                  id="billing-corporate-nif"
+                  type="text"
+                  maxLength={32}
+                  value={corporateNif}
+                  onChange={(e) => handleNifChange(e.target.value)}
+                  placeholder="Ex.: 5417201938"
+                  className="w-full min-h-[38px] rounded-md border border-outline-variant bg-surface px-3 py-2 font-mono text-xs text-on-surface placeholder:text-on-surface-variant focus:border-primary"
+                />
+              </div>
+              <div className="flex items-end">
+                <p className="text-xs text-on-surface-variant flex items-center gap-2">
+                  <Icon icon={Shield} size={14} className="text-primary shrink-0" />
+                  <span>
+                    {txCount} {txCount === 1 ? "transação registada" : "transações registadas"} neste workspace.
+                  </span>
+                </p>
+              </div>
+            </div>
+          </section>
+
+          {/* Tabela Desktop + Cartões Mobile */}
+          {sortedRequests.length === 0 ? (
+            <EmptyState
+              icon={<Icon icon={FileText} size={18} />}
+              message="Sem pedidos de pagamento. Quando selecionares um plano ou recarga de Créditos de IA, os teus comprovativos ficam registados aqui."
+            />
+          ) : (
+            <>
+              {/* Desktop table */}
+              <div className="hidden md:block rounded-lg border border-outline-variant bg-surface-container overflow-hidden">
+                <table className="w-full text-left border-collapse">
+                  <caption className="sr-only">
+                    Histórico de pedidos de subscrição e recargas de Créditos de IA
+                  </caption>
                   <thead>
-                    <tr className="border-b border-outline-variant font-mono text-xs text-on-surface-variant uppercase tracking-wider">
-                      <th className="py-3 px-2 font-normal">Data / Ref</th>
-                      <th className="py-3 px-3 font-normal">Plano &amp; Método</th>
-                      <th className="py-3 px-2 font-normal">Valor</th>
-                      <th className="py-3 px-2 font-normal">Estado</th>
-                      <th className="py-3 px-2 font-normal text-right">Comprovativo</th>
+                    <tr className="border-b border-outline-variant bg-surface-container-low text-xs text-on-surface-variant">
+                      <th scope="col" className="py-3 px-4 font-semibold">
+                        Referência / Data
+                      </th>
+                      <th scope="col" className="py-3 px-4 font-semibold">
+                        Operação
+                      </th>
+                      <th scope="col" className="py-3 px-4 font-semibold">
+                        Valor
+                      </th>
+                      <th scope="col" className="py-3 px-4 font-semibold">
+                        Estado
+                      </th>
+                      <th scope="col" className="py-3 px-4 font-semibold text-right">
+                        Ações
+                      </th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-outline-variant text-xs">
-                    {requests.map((r) => {
-                      const planDesc = describeBillingPlan(r);
+                  <tbody className="divide-y divide-outline-variant/60 text-xs">
+                    {sortedRequests.map((r) => {
+                      const desc = describeBillingPlan(r);
+                      const statusMeta = BILLING_STATUS_META[r.status] ?? BILLING_STATUS_META.pending;
+                      const safeUrl = validateHttpsReceiptUrl(r.receiptUrl ?? "");
                       return (
-                      <tr key={r.id} className="hover:bg-surface-container-low/60 transition-colors group">
-                        <td className="py-3 px-2 font-mono whitespace-nowrap tabular-nums">
-                          <span className="text-on-surface block">
-                            {new Date(r.createdAt).toLocaleDateString("pt-PT")}
-                          </span>
-                          <span className="text-xs text-on-surface-variant">{r.paymentRef}</span>
-                        </td>
-                        <td className="py-3 px-3">
-                          <span className="font-medium text-on-surface block">
-                            {planDesc.title}
-                            {planDesc.cycleLabel === "Anual" && (
-                              <span className="ml-1.5 rounded bg-success/10 px-1.5 py-0.5 text-xs font-mono text-success">
-                                Anual
-                              </span>
-                            )}
-                          </span>
-                          <span className="text-xs text-on-surface-variant">
-                            {PAYMENT_METHODS[r.paymentMethod]}
-                            {r.notes && ` · "${r.notes}"`}
-                          </span>
-                        </td>
-                        <td className="py-3 px-2 font-mono font-semibold text-on-surface whitespace-nowrap tabular-nums">
-                          {formatKz(r.amountKz)}
-                        </td>
-                        <td className="py-3 px-2">
-                          <span
-                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-mono font-medium border ${
-                              r.status === "approved"
-                                ? "bg-success/10 text-success border-success/25"
-                                : r.status === "rejected"
-                                  ? "bg-error/10 text-error border-error/25"
-                                  : "bg-warning/10 text-warning border-warning/25"
-                            }`}
-                          >
-                            <span
-                              className={`w-1.5 h-1.5 rounded-full ${
-                                r.status === "approved"
-                                  ? "bg-success"
-                                  : r.status === "rejected"
-                                    ? "bg-error"
-                                    : "bg-warning"
-                              }`}
-                            />
-                            {r.status === "approved"
-                              ? "Aprovado"
-                              : r.status === "rejected"
-                                ? "Rejeitado"
-                                : "Pendente"}
-                          </span>
-                          {r.status === "rejected" && r.rejectionReason && (
-                            <p className="mt-1 text-xs text-error max-w-[240px]">
-                              Motivo: {r.rejectionReason}
+                        <tr key={r.id} className="hover:bg-surface-container-low/60">
+                          <td className="py-3.5 px-4 align-top">
+                            <p className="font-mono font-semibold text-on-surface">
+                              {r.paymentRef}
                             </p>
-                          )}
-                        </td>
-                        <td className="py-3 px-2 text-right">
-                          {r.receiptUrl ? (
-                            <a
-                              href={r.receiptUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 font-mono text-xs text-primary hover:underline"
+                            <p className="font-mono text-xs text-on-surface-variant tabular-nums mt-0.5">
+                              {formatDateTimePt(r.createdAt)}
+                            </p>
+                          </td>
+                          <td className="py-3.5 px-4 align-top">
+                            <p className="font-semibold text-on-surface">{desc.title}</p>
+                            <p className="text-on-surface-variant mt-0.5">
+                              {desc.cycleLabel ? `${desc.cycleLabel} · ` : ""}
+                              {PAYMENT_METHODS[r.paymentMethod] ?? r.paymentMethod}
+                            </p>
+                          </td>
+                          <td className="py-3.5 px-4 align-top font-mono font-semibold text-on-surface tabular-nums">
+                            {formatKz(r.amountKz)}
+                          </td>
+                          <td className="py-3.5 px-4 align-top space-y-1">
+                            <span
+                              className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium border ${statusMeta.className}`}
                             >
-                              <Icon icon={Eye} size={13} /> Ver
-                            </a>
-                          ) : (
-                            <span className="text-on-surface-variant font-mono text-xs">—</span>
-                          )}
-                        </td>
-                      </tr>
-                    );
+                              {statusMeta.label}
+                            </span>
+                            {r.status === "rejected" && r.rejectionReason && (
+                              <p className="text-xs text-error max-w-[260px]">
+                                Motivo: {r.rejectionReason}
+                              </p>
+                            )}
+                          </td>
+                          <td className="py-3.5 px-4 align-top text-right">
+                            <div className="inline-flex items-center justify-end gap-2 flex-wrap">
+                              {r.receiptStoragePath ? (
+                                <button
+                                  type="button"
+                                  disabled={openingReceiptId === r.id}
+                                  onClick={() => void handleOpenStorageReceipt(r)}
+                                  aria-label={`Ver comprovativo ${r.paymentRef}`}
+                                  className="inline-flex items-center gap-1 px-2.5 min-h-[34px] rounded-sm border border-outline-variant bg-surface text-xs font-medium text-primary hover:underline disabled:opacity-50"
+                                >
+                                  <Icon icon={Eye} size={13} />
+                                  <span>{openingReceiptId === r.id ? "A abrir..." : "Ver anexo"}</span>
+                                </button>
+                              ) : safeUrl ? (
+                                <a
+                                  href={safeUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  aria-label={`Ver comprovativo ${r.paymentRef}`}
+                                  className="inline-flex items-center gap-1 px-2.5 min-h-[34px] rounded-sm border border-outline-variant bg-surface text-xs font-medium text-primary hover:underline"
+                                >
+                                  <Icon icon={ExternalLink} size={13} />
+                                  <span>Ver</span>
+                                </a>
+                              ) : null}
+
+                              {r.status === "pending" && (
+                                <button
+                                  type="button"
+                                  onClick={() => setCancelingRequest(r)}
+                                  aria-label={`Cancelar pedido ${r.paymentRef}`}
+                                  className="px-2.5 min-h-[34px] rounded-sm border border-error/30 bg-surface text-xs font-medium text-error hover:bg-error/5"
+                                >
+                                  Cancelar pedido
+                                </button>
+                              )}
+
+                              {r.status === "rejected" && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleResubmitRejected(r)}
+                                  aria-label={`Corrigir e reenviar pedido ${r.paymentRef}`}
+                                  className="inline-flex items-center gap-1 px-2.5 min-h-[34px] rounded-sm bg-primary text-primary-foreground text-xs font-medium hover:bg-primary-active"
+                                >
+                                  <Icon icon={RotateCcw} size={12} />
+                                  <span>Corrigir e reenviar</span>
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
                     })}
                   </tbody>
                 </table>
-              )}
-            </div>
-          </div>
+              </div>
 
-          <div className="pt-3 border-t border-outline-variant flex items-center justify-between text-xs font-mono text-on-surface-variant tabular-nums">
-            <span>{requests.length} transações registradas</span>
-            <span className="flex items-center gap-1 text-on-surface-variant">
-              <Icon icon={Shield} size={13} className="text-success" />
-              Validação bancária auditável
-            </span>
-          </div>
+              {/* Mobile cards */}
+              <div className="md:hidden space-y-3">
+                {sortedRequests.map((r) => {
+                  const desc = describeBillingPlan(r);
+                  const statusMeta = BILLING_STATUS_META[r.status] ?? BILLING_STATUS_META.pending;
+                  const safeUrl = validateHttpsReceiptUrl(r.receiptUrl ?? "");
+                  return (
+                    <article
+                      key={r.id}
+                      className="rounded-lg border border-outline-variant bg-surface-container p-4 space-y-3 text-xs"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <p className="font-mono font-semibold text-on-surface">{r.paymentRef}</p>
+                          <p className="font-semibold text-on-surface mt-0.5">{desc.title}</p>
+                          <p className="text-on-surface-variant">
+                            {formatDateTimePt(r.createdAt)} · {formatKz(r.amountKz)}
+                          </p>
+                        </div>
+                        <span
+                          className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium border shrink-0 ${statusMeta.className}`}
+                        >
+                          {statusMeta.label}
+                        </span>
+                      </div>
+
+                      {r.status === "rejected" && r.rejectionReason && (
+                        <p className="text-error bg-error/10 rounded-sm px-2.5 py-2">
+                          Motivo: {r.rejectionReason}
+                        </p>
+                      )}
+
+                      <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-outline-variant/60">
+                        {r.receiptStoragePath ? (
+                          <button
+                            type="button"
+                            onClick={() => void handleOpenStorageReceipt(r)}
+                            className="inline-flex items-center gap-1 px-3 min-h-[44px] rounded-sm border border-outline-variant bg-surface font-medium text-primary"
+                          >
+                            <Icon icon={Eye} size={14} />
+                            <span>Ver anexo</span>
+                          </button>
+                        ) : safeUrl ? (
+                          <a
+                            href={safeUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 px-3 min-h-[44px] rounded-sm border border-outline-variant bg-surface font-medium text-primary"
+                          >
+                            <Icon icon={ExternalLink} size={14} />
+                            <span>Ver</span>
+                          </a>
+                        ) : null}
+
+                        {r.status === "pending" && (
+                          <button
+                            type="button"
+                            onClick={() => setCancelingRequest(r)}
+                            className="px-3 min-h-[44px] rounded-sm border border-error/30 bg-surface font-medium text-error"
+                          >
+                            Cancelar pedido
+                          </button>
+                        )}
+
+                        {r.status === "rejected" && (
+                          <button
+                            type="button"
+                            onClick={() => handleResubmitRejected(r)}
+                            className="inline-flex items-center gap-1 px-3 min-h-[44px] rounded-sm bg-primary text-primary-foreground font-medium"
+                          >
+                            <Icon icon={RotateCcw} size={13} />
+                            <span>Corrigir e reenviar</span>
+                          </button>
+                        )}
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            </>
+          )}
         </div>
-      </section>
+      )}
 
-      {/* SAFEGUARD DE GOVERNANÇA NO RODAPÉ */}
-      <section className="p-5 rounded-lg bg-surface-container border border-outline-variant flex flex-col sm:flex-row items-center justify-between gap-4">
-        <div className="flex items-center gap-3.5">
-          <div className="w-9 h-9 rounded-md bg-surface-container-low border border-outline-variant flex items-center justify-center text-primary shrink-0">
-            <Icon icon={Shield} size={18} />
-          </div>
-          <div>
-            <p className="text-xs font-semibold text-on-surface">Controlo Total de Governança Editorial</p>
-            <p className="text-xs text-on-surface-variant mt-0.5">
-              Os teus dados editoriais, rascunhos de liderança e audiências são propriedade estrita da tua organização.
-            </p>
-          </div>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => setConfirmSuspendOpen(true)}
-          className="font-mono text-xs text-on-surface-variant hover:text-on-surface transition-colors underline underline-offset-4 shrink-0"
-        >
-          Suspender plano temporariamente ou suporte fiscal
-        </button>
-      </section>
+      {/* Diálogo acessível de cancelamento de pedido pendente */}
       <ConfirmDialog
-        open={confirmSuspendOpen}
-        title="Suspender plano ou contactar suporte fiscal?"
-        description="A suspensão de planos e os pedidos fiscais são tratados pela equipa de suporte. Queres abrir a página de Suporte Ghost Profile?"
-        variant="warning"
-        confirmLabel="Abrir página de Suporte"
-        cancelLabel="Cancelar"
-        onConfirm={() => {
-          setConfirmSuspendOpen(false);
-          setPage("suporte");
-          toast.info("Encaminhado para o Suporte Ghost Profile.");
-        }}
-        onCancel={() => setConfirmSuspendOpen(false)}
+        open={Boolean(cancelingRequest)}
+        title="Cancelar pedido pendente"
+        description={
+          cancelingRequest
+            ? `Tens a certeza que queres cancelar o pedido ${cancelingRequest.paymentRef} (${formatKz(cancelingRequest.amountKz)})?`
+            : ""
+        }
+        confirmLabel="Sim, cancelar pedido"
+        cancelLabel="Manter pedido"
+        variant="danger"
+        onConfirm={() => void handleConfirmCancelRequest()}
+        onCancel={() => setCancelingRequest(null)}
       />
     </div>
   );

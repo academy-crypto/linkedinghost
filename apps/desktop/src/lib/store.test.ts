@@ -2260,5 +2260,53 @@ describe("MemoryStore", () => {
       store.purgeOnLogout();
       expect(await listChannelConnections(wsA.id)).toEqual([]);
     });
+
+    it("Billing & Créditos: booster-only preserva plano pago, soma créditos ao saldo e cancelBillingRequest cancela pendente", async () => {
+      const store = new MemoryStore();
+      const ws = await store.createWorkspace({ name: "Empresa Billing", persona: "P4" });
+
+      const planReq = await store.createBillingRequest({
+        workspaceId: ws.id,
+        requestType: "plan",
+        plan: "gold",
+        billingCycle: "monthly",
+        paymentMethod: "transferencia",
+        paymentRef: "GP-GOLD-1",
+        amountKz: 19900,
+        receiptUrl: "https://example.com/gold.pdf",
+      });
+      await store.updateBillingRequestStatus(planReq.id, "approved", "admin-1");
+      expect(await store.getActivePlan(ws.id)).toBe("gold");
+      expect(await store.getCreditBalance(ws.id)).toBe(500);
+
+      const boosterReq = await store.createBillingRequest({
+        workspaceId: ws.id,
+        requestType: "booster",
+        plan: "free",
+        billingCycle: "monthly",
+        boosterId: "mini",
+        paymentMethod: "multicaixa_express",
+        paymentRef: "GP-MINI-1",
+        amountKz: 4900,
+        receiptStoragePath: `${ws.id}/mini.pdf`,
+      });
+      await store.updateBillingRequestStatus(boosterReq.id, "approved", "admin-1");
+
+      expect(await store.getActivePlan(ws.id)).toBe("gold");
+      expect(await store.getCreditBalance(ws.id)).toBe(525);
+
+      const pendingReq = await store.createBillingRequest({
+        workspaceId: ws.id,
+        requestType: "plan",
+        plan: "platinum",
+        billingCycle: "monthly",
+        paymentMethod: "referencia",
+        paymentRef: "GP-PLAT-CANCEL",
+        amountKz: 49900,
+        receiptUrl: "https://example.com/plat.pdf",
+      });
+      const canceled = await store.cancelBillingRequest(pendingReq.id);
+      expect(canceled?.status).toBe("canceled");
+    });
   });
 });

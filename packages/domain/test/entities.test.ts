@@ -23,6 +23,10 @@ import {
   PostMediaSchema,
   BillingRequestSchema,
   PLANS,
+  TOKEN_BOOSTERS,
+  computePlanTotalKz,
+  computeExpectedBillingAmountKz,
+  generatePaymentRef,
 } from "../src/index.js";
 
 const UUID = "00000000-0000-4000-8000-000000000000";
@@ -407,10 +411,51 @@ describe("BillingRequestSchema & PLANS (P2-6)", () => {
 
   it("mantém consistência entre copy e limites reais dos planos (sem legado)", () => {
     expect(PLANS.free.limits.aiCredits).toBe(10);
+    expect(PLANS.free.limits.monthlyTokens).toBe(100_000);
+    expect(PLANS.platinum.limits.monthlyTokens).toBe(100_000_000);
     expect(PLANS.free.features).toContain("10 créditos de IA por mês");
     expect(PLANS.bronze.features).not.toContain("5 utilizadores");
     expect(PLANS.gold.features).not.toContain("Webhooks customizados");
     expect(PLANS.platinum.features).not.toContain("SLA 99.9%");
+  });
+
+  it("valida requestType, boosterId, URL https://, SubscriptionPlan alinhado e cálculo esperado em KZ", () => {
+    const req = BillingRequestSchema.parse({
+      ...base,
+      requestType: "booster",
+      boosterId: "mini",
+      receiptUrl: "https://example.com/comprovativo.pdf",
+      status: "canceled",
+    });
+    expect(req.requestType).toBe("booster");
+    expect(req.boosterId).toBe("mini");
+    expect(() =>
+      BillingRequestSchema.parse({ ...base, receiptUrl: "javascript:alert(1)" }),
+    ).toThrow();
+    expect(() =>
+      BillingRequestSchema.parse({ ...base, receiptUrl: "C:\\comprovativo.pdf" }),
+    ).toThrow();
+    expect(BillingRequestSchema.parse({ ...base, receiptUrl: "   " }).receiptUrl).toBeUndefined();
+
+    expect(SubscriptionSchema.parse({
+      id: UUID,
+      workspaceId: UUID,
+      plan: "silver",
+      createdAt: DATE,
+      updatedAt: DATE,
+    }).plan).toBe("silver");
+
+    expect(TOKEN_BOOSTERS.master.credits).toBe(200);
+    expect(computePlanTotalKz("silver", "annual", 20)).toBe(95_040);
+    expect(
+      computeExpectedBillingAmountKz({
+        requestType: "booster",
+        plan: "gold",
+        billingCycle: "monthly",
+        boosterId: "mini",
+      }),
+    ).toBe(4_900);
+    expect(generatePaymentRef()).toMatch(/^GP-[A-Z0-9]+-[A-Z0-9]{4}$/);
   });
 });
 

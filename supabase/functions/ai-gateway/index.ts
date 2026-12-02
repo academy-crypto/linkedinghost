@@ -176,19 +176,21 @@ Deno.serve(async (req: Request) => {
     .select("ai_quota_monthly_tokens, ai_quota_used_tokens, persona, voice, profile")
     .eq("id", workspaceId)
     .single();
-  const monthly = Number(ws?.ai_quota_monthly_tokens ?? 0);
-  const used = Number(ws?.ai_quota_used_tokens ?? 0);
-  if (monthly <= 0 || used >= monthly) {
-    return json({ error: "quota esgotada ou não configurada" }, 429, cors);
-  }
 
-  // 3a) Pré-validação de créditos antes de contactar o provedor LLM (P1-5).
+  // 3a) Pré-validação de créditos e plano efetivo antes do provedor LLM (P1-5).
   //     Leitura com service_role já DEPOIS de confirmada a pertença ao workspace
   //     (passo 2) e estritamente filtrada por workspace_id: o RLS do ledger
   //     pode esconder linhas a um membro comum, o que falsearia o saldo.
   const creditCheck = await hasAvailableWorkspaceCredits(adminClient, workspaceId);
   if (!creditCheck.ok) {
     return json({ error: creditCheck.error }, creditCheck.status, cors);
+  }
+
+  const planMinTokens = PLAN_MONTHLY_TOKENS[creditCheck.activePlan] ?? 100_000;
+  const monthly = Math.max(Number(ws?.ai_quota_monthly_tokens ?? 0), planMinTokens);
+  const used = Number(ws?.ai_quota_used_tokens ?? 0);
+  if (creditCheck.activePlan !== "platinum" && (monthly <= 0 || used >= monthly)) {
+    return json({ error: "quota esgotada ou não configurada" }, 429, cors);
   }
 
   // 3b) Banco de evidências, guias de referência e regras de redação do workspace (Fase 2 / P1-6 / P2).
@@ -639,6 +641,14 @@ const PLAN_BASE_CREDITS: Readonly<Record<string, number>> = {
   platinum: 999_999,
 };
 
+const PLAN_MONTHLY_TOKENS: Readonly<Record<string, number>> = {
+  free: 100_000,
+  bronze: 250_000,
+  silver: 1_000_000,
+  gold: 2_500_000,
+  platinum: 100_000_000,
+};
+
 async function deterministicUuid(seed: string): Promise<string> {
   const bytes = new TextEncoder().encode(seed);
   const hashBuffer = await crypto.subtle.digest("SHA-256", bytes);
@@ -652,10 +662,10 @@ async function deterministicUuid(seed: string): Promise<string> {
 async function hasAvailableWorkspaceCredits(
   client: ReturnType<typeof createClient>,
   workspaceId: string,
-): Promise<{ ok: true } | { ok: false; status: number; error: string }> {
+): Promise<{ ok: true; activePlan: string } | { ok: false; status: number; error: string }> {
   const { data: billingRows, error: billingErr } = await client
     .from("billing_requests")
-    .select("plan, decided_at, created_at")
+    .select("plan, request_type, booster_id, decided_at, created_at")
     .eq("workspace_id", workspaceId)
     .eq("status", "approved");
   if (billingErr) {
@@ -665,12 +675,20 @@ async function hasAvailableWorkspaceCredits(
 
   let activePlan: string | null = null;
   if (billingRows && billingRows.length > 0) {
-    const sorted = [...billingRows].sort((a, b) =>
-      String(b.decided_at ?? b.created_at ?? "").localeCompare(
-        String(a.decided_at ?? a.created_at ?? ""),
-      ),
-    );
-    activePlan = typeof sorted[0]?.plan === "string" ? sorted[0].plan : null;
+    const planRows = billingRows.filter((row: { plan?: string | null; request_type?: string | null; booster_id?: string | null }) => {
+      const reqType = String(row.request_type ?? "plan").toLowerCase();
+      if (reqType === "booster") return false;
+      if (String(row.plan ?? "").toLowerCase() === "free" && Boolean(row.booster_id)) return false;
+      return true;
+    });
+    if (planRows.length > 0) {
+      const sorted = [...planRows].sort((a, b) =>
+        String(b.decided_at ?? b.created_at ?? "").localeCompare(
+          String(a.decided_at ?? a.created_at ?? ""),
+        ),
+      );
+      activePlan = typeof sorted[0]?.plan === "string" ? sorted[0].plan : null;
+    }
   }
 
   if (!activePlan) {
@@ -689,7 +707,8 @@ async function hasAvailableWorkspaceCredits(
     activePlan = typeof subRow?.plan === "string" ? subRow.plan : null;
   }
 
-  const baseCredits = PLAN_BASE_CREDITS[activePlan ?? "free"] ?? PLAN_BASE_CREDITS.free!;
+  const effectivePlan = (activePlan ?? "free").toLowerCase();
+  const baseCredits = PLAN_BASE_CREDITS[effectivePlan] ?? PLAN_BASE_CREDITS.free!;
   const { data: txRows, error: txErr } = await client
     .from("credit_transactions")
     .select("amount")
@@ -702,10 +721,10 @@ async function hasAvailableWorkspaceCredits(
     (sum: number, row: { amount?: number | string | null }) => sum + Number(row.amount ?? 0),
     0,
   );
-  if (baseCredits + totalTx < 1) {
+  if (effectivePlan !== "platinum" && baseCredits + totalTx < 1) {
     return { ok: false, status: 402, error: "créditos insuficientes para esta operação" };
   }
-  return { ok: true };
+  return { ok: true, activePlan: effectivePlan };
 }
 
 function json(payload: unknown, status: number, headers: Record<string, string>): Response {

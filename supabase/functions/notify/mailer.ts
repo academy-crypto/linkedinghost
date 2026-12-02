@@ -78,27 +78,39 @@ export function formatPaymentMethodPt(method?: string | null): string {
   return PAYMENT_METHOD_LABELS[method.trim().toLowerCase()] ?? method;
 }
 
-export function detectBoosterLabel(notes?: string | null): string | null {
+const STRUCTURED_BOOSTER_LABELS: Record<string, string> = {
+  mini: "Pack Mini (+25 créditos IA)",
+  pro: "Pack Pro (+75 créditos IA)",
+  master: "Pack Master (+200 créditos IA)",
+};
+
+export function detectBoosterLabel(notes?: string | null, boosterId?: string | null): string | null {
+  const bId = (boosterId ?? "").trim().toLowerCase();
+  if (bId && STRUCTURED_BOOSTER_LABELS[bId]) {
+    return STRUCTURED_BOOSTER_LABELS[bId]!;
+  }
   const n = (notes ?? "").trim();
   if (!n) return null;
   if (/(\+200[.,]?000([^0-9]|$)|pack\s*master)/i.test(n)) {
-    return "Pack Master (+200.000 tokens)";
+    return STRUCTURED_BOOSTER_LABELS.master!;
   }
   if (/(\+75[.,]?000([^0-9]|$)|pack\s*pro)/i.test(n)) {
-    return "Pack Pro (+75.000 tokens)";
+    return STRUCTURED_BOOSTER_LABELS.pro!;
   }
   if (/(\+25[.,]?000([^0-9]|$)|pack\s*mini)/i.test(n)) {
-    return "Pack Mini (+25.000 tokens)";
+    return STRUCTURED_BOOSTER_LABELS.mini!;
   }
   if (/booster/i.test(n)) {
-    return "Recarga de tokens";
+    return "Recarga de créditos IA";
   }
   return null;
 }
 
 export function describeBillingOperationPt(input: {
+  requestType?: string | null;
   plan?: string | null;
   billingCycle?: string | null;
+  boosterId?: string | null;
   notes?: string | null;
 }): {
   title: string;
@@ -107,18 +119,20 @@ export function describeBillingOperationPt(input: {
   boosterLabel: string | null;
   isBoosterOnly: boolean;
 } {
+  const reqType = (input.requestType ?? "").trim().toLowerCase();
   const planCode = (input.plan ?? "").trim().toLowerCase();
   const planLabel = PLAN_LABELS[planCode] ?? (input.plan ? input.plan.toUpperCase() : "Plano");
   const cycleLabel = (input.billingCycle ?? "").trim().toLowerCase() === "annual" ? "Anual" : "Mensal";
-  const boosterLabel = detectBoosterLabel(input.notes);
-  const isBoosterOnly = planCode === "free" && boosterLabel !== null;
+  const boosterLabel = reqType === "plan" ? null : detectBoosterLabel(input.notes, input.boosterId);
+  const isBoosterOnly = reqType === "booster" || (planCode === "free" && boosterLabel !== null);
 
   if (isBoosterOnly) {
+    const label = boosterLabel ?? "Recarga de créditos IA";
     return {
-      title: `Recarga ${boosterLabel}`,
+      title: `Recarga ${label}`,
       planLabel,
       cycleLabel: "Recarga avulsa",
-      boosterLabel,
+      boosterLabel: label,
       isBoosterOnly: true,
     };
   }
@@ -143,12 +157,14 @@ export function describeBillingOperationPt(input: {
 }
 
 export function buildBillingNotificationEmail(
-  kind: "billing_request_submitted" | "billing_request_decided",
+  kind: "billing_request_submitted" | "billing_request_confirmation" | "billing_request_decided",
   input: {
+    requestType?: string | null;
     plan: string;
     amountKz: number;
     paymentRef?: string;
     billingCycle?: string;
+    boosterId?: string | null;
     paymentMethod?: string;
     notes?: string | null;
     workspaceName?: string;
@@ -159,14 +175,40 @@ export function buildBillingNotificationEmail(
   },
 ): EmailData {
   const op = describeBillingOperationPt({
+    requestType: input.requestType,
     plan: input.plan,
     billingCycle: input.billingCycle,
+    boosterId: input.boosterId,
     notes: input.notes,
   });
   const amountFormatted = formatKzPt(input.amountKz);
   const methodLabel = formatPaymentMethodPt(input.paymentMethod);
   const refLabel = (input.paymentRef ?? "").trim() || "—";
   const wsLabel = (input.workspaceName ?? "").trim() || "Workspace cliente";
+
+  if (kind === "billing_request_confirmation") {
+    return {
+      subject: `Pedido recebido: ${op.title} · Ref. ${refLabel}`,
+      text:
+        `Recebemos o teu pedido de faturação e comprovativo no Ghost Profile.\n\n` +
+        `Operação: ${op.title}\n` +
+        `Workspace: ${wsLabel}\n` +
+        `Valor: ${amountFormatted}\n` +
+        `Método: ${methodLabel}\n` +
+        `Referência: ${refLabel}\n\n` +
+        `A nossa equipa valida transferências e comprovativos manualmente em até 24h úteis. Podes acompanhar o estado em Planos & Subscrição.`,
+      html: `<div style="font-family:Inter,Arial,sans-serif;color:#111827;line-height:1.55;">
+        <h2 style="margin:0 0 12px;font-size:18px;">Pedido de pagamento recebido</h2>
+        <p style="margin:0 0 14px;">Recebemos o teu pedido referente a <strong>${escapeHtml(op.title)}</strong> para o workspace <strong>${escapeHtml(wsLabel)}</strong>.</p>
+        <ul style="padding-left:18px;margin:0 0 14px;">
+          <li>Valor: <strong>${escapeHtml(amountFormatted)}</strong></li>
+          <li>Método: <strong>${escapeHtml(methodLabel)}</strong></li>
+          <li>Referência: <code>${escapeHtml(refLabel)}</code></li>
+        </ul>
+        <p style="margin:16px 0 0;color:#4b5563;font-size:13px;">A validação manual ocorre em até 24h úteis. Acompanha o estado em <strong>Planos &amp; Subscrição</strong>.</p>
+      </div>`,
+    };
+  }
 
   if (kind === "billing_request_submitted") {
     const notesClean = (input.notes ?? "").trim();
@@ -220,7 +262,7 @@ export function buildBillingNotificationEmail(
 
   if (isApproved) {
     const activationCopy = op.isBoosterOnly
-      ? `Os créditos de ${op.boosterLabel ?? "tokens"} já foram adicionados ao saldo do workspace "${wsLabel}".`
+      ? `Os créditos de ${op.boosterLabel ?? "IA"} já foram adicionados ao saldo do workspace "${wsLabel}".`
       : op.boosterLabel
         ? `O ${op.title} foi ativado e os créditos extra já estão disponíveis no workspace "${wsLabel}".`
         : `O ${op.title} foi ativado e já está disponível no workspace "${wsLabel}".`;
@@ -235,7 +277,7 @@ export function buildBillingNotificationEmail(
         `Valor confirmado: ${amountFormatted}\n` +
         `Método: ${methodLabel}\n` +
         `Referência: ${refLabel}\n\n` +
-        `Podes consultar o detalhe e o novo saldo em Planos & Upgrade na tua conta Ghost Profile.`,
+        `Podes consultar o detalhe e o novo saldo em Planos & Subscrição na tua conta Ghost Profile.`,
       html: `<div style="font-family:Inter,Arial,sans-serif;color:#111827;line-height:1.55;">
         <h2 style="margin:0 0 12px;font-size:18px;color:#065f46;">Pagamento aprovado</h2>
         <p style="margin:0 0 14px;">${escapeHtml(activationCopy)}</p>
@@ -246,7 +288,7 @@ export function buildBillingNotificationEmail(
           <li>Método: <strong>${escapeHtml(methodLabel)}</strong></li>
           <li>Referência: <code>${escapeHtml(refLabel)}</code></li>
         </ul>
-        <p style="margin:16px 0 0;color:#4b5563;font-size:13px;">Podes consultar o estado da subscrição em <strong>Planos &amp; Upgrade</strong> na tua conta Ghost Profile.</p>
+        <p style="margin:16px 0 0;color:#4b5563;font-size:13px;">Podes consultar o estado da subscrição em <strong>Planos &amp; Subscrição</strong> na tua conta Ghost Profile.</p>
       </div>`,
     };
   }
@@ -263,7 +305,7 @@ export function buildBillingNotificationEmail(
       `- Valor declarado: ${amountFormatted}\n` +
       `- Método: ${methodLabel}\n` +
       `- Referência: ${refLabel}\n\n` +
-      `Próximo passo: revê o motivo acima e submete um novo comprovativo em Planos & Upgrade ou contacta o Suporte com a referência ${refLabel}.`,
+      `Próximo passo: revê o motivo acima e reenvia o comprovativo em Planos & Subscrição ou contacta o Suporte com a referência ${refLabel}.`,
     html: `<div style="font-family:Inter,Arial,sans-serif;color:#111827;line-height:1.55;">
       <h2 style="margin:0 0 12px;font-size:18px;color:#991b1b;">Pedido de pagamento rejeitado</h2>
       <p style="margin:0 0 14px;">O teu pedido de pagamento referente a <strong>${escapeHtml(op.title)}</strong> no workspace <strong>${escapeHtml(wsLabel)}</strong> foi rejeitado durante a validação.</p>
@@ -278,7 +320,7 @@ export function buildBillingNotificationEmail(
         <li>Método: <strong>${escapeHtml(methodLabel)}</strong></li>
         <li>Referência: <code>${escapeHtml(refLabel)}</code></li>
       </ul>
-      <p style="margin:16px 0 0;color:#4b5563;font-size:13px;">Próximo passo: revê o motivo acima e submete um novo pedido com o comprovativo corrigido em <strong>Planos &amp; Upgrade</strong>, ou contacta o suporte indicando a referência <code>${escapeHtml(refLabel)}</code>.</p>
+      <p style="margin:16px 0 0;color:#4b5563;font-size:13px;">Próximo passo: revê o motivo acima e reenvia o comprovativo em <strong>Planos &amp; Subscrição</strong>, ou contacta o suporte indicando a referência <code>${escapeHtml(refLabel)}</code>.</p>
     </div>`,
   };
 }

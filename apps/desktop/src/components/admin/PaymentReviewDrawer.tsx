@@ -3,6 +3,8 @@ import {
   AlertTriangle,
   Check,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Copy,
   ExternalLink,
   FileWarning,
@@ -27,6 +29,9 @@ interface PaymentReviewDrawerProps {
   initialIntent?: "review" | "approve" | "reject";
   store: AppStore;
   activeAction: BillingActionState;
+  queueIndex?: number;
+  queueTotal?: number;
+  onNavigateRequest?: (direction: "prev" | "next") => void;
   onClose: () => void;
   onApprove: (request: BillingRequest) => Promise<void>;
   onReject: (request: BillingRequest, reason: string) => Promise<void>;
@@ -38,6 +43,9 @@ export default function PaymentReviewDrawer({
   initialIntent = "review",
   store,
   activeAction,
+  queueIndex,
+  queueTotal = 0,
+  onNavigateRequest,
   onClose,
   onApprove,
   onReject,
@@ -45,6 +53,8 @@ export default function PaymentReviewDrawer({
   const panelRef = useRef<HTMLDivElement>(null);
   const closeBtnRef = useRef<HTMLButtonElement>(null);
   const rejectTextareaRef = useRef<HTMLTextAreaElement>(null);
+  const approveBtnRef = useRef<HTMLButtonElement>(null);
+  const riskCheckboxRef = useRef<HTMLInputElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -55,6 +65,7 @@ export default function PaymentReviewDrawer({
   const [signedReceiptUrl, setSignedReceiptUrl] = useState<string | null>(null);
   const [loadingReceipt, setLoadingReceipt] = useState(false);
   const [imgPreviewFailed, setImgPreviewFailed] = useState(false);
+  const [riskAcknowledged, setRiskAcknowledged] = useState(false);
 
   const open = request !== null;
 
@@ -66,17 +77,17 @@ export default function PaymentReviewDrawer({
     setCopiedRef(false);
     setImgPreviewFailed(false);
     setSignedReceiptUrl(null);
+    setRiskAcknowledged(false);
   }, [request?.id, initialIntent]);
 
-  // Resolve signed URL if receiptStoragePath is provided
+  // Resolve signed URL if receiptStoragePath is provided (scoped to request.workspaceId)
   useEffect(() => {
     if (!request || !request.receiptStoragePath) return;
-    if (isSafeHttpUrl(request.receiptUrl)) return;
 
     let cancelled = false;
     setLoadingReceipt(true);
     void store
-      .getReceiptSignedUrl(request.receiptStoragePath)
+      .getReceiptSignedUrl(request.receiptStoragePath, request.workspaceId)
       .then((url) => {
         if (!cancelled) {
           setSignedReceiptUrl(isSafeHttpUrl(url) ? url : null);
@@ -92,7 +103,7 @@ export default function PaymentReviewDrawer({
     return () => {
       cancelled = true;
     };
-  }, [request?.id, request?.receiptStoragePath, request?.receiptUrl, store]);
+  }, [request?.id, request?.workspaceId, request?.receiptStoragePath, store]);
 
   // Focus capture, initial focus, and restoration on close
   useEffect(() => {
@@ -103,6 +114,14 @@ export default function PaymentReviewDrawer({
     const timer = window.setTimeout(() => {
       if (initialIntent === "reject" && rejectTextareaRef.current) {
         rejectTextareaRef.current.focus();
+      } else if (initialIntent === "approve") {
+        if (riskCheckboxRef.current) {
+          riskCheckboxRef.current.focus();
+        } else if (approveBtnRef.current) {
+          approveBtnRef.current.focus();
+        } else {
+          closeBtnRef.current?.focus();
+        }
       } else {
         closeBtnRef.current?.focus();
       }
@@ -159,9 +178,11 @@ export default function PaymentReviewDrawer({
   const hasAmountMismatch =
     planSummary.expectedKz !== null && request.amountKz !== planSummary.expectedKz;
   const directSafeUrl = isSafeHttpUrl(request.receiptUrl) ? request.receiptUrl.trim() : null;
-  const resolvedSafeUrl = directSafeUrl ?? signedReceiptUrl;
+  const resolvedSafeUrl = signedReceiptUrl ?? directSafeUrl;
   const statusMeta = BILLING_STATUS_META[request.status];
   const isThisRowBusy = activeAction?.id === request.id;
+  const requiresRiskAck = hasAmountMismatch || !resolvedSafeUrl;
+  const approveDisabled = isThisRowBusy || (requiresRiskAck && !riskAcknowledged);
 
   const rejectionSuggestions: Array<{ label: string; text: string }> = [
     ...(hasAmountMismatch
@@ -353,10 +374,10 @@ export default function PaymentReviewDrawer({
               </div>
             ) : resolvedSafeUrl ? (
               <div className="rounded-md border border-outline-variant bg-surface-container-low p-3.5 space-y-3">
-                {!imgPreviewFailed && (
+                {signedReceiptUrl && !imgPreviewFailed && (
                   <div className="overflow-hidden rounded-sm border border-outline-variant bg-surface max-h-64 flex items-center justify-center">
                     <img
-                      src={resolvedSafeUrl}
+                      src={signedReceiptUrl}
                       alt={`Comprovativo do pedido ${request.paymentRef}`}
                       onError={() => setImgPreviewFailed(true)}
                       className="max-h-64 w-auto object-contain"
@@ -365,9 +386,11 @@ export default function PaymentReviewDrawer({
                 )}
                 <div className="flex items-center justify-between gap-2 text-[13px]">
                   <span className="text-xs text-on-surface-variant truncate">
-                    {imgPreviewFailed
-                      ? "Pré-visualização direta indisponível (abre o ficheiro)."
-                      : "Comprovativo verificado via URL seguro."}
+                    {signedReceiptUrl && !imgPreviewFailed
+                      ? "Anexo disponível — confirma os dados no extrato bancário antes de aprovar."
+                      : signedReceiptUrl && imgPreviewFailed
+                        ? "Pré-visualização direta indisponível (abre o ficheiro)."
+                        : "Link externo — abre manualmente após confirmar a origem do comprovativo."}
                   </span>
                   <a
                     href={resolvedSafeUrl}
@@ -419,6 +442,26 @@ export default function PaymentReviewDrawer({
           {/* Decision controls (pending only) */}
           {request.status === "pending" && (
             <div className="border-t border-outline-variant pt-4 space-y-4">
+              {requiresRiskAck && (
+                <label className="flex items-start gap-2.5 rounded-md border border-warning/40 bg-warning/10 p-3 text-xs text-on-surface cursor-pointer">
+                  <input
+                    ref={riskCheckboxRef}
+                    type="checkbox"
+                    checked={riskAcknowledged}
+                    onChange={(e) => setRiskAcknowledged(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 rounded border-outline-variant text-primary focus:ring-primary"
+                  />
+                  <span>
+                    Confirmo que validei este movimento no extrato bancário oficial, apesar de{" "}
+                    {hasAmountMismatch && !resolvedSafeUrl
+                      ? "faltar comprovativo anexado e existir divergência de valor."
+                      : hasAmountMismatch
+                        ? "existir divergência face ao preço esperado."
+                        : "não existir comprovativo anexado no pedido."}
+                  </span>
+                </label>
+              )}
+
               <div className="space-y-2">
                 <label
                   htmlFor="billing-rejection-reason"
@@ -469,13 +512,43 @@ export default function PaymentReviewDrawer({
 
         {/* Footer */}
         <div className="px-6 py-4 border-t border-outline-variant bg-surface-container-low flex flex-wrap items-center justify-between gap-2.5">
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-4 min-h-[38px] rounded-sm bg-surface border border-outline-variant text-[13px] font-medium text-on-surface hover:bg-surface-container transition-colors"
-          >
-            Fechar
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 min-h-[38px] rounded-sm bg-surface border border-outline-variant text-[13px] font-medium text-on-surface hover:bg-surface-container transition-colors"
+            >
+              Fechar
+            </button>
+
+            {onNavigateRequest && queueTotal > 1 && (
+              <div className="inline-flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => onNavigateRequest("prev")}
+                  aria-label="Pedido pendente anterior"
+                  className="inline-flex items-center gap-1 px-2.5 min-h-[38px] rounded-sm bg-surface border border-outline-variant text-xs font-medium text-on-surface hover:bg-surface-container"
+                >
+                  <Icon icon={ChevronLeft} size={14} />
+                  <span>Anterior</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigateRequest("next")}
+                  aria-label="Pedido pendente seguinte"
+                  className="inline-flex items-center gap-1 px-2.5 min-h-[38px] rounded-sm bg-surface border border-outline-variant text-xs font-medium text-on-surface hover:bg-surface-container"
+                >
+                  <span>Seguinte</span>
+                  <Icon icon={ChevronRight} size={14} />
+                </button>
+                {queueIndex !== undefined && (
+                  <span className="font-mono text-xs text-on-surface-variant px-1 tabular-nums">
+                    {queueIndex + 1}/{queueTotal}
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
 
           {request.status === "pending" && (
             <div className="flex flex-wrap items-center gap-2">
@@ -494,8 +567,9 @@ export default function PaymentReviewDrawer({
               </button>
 
               <button
+                ref={approveBtnRef}
                 type="button"
-                disabled={isThisRowBusy}
+                disabled={approveDisabled}
                 onClick={() => void onApprove(request)}
                 className="inline-flex items-center gap-1.5 px-4 min-h-[38px] rounded-sm bg-primary hover:bg-primary-active text-primary-foreground text-[13px] font-semibold transition-colors disabled:opacity-50"
               >

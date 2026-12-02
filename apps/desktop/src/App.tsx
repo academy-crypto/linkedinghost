@@ -774,7 +774,7 @@ function AppShell() {
     analytics: "Analítica & Progresso",
     progress: "Analítica & Progresso · Maturidade",
     architect: "Arquiteto Editorial",
-    billing: "Planos & Upgrade",
+    billing: "Planos & Subscrição",
     admin: "Administração",
     concierge: "Modo Concierge",
     settings: "Definições",

@@ -890,8 +890,10 @@ export async function hydrateFromCloud(workspaceId: string, store: AppStore): Pr
     const items: BillingRequest[] = billingRequestsRes.value.data.map((row: any) => ({
       id: row.id,
       workspaceId: row.workspace_id,
+      requestType: row.request_type ?? (row.booster_id && row.plan === "free" ? "booster" : "plan"),
       plan: row.plan,
       billingCycle: row.billing_cycle ?? "monthly",
+      boosterId: row.booster_id ?? null,
       paymentMethod: row.payment_method,
       paymentRef: row.payment_ref,
       amountKz: Number(row.amount_kz ?? 0),

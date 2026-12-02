@@ -70,7 +70,7 @@ export function mensagemDeErro(e: unknown, fallback: string): string {
     return "Demasiados pedidos seguidos. Espera um minuto e tenta de novo.";
   }
   if (/quota|créditos|credits|insufficient/.test(t)) {
-    return "Não há créditos suficientes para esta ação. Vê o saldo em Planos & Upgrade.";
+    return "Não há créditos suficientes para esta ação. Vê o saldo em Planos & Subscrição.";
   }
   if (/\b5\d\d\b|internal server error|timeout|timed out/.test(t)) {
     return "O serviço não respondeu a tempo. Tenta outra vez dentro de instantes.";

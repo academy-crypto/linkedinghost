@@ -68,9 +68,15 @@ async function resolveProviderKeys(): Promise<{ brevoKey?: string; resendKey?: s
   return { brevoKey, resendKey };
 }
 
-async function isUserPlatformAdmin(userId: string): Promise<boolean> {
+async function isUserPlatformAdminAal2(userId: string, token: string): Promise<boolean> {
   if (!adminClient) return false;
   try {
+    const parts = token.split(".");
+    if (parts.length !== 3) return false;
+    const payloadJson = atob(parts[1]!.replace(/-/g, "+").replace(/_/g, "/"));
+    const claims = JSON.parse(payloadJson) as { aal?: string };
+    if (claims.aal !== "aal2") return false;
+
     const { data, error } = await adminClient
       .from("platform_admins")
       .select("user_id")
@@ -179,11 +185,11 @@ Deno.serve(async (req: Request) => {
     return json(result, 200, cors);
   }
 
-  // 2a) Diagnóstico de saúde do serviço de email (exclusivo para platform_admins).
+  // 2a) Diagnóstico de saúde do serviço de email (exclusivo para platform_admins com MFA AAL2).
   if (body.action === "email_health") {
-    const isAdmin = await isUserPlatformAdmin(user.id);
+    const isAdmin = await isUserPlatformAdminAal2(user.id, token);
     if (!isAdmin) {
-      return json({ error: "acesso reservado a administradores da plataforma" }, 403, cors);
+      return json({ error: "acesso reservado a administradores com 2FA (AAL2) ativo" }, 403, cors);
     }
 
     const brevoHealth = await checkBrevoAccountHealth(brevoKey);
@@ -228,9 +234,9 @@ Deno.serve(async (req: Request) => {
   }
 
   if (event.type === "admin_test_email") {
-    const isAdmin = await isUserPlatformAdmin(user.id);
+    const isAdmin = await isUserPlatformAdminAal2(user.id, token);
     if (!isAdmin) {
-      return json({ error: "acesso reservado a administradores da plataforma" }, 403, cors);
+      return json({ error: "acesso reservado a administradores com 2FA (AAL2) ativo" }, 403, cors);
     }
   }
 

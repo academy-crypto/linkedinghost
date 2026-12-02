@@ -1,6 +1,8 @@
 import {
   PLANS,
+  getBoosterConfig,
   type BillingRequest,
+  type BoosterId,
   type PaymentStatus,
   type WorkspaceRole,
 } from "@ghost/domain";
@@ -50,6 +52,10 @@ export const BILLING_STATUS_META: Record<
   rejected: {
     label: "Rejeitado",
     className: "bg-error/10 text-error border-error/30",
+  },
+  canceled: {
+    label: "Cancelado",
+    className: "bg-surface-container-low text-on-surface-variant border-outline-variant",
   },
 };
 
@@ -114,7 +120,19 @@ export function matchBoosterFromNotes(notes?: string | null): BoosterMatch | nul
 }
 
 export function isBoosterOnlyRequest(req: BillingRequest): boolean {
-  return req.plan === "free" && matchBoosterFromNotes(req.notes) !== null;
+  if (req.requestType === "booster") return true;
+  if (req.requestType === "plan") return false;
+  return req.plan === "free" && (Boolean(req.boosterId) || matchBoosterFromNotes(req.notes) !== null);
+}
+
+function structuredBoosterMatch(boosterId?: BoosterId | null): BoosterMatch | null {
+  const cfg = getBoosterConfig(boosterId);
+  if (!cfg) return null;
+  return {
+    name: cfg.name,
+    tokensLabel: `+${cfg.credits} créditos IA`,
+    priceKz: cfg.priceKz,
+  };
 }
 
 export function describeBillingPlan(req: BillingRequest): {
@@ -123,12 +141,16 @@ export function describeBillingPlan(req: BillingRequest): {
   booster: BoosterMatch | null;
   expectedKz: number | null;
 } {
-  const booster = matchBoosterFromNotes(req.notes);
-  if (req.plan === "free" && booster) {
+  const booster =
+    req.requestType === "plan"
+      ? null
+      : structuredBoosterMatch(req.boosterId) ?? matchBoosterFromNotes(req.notes);
+
+  if (isBoosterOnlyRequest(req) && booster) {
     return {
       title:
         booster.name === "Recarga de tokens"
-          ? "Recarga de tokens (Booster)"
+          ? "Recarga de créditos IA (Booster)"
           : `Recarga ${booster.name} (${booster.tokensLabel})`,
       cycleLabel: "Recarga avulsa",
       booster,

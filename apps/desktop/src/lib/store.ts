@@ -3,6 +3,8 @@ import { ENTITY_TABLES } from "@ghost/sync";
 import { LinkedInProfileSnapshotSchema } from "@ghost/domain";
 import type {
   BillingRequest,
+  BillingRequestType,
+  BoosterId,
   CalendarEntry,
   CalendarEntryCreateInput,
   Contact,
@@ -42,7 +44,19 @@ import type {
   ProfileSnapshot,
   WorkspaceEvidence,
 } from "@ghost/domain";
-import { getPersonaPreset, computeMaturity, MATURITY_VERSION, DEFAULT_AI_QUOTA_MONTHLY_TOKENS, DEFAULT_VOICE_CONFIG, DEFAULT_PROFILE_SNAPSHOT, PLANS, ProfileSnapshotSchema, VoiceConfigSchema, type MaturityInput } from "@ghost/domain";
+import {
+  getPersonaPreset,
+  computeMaturity,
+  MATURITY_VERSION,
+  DEFAULT_AI_QUOTA_MONTHLY_TOKENS,
+  DEFAULT_VOICE_CONFIG,
+  DEFAULT_PROFILE_SNAPSHOT,
+  PLANS,
+  getBoosterConfig,
+  ProfileSnapshotSchema,
+  VoiceConfigSchema,
+  type MaturityInput,
+} from "@ghost/domain";
 import { auditProfile, type GeneratedDraft } from "@ghost/content-engine";
 import { computeWorkspaceAnalytics, type WorkspaceAnalytics } from "@ghost/analytics";
 import { getSupabaseClient, mapWorkspaceRowToDomain } from "./authService";
@@ -143,6 +157,23 @@ export interface PlatformAdminUser {
   email: string;
   fullName: string | null;
   createdAt: string;
+}
+
+export interface PublicBillingConfig {
+  annualDiscountPct: number;
+  enabledPaymentMethods: PaymentMethod[];
+  defaultMonthlyTokens: number;
+}
+
+export interface WorkspaceBillingSummary {
+  workspaceId: string;
+  activePlan: PlanTier;
+  planCredits: number;
+  creditBalance: number;
+  monthlyTokens: number;
+  usedTokens: number;
+  currentPeriodEnd: string | null;
+  canManageBilling: boolean;
 }
 
 /**
@@ -342,11 +373,13 @@ export interface AppStore {
   // Analytics (offline, local-first) — agregações determinísticas dos dados locais
   getAnalytics(workspaceId: string, days?: number): Promise<WorkspaceAnalytics>;
 
-  // Billing/upgrade — pedidos de subscrição (planos KZ + painel admin)
+  // Billing/upgrade — pedidos de subscrição (planos KZ + admin)
   createBillingRequest(input: {
     workspaceId: string;
-    plan: PlanTier;
+    requestType?: BillingRequestType;
+    plan?: PlanTier;
     billingCycle?: BillingCycle;
+    boosterId?: BoosterId | null;
     paymentMethod: PaymentMethod;
     paymentRef: string;
     amountKz: number;
@@ -354,6 +387,10 @@ export interface AppStore {
     receiptStoragePath?: string;
     notes?: string;
   }): Promise<BillingRequest>;
+  cancelBillingRequest(id: string): Promise<BillingRequest | null>;
+  uploadBillingReceipt(workspaceId: string, requestId: string, file: File): Promise<string>;
+  getPublicBillingConfig(): Promise<PublicBillingConfig>;
+  getWorkspaceBillingSummary(workspaceId: string): Promise<WorkspaceBillingSummary>;
   listBillingRequests(workspaceId?: string, status?: PaymentStatus): Promise<BillingRequest[]>;
   /**
    * PLANO E (Fase 1) — todos os pedidos de billing da plataforma, de TODOS os
@@ -378,11 +415,11 @@ export interface AppStore {
     decidedBy: string | null,
     rejectionReason?: string | null,
   ): Promise<BillingRequest | null>;
-  getReceiptSignedUrl(storagePath: string): Promise<string | null>;
+  getReceiptSignedUrl(storagePath: string, expectedWorkspaceId?: string): Promise<string | null>;
 
   // Ledger de créditos (auditoria transacional de consumo)
   deductCredits(workspaceId: string, amount: number, reason: string, userId?: string, clientOperationId?: string): Promise<CreditTransaction>;
-  listCreditTransactions(workspaceId: string): Promise<CreditTransaction[]>;
+  listCreditTransactions(workspaceId: string, opts?: { forceRefresh?: boolean }): Promise<CreditTransaction[]>;
   getCreditBalance(workspaceId: string): Promise<number>;
   getActivePlan(workspaceId: string): Promise<PlanTier>;
 
@@ -640,8 +677,10 @@ function mapBillingRequestRow(row: any): BillingRequest {
   return {
     id: row.id,
     workspaceId: row.workspace_id,
+    requestType: row.request_type ?? (row.booster_id && row.plan === "free" ? "booster" : "plan"),
     plan: row.plan,
     billingCycle: row.billing_cycle ?? "monthly",
+    boosterId: row.booster_id ?? null,
     paymentMethod: row.payment_method,
     paymentRef: row.payment_ref,
     amountKz: Number(row.amount_kz ?? 0),
@@ -1764,8 +1803,10 @@ export class MemoryStore implements AppStore {
   // ── Billing/upgrade — pedidos de subscrição (planos KZ + admin) ────────
   async createBillingRequest(input: {
     workspaceId: string;
-    plan: PlanTier;
+    requestType?: BillingRequestType;
+    plan?: PlanTier;
     billingCycle?: BillingCycle;
+    boosterId?: BoosterId | null;
     paymentMethod: PaymentMethod;
     paymentRef: string;
     amountKz: number;
@@ -1773,18 +1814,70 @@ export class MemoryStore implements AppStore {
     receiptStoragePath?: string;
     notes?: string;
   }): Promise<BillingRequest> {
+    const inferredBoosterId: BoosterId | null =
+      input.boosterId ??
+      (input.notes && /pack\s*master|\+200[.,]?000/i.test(input.notes)
+        ? "master"
+        : input.notes && /pack\s*pro|\+75[.,]?000/i.test(input.notes)
+          ? "pro"
+          : input.notes && /pack\s*mini|\+25[.,]?000/i.test(input.notes)
+            ? "mini"
+            : null);
+    const hasLegacyBoosterNotes = Boolean(
+      inferredBoosterId || (input.notes && /booster/i.test(input.notes)),
+    );
+    const requestType: BillingRequestType =
+      input.requestType ??
+      (hasLegacyBoosterNotes
+        ? !input.plan || input.plan === "free"
+          ? "booster"
+          : "plan_and_booster"
+        : "plan");
+    const plan: PlanTier =
+      input.plan ?? (requestType === "booster" ? await this.getActivePlan(input.workspaceId) : "free");
+    const billingCycle: BillingCycle = input.billingCycle ?? "monthly";
+    const boosterId: BoosterId | null = requestType === "plan" ? null : inferredBoosterId;
+
+    const c = getSupabaseClient();
+    if (c) {
+      const { data, error } = await c.rpc("submit_billing_request", {
+        p_workspace_id: input.workspaceId,
+        p_request_type: requestType,
+        p_plan: plan,
+        p_billing_cycle: billingCycle,
+        p_booster_id: boosterId,
+        p_payment_method: input.paymentMethod,
+        p_payment_ref: input.paymentRef,
+        p_receipt_url: input.receiptUrl?.trim() || null,
+        p_receipt_storage_path: input.receiptStoragePath?.trim() || null,
+        p_notes: input.notes?.trim() || null,
+      });
+      if (error) {
+        throw new Error(error.message || "Não foi possível submeter o pedido de pagamento.");
+      }
+      const row = Array.isArray(data) ? data[0] : data;
+      if (!row) {
+        throw new Error("Resposta inválida ao registar pedido de pagamento.");
+      }
+      const mapped = mapBillingRequestRow(row);
+      this.billingRequests.set(mapped.id, mapped);
+      return mapped;
+    }
+
     const now = new Date().toISOString();
     const req: BillingRequest = {
       id: crypto.randomUUID(),
       workspaceId: input.workspaceId,
-      plan: input.plan,
-      billingCycle: input.billingCycle ?? "monthly",
+      requestType,
+      plan,
+      billingCycle,
+      boosterId,
       paymentMethod: input.paymentMethod,
       paymentRef: input.paymentRef,
       amountKz: input.amountKz,
       status: "pending",
-      receiptUrl: input.receiptUrl,
-      receiptStoragePath: input.receiptStoragePath,
+      receiptUrl: input.receiptUrl?.trim() || undefined,
+      receiptStoragePath: input.receiptStoragePath?.trim() || undefined,
       notes: input.notes,
       rejectionReason: null,
       requestedBy: getStoredSessionUser()?.id ?? null,
@@ -1796,6 +1889,178 @@ export class MemoryStore implements AppStore {
     this.billingRequests.set(req.id, req);
     this.enqueue("upsert", "billing_request", req.id, req as unknown as Record<string, unknown>);
     return req;
+  }
+
+  async cancelBillingRequest(id: string): Promise<BillingRequest | null> {
+    const c = getSupabaseClient();
+    if (c) {
+      const { data, error } = await c.rpc("cancel_billing_request", {
+        p_request_id: id,
+      });
+      if (error) {
+        throw new Error(error.message || "Não foi possível cancelar o pedido.");
+      }
+      const row = Array.isArray(data) ? data[0] : data;
+      if (!row) return null;
+      const mapped = mapBillingRequestRow(row);
+      this.billingRequests.set(mapped.id, mapped);
+      return mapped;
+    }
+
+    const existing = this.billingRequests.get(id);
+    if (!existing) return null;
+    if (existing.status !== "pending") {
+      throw new Error("Apenas pedidos pendentes podem ser cancelados.");
+    }
+    const now = new Date().toISOString();
+    const updated: BillingRequest = {
+      ...existing,
+      status: "canceled",
+      updatedAt: now,
+    };
+    this.billingRequests.set(id, updated);
+    this.auditEvents.push({
+      id: crypto.randomUUID(),
+      workspaceId: updated.workspaceId,
+      actorId: getStoredSessionUser()?.id ?? null,
+      action: "billing_request.canceled",
+      resourceType: "billing_request",
+      resourceId: updated.id,
+      metadata: {
+        requestType: updated.requestType,
+        plan: updated.plan,
+        boosterId: updated.boosterId ?? null,
+        paymentRef: updated.paymentRef,
+      },
+      createdAt: now,
+    });
+    return updated;
+  }
+
+  async uploadBillingReceipt(workspaceId: string, requestId: string, file: File): Promise<string> {
+    const allowedMimes = ["application/pdf", "image/jpeg", "image/png", "image/webp"];
+    if (!allowedMimes.includes(file.type)) {
+      throw new Error("Formato inválido. Carrega PDF, PNG, JPG ou WebP.");
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      throw new Error("O ficheiro excede o limite máximo de 10 MB.");
+    }
+    const ext =
+      file.type === "application/pdf"
+        ? "pdf"
+        : file.type === "image/png"
+          ? "png"
+          : file.type === "image/webp"
+            ? "webp"
+            : "jpg";
+    const path = `${workspaceId}/${requestId}.${ext}`;
+
+    const c = getSupabaseClient();
+    if (c && c.storage) {
+      const { error } = await c.storage.from("receipts").upload(path, file, {
+        upsert: true,
+        contentType: file.type,
+      });
+      if (error) {
+        throw new Error(error.message || "Falha ao carregar comprovativo para o servidor.");
+      }
+    }
+    return path;
+  }
+
+  async getPublicBillingConfig(): Promise<PublicBillingConfig> {
+    const fallback: PublicBillingConfig = {
+      annualDiscountPct: DEFAULT_PLATFORM_SETTINGS.annualDiscountPct,
+      enabledPaymentMethods: [...DEFAULT_PLATFORM_SETTINGS.enabledPaymentMethods],
+      defaultMonthlyTokens: DEFAULT_PLATFORM_SETTINGS.defaultMonthlyTokens,
+    };
+    const c = getSupabaseClient();
+    if (!c) {
+      return {
+        annualDiscountPct: this.platformSettings.annualDiscountPct,
+        enabledPaymentMethods: [...this.platformSettings.enabledPaymentMethods],
+        defaultMonthlyTokens: this.platformSettings.defaultMonthlyTokens,
+      };
+    }
+    try {
+      const { data, error } = await c.rpc("get_public_billing_config");
+      if (error || !data || typeof data !== "object") return fallback;
+      const row = data as {
+        annual_discount_pct?: number;
+        enabled_payment_methods?: unknown;
+        default_monthly_tokens?: number;
+      };
+      const methods = Array.isArray(row.enabled_payment_methods)
+        ? (row.enabled_payment_methods.filter((m): m is PaymentMethod =>
+            ["transferencia", "multicaixa_express", "unitel_money", "referencia"].includes(String(m)),
+          ) as PaymentMethod[])
+        : fallback.enabledPaymentMethods;
+      return {
+        annualDiscountPct: Number(row.annual_discount_pct ?? fallback.annualDiscountPct),
+        enabledPaymentMethods: methods.length > 0 ? methods : fallback.enabledPaymentMethods,
+        defaultMonthlyTokens: Number(row.default_monthly_tokens ?? fallback.defaultMonthlyTokens),
+      };
+    } catch {
+      return fallback;
+    }
+  }
+
+  async getWorkspaceBillingSummary(workspaceId: string): Promise<WorkspaceBillingSummary> {
+    const c = getSupabaseClient();
+    if (c) {
+      try {
+        const { data, error } = await c.rpc("get_workspace_billing_summary", {
+          p_workspace_id: workspaceId,
+        });
+        if (!error && data && typeof data === "object") {
+          const row = data as {
+            workspace_id?: string;
+            active_plan?: PlanTier;
+            plan_credits?: number;
+            credit_balance?: number;
+            monthly_tokens?: number;
+            used_tokens?: number;
+            current_period_end?: string | null;
+            can_manage_billing?: boolean;
+          };
+          return {
+            workspaceId: row.workspace_id ?? workspaceId,
+            activePlan: row.active_plan ?? "free",
+            planCredits: Number(row.plan_credits ?? PLANS.free.limits.aiCredits),
+            creditBalance: Number(row.credit_balance ?? 0),
+            monthlyTokens: Number(row.monthly_tokens ?? DEFAULT_AI_QUOTA_MONTHLY_TOKENS),
+            usedTokens: Number(row.used_tokens ?? 0),
+            currentPeriodEnd: row.current_period_end ?? null,
+            canManageBilling: Boolean(row.can_manage_billing),
+          };
+        }
+      } catch {
+        // Fallback local abaixo
+      }
+    }
+
+    const ws = this.workspaces.get(workspaceId);
+    const activePlan = await this.getActivePlan(workspaceId);
+    const rawCredits = PLANS[activePlan]?.limits.aiCredits ?? PLANS.free.limits.aiCredits;
+    const planCredits = rawCredits < 0 ? 999_999 : rawCredits;
+    const creditBalance = await this.getCreditBalance(workspaceId);
+    const sub = this.subscriptions.get(workspaceId);
+    const uid = getStoredSessionUser()?.id;
+    const ownerMembers = [...this.members.values()].filter(
+      (m) => m.workspaceId === workspaceId && m.role === "owner",
+    );
+    const isLocalOwner =
+      !uid || ownerMembers.length === 0 || ownerMembers.some((m) => m.userId === uid);
+    return {
+      workspaceId,
+      activePlan,
+      planCredits,
+      creditBalance,
+      monthlyTokens: ws?.aiQuotaMonthlyTokens ?? DEFAULT_AI_QUOTA_MONTHLY_TOKENS,
+      usedTokens: ws?.aiQuotaUsedTokens ?? 0,
+      currentPeriodEnd: sub?.currentPeriodEnd ?? null,
+      canManageBilling: Boolean(ws && isLocalOwner),
+    };
   }
 
   async listBillingRequests(workspaceId?: string, status?: PaymentStatus): Promise<BillingRequest[]> {
@@ -1922,6 +2187,84 @@ export class MemoryStore implements AppStore {
     this.enqueue("upsert", "billing_request", updated.id, updated as unknown as Record<string, unknown>);
 
     if (status === "approved" || status === "rejected") {
+      if (status === "approved") {
+        const boosterCfg =
+          updated.requestType === "plan"
+            ? null
+            : getBoosterConfig(updated.boosterId) ??
+              (/pack\s*master|\+200[.,]?000/i.test(updated.notes ?? "")
+                ? getBoosterConfig("master")
+                : /pack\s*pro|\+75[.,]?000/i.test(updated.notes ?? "")
+                  ? getBoosterConfig("pro")
+                  : /pack\s*mini|\+25[.,]?000|booster/i.test(updated.notes ?? "")
+                    ? getBoosterConfig("mini")
+                    : null);
+        const isBoosterOnly =
+          updated.requestType === "booster" ||
+          (updated.plan === "free" && boosterCfg !== null);
+
+        const ws = this.workspaces.get(updated.workspaceId);
+        if (!isBoosterOnly) {
+          const periodEnd = new Date(
+            Date.now() + (updated.billingCycle === "annual" ? 365 : 30) * 86_400_000,
+          ).toISOString();
+          const prevSub = this.subscriptions.get(updated.workspaceId);
+          this.subscriptions.set(updated.workspaceId, {
+            id: prevSub?.id ?? crypto.randomUUID(),
+            workspaceId: updated.workspaceId,
+            plan: updated.plan,
+            status: "active",
+            providerRef: updated.paymentRef,
+            currentPeriodStart: now,
+            currentPeriodEnd: periodEnd,
+            createdAt: prevSub?.createdAt ?? now,
+            updatedAt: now,
+          });
+          if (ws) {
+            const planTokens = PLANS[updated.plan]?.limits.monthlyTokens ?? DEFAULT_AI_QUOTA_MONTHLY_TOKENS;
+            const nextWs: Workspace = {
+              ...ws,
+              aiQuotaMonthlyTokens: Math.max(ws.aiQuotaMonthlyTokens, planTokens),
+              aiQuotaUsedTokens: 0,
+              updatedAt: now,
+            };
+            this.workspaces.set(ws.id, nextWs);
+            const stored = getStoredWorkspace();
+            if (stored && stored.id === ws.id) saveStoredWorkspace(nextWs);
+          }
+        }
+
+        if (boosterCfg) {
+          const alreadyCredited = this.creditTransactions.some(
+            (t) => t.workspaceId === updated.workspaceId && t.clientOperationId === updated.id,
+          );
+          if (!alreadyCredited) {
+            const currentBal = await this.getCreditBalance(updated.workspaceId);
+            this.creditTransactions.push({
+              id: crypto.randomUUID(),
+              workspaceId: updated.workspaceId,
+              userId: decidedBy,
+              amount: boosterCfg.credits,
+              balanceAfter: currentBal + boosterCfg.credits,
+              reason: `Recarga ${boosterCfg.name} (Ref. ${updated.paymentRef})`,
+              clientOperationId: updated.id,
+              createdAt: now,
+            });
+            const wsCurr = this.workspaces.get(updated.workspaceId);
+            if (wsCurr) {
+              const nextWs: Workspace = {
+                ...wsCurr,
+                aiQuotaMonthlyTokens: wsCurr.aiQuotaMonthlyTokens + boosterCfg.tokens,
+                updatedAt: now,
+              };
+              this.workspaces.set(wsCurr.id, nextWs);
+              const stored = getStoredWorkspace();
+              if (stored && stored.id === wsCurr.id) saveStoredWorkspace(nextWs);
+            }
+          }
+        }
+      }
+
       this.auditEvents.push({
         id: crypto.randomUUID(),
         workspaceId: updated.workspaceId,
@@ -1930,7 +2273,9 @@ export class MemoryStore implements AppStore {
         resourceType: "billing_request",
         resourceId: updated.id,
         metadata: {
+          requestType: updated.requestType,
           plan: updated.plan,
+          boosterId: updated.boosterId ?? null,
           billingCycle: updated.billingCycle,
           amountKz: updated.amountKz,
           paymentRef: updated.paymentRef,
@@ -1943,13 +2288,16 @@ export class MemoryStore implements AppStore {
     return updated;
   }
 
-  async getReceiptSignedUrl(storagePath: string): Promise<string | null> {
+  async getReceiptSignedUrl(storagePath: string, expectedWorkspaceId?: string): Promise<string | null> {
     const trimmed = storagePath.trim();
     if (!trimmed) return null;
+    if (expectedWorkspaceId && !trimmed.startsWith(`${expectedWorkspaceId}/`)) {
+      return null;
+    }
     const c = getSupabaseClient();
     if (!c || !c.storage) return null;
     try {
-      for (const bucket of ["media", "receipts"] as const) {
+      for (const bucket of ["receipts", "media"] as const) {
         const { data, error } = await c.storage.from(bucket).createSignedUrl(trimmed, 120);
         if (!error && data?.signedUrl) {
           return data.signedUrl;
@@ -2042,19 +2390,23 @@ export class MemoryStore implements AppStore {
       createdAt: new Date().toISOString(),
     };
     this.creditTransactions.push(tx);
-    // WP-02: credit_transaction é ledger de créditos (dinheiro).
-    // clientOperationId viaja no payload e o SyncEngine faz upsert com onConflict
-    this.enqueue("upsert", "credit_transaction", tx.id, tx as unknown as Record<string, unknown>);
+    // WP-02: em modo offline/demo enfileira para compatibilidade de testes;
+    // com cliente online, `credit_transactions` exige RPC `deduct_workspace_credits`.
+    if (!c) {
+      this.enqueue("upsert", "credit_transaction", tx.id, tx as unknown as Record<string, unknown>);
+    }
     return tx;
   }
 
-  async listCreditTransactions(workspaceId: string): Promise<CreditTransaction[]> {
+  async listCreditTransactions(
+    workspaceId: string,
+    opts?: { forceRefresh?: boolean },
+  ): Promise<CreditTransaction[]> {
     const existing = this.creditTransactions.filter((t) => t.workspaceId === workspaceId);
-    if (existing.length > 0) {
+    if (!opts?.forceRefresh && existing.length > 0) {
       return existing.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     }
 
-    // B-004: Se memória local estiver vazia, consultar na cloud (Supabase)
     const c = getSupabaseClient();
     if (c) {
       try {
@@ -2064,7 +2416,7 @@ export class MemoryStore implements AppStore {
           .eq("workspace_id", workspaceId)
           .order("created_at", { ascending: false });
 
-        if (!error && cloudTxs && cloudTxs.length > 0) {
+        if (!error && Array.isArray(cloudTxs)) {
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           const mapped: CreditTransaction[] = cloudTxs.map((row: any) => ({
             id: row.id,
@@ -2076,7 +2428,9 @@ export class MemoryStore implements AppStore {
             clientOperationId: row.client_operation_id ?? undefined,
             createdAt: row.created_at,
           }));
-          this.hydrateCreditTransactions(mapped);
+          this.creditTransactions = this.creditTransactions
+            .filter((t) => t.workspaceId !== workspaceId)
+            .concat(mapped);
           return mapped;
         }
       } catch {
@@ -2084,7 +2438,7 @@ export class MemoryStore implements AppStore {
       }
     }
 
-    return [];
+    return existing.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
 
   async getCreditBalance(workspaceId: string): Promise<number> {
@@ -2108,10 +2462,30 @@ export class MemoryStore implements AppStore {
   }
 
   async getActivePlan(workspaceId: string): Promise<PlanTier> {
+    const isBoosterOnlyRow = (r: BillingRequest): boolean => {
+      if (r.requestType === "booster") return true;
+      if (r.requestType === "plan") return false;
+      return (
+        r.plan === "free" &&
+        (Boolean(r.boosterId) ||
+          Boolean(r.notes && /booster|pack\s*(mini|pro|master)|\+(25|75|200)[.,]?000/i.test(r.notes)))
+      );
+    };
+
     const approvedRequests = [...this.billingRequests.values()]
-      .filter((r) => r.workspaceId === workspaceId && r.status === "approved")
+      .filter((r) => r.workspaceId === workspaceId && r.status === "approved" && !isBoosterOnlyRow(r))
       .sort((a, b) => (b.decidedAt ?? b.createdAt).localeCompare(a.decidedAt ?? a.createdAt));
-    return approvedRequests.length > 0 ? approvedRequests[0]!.plan : "free";
+    if (approvedRequests.length > 0) {
+      return approvedRequests[0]!.plan;
+    }
+    const sub = this.subscriptions.get(workspaceId);
+    if (sub && sub.status === "active") {
+      const subPlan = sub.plan as string;
+      if (["free", "bronze", "silver", "gold", "platinum"].includes(subPlan)) {
+        return subPlan as PlanTier;
+      }
+    }
+    return "free";
   }
 
   // ── Membros e RBAC de workspace (Painel Admin) ───────────────────────────
@@ -2574,6 +2948,7 @@ export class MemoryStore implements AppStore {
         p_monthly_tokens: input.monthlyTokens ?? null,
         p_credit_delta: creditDelta,
         p_reason: reason,
+        p_client_operation_id: crypto.randomUUID(),
       });
       if (error) throw new Error(error.message || "Falha ao ajustar quota do workspace.");
 

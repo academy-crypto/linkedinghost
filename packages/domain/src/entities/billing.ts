@@ -13,8 +13,32 @@ export type BillingCycle = z.infer<typeof BillingCycleSchema>;
 export const PaymentMethodSchema = z.enum(["transferencia", "multicaixa_express", "unitel_money", "referencia"]);
 export type PaymentMethod = z.infer<typeof PaymentMethodSchema>;
 
-export const PaymentStatusSchema = z.enum(["pending", "approved", "rejected"]);
+export const PaymentStatusSchema = z.enum(["pending", "approved", "rejected", "canceled"]);
 export type PaymentStatus = z.infer<typeof PaymentStatusSchema>;
+
+export const BillingRequestTypeSchema = z.enum(["plan", "booster", "plan_and_booster"]);
+export type BillingRequestType = z.infer<typeof BillingRequestTypeSchema>;
+
+export const BoosterIdSchema = z.enum(["mini", "pro", "master"]);
+export type BoosterId = z.infer<typeof BoosterIdSchema>;
+
+const OptionalHttpsUrlSchema = z.preprocess(
+  (value) => {
+    if (value === null || value === undefined) return undefined;
+    if (typeof value === "string") {
+      const trimmed = value.trim();
+      return trimmed.length === 0 ? undefined : trimmed;
+    }
+    return value;
+  },
+  z
+    .string()
+    .url("Indica um endereço https:// válido.")
+    .refine((u) => /^https:\/\//i.test(u), {
+      message: "O URL do comprovativo tem de começar por https://.",
+    })
+    .optional(),
+);
 
 /**
  * Pedido de upgrade/subscrição (Billing).
@@ -24,15 +48,17 @@ export type PaymentStatus = z.infer<typeof PaymentStatusSchema>;
 export const BillingRequestSchema = z.object({
   id: z.string().uuid(),
   workspaceId: z.string().uuid(),
+  requestType: BillingRequestTypeSchema.default("plan"),
   plan: PlanTierSchema,
   billingCycle: BillingCycleSchema.default("monthly"),
+  boosterId: BoosterIdSchema.nullable().optional(),
   paymentMethod: PaymentMethodSchema,
   /** Referência única de pagamento gerada (ex: GP-XXXXXXXX-XXXX). */
   paymentRef: z.string().min(1).max(60),
   /** Preço proposto no momento do pedido. */
   amountKz: z.number().int().nonnegative(),
   status: PaymentStatusSchema.default("pending"),
-  receiptUrl: z.string().optional(),
+  receiptUrl: OptionalHttpsUrlSchema,
   receiptStoragePath: z.string().max(500).optional(),
   /** Notas opcionais do utilizador. */
   notes: z.string().max(2000).optional(),

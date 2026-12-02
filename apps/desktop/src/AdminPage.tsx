@@ -236,7 +236,11 @@ function AdminConsoleContent() {
     }
   }, [store]);
 
+  const inFlightBillingRef = useRef<Set<string>>(new Set());
+
   const handleApproveBilling = async (request: BillingRequest) => {
+    if (inFlightBillingRef.current.has(request.id)) return;
+    inFlightBillingRef.current.add(request.id);
     setBillingAction({ id: request.id, action: "approve" });
     const planInfo = describeBillingPlan(request);
     const wsName = workspaceNames[request.workspaceId] ?? "workspace selecionado";
@@ -271,11 +275,14 @@ function AdminConsoleContent() {
         ),
       );
     } finally {
+      inFlightBillingRef.current.delete(request.id);
       setBillingAction(null);
     }
   };
 
   const handleRejectBilling = async (request: BillingRequest, reason: string) => {
+    if (inFlightBillingRef.current.has(request.id)) return;
+    inFlightBillingRef.current.add(request.id);
     setBillingAction({ id: request.id, action: "reject" });
     const planInfo = describeBillingPlan(request);
     const wsName = workspaceNames[request.workspaceId] ?? "workspace selecionado";
@@ -311,6 +318,7 @@ function AdminConsoleContent() {
         ),
       );
     } finally {
+      inFlightBillingRef.current.delete(request.id);
       setBillingAction(null);
     }
   };
@@ -427,7 +435,7 @@ function AdminConsoleContent() {
               {!heartbeat
                 ? "Scheduler: sem telemetria"
                 : heartbeat.stuck_count > 0 || heartbeat.overdue_count > 0
-                  ? `Scheduler: ${heartbeat.overdue_count} atrasados · ${heartbeat.stuck_count} presos`
+                  ? `Scheduler: ${heartbeat.overdue_count} atrasados · ${heartbeat.stuck_count} bloqueados`
                   : heartbeatIsStale
                     ? "Scheduler: sinal desatualizado"
                     : `Scheduler ativo · ${formatTimePt(heartbeat.last_ok_at)}`}

@@ -71,6 +71,24 @@ export default function AdminBillingTab({
     ? requests.find((r) => r.id === drawerState.requestId) ?? null
     : null;
 
+  const pendingQueue = visibleRequests.filter((r) => r.status === "pending");
+  const drawerQueueIndex =
+    activeDrawerRequest && activeDrawerRequest.status === "pending"
+      ? pendingQueue.findIndex((r) => r.id === activeDrawerRequest.id)
+      : -1;
+
+  const handleNavigateQueue = (direction: "prev" | "next") => {
+    if (pendingQueue.length <= 1 || drawerQueueIndex < 0) return;
+    const targetIdx =
+      direction === "prev"
+        ? (drawerQueueIndex - 1 + pendingQueue.length) % pendingQueue.length
+        : (drawerQueueIndex + 1) % pendingQueue.length;
+    const nextReq = pendingQueue[targetIdx];
+    if (nextReq) {
+      setDrawerState({ requestId: nextReq.id, intent: "review" });
+    }
+  };
+
   const handleCopyRef = async (req: BillingRequest) => {
     try {
       await navigator.clipboard?.writeText(req.paymentRef);
@@ -115,8 +133,12 @@ export default function AdminBillingTab({
             />
           </div>
 
-          <div className="flex items-center gap-1 p-1 bg-surface-container-low rounded-md border border-outline-variant text-[13px]">
-            {(["all", "pending", "approved", "rejected"] as const).map((s) => (
+          <div
+            role="group"
+            aria-label="Filtrar pedidos por estado"
+            className="flex items-center gap-1 p-1 bg-surface-container-low rounded-md border border-outline-variant text-[13px]"
+          >
+            {(["all", "pending", "approved", "rejected", "canceled"] as const).map((s) => (
               <button
                 key={s}
                 type="button"
@@ -134,7 +156,9 @@ export default function AdminBillingTab({
                     ? "Pendentes"
                     : s === "approved"
                       ? "Aprovados"
-                      : "Rejeitados"}
+                      : s === "rejected"
+                        ? "Rejeitados"
+                        : "Cancelados"}
               </button>
             ))}
           </div>
@@ -323,6 +347,18 @@ export default function AdminBillingTab({
                                 <Icon icon={Eye} size={13} />
                                 <span>Ver</span>
                               </a>
+                            ) : r.receiptStoragePath ? (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setDrawerState({ requestId: r.id, intent: "review" })
+                                }
+                                aria-label={`Ver anexo ${r.paymentRef}`}
+                                className="inline-flex items-center gap-1 px-2.5 h-8 rounded-sm bg-surface border border-outline-variant text-[13px] font-medium text-primary hover:underline"
+                              >
+                                <Icon icon={Eye} size={13} />
+                                <span>Ver anexo</span>
+                              </button>
                             ) : !hasReceipt ? (
                               <span
                                 className="inline-flex items-center gap-1 text-xs text-error"
@@ -338,6 +374,7 @@ export default function AdminBillingTab({
                               onClick={() =>
                                 setDrawerState({ requestId: r.id, intent: "review" })
                               }
+                              aria-label={`Rever pedido ${r.paymentRef}`}
                               className="px-2.5 h-8 rounded-sm bg-surface border border-outline-variant text-[13px] font-medium text-on-surface hover:bg-surface-container-low transition-colors"
                             >
                               Rever
@@ -390,6 +427,7 @@ export default function AdminBillingTab({
               const statusMeta = BILLING_STATUS_META[r.status];
               const wsName = workspaceNames[r.workspaceId] ?? "Workspace cliente";
               const safeReceiptUrl = isSafeHttpUrl(r.receiptUrl) ? r.receiptUrl : null;
+              const hasReceipt = Boolean(safeReceiptUrl || r.receiptStoragePath);
               const isRowBusy = activeAction?.id === r.id;
 
               return (
@@ -414,7 +452,7 @@ export default function AdminBillingTab({
                           type="button"
                           onClick={() => void handleCopyRef(r)}
                           aria-label={`Copiar referência ${r.paymentRef}`}
-                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-xs border border-outline-variant bg-surface text-xs text-on-surface-variant"
+                          className="inline-flex items-center gap-1 px-2.5 min-h-[44px] rounded-xs border border-outline-variant bg-surface text-xs text-on-surface-variant"
                         >
                           <Icon icon={copiedId === r.id ? Check : Copy} size={11} />
                           <span>{copiedId === r.id ? "Copiado" : "Copiar"}</span>
@@ -455,23 +493,42 @@ export default function AdminBillingTab({
                   )}
 
                   <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-outline-variant">
-                    {safeReceiptUrl && (
+                    {safeReceiptUrl ? (
                       <a
                         href={safeReceiptUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 px-3 min-h-[36px] rounded-sm bg-surface border border-outline-variant text-[13px] font-medium text-primary"
+                        aria-label={`Ver comprovativo ${r.paymentRef}`}
+                        className="inline-flex items-center gap-1 px-3 min-h-[44px] rounded-sm bg-surface border border-outline-variant text-[13px] font-medium text-primary"
                       >
                         <Icon icon={Eye} size={14} />
                         <span>Ver</span>
                       </a>
-                    )}
+                    ) : r.receiptStoragePath ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDrawerState({ requestId: r.id, intent: "review" })
+                        }
+                        aria-label={`Ver anexo ${r.paymentRef}`}
+                        className="inline-flex items-center gap-1 px-3 min-h-[44px] rounded-sm bg-surface border border-outline-variant text-[13px] font-medium text-primary"
+                      >
+                        <Icon icon={Eye} size={14} />
+                        <span>Ver anexo</span>
+                      </button>
+                    ) : !hasReceipt ? (
+                      <span className="inline-flex items-center gap-1 text-xs text-error mr-auto">
+                        <Icon icon={ShieldAlert} size={13} />
+                        <span>Sem anexo</span>
+                      </span>
+                    ) : null}
                     <button
                       type="button"
                       onClick={() =>
                         setDrawerState({ requestId: r.id, intent: "review" })
                       }
-                      className="px-3 min-h-[36px] rounded-sm bg-surface border border-outline-variant text-[13px] font-medium text-on-surface"
+                      aria-label={`Rever pedido ${r.paymentRef}`}
+                      className="px-3 min-h-[44px] rounded-sm bg-surface border border-outline-variant text-[13px] font-medium text-on-surface"
                     >
                       Rever
                     </button>
@@ -484,9 +541,11 @@ export default function AdminBillingTab({
                           }
                           disabled={isRowBusy}
                           aria-label={`Aprovar pedido ${r.paymentRef}`}
-                          className="px-3 min-h-[36px] rounded-sm bg-primary text-primary-foreground text-[13px] font-medium disabled:opacity-50"
+                          className="px-3 min-h-[44px] rounded-sm bg-primary text-primary-foreground text-[13px] font-medium disabled:opacity-50"
                         >
-                          Aprovar
+                          {isRowBusy && activeAction?.action === "approve"
+                            ? "A aprovar..."
+                            : "Aprovar"}
                         </button>
                         <button
                           type="button"
@@ -495,9 +554,11 @@ export default function AdminBillingTab({
                           }
                           disabled={isRowBusy}
                           aria-label={`Rejeitar pedido ${r.paymentRef}`}
-                          className="px-3 min-h-[36px] rounded-sm bg-surface text-error border border-error/30 text-[13px] font-medium disabled:opacity-50"
+                          className="px-3 min-h-[44px] rounded-sm bg-surface text-error border border-error/30 text-[13px] font-medium disabled:opacity-50"
                         >
-                          Rejeitar
+                          {isRowBusy && activeAction?.action === "reject"
+                            ? "A rejeitar..."
+                            : "Rejeitar"}
                         </button>
                       </>
                     )}
@@ -520,6 +581,9 @@ export default function AdminBillingTab({
         initialIntent={drawerState?.intent}
         store={store}
         activeAction={activeAction}
+        queueIndex={drawerQueueIndex >= 0 ? drawerQueueIndex : undefined}
+        queueTotal={pendingQueue.length}
+        onNavigateRequest={pendingQueue.length > 1 ? handleNavigateQueue : undefined}
         onClose={() => setDrawerState(null)}
         onApprove={async (req) => {
           await onApprove(req);

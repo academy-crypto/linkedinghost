@@ -387,7 +387,13 @@ describe("RBAC Granular & Consola de Administração — Platform Admin", () => 
       const drawer = await screen.findByRole("dialog");
       expect(drawer.textContent).toContain("Sem comprovativo anexado");
 
-      fireEvent.click(within(drawer).getByRole("button", { name: /Confirmar aprovação/i }));
+      // Guarda de risco: pedido sem comprovativo exige confirmação explícita antes de aprovar
+      const confirmApproveBtn = within(drawer).getByRole("button", { name: /Confirmar aprovação/i }) as HTMLButtonElement;
+      expect(confirmApproveBtn.disabled).toBe(true);
+      fireEvent.click(within(drawer).getByRole("checkbox"));
+      expect(confirmApproveBtn.disabled).toBe(false);
+
+      fireEvent.click(confirmApproveBtn);
       await waitFor(() => {
         expect(updateStatusSpy).toHaveBeenCalledWith(reqApprove.id, "approved", PLATFORM_ADMIN_ID);
       });
@@ -421,6 +427,89 @@ describe("RBAC Granular & Consola de Administração — Platform Admin", () => 
       // Toast personalizado com operação, workspace e motivo real + exibição na tabela
       expect(await screen.findByText(/Rejeitado: Recarga Pack Mini/i)).not.toBeNull();
       expect(screen.getAllByText(/Motivo: Comprovativo inválido/i).length).toBeGreaterThan(0);
+    });
+
+    it("PaymentReviewDrawer não faz auto-fetch <img> em URL externo, pré-visualiza URL assinado, previne duplo clique e navega na fila", async () => {
+      const store = new MemoryStore();
+      store.hydrateWorkspace(BASE_WORKSPACE);
+
+      let resolveFirstApprove: () => void = () => {};
+      const updateStatusSpy = vi
+        .spyOn(store, "updateBillingRequestStatus")
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              resolveFirstApprove = () => resolve(null);
+            }),
+        );
+      const signedSpy = vi
+        .spyOn(store, "getReceiptSignedUrl")
+        .mockResolvedValue("https://storage.supabase.local/receipts/signed-ok.png");
+
+      const reqExternal = await store.createBillingRequest({
+        workspaceId: WS_ID,
+        requestType: "plan",
+        plan: "bronze",
+        billingCycle: "monthly",
+        paymentMethod: "transferencia",
+        paymentRef: "GP-EXT-1",
+        amountKz: 4900,
+        receiptUrl: "https://evil.example/tracker.png",
+      });
+
+      const reqStorage = await store.createBillingRequest({
+        workspaceId: WS_ID,
+        requestType: "plan",
+        plan: "silver",
+        billingCycle: "monthly",
+        paymentMethod: "multicaixa_express",
+        paymentRef: "GP-STOR-2",
+        amountKz: 9900,
+        receiptStoragePath: `${WS_ID}/${reqExternal.id}.png`,
+      });
+
+      useAppStore.setState({
+        store,
+        workspace: BASE_WORKSPACE,
+        user: { id: PLATFORM_ADMIN_ID, email: "luciano@teste.com", demo: false },
+        currentUserRole: "owner",
+        isPlatformAdmin: true,
+      });
+
+      render(
+        <ToastProvider>
+          <AdminPage />
+        </ToastProvider>,
+      );
+
+      // Botão "Ver anexo" visível na linha com receiptStoragePath
+      const verAnexoBtns = await screen.findAllByRole("button", { name: /Ver anexo GP-STOR-2/i });
+      expect(verAnexoBtns.length).toBeGreaterThan(0);
+
+      // Abre o pedido externo -> NÃO renderiza <img> auto-fetch
+      const reviewExtBtns = await screen.findAllByRole("button", { name: /Rever pedido GP-EXT-1/i });
+      fireEvent.click(reviewExtBtns[0]!);
+      let drawer = await screen.findByRole("dialog");
+      expect(within(drawer).queryByRole("img")).toBeNull();
+      expect(within(drawer).getByText(/Link externo — abre manualmente/i)).not.toBeNull();
+
+      // Navega Anterior/Seguinte na fila até GP-STOR-2 -> renderiza <img> assinado via workspaceId
+      fireEvent.click(within(drawer).getByRole("button", { name: /Pedido pendente seguinte/i }));
+      await waitFor(() => {
+        expect(signedSpy).toHaveBeenCalledWith(reqStorage.receiptStoragePath, WS_ID);
+      });
+      drawer = await screen.findByRole("dialog");
+      const previewImg = await within(drawer).findByRole("img");
+      expect(previewImg.getAttribute("src")).toBe(
+        "https://storage.supabase.local/receipts/signed-ok.png",
+      );
+
+      // Duplo clique rápido em Confirmar aprovação dispara apenas 1 chamada RPC
+      const approveConfirm = within(drawer).getByRole("button", { name: /Confirmar aprovação/i });
+      fireEvent.click(approveConfirm);
+      fireEvent.click(approveConfirm);
+      expect(updateStatusSpy).toHaveBeenCalledTimes(1);
+      resolveFirstApprove();
     });
   });
 

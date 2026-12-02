@@ -1,6 +1,14 @@
 import { z } from "zod";
 
-export const SubscriptionPlanSchema = z.enum(["free", "pro", "concierge"]);
+export const SubscriptionPlanSchema = z.enum([
+  "free",
+  "bronze",
+  "silver",
+  "gold",
+  "platinum",
+  "pro",
+  "concierge",
+]);
 export type SubscriptionPlan = z.infer<typeof SubscriptionPlanSchema>;
 
 export const SubscriptionStatusSchema = z.enum([

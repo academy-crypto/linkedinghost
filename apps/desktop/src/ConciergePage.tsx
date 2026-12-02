@@ -468,7 +468,7 @@ export default function ConciergePage() {
 
       if (balance < expectedDraftCount) {
         toast.error(
-          `Não tens créditos suficientes para este pacote (precisas de ${expectedDraftCount}, tens ${balance}). Abre Planos & Upgrade para recarregar.`,
+          `Não tens créditos suficientes para este pacote (precisas de ${expectedDraftCount}, tens ${balance}). Abre Planos & Subscrição para recarregar.`,
         );
         setPkg(null);
         setPkgWorkspaceId(null);

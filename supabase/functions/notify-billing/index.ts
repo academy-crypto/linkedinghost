@@ -54,6 +54,15 @@ async function resolveEmailConfig(): Promise<EmailProviderConfig> {
 }
 
 Deno.serve(async (req: Request) => {
+  if (req.method !== "POST") {
+    return new Response("method not allowed", { status: 405 });
+  }
+
+  // Rejeitar qualquer JWT de utilizador: esta função é estritamente webhook interno.
+  if (req.headers.get("authorization")) {
+    return new Response("unauthorized", { status: 401 });
+  }
+
   // 0) Falha fechado: sem segredo (ou com um segredo curto demais para o ser),
   //    o webhook recusa tudo — nunca compara contra "" nem contra undefined.
   if (!WEBHOOK_SECRET || WEBHOOK_SECRET.length < 32) {
@@ -63,9 +72,9 @@ Deno.serve(async (req: Request) => {
     return new Response("webhook não configurado", { status: 503 });
   }
 
-  // 1) Autenticação do webhook: segredo partilhado, não JWT de utilizador.
+  // 1) Autenticação do webhook via comparação SHA-256 em tempo constante.
   const secret = req.headers.get("x-webhook-secret") ?? "";
-  if (!timingSafeEqual(secret, WEBHOOK_SECRET)) {
+  if (!(await timingSafeEqualSha256(secret, WEBHOOK_SECRET))) {
     return new Response("unauthorized", { status: 401 });
   }
 
@@ -76,102 +85,148 @@ Deno.serve(async (req: Request) => {
   } catch {
     return new Response("payload inválido", { status: 400 });
   }
-  const record = payload?.record;
+  const payloadRecord = payload?.record;
   const old = payload?.old_record;
-
-  // 2) Decidir destinatários conforme o evento.
-  let recipientIds: string[] = [];
-  let kind: "billing_request_submitted" | "billing_request_decided" | null = null;
-
-  if (payload?.type === "INSERT" && record?.status === "pending") {
-    kind = "billing_request_submitted";
-    const { data } = await admin.from("platform_admins").select("user_id");
-    recipientIds = (data ?? []).map((r: { user_id: string }) => r.user_id);
-  } else if (
-    payload?.type === "UPDATE" &&
-    old?.status === "pending" &&
-    ["approved", "rejected"].includes(record?.status) &&
-    record?.requested_by
-  ) {
-    kind = "billing_request_decided";
-    recipientIds = [record.requested_by];
+  const recordId = typeof payloadRecord?.id === "string" ? payloadRecord.id : "";
+  if (!recordId) {
+    return new Response("record id em falta", { status: 400 });
   }
 
-  if (!kind) return new Response("ignored", { status: 200 });
+  // 2) Re-ler a linha canónica da BD em vez de confiar no JSON do payload.
+  const { data: canonicalRow, error: rowErr } = await admin
+    .from("billing_requests")
+    .select("*")
+    .eq("id", recordId)
+    .maybeSingle();
+  if (rowErr || !canonicalRow) {
+    return new Response("ignored", { status: 200 });
+  }
+  const record = canonicalRow as Record<string, unknown>;
 
-  // 3) Enriquecer contexto operacional (workspace + email do solicitante).
   let workspaceName: string | undefined;
-  if (typeof record?.workspace_id === "string" && record.workspace_id) {
+  let ownerId: string | null = null;
+  if (typeof record.workspace_id === "string" && record.workspace_id) {
     try {
       const { data: wsRow } = await admin
         .from("workspaces")
-        .select("name")
+        .select("name, owner_id")
         .eq("id", record.workspace_id)
         .maybeSingle();
       if (wsRow && typeof wsRow.name === "string" && wsRow.name.trim()) {
         workspaceName = wsRow.name.trim();
+      }
+      if (wsRow && typeof wsRow.owner_id === "string") {
+        ownerId = wsRow.owner_id;
       }
     } catch {
       // fallback seguro abaixo
     }
   }
 
+  const emailConfig = await resolveEmailConfig();
+  const hasReceipt = Boolean(
+    (typeof record.receipt_url === "string" && record.receipt_url.trim()) ||
+    (typeof record.receipt_storage_path === "string" && record.receipt_storage_path.trim()),
+  );
+
+  const requestedBy = typeof record.requested_by === "string" ? record.requested_by : null;
   let requesterEmail: string | undefined;
-  if (kind === "billing_request_submitted" && typeof record?.requested_by === "string" && record.requested_by) {
+  if (requestedBy) {
     try {
-      const { data: reqUser } = await admin.auth.admin.getUserById(record.requested_by);
-      if (reqUser.user?.email) {
-        requesterEmail = reqUser.user.email;
-      }
+      const { data: reqUser } = await admin.auth.admin.getUserById(requestedBy);
+      if (reqUser.user?.email) requesterEmail = reqUser.user.email;
     } catch {
       // fallback seguro
     }
   }
 
-  const emailConfig = await resolveEmailConfig();
-  const hasReceipt = Boolean(
-    (typeof record?.receipt_url === "string" && record.receipt_url.trim()) ||
-    (typeof record?.receipt_storage_path === "string" && record.receipt_storage_path.trim()),
-  );
-
-  const emailData = buildBillingNotificationEmail(kind, {
-    plan: String(record?.plan ?? ""),
-    amountKz: Number(record?.amount_kz ?? 0),
-    paymentRef: typeof record?.payment_ref === "string" ? record.payment_ref : "",
-    billingCycle: typeof record?.billing_cycle === "string" ? record.billing_cycle : undefined,
-    paymentMethod: typeof record?.payment_method === "string" ? record.payment_method : undefined,
-    notes: typeof record?.notes === "string" ? record.notes : null,
+  const baseEmailInput = {
+    requestType: typeof record.request_type === "string" ? record.request_type : undefined,
+    plan: String(record.plan ?? ""),
+    amountKz: Number(record.amount_kz ?? 0),
+    paymentRef: typeof record.payment_ref === "string" ? record.payment_ref : "",
+    billingCycle: typeof record.billing_cycle === "string" ? record.billing_cycle : undefined,
+    boosterId: typeof record.booster_id === "string" ? record.booster_id : null,
+    paymentMethod: typeof record.payment_method === "string" ? record.payment_method : undefined,
+    notes: typeof record.notes === "string" ? record.notes : null,
     workspaceName,
     requesterEmail,
-    approved: record?.status === "approved",
-    rejectionReason: typeof record?.rejection_reason === "string" ? record.rejection_reason : null,
+    approved: record.status === "approved",
+    rejectionReason: typeof record.rejection_reason === "string" ? record.rejection_reason : null,
     hasReceipt,
-  });
+  };
 
-  // 4) Resolver emails (só possível com service_role) e enviar.
-  //    Uma falha de envio a um destinatário não pode impedir os outros.
-  for (const id of recipientIds) {
-    const { data } = await admin.auth.admin.getUserById(id);
-    const to = data.user?.email;
-    if (!to) continue;
-    try {
-      const result = await sendEmailWithFallback({ to, ...emailData }, emailConfig);
-      if (!result.sent) {
-        console.error("notify-billing: email não enviado", kind, result.brevoError ?? result.error);
+  const sendToUserIds = async (
+    ids: string[],
+    emailData: ReturnType<typeof buildBillingNotificationEmail>,
+    tag: string,
+  ) => {
+    const uniqueIds = [...new Set(ids.filter(Boolean))];
+    for (const id of uniqueIds) {
+      const { data } = await admin.auth.admin.getUserById(id);
+      const to = data.user?.email;
+      if (!to) continue;
+      try {
+        const result = await sendEmailWithFallback({ to, ...emailData }, emailConfig);
+        if (!result.sent) {
+          console.error("notify-billing: email não enviado", tag, result.brevoError ?? result.error);
+        }
+      } catch (e) {
+        console.error("notify-billing: envio falhou", tag, e);
       }
-    } catch (e) {
-      console.error("notify-billing: envio falhou", kind, e);
     }
+  };
+
+  if (payload?.type === "INSERT" && record.status === "pending") {
+    const { data: adminRows } = await admin.from("platform_admins").select("user_id");
+    const adminIds = (adminRows ?? []).map((r: { user_id: string }) => r.user_id);
+    await sendToUserIds(
+      adminIds,
+      buildBillingNotificationEmail("billing_request_submitted", baseEmailInput),
+      "billing_request_submitted",
+    );
+
+    const customerIds = [requestedBy ?? "", ownerId ?? ""].filter(Boolean);
+    if (customerIds.length > 0) {
+      await sendToUserIds(
+        customerIds,
+        buildBillingNotificationEmail("billing_request_confirmation", baseEmailInput),
+        "billing_request_confirmation",
+      );
+    }
+    return new Response("ok", { status: 200 });
   }
 
-  return new Response("ok", { status: 200 });
+  if (
+    payload?.type === "UPDATE" &&
+    old?.status === "pending" &&
+    ["approved", "rejected"].includes(String(record.status ?? ""))
+  ) {
+    const recipientIds = [requestedBy ?? "", ownerId ?? ""].filter(Boolean);
+    if (recipientIds.length > 0) {
+      await sendToUserIds(
+        recipientIds,
+        buildBillingNotificationEmail("billing_request_decided", baseEmailInput),
+        "billing_request_decided",
+      );
+    }
+    return new Response("ok", { status: 200 });
+  }
+
+  return new Response("ignored", { status: 200 });
 });
 
-function timingSafeEqual(a: string, b: string): boolean {
-  if (a.length !== b.length) return false;
-  let result = 0;
-  for (let i = 0; i < a.length; i++) {
-    result |= a.charCodeAt(i) ^ b.charCodeAt(i);
+async function timingSafeEqualSha256(a: string, b: string): Promise<boolean> {
+  const enc = new TextEncoder();
+  const [ha, hb] = await Promise.all([
+    crypto.subtle.digest("SHA-256", enc.encode(a)),
+    crypto.subtle.digest("SHA-256", enc.encode(b)),
+  ]);
+  const ba = new Uint8Array(ha);
+  const bb = new Uint8Array(hb);
+  let diff = 0;
+  for (let i = 0; i < ba.length; i++) {
+    diff |= ba[i]! ^ bb[i]!;
   }
-  return result === 0;
+  return diff === 0;
 }

@@ -103,12 +103,12 @@ interface ProfileMenuItem {
 }
 
 const PROFILE_MENU: ProfileMenuItem[] = [
+  { key: "billing", label: "Planos & Subscrição", icon: CreditCard },
+  { key: "admin", label: "Administração", icon: ShieldCheck },
   { key: "suporte", label: "Suporte", icon: HelpCircle },
   { key: "termos", label: "Termos de Uso", icon: FileText },
   { key: "privacidade", label: "Política de Privacidade", icon: Shield },
   { key: "tratamento", label: "Tratamento de Dados", icon: Database },
-  { key: "billing", label: "Planos & Upgrade", icon: CreditCard },
-  { key: "admin", label: "Administração", icon: ShieldCheck },
 ];
 
 interface SidebarProps {
@@ -462,7 +462,11 @@ export default function Sidebar({
           <div ref={profileMenuRef} className="relative">
             {profileMenuOpen && (
               <div
-                className="absolute bottom-full left-0 right-0 mb-2 rounded-md border border-outline-variant bg-surface-container shadow-md overflow-hidden z-50"
+                className={`absolute z-50 rounded-md border border-outline-variant bg-surface-container shadow-md overflow-hidden ${
+                  collapsed
+                    ? "left-full bottom-0 ml-2 w-56"
+                    : "bottom-full left-0 right-0 mb-2"
+                }`}
                 role="menu"
                 aria-label="Menu do perfil"
               >
@@ -473,21 +477,25 @@ export default function Sidebar({
                   <p className="font-mono text-xs text-outline truncate">{userEmail}</p>
                 </div>
 
-                {PROFILE_MENU.filter((m) => m.key !== "admin" || isPlatformAdmin).map((menuItem) => (
-                  <button
-                    key={menuItem.key}
-                    type="button"
-                    role="menuitem"
-                    onClick={() => handleProfileNavigate(menuItem.key)}
-                    className={`w-full flex items-center gap-2.5 px-3 py-2.5 text-xs font-sans transition-colors duration-100 ${page === menuItem.key
-                      ? "bg-surface-container-high text-primary font-medium"
-                      : "text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface"
-                      }`}
-                  >
-                    <Icon icon={menuItem.icon} size={15} className="shrink-0 text-outline" />
-                    <span>{menuItem.label}</span>
-                  </button>
-                ))}
+                {PROFILE_MENU.filter((m) => m.key !== "admin" || isPlatformAdmin).map((menuItem) => {
+                  const showDividerBefore = menuItem.key === "suporte";
+                  return (
+                    <div key={menuItem.key} className={showDividerBefore ? "border-t border-outline-variant/60" : undefined}>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => handleProfileNavigate(menuItem.key)}
+                        className={`w-full flex items-center gap-2.5 px-3 py-2.5 text-xs font-sans transition-colors duration-100 ${page === menuItem.key
+                          ? "bg-surface-container-high text-primary font-medium"
+                          : "text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface"
+                          }`}
+                      >
+                        <Icon icon={menuItem.icon} size={15} className="shrink-0 text-outline" />
+                        <span>{menuItem.label}</span>
+                      </button>
+                    </div>
+                  );
+                })}
 
                 <div className="border-t border-outline-variant/60">
                   <button

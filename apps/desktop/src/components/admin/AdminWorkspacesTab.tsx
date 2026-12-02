@@ -542,10 +542,10 @@ export default function AdminWorkspacesTab({
                         {r === "all"
                           ? `Todos (${members.length})`
                           : r === "owner"
-                            ? "Owners"
+                            ? "Proprietários"
                             : r === "admin"
-                              ? "Admins"
-                              : "Members"}
+                              ? "Administradores"
+                              : "Membros"}
                       </button>
                     ))}
                   </div>
@@ -869,7 +869,7 @@ export default function AdminWorkspacesTab({
         open={pendingRoleChange !== null}
         title={
           pendingRoleChange?.newRole === "owner"
-            ? "Promover membro para Owner?"
+            ? "Promover membro para Proprietário?"
             : "Confirmar alteração de papel?"
         }
         description={
@@ -878,8 +878,8 @@ export default function AdminWorkspacesTab({
                 pendingRoleChange.member.name ??
                 pendingRoleChange.member.email ??
                 "Este membro"
-              } passará de ${pendingRoleChange.member.role} para ${
-                pendingRoleChange.newRole
+              } passará de ${WORKSPACE_ROLE_LABELS[pendingRoleChange.member.role] ?? pendingRoleChange.member.role} para ${
+                WORKSPACE_ROLE_LABELS[pendingRoleChange.newRole] ?? pendingRoleChange.newRole
               } em ${activeWorkspaceName}.`
             : undefined
         }

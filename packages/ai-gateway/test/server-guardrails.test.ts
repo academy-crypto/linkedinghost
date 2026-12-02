@@ -127,6 +127,14 @@ describe("P1-5 / P1-6 / P2-2 — ligações nas Edge Functions", () => {
   it("notify-billing falha fechado sem WEBHOOK_SECRET >= 32 e passa EmailProviderConfig", () => {
     expect(notifyBillingSource).toMatch(/!WEBHOOK_SECRET\s*\|\|\s*WEBHOOK_SECRET\.length\s*<\s*32/);
     expect(notifyBillingSource).toContain("EmailProviderConfig");
-    expect(notifyBillingSource).toMatch(/sendEmailWithFallback\(buildBillingEmail\([^)]+\),\s*emailConfig\)/);
+    expect(notifyBillingSource).toMatch(/req\.method\s*!==\s*["']POST["']/);
+    expect(notifyBillingSource).toContain("buildBillingNotificationEmail");
+    expect(notifyBillingSource).toMatch(/\.from\(["']billing_requests["']\)/);
+
+    const configToml = readFileSync(
+      join(process.cwd(), "..", "..", "supabase", "config.toml"),
+      "utf-8",
+    );
+    expect(configToml).toMatch(/\[functions\.notify-billing\]\s*\r?\nverify_jwt\s*=\s*false/);
   });
 });
