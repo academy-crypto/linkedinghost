@@ -1,6 +1,7 @@
 import type { AiOperation } from "@ghost/domain";
 import {
   DEFAULT_OPENROUTER_FREE_MODEL,
+  DEFAULT_TOKENHARBOR_FREE_MODEL,
   OPENROUTER_APP_TITLE,
   OPENROUTER_SITE_URL,
 } from "./models.js";
@@ -153,8 +154,22 @@ function readEnv(): Record<string, string | undefined> {
 export function providerFromEnv(
   env: Record<string, string | undefined> = readEnv(),
 ): ProviderFactory {
-  const explicitOpenRouter = env.OPENROUTER_API_KEY?.trim();
   const genericKey = env.AI_PROVIDER_API_KEY?.trim();
+  const explicitTokenHarbor = env.TOKENHARBOR_API_KEY?.trim();
+  const tokenHarborKey =
+    explicitTokenHarbor || (genericKey && genericKey.startsWith("thk_") ? genericKey : "");
+
+  if (tokenHarborKey) {
+    const rawBase = env.TOKENHARBOR_BASE_URL?.trim() || env.AI_BASE_URL?.trim() || "";
+    const baseUrl = rawBase.includes("tokenharbor.ai") ? rawBase : "https://tokenharbor.ai/v1";
+    const model =
+      env.TOKENHARBOR_MODEL?.trim() ||
+      (rawBase.includes("tokenharbor.ai") ? env.AI_MODEL?.trim() : undefined) ||
+      DEFAULT_TOKENHARBOR_FREE_MODEL;
+    return () => new OpenAICompatibleProvider(baseUrl, tokenHarborKey, model);
+  }
+
+  const explicitOpenRouter = env.OPENROUTER_API_KEY?.trim();
   const openRouterKey =
     explicitOpenRouter || (genericKey && genericKey.startsWith("sk-or-") ? genericKey : "");
 

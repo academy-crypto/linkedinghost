@@ -22,14 +22,18 @@
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import {
   DEFAULT_OPENROUTER_FREE_MODEL,
+  DEFAULT_TOKENHARBOR_FREE_MODEL,
   OPENROUTER_APP_TITLE,
   OPENROUTER_DEFAULT_BASE_URL,
   OPENROUTER_SITE_URL,
+  TOKENHARBOR_DEFAULT_BASE_URL,
   applyRedactionRulesSafe,
   buildMessages,
   findRedactionHitsSafe,
   isAllowedOpenRouterFreeModel,
+  isAllowedTokenHarborFreeModel,
   resolveOpenRouterCandidateChain,
+  resolveTokenHarborCandidateChain,
   sanitizeServerPunctuation,
   validatePromptVariables,
   validateWritingServer,
@@ -47,6 +51,9 @@ import { evaluateEvidence } from "../../../packages/ai-gateway/src/evidenceVerdi
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SUPABASE_ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY")!;
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+const ENV_TOKENHARBOR_KEY = Deno.env.get("TOKENHARBOR_API_KEY");
+const ENV_TOKENHARBOR_BASE_URL = Deno.env.get("TOKENHARBOR_BASE_URL");
+const ENV_TOKENHARBOR_MODEL = Deno.env.get("TOKENHARBOR_MODEL");
 const ENV_OPENROUTER_KEY = Deno.env.get("OPENROUTER_API_KEY");
 const ENV_OPENROUTER_BASE_URL = Deno.env.get("OPENROUTER_BASE_URL");
 const ENV_OPENROUTER_MODEL = Deno.env.get("OPENROUTER_MODEL");
@@ -264,21 +271,57 @@ Deno.serve(async (req: Request) => {
     }
   }
 
-  // 5) Resolver provedor coeso (chave + endpoint + modelo compatível):
-  // OpenRouter gratuito tem prioridade sobre Groq/OpenAI para nunca misturar chaves e URLs.
-  const providerCfg = await resolveAiProviderConfig(adminClient);
-  if (!providerCfg) {
-    return json({ error: "Chave de IA não configurada no servidor (OPENROUTER_API_KEY / AI_PROVIDER_API_KEY)" }, 500, cors);
+  // 5) Resolver provedores coesos (Token Harbor + OpenRouter + fallback legado):
+  // Ambos podem coexistir com failover automático sem misturar chaves e endpoints.
+  const configuredProviders = await resolveConfiguredProviders(adminClient);
+  if (configuredProviders.length === 0) {
+    return json(
+      {
+        error:
+          "Chave de IA não configurada no servidor (TOKENHARBOR_API_KEY / OPENROUTER_API_KEY / AI_PROVIDER_API_KEY)",
+      },
+      500,
+      cors,
+    );
   }
 
-  const candidateModels =
-    providerCfg.provider === "openrouter"
-      ? resolveOpenRouterCandidateChain(
-          isAllowedOpenRouterFreeModel(preferredModelRaw) ? preferredModelRaw : undefined,
-          providerCfg.defaultModel,
-        )
-      : [providerCfg.defaultModel];
-  const initialModel = candidateModels[0] ?? providerCfg.defaultModel;
+  const hasProvider = (name: AiProviderConfig["provider"]) =>
+    configuredProviders.some((p) => p.provider === name);
+
+  let orderedProviders = [...configuredProviders];
+  if (isAllowedTokenHarborFreeModel(preferredModelRaw) && hasProvider("tokenharbor")) {
+    orderedProviders = [
+      ...configuredProviders.filter((p) => p.provider === "tokenharbor"),
+      ...configuredProviders.filter((p) => p.provider !== "tokenharbor"),
+    ];
+  } else if (isAllowedOpenRouterFreeModel(preferredModelRaw) && hasProvider("openrouter")) {
+    orderedProviders = [
+      ...configuredProviders.filter((p) => p.provider === "openrouter"),
+      ...configuredProviders.filter((p) => p.provider !== "openrouter"),
+    ];
+  }
+
+  const candidateAttempts: Array<{ providerCfg: AiProviderConfig; model: string }> = [];
+  for (const cfg of orderedProviders) {
+    const modelsForProvider =
+      cfg.provider === "tokenharbor"
+        ? resolveTokenHarborCandidateChain(
+            isAllowedTokenHarborFreeModel(preferredModelRaw) ? preferredModelRaw : undefined,
+            cfg.defaultModel,
+          )
+        : cfg.provider === "openrouter"
+          ? resolveOpenRouterCandidateChain(
+              isAllowedOpenRouterFreeModel(preferredModelRaw) ? preferredModelRaw : undefined,
+              cfg.defaultModel,
+            )
+          : [cfg.defaultModel];
+    for (const model of modelsForProvider) {
+      candidateAttempts.push({ providerCfg: cfg, model });
+    }
+  }
+
+  const maxAttempts = candidateAttempts.slice(0, 6);
+  const initialModel = maxAttempts[0]?.model ?? orderedProviders[0]!.defaultModel;
 
   // Sanitização NDA pré-LLM (P0): nenhum termo proibido ou lista de termos proibidos
   // em claro pode chegar ao provedor LLM na nuvem.
@@ -349,23 +392,24 @@ Deno.serve(async (req: Request) => {
     return json({ error: "falha ao registar a execução" }, 500, cors);
   }
 
-  // 5c) Chamar o provedor LLM (com fallback automático entre modelos gratuitos OpenRouter em 429/404/5xx/vazio).
+  // 5c) Chamar os provedores LLM configurados com failover automático entre Token Harbor e OpenRouter.
   let completion: {
     text: string;
     inputTokens: number;
     outputTokens: number;
     resolvedModel?: string;
   } | null = null;
+  let activeAttempt: { providerCfg: AiProviderConfig; model: string } | null = null;
   let lastProviderError: unknown = null;
   let fallbackUsed = false;
 
-  for (let i = 0; i < candidateModels.length; i += 1) {
-    const candidate = candidateModels[i]!;
+  for (let i = 0; i < maxAttempts.length; i += 1) {
+    const attempt = maxAttempts[i]!;
     try {
       const res = await callProvider(
-        providerCfg.baseUrl,
-        providerCfg.apiKey,
-        candidate,
+        attempt.providerCfg.baseUrl,
+        attempt.providerCfg.apiKey,
+        attempt.model,
         messages.system,
         messages.user,
       );
@@ -373,20 +417,21 @@ Deno.serve(async (req: Request) => {
         throw new ProviderHttpError(200, "empty_response", true);
       }
       completion = res;
+      activeAttempt = attempt;
       fallbackUsed = i > 0;
       break;
     } catch (err) {
       lastProviderError = err;
-      const canRetry = i < candidateModels.length - 1 && isRetryableProviderError(err);
+      const canRetry = i < maxAttempts.length - 1 && isRetryableProviderError(err);
       console.warn(
-        `ai-gateway: tentativa ${i + 1}/${candidateModels.length} falhou (${candidate})${canRetry ? " — a tentar fallback" : ""}`,
+        `ai-gateway: tentativa ${i + 1}/${maxAttempts.length} falhou (${attempt.providerCfg.provider}:${attempt.model})${canRetry ? " — a tentar fallback" : ""}`,
         err instanceof Error ? err.message : err,
       );
       if (!canRetry) break;
     }
   }
 
-  if (!completion) {
+  if (!completion || !activeAttempt) {
     console.error("ai-gateway: erro do provedor", lastProviderError);
     await userClient
       .from("ai_runs")
@@ -399,7 +444,8 @@ Deno.serve(async (req: Request) => {
     return json({ error: "provedor de IA indisponível" }, 502, cors);
   }
 
-  const resolvedModel = (completion.resolvedModel || initialModel).slice(0, 120);
+  const resolvedProviderCfg = activeAttempt.providerCfg;
+  const resolvedModel = (completion.resolvedModel || activeAttempt.model).slice(0, 120);
 
   // 6) Validar output server-side (redação + escrita + evidência) e aplicar quota/créditos.
   const completedAt = new Date().toISOString();
@@ -441,8 +487,8 @@ Deno.serve(async (req: Request) => {
       );
       try {
         const corrected = await callProvider(
-          providerCfg.baseUrl,
-          providerCfg.apiKey,
+          resolvedProviderCfg.baseUrl,
+          resolvedProviderCfg.apiKey,
           resolvedModel,
           messages.system,
           `${messages.user}\n\n[Correção obrigatória: reescreve a resposta removendo exatamente estas violações: ${violationSummary}]`,
@@ -621,7 +667,7 @@ Deno.serve(async (req: Request) => {
       runId,
       model: resolvedModel,
       resolvedModel,
-      provider: providerCfg.provider,
+      provider: resolvedProviderCfg.provider,
       fallbackUsed,
       promptVersion: messages.version,
       profileWarnings: promptProfile.warnings,
@@ -662,15 +708,20 @@ async function readVaultValue(
   }
 }
 
-async function resolveAiProviderConfig(
-  client: ReturnType<typeof createClient> | null,
-): Promise<{
-  provider: "openrouter" | "groq" | "openai";
+interface AiProviderConfig {
+  provider: "tokenharbor" | "openrouter" | "groq" | "openai";
   apiKey: string;
   baseUrl: string;
   defaultModel: string;
-} | null> {
+}
+
+async function resolveConfiguredProviders(
+  client: ReturnType<typeof createClient> | null,
+): Promise<AiProviderConfig[]> {
   const [
+    vaultTokenHarborKey,
+    vaultTokenHarborBase,
+    vaultTokenHarborModel,
     vaultOpenRouterKey,
     vaultOpenRouterBase,
     vaultOpenRouterModel,
@@ -679,6 +730,9 @@ async function resolveAiProviderConfig(
     vaultLegacyBase,
     vaultLegacyModel,
   ] = await Promise.all([
+    readVaultValue(client, "TOKENHARBOR_API_KEY"),
+    readVaultValue(client, "TOKENHARBOR_BASE_URL"),
+    readVaultValue(client, "TOKENHARBOR_MODEL"),
     readVaultValue(client, "OPENROUTER_API_KEY"),
     readVaultValue(client, "OPENROUTER_BASE_URL"),
     readVaultValue(client, "OPENROUTER_MODEL"),
@@ -688,7 +742,40 @@ async function resolveAiProviderConfig(
     readVaultValue(client, "AI_MODEL"),
   ]);
 
+  const providers: AiProviderConfig[] = [];
   const legacyKey = vaultLegacyKey || ENV_AI_KEY?.trim() || ENV_AI_API_KEY_ALT?.trim();
+
+  // 1) Token Harbor (OpenAI-compatible)
+  const tokenHarborKey =
+    vaultTokenHarborKey ||
+    ENV_TOKENHARBOR_KEY?.trim() ||
+    (legacyKey && legacyKey.startsWith("thk_") ? legacyKey : undefined);
+
+  if (tokenHarborKey) {
+    const rawBase =
+      vaultTokenHarborBase ||
+      ENV_TOKENHARBOR_BASE_URL?.trim() ||
+      (vaultLegacyBase?.includes("tokenharbor.ai") ? vaultLegacyBase : "") ||
+      (ENV_AI_BASE_URL?.includes("tokenharbor.ai") ? ENV_AI_BASE_URL.trim() : "") ||
+      "";
+    const baseBase = rawBase
+      ? rawBase.replace(/\/+$/, "")
+      : TOKENHARBOR_DEFAULT_BASE_URL.replace(/\/chat\/completions$/, "");
+    const baseUrl = baseBase.endsWith("/chat/completions")
+      ? baseBase
+      : `${baseBase}/chat/completions`;
+
+    const rawLegacyBase = vaultLegacyBase || ENV_AI_BASE_URL?.trim() || "";
+    const rawModel =
+      vaultTokenHarborModel ||
+      ENV_TOKENHARBOR_MODEL?.trim() ||
+      (rawLegacyBase.includes("tokenharbor.ai") ? vaultLegacyModel || ENV_AI_MODEL?.trim() : "") ||
+      "";
+    const defaultModel = rawModel || DEFAULT_TOKENHARBOR_FREE_MODEL;
+    providers.push({ provider: "tokenharbor", apiKey: tokenHarborKey, baseUrl, defaultModel });
+  }
+
+  // 2) OpenRouter (modelos gratuitos :free)
   const openRouterKey =
     vaultOpenRouterKey ||
     ENV_OPENROUTER_KEY?.trim() ||
@@ -719,9 +806,10 @@ async function resolveAiProviderConfig(
         ? rawModel
         : DEFAULT_OPENROUTER_FREE_MODEL;
 
-    return { provider: "openrouter", apiKey: openRouterKey, baseUrl, defaultModel };
+    providers.push({ provider: "openrouter", apiKey: openRouterKey, baseUrl, defaultModel });
   }
 
+  // 3) Groq (fallback se configurado)
   const groqKey =
     vaultGroqKey ||
     ENV_GROQ_KEY?.trim() ||
@@ -740,17 +828,27 @@ async function resolveAiProviderConfig(
       rawModel && !rawModel.endsWith(":free") && rawModel !== "openrouter/free"
         ? rawModel
         : "llama-3.3-70b-versatile";
-    return { provider: "groq", apiKey: groqKey, baseUrl, defaultModel };
+    providers.push({ provider: "groq", apiKey: groqKey, baseUrl, defaultModel });
   }
 
-  if (!legacyKey) return null;
-  const rawBase = (vaultLegacyBase || ENV_AI_BASE_URL?.trim() || "https://api.openai.com/v1").replace(
-    /\/+$/,
-    "",
-  );
-  const baseUrl = rawBase.endsWith("/chat/completions") ? rawBase : `${rawBase}/chat/completions`;
-  const defaultModel = vaultLegacyModel || ENV_AI_MODEL?.trim() || "gpt-4o-mini";
-  return { provider: "openai", apiKey: legacyKey, baseUrl, defaultModel };
+  // 4) Outro provedor genérico OpenAI-compatible
+  if (
+    legacyKey &&
+    !legacyKey.startsWith("thk_") &&
+    !legacyKey.startsWith("sk-or-") &&
+    !legacyKey.startsWith("gsk_")
+  ) {
+    const rawBase = (
+      vaultLegacyBase ||
+      ENV_AI_BASE_URL?.trim() ||
+      "https://api.openai.com/v1"
+    ).replace(/\/+$/, "");
+    const baseUrl = rawBase.endsWith("/chat/completions") ? rawBase : `${rawBase}/chat/completions`;
+    const defaultModel = vaultLegacyModel || ENV_AI_MODEL?.trim() || "gpt-4o-mini";
+    providers.push({ provider: "openai", apiKey: legacyKey, baseUrl, defaultModel });
+  }
+
+  return providers;
 }
 
 async function callProvider(

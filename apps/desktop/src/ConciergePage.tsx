@@ -10,8 +10,10 @@ import {
 } from "@ghost/concierge";
 import { applyRedactionRules, runGate, type StoryBankItem, type ContentItem } from "@ghost/domain";
 import {
-  DEFAULT_OPENROUTER_FREE_MODEL,
+  CONCIERGE_FREE_MODELS,
+  DEFAULT_CONCIERGE_FREE_MODEL,
   OPENROUTER_FREE_MODELS,
+  TOKENHARBOR_FREE_MODELS,
   formatFriendlyModelName,
 } from "@ghost/ai-gateway";
 import { isConciergeAiConnected } from "./lib/conciergeEngine";
@@ -97,10 +99,10 @@ interface SendMessageOptions {
 }
 
 const CONCIERGE_MODEL_STORAGE_KEY = "ghost_concierge_preferred_model";
-const ALLOWED_CONCIERGE_MODEL_IDS = new Set(OPENROUTER_FREE_MODELS.map((m) => m.id));
+const ALLOWED_CONCIERGE_MODEL_IDS = new Set(CONCIERGE_FREE_MODELS.map((m) => m.id));
 
 function readStoredPreferredModel(workspaceId?: string | null): string {
-  if (typeof localStorage === "undefined") return DEFAULT_OPENROUTER_FREE_MODEL;
+  if (typeof localStorage === "undefined") return DEFAULT_CONCIERGE_FREE_MODEL;
   try {
     const keys = workspaceId
       ? [`${CONCIERGE_MODEL_STORAGE_KEY}_${workspaceId}`, CONCIERGE_MODEL_STORAGE_KEY]
@@ -114,7 +116,7 @@ function readStoredPreferredModel(workspaceId?: string | null): string {
   } catch {
     // Fallback silencioso para o modelo predefinido
   }
-  return DEFAULT_OPENROUTER_FREE_MODEL;
+  return DEFAULT_CONCIERGE_FREE_MODEL;
 }
 
 /** Identifica cumprimentos ou aberturas conversacionais gerais para acolher o utilizador. */
@@ -1523,7 +1525,7 @@ export default function ConciergePage() {
     [stories, selectedStoryId],
   );
   const selectedModelMeta = useMemo(
-    () => OPENROUTER_FREE_MODELS.find((m) => m.id === preferredModel) ?? OPENROUTER_FREE_MODELS[1],
+    () => CONCIERGE_FREE_MODELS.find((m) => m.id === preferredModel) ?? CONCIERGE_FREE_MODELS[0],
     [preferredModel],
   );
 
@@ -1921,11 +1923,20 @@ export default function ConciergePage() {
                   disabled={!isEngineConnected}
                   className="w-full min-h-[38px] px-3 py-2 rounded-xl bg-surface-container-lowest border border-outline-variant text-on-surface text-xs font-sans focus:outline-none focus:border-primary disabled:opacity-60 cursor-pointer"
                 >
-                  {OPENROUTER_FREE_MODELS.map((opt) => (
-                    <option key={opt.id} value={opt.id} className="bg-surface-container text-on-surface">
-                      {opt.label} · {opt.tag} ({opt.contextLabel})
-                    </option>
-                  ))}
+                  <optgroup label="Token Harbor (Grátis · Rápido)" className="bg-surface-container text-on-surface">
+                    {TOKENHARBOR_FREE_MODELS.map((opt) => (
+                      <option key={opt.id} value={opt.id} className="bg-surface-container text-on-surface">
+                        {opt.label} · {opt.tag} ({opt.contextLabel})
+                      </option>
+                    ))}
+                  </optgroup>
+                  <optgroup label="OpenRouter (Grátis · Backup)" className="bg-surface-container text-on-surface">
+                    {OPENROUTER_FREE_MODELS.map((opt) => (
+                      <option key={opt.id} value={opt.id} className="bg-surface-container text-on-surface">
+                        {opt.label} · {opt.tag} ({opt.contextLabel})
+                      </option>
+                    ))}
+                  </optgroup>
                 </select>
                 {selectedModelMeta && (
                   <p className="text-xs text-on-surface-variant font-sans">{selectedModelMeta.description}</p>

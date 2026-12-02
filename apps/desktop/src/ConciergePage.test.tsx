@@ -711,7 +711,7 @@ describe("ConciergePage — interface simplificada e modelos OpenRouter gratuito
 
     const modelSelect = document.getElementById("concierge-model-select") as HTMLSelectElement;
     expect(modelSelect.disabled).toBe(false);
-    expect(modelSelect.value).toBe("nvidia/nemotron-3.5-super-vl:free");
+    expect(modelSelect.value).toBe("mimo-v2.6-flash:free");
 
     fireEvent.change(modelSelect, { target: { value: "nvidia/nemotron-3-ultra-550b-a55b:free" } });
     expect(modelSelect.value).toBe("nvidia/nemotron-3-ultra-550b-a55b:free");
@@ -817,7 +817,7 @@ describe("ConciergePage — interface simplificada e modelos OpenRouter gratuito
     fireEvent.click(screen.getByLabelText("Enviar mensagem"));
 
     // Mostra estado visível "A pensar com ..." enquanto aguarda
-    expect(await screen.findByText(/A pensar com Nemotron 3\.5 Super/)).toBeTruthy();
+    expect(await screen.findByText(/A pensar com MiMo V2\.6 Flash/)).toBeTruthy();
 
     await waitFor(() => expect(fetchCalls.length).toBe(1));
     expect((fetchCalls[0]!.variables as Record<string, string>).topic).toContain("Conversa livre");
