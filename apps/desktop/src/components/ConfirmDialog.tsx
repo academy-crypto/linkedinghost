@@ -23,28 +23,28 @@ const VARIANT_CONFIG: Record<
     icon: Trash2,
     iconClass: "text-error",
     confirmClass:
-      "bg-error text-on-error hover:bg-error/90 focus-visible:ring-error/40",
+      "bg-error text-on-error hover:bg-error/90 focus-visible:ring-2 focus-visible:ring-error/40",
     headerClass: "bg-error/10 border-outline-variant",
   },
   logout: {
     icon: LogOut,
     iconClass: "text-primary",
     confirmClass:
-      "bg-primary/15 text-primary border border-primary/30 hover:bg-primary/25 focus-visible:ring-primary/30",
+      "bg-primary/15 text-primary border border-primary/30 hover:bg-primary/25 focus-visible:ring-2 focus-visible:ring-primary/30",
     headerClass: "bg-primary/[0.08] border-outline-variant",
   },
   warning: {
     icon: AlertTriangle,
     iconClass: "text-warning",
     confirmClass:
-      "bg-warning/10 text-warning border border-warning/30 hover:bg-warning/20 focus-visible:ring-warning/30",
+      "bg-warning/10 text-warning border border-warning/30 hover:bg-warning/20 focus-visible:ring-2 focus-visible:ring-warning/30",
     headerClass: "bg-warning/[0.08] border-outline-variant",
   },
   primary: {
     icon: CheckCircle2,
     iconClass: "text-primary",
     confirmClass:
-      "bg-primary text-primary-foreground hover:bg-primary-active focus-visible:ring-primary/40",
+      "bg-primary text-primary-foreground hover:bg-primary-active focus-visible:ring-2 focus-visible:ring-primary/40",
     headerClass: "bg-surface-container-low border-outline-variant",
   },
 };

@@ -22,12 +22,17 @@ class FakeOutbox implements OutboxSource {
 
 class FakeGateway implements CloudGateway {
   upserts: { table: string; row: Record<string, unknown>; onConflict: string }[] = [];
+  updates: { table: string; id: string; row: Record<string, unknown> }[] = [];
   deletes: { table: string; id: string }[] = [];
   failTables = new Set<string>();
 
   async upsert(table: string, row: Record<string, unknown>, onConflict: string): Promise<void> {
     if (this.failTables.has(table)) throw new Error(`erro em ${table}`);
     this.upserts.push({ table, row, onConflict });
+  }
+  async update(table: string, id: string, row: Record<string, unknown>): Promise<void> {
+    if (this.failTables.has(table)) throw new Error(`erro em ${table}`);
+    this.updates.push({ table, id, row });
   }
   async delete(table: string, id: string): Promise<void> {
     this.deletes.push({ table, id });
@@ -329,5 +334,36 @@ describe("SyncEngine", () => {
     expect(gateway.upserts[0]?.row.client_operation_id).toBe(op1);
     expect(gateway.upserts[1]?.row.client_operation_id).toBe(op2);
     expect(gateway.upserts[0]?.row.client_operation_id).not.toBe(gateway.upserts[1]?.row.client_operation_id);
+  });
+
+  it("update em workspace usa gateway.update e omite owner_id para permitir gravação por admin", async () => {
+    const outbox = new FakeOutbox();
+    outbox.entries = [
+      {
+        id: "o-ws-upd",
+        operation: "update",
+        entity: "workspace",
+        entityId: WS,
+        payload: {
+          id: WS,
+          ownerId: "user-admin",
+          name: "Marca Atualizada",
+          persona: "P3",
+        },
+      },
+    ];
+    const gateway = new FakeGateway();
+    const engine = new SyncEngine(outbox, gateway);
+
+    const result = await engine.runOnce();
+
+    expect(result.sent).toBe(1);
+    expect(gateway.upserts).toHaveLength(0);
+    expect(gateway.updates).toHaveLength(1);
+    expect(gateway.updates[0]?.table).toBe("workspaces");
+    expect(gateway.updates[0]?.id).toBe(WS);
+    expect(gateway.updates[0]?.row.owner_id).toBeUndefined();
+    expect(gateway.updates[0]?.row.id).toBeUndefined();
+    expect(gateway.updates[0]?.row.name).toBe("Marca Atualizada");
   });
 });

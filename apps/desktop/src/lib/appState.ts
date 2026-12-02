@@ -22,9 +22,18 @@ export interface SessionUser {
   provider?: "email" | "linkedin";
 }
 
+export type SettingsTabId = "account" | "channels" | "nda" | "team" | "advanced";
+
+export interface UserWorkspaceOption {
+  workspace: Workspace;
+  role: WorkspaceRole;
+  welcomedAt: string | null;
+}
+
 export interface AppState {
   store: AppStore;
   workspace: Workspace | null;
+  availableWorkspaces: UserWorkspaceOption[];
   currentUserRole: WorkspaceRole | null;
   /**
    * true apenas se o utilizador está na tabela `platform_admins`.
@@ -40,9 +49,18 @@ export interface AppState {
   user: SessionUser | null;
   /** Modal de boas-vindas a mostrar (se não foi visto nesta workspace). */
   needsWelcome: boolean;
+  /** Estado da ligação LinkedIn do workspace ativo, espelhado para a Sidebar. */
+  linkedInStatus: "connected" | "expired" | "disconnected" | null;
+  /** Data de expiração ISO do token LinkedIn do workspace ativo, quando conhecida. */
+  linkedInExpiresAt: string | null;
+  /** Aba alvo ao navegar para Definições a partir de alertas ou notificações. */
+  settingsTargetTab: SettingsTabId | null;
+  /** Sinaliza alterações por guardar no módulo de Definições. */
+  settingsDirty: boolean;
   /** Estado do último sync outbox → cloud. */
   lastSync: { sent: number; failed: number; at: string; error?: string } | null;
   setWorkspace: (ws: Workspace | null) => void;
+  setAvailableWorkspaces: (list: UserWorkspaceOption[]) => void;
   setCurrentUserRole: (role: WorkspaceRole | null) => void;
   setIsPlatformAdmin: (v: boolean) => void;
   setAudit: (audit: ProfileAudit) => void;
@@ -51,6 +69,10 @@ export interface AppState {
   setUser: (user: SessionUser | null) => void;
   setLastSync: (result: { sent: number; failed: number; error?: string }) => void;
   setNeedsWelcome: (v: boolean) => void;
+  setLinkedInStatus: (status: "connected" | "expired" | "disconnected" | null) => void;
+  setLinkedInExpiresAt: (expiresAt: string | null) => void;
+  setSettingsTargetTab: (tab: SettingsTabId | null) => void;
+  setSettingsDirty: (dirty: boolean) => void;
 }
 
 const SESSION_KEY = "ghost.session";
@@ -130,6 +152,7 @@ export const useAppStore = create<AppState>((set, get) => {
   return {
   store,
   workspace,
+  availableWorkspaces: [],
   currentUserRole: loadStoredRole(),
   // P1-8: nunca ler privilégio de platform admin de localStorage (sempre false até validação na cloud).
   isPlatformAdmin: false,
@@ -138,6 +161,10 @@ export const useAppStore = create<AppState>((set, get) => {
   page: loadStoredPage(Boolean(workspace)),
   user: loadSessionUser(),
   needsWelcome: false,
+  linkedInStatus: null,
+  linkedInExpiresAt: null,
+  settingsTargetTab: null,
+  settingsDirty: false,
   lastSync: null,
   setWorkspace: (workspace) => {
     const prevWorkspaceId = get().workspace?.id;
@@ -152,11 +179,16 @@ export const useAppStore = create<AppState>((set, get) => {
         audit: null,
         lastSync: null,
         needsWelcome: false,
+        linkedInStatus: null,
+        linkedInExpiresAt: null,
+        settingsTargetTab: null,
+        settingsDirty: false,
       });
     } else {
       set({ workspace });
     }
   },
+  setAvailableWorkspaces: (availableWorkspaces) => set({ availableWorkspaces }),
   setCurrentUserRole: (role) => {
     try {
       if (role) {
@@ -208,17 +240,26 @@ export const useAppStore = create<AppState>((set, get) => {
     } else {
       set({
         user: null,
+        availableWorkspaces: [],
         currentUserRole: null,
         isPlatformAdmin: false,
         draft: null,
         audit: null,
         lastSync: null,
         needsWelcome: false,
+        linkedInStatus: null,
+        linkedInExpiresAt: null,
+        settingsTargetTab: null,
+        settingsDirty: false,
       });
     }
   },
   setLastSync: ({ sent, failed, error }) =>
     set({ lastSync: { sent, failed, at: new Date().toISOString(), error } }),
   setNeedsWelcome: (v) => set({ needsWelcome: v }),
+  setLinkedInStatus: (linkedInStatus) => set({ linkedInStatus }),
+  setLinkedInExpiresAt: (linkedInExpiresAt) => set({ linkedInExpiresAt }),
+  setSettingsTargetTab: (settingsTargetTab) => set({ settingsTargetTab }),
+  setSettingsDirty: (settingsDirty) => set({ settingsDirty }),
   };
 });

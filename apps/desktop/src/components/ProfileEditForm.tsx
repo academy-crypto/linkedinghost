@@ -311,7 +311,13 @@ export default function ProfileEditForm({
   }
 
   return (
-    <div className="space-y-6">
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        void handleSave();
+      }}
+      className="space-y-6"
+    >
       {showCsvImport && (
         <div className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-outline-variant/40 bg-surface-container-low p-4">
           <div className="max-w-md">
@@ -639,15 +645,14 @@ export default function ProfileEditForm({
 
       <div className="flex justify-end">
         <button
-          type="button"
-          onClick={() => void handleSave()}
+          type="submit"
           disabled={saving}
-          className="inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-2.5 font-sans text-sm font-semibold text-primary-foreground hover:bg-primary-active transition-colors disabled:opacity-50"
+          className="inline-flex min-h-[40px] items-center gap-2 rounded-md bg-primary px-5 py-2 font-sans text-sm font-semibold text-primary-foreground hover:bg-primary-active transition-colors disabled:opacity-60"
         >
-          <Save className="h-4 w-4" />
+          <Save className="h-4 w-4" aria-hidden="true" />
           {saving ? "A guardar…" : "Guardar Alterações"}
         </button>
       </div>
-    </div>
+    </form>
   );
 }

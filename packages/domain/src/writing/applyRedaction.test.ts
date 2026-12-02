@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { applyRedactionRules, redactImportedProfile } from "./applyRedaction.js";
+import {
+  applyRedactionRules,
+  hasSelfReferentialRedaction,
+  redactImportedProfile,
+} from "./applyRedaction.js";
 
 const rule = { forbiddenTerm: "Banco Atlântico", substituteTerm: "uma instituição financeira", isActive: true };
 
@@ -27,6 +31,18 @@ describe("applyRedactionRules", () => {
     const out = applyRedactionRules("custo a.b", [{ forbiddenTerm: "a.b", substituteTerm: "X" }]);
     expect(out).toBe("custo X");
     expect(applyRedactionRules("custo axb", [{ forbiddenTerm: "a.b", substituteTerm: "X" }])).toBe("custo axb");
+  });
+
+  it("aplica fronteiras Unicode para que siglas curtas não corrompam palavras comuns", () => {
+    const out = applyRedactionRules("A minha experiência na XP e em expansão cresceu.", [
+      { forbiddenTerm: "XP", substituteTerm: "uma corretora", isActive: true },
+    ]);
+    expect(out).toBe("A minha experiência na uma corretora e em expansão cresceu.");
+  });
+
+  it("deteta regras auto-referenciais onde o substituto contém o termo proibido", () => {
+    expect(hasSelfReferentialRedaction("Banco X", "Ex-Banco X")).toBe(true);
+    expect(hasSelfReferentialRedaction("Banco X", "Instituição financeira")).toBe(false);
   });
 });
 

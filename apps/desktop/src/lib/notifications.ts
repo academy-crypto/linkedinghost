@@ -18,7 +18,13 @@ export type NotificationEvent =
    * (ou não houve como obter lock). Não é uma falha — não deve gerar alerta de
    * erro nem contar como tal, senão um ciclo normal com dois workers parece avariado.
    */
-  | { type: "publish_skipped"; entryId: string; topic: string; reason: string };
+  | { type: "publish_skipped"; entryId: string; topic: string; reason: string }
+  | {
+      type: "linkedin_token_expiring";
+      workspaceName: string;
+      daysRemaining: number;
+      expiresAt: string;
+    };
 
 export interface NotificationResult {
   sent: boolean;
@@ -33,6 +39,10 @@ function supabaseUrl(): string | undefined {
 
 /** Loga o evento no console (modo demo, sem cloud/token). */
 function logToConsole(event: NotificationEvent): void {
+  if (event.type === "linkedin_token_expiring") {
+    console.warn(`[notifications] linkedin_token_expiring: ${event.workspaceName} (${event.daysRemaining}d)`);
+    return;
+  }
   const log = `[notifications] ${event.type}: ${event.topic} (${event.entryId.slice(0, 8)})`;
   if (event.type === "publish_failure") {
     console.warn(log, event.error);
@@ -197,4 +207,69 @@ export async function sendAdminTestEmail(
   }
 
   return (await res.json()) as AdminTestEmailResult;
+}
+
+/**
+ * Envia (ou reenvia) por e-mail um convite pendente para o endereço gravado em `workspace_invitations`.
+ */
+export async function sendWorkspaceInvitationEmail(
+  invitationId: string,
+  accessToken?: string,
+  appUrl?: string,
+): Promise<NotificationResult> {
+  const url = supabaseUrl();
+  if (!url || !accessToken) {
+    return { sent: false, channel: "console" };
+  }
+
+  try {
+    const res = await fetch(`${url.replace(/\/+$/, "")}/functions/v1/notify`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body: JSON.stringify({
+        action: "workspace_invitation",
+        invitationId,
+        ...(appUrl ? { appUrl } : {}),
+      }),
+    });
+
+    if (!res.ok) {
+      const bodyText = await res.text().catch(() => "sem detalhe");
+      return { sent: false, channel: "none", error: `notify ${res.status}: ${bodyText}` };
+    }
+
+    const data = (await res.json()) as Partial<NotificationResult>;
+    return {
+      sent: data.sent === true,
+      channel: data.channel === "email" ? "email" : "none",
+      error: data.error,
+    };
+  } catch (e) {
+    return { sent: false, channel: "none", error: (e as Error).message };
+  }
+}
+
+/**
+ * Envia um alerta proativo por e-mail sobre expiração próxima/vencida da ligação LinkedIn.
+ */
+export async function sendLinkedInExpiryAlertEmail(
+  input: {
+    workspaceName: string;
+    daysRemaining: number;
+    expiresAt: string;
+  },
+  accessToken?: string,
+): Promise<NotificationResult> {
+  return sendNotification(
+    {
+      type: "linkedin_token_expiring",
+      workspaceName: input.workspaceName,
+      daysRemaining: input.daysRemaining,
+      expiresAt: input.expiresAt,
+    },
+    accessToken,
+  );
 }

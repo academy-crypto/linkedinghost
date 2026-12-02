@@ -191,7 +191,7 @@ Deno.serve(async (req: Request) => {
     return json({ error: creditCheck.error }, creditCheck.status, cors);
   }
 
-  // 3b) Banco de evidências e regras de redação do workspace (Fase 2 / P1-6).
+  // 3b) Banco de evidências, guias de referência e regras de redação do workspace (Fase 2 / P1-6 / P2).
   //     RLS restringe ao membro; a leitura usa sempre o JWT do utilizador.
   const { data: evidenceRows } = await userClient
     .from("workspace_evidence")
@@ -199,6 +199,14 @@ Deno.serve(async (req: Request) => {
     .eq("workspace_id", workspaceId)
     .order("occurred_on", { ascending: false })
     .limit(50);
+
+  const { data: referenceRows } = await userClient
+    .from("reference_documents")
+    .select("title, description, content_type, file_url, is_active")
+    .eq("workspace_id", workspaceId)
+    .eq("is_active", true)
+    .order("updated_at", { ascending: false })
+    .limit(10);
 
   const { data: redactionRows, error: redactionError } = await userClient
     .from("redaction_rules")
@@ -219,7 +227,7 @@ Deno.serve(async (req: Request) => {
     isActive: r.is_active !== false,
   }));
 
-  const promptProfile = workspacePromptProfile(ws, evidenceRows);
+  const promptProfile = workspacePromptProfile(ws, evidenceRows, referenceRows);
 
   // 4) Idempotência por chave (persistida em ai_runs).
   let runId: string | null = null;
@@ -287,13 +295,49 @@ Deno.serve(async (req: Request) => {
     baseUrl = baseUrl.replace(/\/+$/, "") + "/chat/completions";
   }
 
+  // Sanitização NDA pré-LLM (P0): nenhum termo proibido ou lista de termos proibidos
+  // em claro pode chegar ao provedor LLM na nuvem.
+  const sanitizedVariables: Record<string, string> = {};
+  for (const [key, value] of Object.entries(validVariables)) {
+    if (key === "redaction") {
+      sanitizedVariables[key] =
+        activeRedactionRules.length > 0
+          ? "Termos confidenciais sanitizados antes do envio. Nunca menciones nomes reais de clientes ou empregadores."
+          : "—";
+    } else {
+      sanitizedVariables[key] = applyRedactionRulesSafe(value, activeRedactionRules);
+    }
+  }
+  const sanitizedProfileContext = {
+    ...promptProfile.context,
+    niche: applyRedactionRulesSafe(promptProfile.context.niche, activeRedactionRules),
+    tone: applyRedactionRulesSafe(promptProfile.context.tone, activeRedactionRules),
+    audience: applyRedactionRulesSafe(promptProfile.context.audience, activeRedactionRules),
+    bannedFramings: promptProfile.context.bannedFramings.map((item) =>
+      applyRedactionRulesSafe(item, activeRedactionRules),
+    ),
+    outsideTopics: promptProfile.context.outsideTopics.map((item) =>
+      applyRedactionRulesSafe(item, activeRedactionRules),
+    ),
+    evidence: promptProfile.context.evidence.map((item) => ({
+      ...item,
+      claim: applyRedactionRulesSafe(item.claim, activeRedactionRules),
+      source: applyRedactionRulesSafe(item.source, activeRedactionRules),
+    })),
+    references: (promptProfile.context.references ?? []).map((ref) => ({
+      ...ref,
+      title: applyRedactionRulesSafe(ref.title, activeRedactionRules),
+      summary: applyRedactionRulesSafe(ref.summary, activeRedactionRules),
+    })),
+  };
+
   let messages: { system: string; user: string; version: string };
   try {
     // Fase 2: o perfil lido do workspace entra no system do prompt. Sem isto,
     // o `GENERATION_SYSTEM` continuaria a pedir "tom definido pelo utilizador"
     // sem que nada do utilizador chegasse ao modelo.
-    messages = buildMessages(body.operation as AiOperation, validVariables, {
-      profile: promptProfile.context,
+    messages = buildMessages(body.operation as AiOperation, sanitizedVariables, {
+      profile: sanitizedProfileContext,
     });
   } catch {
     return json({ error: `operação desconhecida ou inválida: ${operationName}` }, 400, cors);
@@ -396,7 +440,7 @@ Deno.serve(async (req: Request) => {
   //       registada. Verifica o texto redigido do modelo E as `variables` do cliente.
   const verdict = evaluateEvidence(
     outputText,
-    validVariables,
+    sanitizedVariables,
     promptProfile.evidence,
   );
   const unsupportedNumbers = verdict.unsupportedNumbers;

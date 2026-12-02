@@ -45,6 +45,35 @@ export const SensitivityLevelSchema = z.enum([
 export type SensitivityLevel = z.infer<typeof SensitivityLevelSchema>;
 
 /**
+ * Dias da semana para janelas editoriais de publicação.
+ */
+export const EditorialDaySchema = z.enum(["mon", "tue", "wed", "thu", "fri", "sat", "sun"]);
+export type EditorialDay = z.infer<typeof EditorialDaySchema>;
+
+/**
+ * Janela editorial preferencial (dia + hora HH:MM no fuso horário do workspace).
+ */
+export const PublishingWindowSchema = z.object({
+  day: EditorialDaySchema,
+  time: z.string().regex(/^\d{2}:\d{2}$/),
+});
+export type PublishingWindow = z.infer<typeof PublishingWindowSchema>;
+
+export const DEFAULT_WORKSPACE_TIMEZONE = "Europe/Lisbon";
+
+export const COMMON_WORKSPACE_TIMEZONES: ReadonlyArray<{ value: string; label: string }> = [
+  { value: "Europe/Lisbon", label: "Lisboa / Madeira (Europe/Lisbon)" },
+  { value: "Africa/Luanda", label: "Luanda (Africa/Luanda)" },
+  { value: "Africa/Maputo", label: "Maputo (Africa/Maputo)" },
+  { value: "America/Sao_Paulo", label: "São Paulo (America/Sao_Paulo)" },
+  { value: "Europe/London", label: "Londres (Europe/London)" },
+  { value: "Europe/Madrid", label: "Madrid (Europe/Madrid)" },
+  { value: "Europe/Paris", label: "Paris (Europe/Paris)" },
+  { value: "America/New_York", label: "Nova Iorque (America/New_York)" },
+  { value: "UTC", label: "Tempo Universal Coordenado (UTC)" },
+];
+
+/**
  * Configuração de voz da conta (RF-07: trocar voz/público/volume não exige
  * alteração de código — é configuração por conta, nunca hardcoded).
  */
@@ -64,6 +93,10 @@ export const VoiceConfigSchema = z.object({
   preferredHook: z.enum(["contradiction", "number_result", "story_open", "question_challenge", "polarizing_statement"]).nullable().default(null),
   /** Tópicos a evitar por política da conta. */
   offLimitsTopics: z.array(z.string()).default([]),
+  /** Fuso horário IANA do workspace (Fase 2 — opcional para retrocompatibilidade). */
+  timezone: z.string().max(80).optional(),
+  /** Janelas preferenciais de publicação editorial (Fase 2). */
+  publishingWindows: z.array(PublishingWindowSchema).max(14).optional(),
 });
 
 /**

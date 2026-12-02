@@ -224,9 +224,9 @@ describe("Fase 2 — ligações na Edge Function (o que a unidade não vê)", ()
     expect(evidenceRead).toContain("userClient");
   });
 
-  it("passa o perfil a buildMessages e aplica o gate de evidência", () => {
+  it("passa o perfil sanitizado a buildMessages e aplica o gate de evidência", () => {
     expect(source).toMatch(/workspacePromptProfile\(/);
-    expect(source).toMatch(/buildMessages\([\s\S]{0,200}profile: promptProfile\.context/);
+    expect(source).toMatch(/buildMessages\([\s\S]{0,200}profile: sanitizedProfileContext/);
     expect(source).toMatch(/evaluateEvidence\(/);
     // A recusa tem de acontecer ANTES de devolver o texto ao cliente.
     const gateAt = source.indexOf("const verdict = evaluateEvidence(");

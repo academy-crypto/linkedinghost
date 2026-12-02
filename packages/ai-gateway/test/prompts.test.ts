@@ -8,7 +8,11 @@ import {
   listPromptVersions,
   PROFILE_AWARE_OPERATIONS,
 } from "../src/prompts.js";
-import { workspacePromptProfile } from "../src/profileContext.js";
+import {
+  populatedProfileFields,
+  profileBlock,
+  workspacePromptProfile,
+} from "../src/profileContext.js";
 
 describe("prompts — novas operações Fase B (RF-4.3/4.4)", () => {
   // 1. Gerador de conexão fria (Tier 2)
@@ -262,5 +266,37 @@ describe("migration 20260924000000_ai_runs_adapt_variant_operation.sql", () => {
     for (const op of AiOperationSchema.options) {
       expect(ops).toContain(op);
     }
+  });
+});
+
+describe("P2-7 — Biblioteca de Referência no profileBlock e workspacePromptProfile", () => {
+  it("injeta guias ativos na secção de Documentos de referência do system prompt", () => {
+    const profile = workspacePromptProfile(
+      { persona: "P3", voice: { tone: "direto", language: "pt-PT" }, profile: { niche: "SaaS B2B" } },
+      [],
+      [
+        {
+          title: "Manual de Marca 2026",
+          description: "Evitar jargão corporativo e privilegiar verbos concretos.",
+          content_type: "branding",
+          is_active: true,
+        },
+        {
+          title: "Guia Inativo",
+          description: "Não deve entrar",
+          content_type: "voice",
+          is_active: false,
+        },
+      ],
+    );
+
+    expect(profile.context.references).toHaveLength(1);
+    expect(profile.context.references?.[0]?.category).toBe("Branding");
+    expect(populatedProfileFields(profile.context)).toContain("references");
+
+    const rendered = profileBlock(profile.context);
+    expect(rendered).toContain("Documentos de referência do workspace");
+    expect(rendered).toContain("[Branding] Manual de Marca 2026");
+    expect(rendered).not.toContain("Guia Inativo");
   });
 });

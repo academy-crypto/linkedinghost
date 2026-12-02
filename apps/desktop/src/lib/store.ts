@@ -444,7 +444,7 @@ export interface AppStore {
   /** Estado da ligação a uma API autorizada (LinkedIn — informação à parte no Progresso, não bloqueia níveis). */
   getLinkedInConnection(workspaceId: string): Promise<IntegrationConnection | null>;
   /** Regista ou atualiza a ligação ao LinkedIn (ex: pós LinkedIn Auth). */
-  upsertLinkedInConnection(workspaceId: string, details?: { scopes?: string[]; tokenRef?: string }): Promise<IntegrationConnection>;
+  upsertLinkedInConnection(workspaceId: string, details?: { scopes?: string[]; tokenRef?: string; status?: IntegrationStatus }): Promise<IntegrationConnection>;
   /** Grava uma ligação pendente com oauth_state e code_verifier antes do redirect PKCE. */
   savePendingOAuthConnection(workspaceId: string, state: string, verifier: string, scopes?: string[]): Promise<IntegrationConnection>;
 
@@ -1025,37 +1025,16 @@ export class MemoryStore implements AppStore {
     if (stored && stored.id === id) {
       saveStoredWorkspace(updated);
     }
-    // SYNC-02: sincronizar alterações de nome/persona/voz/perfil (payload
-    // projetado nas colunas reais de `workspaces`).
-    //
-    // FASE 2: `voice` e `profile` entram neste payload. É esta linha que faz a
-    // diferença entre "a voz do utilizador é dado do workspace" e "a voz do
-    // utilizador é o que estiver naquele browser".
-    //
-    // AUDITORIA 2026-09-19 — RLS-02, a causa raiz do 42501 em produção.
-    //
-    // O comentário anterior dizia "owner_id não muda", e por isso o campo era
-    // omitido. A premissa estava certa e a conclusão errada: o `SyncEngine`
-    // converte TODAS as operações não-delete num `upsert`, ou seja, um
-    // `INSERT ... ON CONFLICT (id) DO UPDATE`. O Postgres avalia o `WITH CHECK`
-    // da policy de INSERT sobre a linha PROPOSTA, antes de resolver o
-    // conflito — e a policy `workspace_owner_insert` exige
-    // `owner_id = auth.uid()`. Sem `owner_id` no payload, a linha proposta
-    // trazia `owner_id` nulo, `NULL = auth.uid()` dá NULL, e o resultado era
-    // exactamente `new row violates row-level security policy for table
-    // "workspaces"`.
-    //
-    // A policy está correcta. O que estava errado era o cliente mandar uma
-    // actualização com forma de inserção e sem o dono. `journalOwner` é o id
-    // da sessão a quem o outbox pertence (`bindUser`), portanto é o mesmo
-    // `auth.uid()` que a policy vai avaliar.
+    // SYNC-02 + RBAC: `update` de `workspace` é enviado pelo SyncEngine como
+    // SQL `UPDATE` direto (sem passar pela policy `workspace_owner_insert` nem
+    // enviar `owner_id`), permitindo que tanto `owner` como `admin` guardem
+    // alterações de voz/perfil sem disparar `trg_protect_workspace_sensitive_columns`.
     this.enqueue("update", "workspace", id, {
       id,
       name: updated.name,
       persona: updated.persona,
       voice: updated.voice,
       profile: updated.profile,
-      ...(this.journalOwner ? { ownerId: this.journalOwner } : {}),
       updatedAt: updated.updatedAt,
     });
     return updated;
@@ -1257,14 +1236,25 @@ export class MemoryStore implements AppStore {
     patch: { priorityKeywords?: string[]; differentiationKeywords?: string[]; isActive?: boolean },
   ): Promise<KeywordProfile> {
     const existing = this.keywordProfiles.get(workspaceId);
-    if (!existing) throw new Error("KeywordProfile não encontrado");
-    const updated: KeywordProfile = {
-      ...existing,
-      priorityKeywords: patch.priorityKeywords ?? existing.priorityKeywords,
-      differentiationKeywords: patch.differentiationKeywords ?? existing.differentiationKeywords,
-      isActive: patch.isActive ?? existing.isActive,
-      updatedAt: new Date().toISOString(),
-    };
+    const now = new Date().toISOString();
+    const updated: KeywordProfile = existing
+      ? {
+          ...existing,
+          priorityKeywords: patch.priorityKeywords ?? existing.priorityKeywords,
+          differentiationKeywords: patch.differentiationKeywords ?? existing.differentiationKeywords,
+          isActive: patch.isActive ?? existing.isActive,
+          updatedAt: now,
+        }
+      : {
+          id: crypto.randomUUID(),
+          workspaceId,
+          priorityKeywords: patch.priorityKeywords ?? [],
+          differentiationKeywords: patch.differentiationKeywords ?? [],
+          preset: null,
+          isActive: patch.isActive ?? true,
+          createdAt: now,
+          updatedAt: now,
+        };
     this.keywordProfiles.set(workspaceId, updated);
     this.enqueue("upsert", "keyword_profile", updated.id, updated as unknown as Record<string, unknown>);
     return updated;
@@ -2175,6 +2165,7 @@ export class MemoryStore implements AppStore {
           id: crypto.randomUUID(),
           workspaceId: payload.member.workspace_id,
           userId: payload.member.user_id,
+          email,
           role: payload.member.role,
           createdAt: payload.member.created_at,
           updatedAt: payload.member.created_at,

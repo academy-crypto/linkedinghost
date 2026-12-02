@@ -7,6 +7,8 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 export interface CloudGateway {
   /** Upsert de uma linha (por PK) numa tabela. */
   upsert(table: string, row: Record<string, unknown>, onConflict: string): Promise<void>;
+  /** Update direto (PATCH) por id sem passar por INSERT/WITH CHECK de criação. */
+  update?(table: string, id: string, row: Record<string, unknown>): Promise<void>;
   /** Delete de uma linha por id. */
   delete(table: string, id: string): Promise<void>;
 }
@@ -63,6 +65,14 @@ export class SupabaseGateway implements CloudGateway {
       .from(table)
       .upsert(row, { onConflict, ignoreDuplicates: false });
     if (error) throw new Error(`sync: upsert ${table} falhou: ${error.message}`);
+  }
+
+  async update(table: string, id: string, row: Record<string, unknown>): Promise<void> {
+    const patch = { ...row };
+    delete patch.id;
+    delete patch.owner_id;
+    const { error } = await this.client.from(table).update(patch).eq("id", id);
+    if (error) throw new Error(`sync: update ${table} falhou: ${error.message}`);
   }
 
   async delete(table: string, id: string): Promise<void> {

@@ -71,6 +71,14 @@ export class SyncEngine {
       return;
     }
 
+    if (entry.operation === "update" && entry.entity === "workspace" && this.gateway.update) {
+      const row = toDbRow(entry.payload, { preserveNulls: true });
+      delete row.id;
+      delete row.owner_id;
+      await this.gateway.update(table, entry.entityId, row);
+      return;
+    }
+
     // insert/update/upsert convergem para upsert idempotente por id (ou client_operation_id para credit_transaction).
     const row = toDbRow(entry.payload, { preserveNulls: entry.operation === "update" });
     if (!row.id) row.id = entry.entityId;

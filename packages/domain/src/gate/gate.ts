@@ -10,6 +10,7 @@ import { hasValidHook } from "./hooks.js";
 import { getForbiddenClichés } from "./cliches.js";
 import { EVIDENCE_GATE_CHECK_KEY, findUnsupportedNumbers, unsupportedNumbersMessage } from "./evidence.js";
 import { BANNED_TRANSITIONS, BANNED_PUNCTUATION, isTitleCase } from "../writing/rules.js";
+import { buildRedactionRegExp } from "../writing/applyRedaction.js";
 import type { PromptEvidence } from "../entities/evidence.js";
 
 /** Versão desta implementação do gate. Persistida em cada ContentGateResult. */
@@ -108,11 +109,14 @@ export function findRedactionHits(
   text: string,
   rules: Pick<RedactionRule, "forbiddenTerm" | "isActive">[],
 ): string[] {
-  const lower = text.toLowerCase();
+  if (!text) return [];
   return rules
     .filter((r) => r.isActive)
     .map((r) => r.forbiddenTerm.trim())
-    .filter((term) => term.length > 0 && lower.includes(term.toLowerCase()));
+    .filter((term) => {
+      const re = buildRedactionRegExp(term, false);
+      return re ? re.test(text) : false;
+    });
 }
 
 /** Verifica se algum clichê proibido aparece no texto. */

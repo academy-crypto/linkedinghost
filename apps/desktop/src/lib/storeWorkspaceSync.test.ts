@@ -31,7 +31,7 @@ describe("outbox de workspace — owner_id no payload", () => {
     expect(entry!.payload.ownerId).toBe(OWNER);
   });
 
-  it("updateWorkspace também leva o ownerId — é o upsert que o exige", async () => {
+  it("updateWorkspace omite ownerId para não colidir com trigger de proteção quando admin grava", async () => {
     const store = new MemoryStore();
     store.bindUser(OWNER);
     const ws = await store.createWorkspace({ name: "Marca", persona: "P3", ownerId: OWNER });
@@ -41,7 +41,7 @@ describe("outbox de workspace — owner_id no payload", () => {
     const pending = await store.asOutboxSource().pending();
     const updates = pending.filter((o) => o.entity === "workspace" && o.operation === "update");
     expect(updates.length).toBeGreaterThan(0);
-    expect(updates[updates.length - 1]!.payload.ownerId).toBe(OWNER);
+    expect(updates[updates.length - 1]!.payload.ownerId).toBeUndefined();
   });
 
   it("sem dono ligado não inventa um ownerId", async () => {

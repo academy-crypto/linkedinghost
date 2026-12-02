@@ -74,7 +74,7 @@ describe("SettingsPage — Multi-Canal & Workspace API Keys", () => {
 
   it("liga e desliga um canal multi-canal com confirmação explícita em modo manual/demo", async () => {
     renderSettings();
-    fireEvent.click(screen.getByRole("tab", { name: /Canais & OAuth/i }));
+    fireEvent.click(screen.getByRole("tab", { name: /Canais de Publicação/i }));
 
     const xRow = await screen.findByTestId("channel-row-x");
     expect(within(xRow).getByText("Desligado")).toBeTruthy();
@@ -82,9 +82,9 @@ describe("SettingsPage — Multi-Canal & Workspace API Keys", () => {
 
     fireEvent.click(within(xRow).getByRole("button", { name: /Ligar X/i }));
 
-    const transportSelect = screen.getByLabelText("Modo de transporte") as HTMLSelectElement;
+    const transportSelect = screen.getByLabelText("Método de ligação") as HTMLSelectElement;
     fireEvent.change(transportSelect, { target: { value: "direct" } });
-    fireEvent.change(screen.getByLabelText("Handle / identificador"), {
+    fireEvent.change(screen.getByLabelText("Identificador / @utilizador"), {
       target: { value: "@ana_exec" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Guardar ligação" }));
@@ -92,7 +92,7 @@ describe("SettingsPage — Multi-Canal & Workspace API Keys", () => {
     await waitFor(() => {
       expect(within(xRow).getByText("Ligado")).toBeTruthy();
       expect(within(xRow).getByText("@ana_exec")).toBeTruthy();
-      expect(within(xRow).getByText("API Direta")).toBeTruthy();
+      expect(within(xRow).getByText("Ligação direta")).toBeTruthy();
     });
 
     fireEvent.click(within(xRow).getByRole("button", { name: /Desligar X/i }));
@@ -108,16 +108,16 @@ describe("SettingsPage — Multi-Canal & Workspace API Keys", () => {
   it("restringe visualmente a gestão de chaves API quando o papel é member", async () => {
     useAppStore.setState({ currentUserRole: "member" });
     renderSettings();
-    fireEvent.click(screen.getByRole("tab", { name: /API & MCP/i }));
+    fireEvent.click(screen.getByRole("tab", { name: /Avançado/i }));
 
     const restricted = await screen.findByTestId("api-keys-role-restricted");
     expect(restricted.textContent).toContain("proprietários e administradores");
     expect(screen.queryByLabelText("Nome da chave")).toBeNull();
   });
 
-  it("cria chave API com aviso RF-05, exibe rawKey uma vez, atualiza JSON MCP e revoga com confirmação", async () => {
+  it("cria chave API com aviso de controlo humano, exibe rawKey uma vez, atualiza JSON MCP e revoga com confirmação", async () => {
     renderSettings();
-    fireEvent.click(screen.getByRole("tab", { name: /API & MCP/i }));
+    fireEvent.click(screen.getByRole("tab", { name: /Avançado/i }));
 
     const nameInput = await screen.findByLabelText("Nome da chave");
     fireEvent.change(nameInput, { target: { value: "Claude Desktop" } });
@@ -126,7 +126,7 @@ describe("SettingsPage — Multi-Canal & Workspace API Keys", () => {
     fireEvent.click(publishScopeCheckbox);
 
     const rf05Warning = screen.getByTestId("rf05-publish-approved-warning");
-    expect(rf05Warning.textContent).toContain("RF-05");
+    expect(rf05Warning.textContent).toContain("Controlo humano obrigatório");
 
     fireEvent.click(screen.getByRole("button", { name: /Gerar chave API/i }));
 
@@ -247,11 +247,11 @@ describe("SettingsPage — Multi-Canal & Workspace API Keys", () => {
       vi.stubGlobal("fetch", fetchMock);
 
       renderSettings();
-      fireEvent.click(screen.getByRole("tab", { name: /Canais & OAuth/i }));
+      fireEvent.click(screen.getByRole("tab", { name: /Canais de Publicação/i }));
 
-      // 1. X tem botão "Conectar via OAuth"
+      // 1. X inicia OAuth direto
       const xRow = await screen.findByTestId("channel-row-x");
-      fireEvent.click(within(xRow).getByRole("button", { name: /Conectar via OAuth/i }));
+      fireEvent.click(within(xRow).getByRole("button", { name: /Ligar X/i }));
       await waitFor(() => {
         expect(assignSpy).toHaveBeenCalledWith("https://twitter.com/i/oauth2/authorize?state=x1");
       });
@@ -259,10 +259,10 @@ describe("SettingsPage — Multi-Canal & Workspace API Keys", () => {
       // 2. Bluesky inline form com type="password"
       const bskyRow = screen.getByTestId("channel-row-bluesky");
       fireEvent.click(within(bskyRow).getByRole("button", { name: /Ligar Bluesky/i }));
-      const pwInput = screen.getByLabelText("App Password") as HTMLInputElement;
+      const pwInput = screen.getByLabelText(/Palavra-passe de aplicação/i) as HTMLInputElement;
       expect(pwInput.type).toBe("password");
 
-      fireEvent.change(screen.getByLabelText(/Handle \(@utilizador\.bsky\.social\)/i), {
+      fireEvent.change(screen.getByLabelText(/Nome de utilizador Bluesky/i), {
         target: { value: "@ana.bsky.social" },
       });
       fireEvent.change(pwInput, { target: { value: "abcd-efgh-ijkl-mnop" } });
@@ -276,7 +276,7 @@ describe("SettingsPage — Multi-Canal & Workspace API Keys", () => {
       // 3. Mastodon inline form com default https://mastodon.social
       const mastodonRow = screen.getByTestId("channel-row-mastodon");
       fireEvent.click(within(mastodonRow).getByRole("button", { name: /Ligar Mastodon/i }));
-      const instanceInput = screen.getByLabelText("Instância") as HTMLInputElement;
+      const instanceInput = screen.getByLabelText("Servidor Mastodon") as HTMLInputElement;
       expect(instanceInput.value).toBe("https://mastodon.social");
       fireEvent.click(screen.getByRole("button", { name: "Autorizar Mastodon" }));
       await waitFor(() => {
@@ -287,7 +287,7 @@ describe("SettingsPage — Multi-Canal & Workspace API Keys", () => {
 
       // 4. Hub Zernio: guardar chave API, listar contas e importar selecionadas
       const zernioPanel = screen.getByTestId("zernio-hub-panel");
-      fireEvent.change(within(zernioPanel).getByLabelText("Chave API Zernio"), {
+      fireEvent.change(within(zernioPanel).getByLabelText("Chave de acesso Zernio"), {
         target: { value: "zn_live_test_key" },
       });
       fireEvent.click(within(zernioPanel).getByRole("button", { name: "Guardar chave" }));
@@ -352,7 +352,8 @@ describe("SettingsPage — Multi-Canal & Workspace API Keys", () => {
       renderSettings();
 
       const errorBanner = await screen.findByTestId("oauth-error-banner");
-      expect(errorBanner.textContent).toContain("access_denied");
+      expect(errorBanner.textContent).toContain("autorização foi cancelada");
+      expect(errorBanner.textContent).not.toContain("access_denied");
       expect(replaceSpy).toHaveBeenCalledWith({}, document.title, "/settings");
     });
   });
@@ -364,14 +365,14 @@ describe("SettingsPage — Multi-Canal & Workspace API Keys", () => {
 
     renderSettings();
     expect(
-      screen.getByText(/Completa o onboarding para aceder às definições e governação/i),
+      screen.getByText(/Completa a configuração inicial para aceder às definições e governação/i),
     ).toBeTruthy();
 
     act(() => {
       useAppStore.setState({ workspace: BASE_WORKSPACE });
     });
 
-    fireEvent.click(screen.getByRole("tab", { name: /Canais & OAuth/i }));
+    fireEvent.click(screen.getByRole("tab", { name: /Canais de Publicação/i }));
     expect(await screen.findByTestId("channel-row-x")).toBeTruthy();
 
     act(() => {
@@ -379,7 +380,7 @@ describe("SettingsPage — Multi-Canal & Workspace API Keys", () => {
     });
 
     expect(
-      screen.getByText(/Completa o onboarding para aceder às definições e governação/i),
+      screen.getByText(/Completa a configuração inicial para aceder às definições e governação/i),
     ).toBeTruthy();
   });
 
@@ -392,18 +393,18 @@ describe("SettingsPage — Multi-Canal & Workspace API Keys", () => {
 
     renderSettings();
 
-    expect(screen.getByRole("tab", { name: /Conta & Voz/i })).toBeTruthy();
-    expect(screen.getByRole("tab", { name: /Canais & OAuth/i })).toBeTruthy();
-    expect(screen.getByRole("tab", { name: /API & MCP/i })).toBeTruthy();
-    expect(screen.getByRole("tab", { name: /NDA & Referências/i })).toBeTruthy();
-    expect(screen.getByRole("tab", { name: /Equipa/i })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: /Identidade & Voz/i })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: /Canais de Publicação/i })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: /Proteção NDA/i })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: /Equipa & Governança/i })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: /Avançado/i })).toBeTruthy();
 
-    // Na aba Conta & Voz, os campos editáveis têm labels associadas via htmlFor/id
+    // Na aba Identidade & Voz, os campos editáveis têm labels associadas via htmlFor/id
     expect((screen.getByLabelText(/Nome do Workspace/i) as HTMLInputElement).value).toBe("Estúdio Editorial");
 
-    // Muda para NDA & Referências e valida role="switch" + aria-checked
-    fireEvent.click(screen.getByRole("tab", { name: /NDA & Referências/i }));
-    const sw = await screen.findByRole("switch", { name: /Desativar regra ACME Corp/i });
+    // Muda para Proteção NDA e valida role="switch" + aria-checked
+    fireEvent.click(screen.getByRole("tab", { name: /Proteção NDA/i }));
+    const sw = await screen.findByRole("switch", { name: /Regra NDA: ACME Corp/i });
     expect(sw.getAttribute("aria-checked")).toBe("true");
     expect(sw.className).not.toContain("focus:outline-none");
 
@@ -413,12 +414,12 @@ describe("SettingsPage — Multi-Canal & Workspace API Keys", () => {
     });
   });
 
-  it("edita e guarda niche e bannedFramings em Conta & Voz sem secção legada de recalibração", async () => {
+  it("edita e guarda niche e bannedFramings em Identidade & Voz sem secção legada de recalibração", async () => {
     renderSettings();
 
     expect(screen.queryByText(/Recalibrar Onboarding/i)).toBeNull();
 
-    const nicheInput = screen.getByLabelText("Área / Tema principal") as HTMLInputElement;
+    const nicheInput = screen.getByLabelText("Área / Tema Principal") as HTMLInputElement;
     const bannedInput = screen.getByLabelText("Expressões a evitar (uma por linha)") as HTMLTextAreaElement;
     expect(nicheInput.value).toBe("");
     expect(bannedInput.value).toBe("");
@@ -429,7 +430,7 @@ describe("SettingsPage — Multi-Canal & Workspace API Keys", () => {
     });
 
     const discardBtn = screen.getByRole("button", { name: "Descartar" }) as HTMLButtonElement;
-    const saveBtn = screen.getByRole("button", { name: "Guardar Conta & Voz" }) as HTMLButtonElement;
+    const saveBtn = screen.getByRole("button", { name: "Guardar alterações" }) as HTMLButtonElement;
     expect(discardBtn.disabled).toBe(false);
     expect(saveBtn.disabled).toBe(false);
 

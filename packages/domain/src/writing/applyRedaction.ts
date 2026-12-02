@@ -26,9 +26,43 @@ export interface RedactionRuleLike {
   isActive?: boolean;
 }
 
+const WORD_CHAR_RE = /^[\p{L}\p{N}_]$/u;
+
 /** Escapa um termo para uso literal dentro de uma expressão regular. */
 function escapeRegExp(term: string): string {
   return term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/**
+ * Constrói uma expressão regular Unicode-aware para termos de redação.
+ * Aplica fronteiras de palavra (`[\p{L}\p{N}_]`) nos extremos alfanuméricos
+ * para evitar que siglas curtas (ex. "XP", "AI") corrompam palavras comuns
+ * (ex. "experiência", "saída").
+ */
+export function buildRedactionRegExp(term: string, global = true): RegExp | null {
+  const trimmed = term.trim();
+  if (!trimmed) return null;
+  const escaped = escapeRegExp(trimmed);
+  const chars = Array.from(trimmed);
+  const first = chars[0] ?? "";
+  const last = chars[chars.length - 1] ?? "";
+  const prefix = WORD_CHAR_RE.test(first) ? "(?<![\\p{L}\\p{N}_])" : "";
+  const suffix = WORD_CHAR_RE.test(last) ? "(?![\\p{L}\\p{N}_])" : "";
+  return new RegExp(`${prefix}${escaped}${suffix}`, global ? "giu" : "iu");
+}
+
+/**
+ * Deteta regras auto-referenciais onde o substituto contém o próprio termo
+ * proibido (o que provocaria falhas repetidas no gate pós-geração).
+ */
+export function hasSelfReferentialRedaction(
+  forbiddenTerm: string,
+  substituteTerm: string,
+): boolean {
+  const sub = substituteTerm.trim();
+  if (!sub) return false;
+  const re = buildRedactionRegExp(forbiddenTerm, false);
+  return re ? re.test(sub) : false;
 }
 
 /**
@@ -43,9 +77,10 @@ export function applyRedactionRules(text: string, rules: RedactionRuleLike[]): s
   let out = text;
   for (const rule of rules) {
     if (rule.isActive === false) continue;
-    const term = rule.forbiddenTerm?.trim();
-    if (!term) continue;
-    out = out.replace(new RegExp(escapeRegExp(term), "gi"), rule.substituteTerm?.trim() ?? "");
+    const re = buildRedactionRegExp(rule.forbiddenTerm ?? "", true);
+    if (!re) continue;
+    const substitute = rule.substituteTerm?.trim() ?? "";
+    out = out.replace(re, () => substitute);
   }
   return out;
 }

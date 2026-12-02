@@ -31,6 +31,19 @@ export type NotificationEvent =
       type: "admin_test_email";
       adminEmail?: string;
       note?: string;
+    }
+  | {
+      type: "workspace_invitation";
+      workspaceName: string;
+      role: "admin" | "member";
+      inviterEmail?: string;
+      appUrl?: string;
+    }
+  | {
+      type: "linkedin_token_expiring";
+      workspaceName: string;
+      daysRemaining: number;
+      expiresAt: string;
     };
 
 export interface EmailData {
@@ -326,6 +339,47 @@ export function buildEmail(event: NotificationEvent): EmailData {
         <p style="margin:0 0 12px;font-size:13px;color:#4b5563;">Data/Hora (UTC): <code>${escapeHtml(timestamp)}</code></p>
         ${note ? `<p style="margin:0 0 12px;">Nota: ${escapeHtml(note)}</p>` : ""}
         <p style="margin:0;color:#065f46;font-weight:600;">Se recebeste esta mensagem, a integração de e-mail transacional está operacional.</p>
+      </div>`,
+    };
+  }
+  if (event.type === "workspace_invitation") {
+    const roleLabel = event.role === "admin" ? "Administrador" : "Membro";
+    const appUrl = event.appUrl?.trim() || "https://linkedinghost-desktop.vercel.app/";
+    const inviterLine = event.inviterEmail ? ` por ${event.inviterEmail}` : "";
+    return {
+      subject: `Convite para o workspace "${event.workspaceName}" — Ghost Profile`,
+      text:
+        `Foste convidado${inviterLine} para colaborar no workspace "${event.workspaceName}" no Ghost Profile com a função de ${roleLabel}.\n\n` +
+        `Para aceitar o convite:\n` +
+        `1. Acede a ${appUrl}\n` +
+        `2. Cria conta ou entra com este mesmo endereço de e-mail\n` +
+        `3. Aceita o convite pendente apresentado ao entrar.\n`,
+      html: `<div style="font-family:Inter,Arial,sans-serif;color:#111827;line-height:1.6;">
+        <h2 style="margin:0 0 12px;font-size:18px;">Convite para colaborar no Ghost Profile</h2>
+        <p style="margin:0 0 12px;">Foste convidado${escapeHtml(inviterLine)} para aceder ao workspace <strong>${escapeHtml(event.workspaceName)}</strong> com a função de <strong>${escapeHtml(roleLabel)}</strong>.</p>
+        <p style="margin:0 0 14px;">Para aceitar, acede à plataforma com este mesmo endereço de e-mail e confirma o convite pendente:</p>
+        <p style="margin:0 0 18px;"><a href="${escapeHtml(appUrl)}" style="display:inline-block;padding:10px 18px;background:#1e3a5f;color:#ffffff;text-decoration:none;border-radius:6px;font-weight:600;">Aceder ao Ghost Profile</a></p>
+        <p style="margin:0;color:#4b5563;font-size:13px;">Se não esperavas este convite, podes ignorar este e-mail em segurança.</p>
+      </div>`,
+    };
+  }
+  if (event.type === "linkedin_token_expiring") {
+    const expired = event.daysRemaining <= 0;
+    const expiryDate = new Date(event.expiresAt).toLocaleDateString("pt-PT");
+    const statusText = expired
+      ? `A autorização do LinkedIn no workspace "${event.workspaceName}" expirou (${expiryDate}).`
+      : `A autorização do LinkedIn no workspace "${event.workspaceName}" expira em ${event.daysRemaining} dia(s) (${expiryDate}).`;
+    return {
+      subject: expired
+        ? `[Ação necessária] Ligação LinkedIn expirada — ${event.workspaceName}`
+        : `Aviso: ligação LinkedIn expira em ${event.daysRemaining}d — ${event.workspaceName}`,
+      text:
+        `${statusText}\n\n` +
+        `Os tokens OAuth do LinkedIn têm validade de 60 dias. Abre Definições > Canais de Publicação no Ghost Profile e clica em "Reconectar LinkedIn" para evitar interrupções nas publicações agendadas.\n`,
+      html: `<div style="font-family:Inter,Arial,sans-serif;color:#111827;line-height:1.6;">
+        <h2 style="margin:0 0 10px;font-size:18px;">${expired ? "Ligação LinkedIn expirada" : "Autorização LinkedIn a expirar"}</h2>
+        <p style="margin:0 0 12px;">${escapeHtml(statusText)}</p>
+        <p style="margin:0 0 12px;">Os tokens OAuth do LinkedIn têm validade de 60 dias. Acede a <strong>Definições &gt; Canais de Publicação</strong> e clica em <strong>Reconectar LinkedIn</strong> para manter o calendário ativo sem interrupções.</p>
       </div>`,
     };
   }

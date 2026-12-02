@@ -1,6 +1,7 @@
 import { createClient, type AuthChangeEvent, type SupabaseClient } from "@supabase/supabase-js";
 import type { SessionUser } from "./appState";
 import type { AppStore } from "./store";
+import { getStoredWorkspace } from "./workspaceStorage";
 import type {
   CalendarEntry,
   Contact,
@@ -22,6 +23,7 @@ import type {
   WorkspaceEvidence,
   ProfileAudit,
   Profile,
+  WorkspaceInvitation,
   WorkspaceRole,
 } from "@ghost/domain";
 import {
@@ -424,41 +426,39 @@ export async function checkIsPlatformAdmin(user: SessionUser): Promise<boolean> 
   }
 }
 
+export interface UserWorkspaceMembership {
+  workspace: Workspace;
+  role: WorkspaceRole;
+  welcomedAt: string | null;
+}
+
+const WORKSPACE_SELECT_COLUMNS =
+  "id, name, persona, voice, profile, created_at, updated_at, ai_quota_monthly_tokens, ai_quota_used_tokens";
+
 /**
- * Carrega o primeiro workspace do utilizador a partir da cloud.
- * Consulta `workspace_members` → `workspaces` e reconstrói um Workspace
- * completo com valores por omissão para voice e quotas.
- * Verifica também `platform_admins` para saber se o utilizador é super-admin.
- *
- * Devolve null se o utilizador não tiver workspace na cloud.
+ * Carrega TODOS os workspaces em que o utilizador é membro (sem `.limit(1)`),
+ * permitindo alternar de espaço de trabalho em agências/ghostwriters (Fase 2 — P2).
  */
-export async function fetchWorkspaceFromCloud(
+export async function fetchUserWorkspacesFromCloud(
   user: SessionUser,
-): Promise<{ workspace: Workspace; role: WorkspaceRole; isPlatformAdmin: boolean; welcomedAt: string | null } | null> {
+): Promise<{ workspaces: UserWorkspaceMembership[]; isPlatformAdmin: boolean }> {
   const c = getClient();
-  if (!c || user.demo) return null;
+  if (!c || user.demo) return { workspaces: [], isPlatformAdmin: false };
 
-  // 1. Encontrar workspace_ids e role do utilizador
-  const { data: members, error: mErr } = await c
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const membersQuery: any = c
     .from("workspace_members")
-    .select("workspace_id, role, welcomed_at")
-    .eq("user_id", user.id)
-    .limit(1);
+    .select("workspace_id, role, welcomed_at, created_at")
+    .eq("user_id", user.id);
+  const { data: members, error: mErr } =
+    typeof membersQuery?.order === "function"
+      ? await membersQuery.order("created_at", { ascending: true }).limit(50)
+      : await membersQuery.limit(50);
   if (mErr) {
-    // DIAG-01: erro de RLS/rede não pode parecer "não tens workspace" — era
-    // assim que um acesso legitimamente negado entrava em loop de onboarding
-    // sem nenhuma explicação visível ao utilizador.
     console.warn(`[auth] workspace_members query falhou (user ${user.id.slice(0, 8)}…): ${mErr.message}`);
-    return null;
+    return { workspaces: [], isPlatformAdmin: false };
   }
-  if (!members || members.length === 0) return null;
-  const memberWsId = members[0]!.workspace_id as string;
-  const currentUserRole = (members[0]!.role ?? "member") as WorkspaceRole;
-  const welcomedAt = members[0]!.welcomed_at as string | null;
 
-  // 1b. Verificar se é platform admin (leitura da sua própria linha por RLS).
-  // A policy "platform_admins_select_self" limita o SELECT à linha do
-  // próprio utilizador, pelo que 1 resultado = é admin, 0 = não é.
   const { data: padmins } = await c
     .from("platform_admins")
     .select("user_id")
@@ -466,30 +466,92 @@ export async function fetchWorkspaceFromCloud(
     .limit(1);
   const isPlatformAdmin = Boolean(padmins && padmins.length > 0);
 
-  // 2. Carregar o workspace
-  // FASE 2: `voice` e `profile` entram no select. Antes eram reconstruídos com
-  // `{ ...DEFAULT_VOICE_CONFIG }` — a voz configurada pelo utilizador ficava
-  // só no localStorage e uma conta aberta noutro browser (ou depois de limpar o
-  // perfil) reaparecia com a voz neutra, sem que nada o dissesse.
-  const { data: wsRows, error: wErr } = await c
-    .from("workspaces")
-    .select(
-      "id, name, persona, voice, profile, created_at, updated_at, ai_quota_monthly_tokens, ai_quota_used_tokens",
-    )
-    .eq("id", memberWsId)
-    .limit(1);
-  if (wErr) {
-    console.warn(`[auth] leitura do workspace ${memberWsId.slice(0, 8)}… falhou: ${wErr.message}`);
-    return null;
+  if (!members || members.length === 0) {
+    return { workspaces: [], isPlatformAdmin };
   }
-  if (!wsRows || wsRows.length === 0) return null;
 
-  const row = wsRows[0]!;
+  const workspaceIds: string[] = Array.isArray(members)
+    ? members.map((m: { workspace_id?: unknown }) => String(m.workspace_id ?? "")).filter(Boolean)
+    : [];
+  if (workspaceIds.length === 0) {
+    return { workspaces: [], isPlatformAdmin };
+  }
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const wsQuery: any = c.from("workspaces").select(WORKSPACE_SELECT_COLUMNS);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  let wsRows: any[] | null = null;
+  let wErr: { message: string } | null = null;
+  if (typeof wsQuery?.in === "function") {
+    const res = await wsQuery.in("id", workspaceIds);
+    wsRows = res.data;
+    wErr = res.error;
+  } else {
+    const collected: unknown[] = [];
+    for (const id of workspaceIds) {
+      const res = await c.from("workspaces").select(WORKSPACE_SELECT_COLUMNS).eq("id", id).limit(1);
+      if (res.error) {
+        wErr = res.error;
+        break;
+      }
+      if (Array.isArray(res.data)) collected.push(...res.data);
+    }
+    wsRows = collected;
+  }
+  if (wErr || !wsRows) {
+    console.warn(`[auth] leitura dos workspaces falhou: ${wErr?.message ?? "sem resposta"}`);
+    return { workspaces: [], isPlatformAdmin };
+  }
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const byId = new Map<string, any>();
+  for (const row of wsRows) {
+    byId.set(String(row.id), row);
+  }
+
+  const workspaces: UserWorkspaceMembership[] = [];
+  for (const m of members) {
+    const wsId = String(m.workspace_id ?? "");
+    const row = byId.get(wsId);
+    if (!row) continue;
+    workspaces.push({
+      workspace: mapWorkspaceRowToDomain(row),
+      role: (m.role ?? "member") as WorkspaceRole,
+      welcomedAt: (m.welcomed_at as string | null) ?? null,
+    });
+  }
+
+  return { workspaces, isPlatformAdmin };
+}
+
+/**
+ * Carrega o workspace ativo do utilizador a partir da cloud (respeitando `preferredWorkspaceId`
+ * ou o último workspace usado localmente) e devolve também a lista completa de workspaces.
+ */
+export async function fetchWorkspaceFromCloud(
+  user: SessionUser,
+  preferredWorkspaceId?: string,
+): Promise<{
+  workspace: Workspace;
+  role: WorkspaceRole;
+  isPlatformAdmin: boolean;
+  welcomedAt: string | null;
+  workspaces?: UserWorkspaceMembership[];
+} | null> {
+  const { workspaces, isPlatformAdmin } = await fetchUserWorkspacesFromCloud(user);
+  if (workspaces.length === 0) return null;
+
+  const storedId = preferredWorkspaceId ?? getStoredWorkspace()?.id;
+  const active =
+    (storedId ? workspaces.find((item) => item.workspace.id === storedId) : undefined) ??
+    workspaces[0]!;
+
   return {
-    workspace: mapWorkspaceRowToDomain(row),
-    role: currentUserRole,
+    workspace: active.workspace,
+    role: active.role,
     isPlatformAdmin,
-    welcomedAt,
+    welcomedAt: active.welcomedAt,
+    workspaces,
   };
 }
 
@@ -1135,6 +1197,166 @@ export async function markWorkspaceWelcomed(workspaceId: string): Promise<void> 
       e,
     );
   }
+}
+
+/**
+ * Lista convites pendentes endereçados ao e-mail do utilizador autenticado.
+ * A RLS `workspace_invitations_select` filtra por `email = current_request_email()`.
+ */
+export async function fetchMyPendingInvitations(): Promise<WorkspaceInvitation[]> {
+  const c = getClient();
+  if (!c) return [];
+
+  try {
+    const { data, error } = await c
+      .from("workspace_invitations")
+      .select("id, workspace_id, email, role, status, invited_by, created_at, updated_at")
+      .eq("status", "pending")
+      .order("created_at", { ascending: false });
+
+    if (error || !data) return [];
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    return data.map((row: any) => ({
+      id: String(row.id),
+      workspaceId: String(row.workspace_id),
+      email: String(row.email),
+      role: row.role === "admin" ? "admin" : "member",
+      status: "pending" as const,
+      invitedBy: String(row.invited_by ?? ""),
+      createdAt: String(row.created_at),
+      updatedAt: String(row.updated_at ?? row.created_at),
+    }));
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Aceita um convite pendente para o utilizador autenticado via RPC `accept_workspace_invitation`.
+ */
+export async function acceptWorkspaceInvitation(
+  invitationId: string,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const c = getClient();
+  if (!c) {
+    return { ok: false, error: "Sessão cloud necessária para aceitar o convite." };
+  }
+
+  const { error } = await c.rpc("accept_workspace_invitation", {
+    p_invitation_id: invitationId,
+  });
+  if (error) {
+    return { ok: false, error: error.message };
+  }
+  return { ok: true };
+}
+
+/**
+ * Atualiza a palavra-passe do utilizador autenticado na Supabase Auth (Fase 2 — P2).
+ */
+export async function updateAccountPassword(
+  newPassword: string,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  if (newPassword.length < 8) {
+    return { ok: false, error: "A nova palavra-passe deve ter pelo menos 8 caracteres." };
+  }
+  if (!/[A-Za-z]/.test(newPassword) || !/\d/.test(newPassword)) {
+    return { ok: false, error: "Inclui pelo menos uma letra e um número na palavra-passe." };
+  }
+
+  const c = getClient();
+  if (!c) {
+    return { ok: false, error: "Alteração de palavra-passe indisponível em modo demonstração." };
+  }
+
+  const { error } = await c.auth.updateUser({ password: newPassword });
+  if (error) {
+    if (/same password/i.test(error.message)) {
+      return { ok: false, error: "A nova palavra-passe tem de ser diferente da atual." };
+    }
+    if (/reauthentication/i.test(error.message)) {
+      return {
+        ok: false,
+        error: "Por segurança, termina sessão e volta a entrar antes de alterar a palavra-passe.",
+      };
+    }
+    return { ok: false, error: error.message };
+  }
+  return { ok: true };
+}
+
+/**
+ * Elimina um workspace na cloud (requer papel de proprietário + política RLS `workspaces_delete_owner`).
+ */
+export async function deleteWorkspaceInCloud(
+  workspaceId: string,
+): Promise<{ ok: true } | { ok: false; error: string; fallbackToSupport?: boolean }> {
+  const c = getClient();
+  if (!c) {
+    return { ok: true };
+  }
+
+  const { error } = await c.from("workspaces").delete().eq("id", workspaceId);
+  if (error) {
+    const isPermissionOrSchema =
+      /row-level security|permission denied|violates foreign key|policy/i.test(error.message);
+    return {
+      ok: false,
+      error: error.message,
+      fallbackToSupport: isPermissionOrSchema,
+    };
+  }
+  return { ok: true };
+}
+
+/**
+ * Submete um pedido formal de eliminação RGPD / LGPD através do endpoint `submit-support`.
+ */
+export async function submitPrivacyErasureRequest(input: {
+  userEmail: string;
+  userName?: string;
+  scope: "workspace" | "account";
+  workspaceId?: string;
+  workspaceName?: string;
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  const config = supabaseConfig();
+  const c = getClient();
+  if (!config || !c) {
+    return { ok: true };
+  }
+
+  const { data: sessionData } = await c.auth.getSession();
+  const token = sessionData.session?.access_token;
+  if (!token) {
+    return { ok: false, error: "Sessão expirada. Volta a entrar antes de submeter o pedido." };
+  }
+
+  const scopeLabel =
+    input.scope === "workspace"
+      ? `Eliminação definitiva do workspace "${input.workspaceName ?? input.workspaceId ?? "-"}" (ID: ${input.workspaceId ?? "-"})`
+      : `Eliminação completa da conta pessoal (${input.userEmail}) ao abrigo do RGPD`;
+
+  const res = await fetch(`${config.url.replace(/\/+$/, "")}/functions/v1/submit-support`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({
+      type: "suporte",
+      name: input.userName?.trim() || input.userEmail,
+      message: `[RGPD Self-Service]\nPedido: ${scopeLabel}\nUtilizador: ${input.userEmail}`,
+    }),
+  });
+
+  if (!res.ok) {
+    const bodyText = await res.text().catch(() => "");
+    return {
+      ok: false,
+      error: bodyText || `Falha ao registar pedido RGPD (HTTP ${res.status}).`,
+    };
+  }
+  return { ok: true };
 }
 
 export { hasSupabaseConfig, getClient as getSupabaseClient };

@@ -1,6 +1,6 @@
 import { AiGateway, type ProviderFactory } from "@ghost/ai-gateway";
 import type { ProfileContextInput } from "@ghost/ai-gateway";
-import { runGate, type ContentItem, type ContentGateResult, type PromptEvidence, type RedactionRule, type StoryBankItem, type VoiceConfig, type Workspace } from "@ghost/domain";
+import { applyRedactionRules, runGate, type ContentItem, type ContentGateResult, type PromptEvidence, type RedactionRule, type StoryBankItem, type VoiceConfig, type Workspace } from "@ghost/domain";
 import { generateFirstDraft } from "@ghost/content-engine";
 import { generateWithAiBridge } from "./aiBridge";
 import { refreshWorkspaceQuota } from "./authService";
@@ -82,10 +82,23 @@ export async function generateDraftWithAI(
     ? `${baseStory}\n\n[${voiceDirectives.join(" · ")}]`
     : baseStory;
   const keywordsText = input.keywords.join(", ");
-  const redactionText = (input.redactionRules ?? [])
-    .filter((r) => r.isActive)
-    .map((r) => `${r.forbiddenTerm} → ${r.substituteTerm}`)
-    .join("; ");
+  const activeRedactionRules = (input.redactionRules ?? []).filter((r) => r.isActive !== false);
+  const safeTopic = applyRedactionRules(input.topic, activeRedactionRules);
+  const safeStoryText = applyRedactionRules(storyText, activeRedactionRules);
+  const safeKeywordsText = applyRedactionRules(keywordsText, activeRedactionRules);
+  const safeSubstitutes = [
+    ...new Set(
+      activeRedactionRules
+        .map((r) => r.substituteTerm.trim())
+        .filter((s) => s.length > 0),
+    ),
+  ];
+  const redactionText =
+    activeRedactionRules.length > 0
+      ? safeSubstitutes.length > 0
+        ? `Termos confidenciais sanitizados antes do envio. Preserva apenas substitutos seguros (${safeSubstitutes.join(", ")}) e nunca menciones nomes reais confidenciais.`
+        : "Termos confidenciais sanitizados antes do envio. Nunca menciones nomes reais de clientes ou empregadores."
+      : "—";
 
   // FASE 2: o banco de evidências do workspace alimenta o gate de números. O
   // SERVIDOR faz esta mesma verificação por conta própria (não confia no
@@ -105,21 +118,53 @@ export async function generateDraftWithAI(
     console.warn("[generateAi] banco de evidências indisponível — gate corre sem ele:", err);
   }
 
+  let referenceDocs: Array<{ title: string; category: string; summary: string; url?: string | null }> = [];
+  try {
+    const categoryLabels: Record<string, string> = {
+      branding: "Branding",
+      seo: "SEO",
+      industry: "Indústria",
+      voice: "Voz",
+    };
+    const docs = await store.listReferenceDocuments(workspace.id);
+    referenceDocs = docs
+      .filter((d) => d.isActive !== false && d.title.trim().length > 0)
+      .slice(0, 10)
+      .map((d) => ({
+        title: applyRedactionRules(d.title.trim(), activeRedactionRules),
+        category: categoryLabels[d.contentType] ?? "Indústria",
+        summary: applyRedactionRules((d.description ?? "").trim().slice(0, 600), activeRedactionRules),
+        url: d.fileUrl,
+      }));
+  } catch (err) {
+    console.warn("[generateAi] biblioteca de referência indisponível — segue sem guias:", err);
+  }
+
   // FASE 2: perfil editorial para o prompt. No caminho do servidor é ele que
   // monta o bloco a partir da BD (o cliente não o pode forjar); no caminho
   // local/offline é este objeto que mantém o prompt equivalente.
   const profileContext: ProfileContextInput = {
     persona: workspace.persona,
-    niche: workspace.profile?.niche ?? "",
-    tone: workspace.voice.tone,
-    audience: workspace.profile?.audiencePriority || workspace.voice.audience,
+    niche: applyRedactionRules(workspace.profile?.niche ?? "", activeRedactionRules),
+    tone: applyRedactionRules(workspace.voice.tone, activeRedactionRules),
+    audience: applyRedactionRules(
+      workspace.profile?.audiencePriority || workspace.voice.audience,
+      activeRedactionRules,
+    ),
     language: workspace.voice.language,
     bannedFramings: [
       ...(workspace.profile?.bannedFramings ?? []),
       ...(workspace.profile?.vocabulary ?? []),
-    ],
-    outsideTopics: workspace.voice.offLimitsTopics,
-    evidence,
+    ].map((item) => applyRedactionRules(item, activeRedactionRules)),
+    outsideTopics: workspace.voice.offLimitsTopics.map((item) =>
+      applyRedactionRules(item, activeRedactionRules),
+    ),
+    evidence: evidence.map((item) => ({
+      ...item,
+      claim: applyRedactionRules(item.claim, activeRedactionRules),
+      source: applyRedactionRules(item.source, activeRedactionRules),
+    })),
+    references: referenceDocs,
   };
 
   // 1. Caminho Principal: Chamada à Edge Function ai-gateway se houver accessToken
@@ -129,10 +174,10 @@ export async function generateDraftWithAI(
       workspaceId: workspace.id,
       operation: "generate_content",
       variables: {
-        topic: input.topic,
-        story: storyText,
-        keywords: keywordsText,
-        redaction: redactionText || "—",
+        topic: safeTopic,
+        story: safeStoryText,
+        keywords: safeKeywordsText,
+        redaction: redactionText,
       },
     });
 
@@ -286,12 +331,12 @@ export async function generateDraftWithAI(
     {
       operation: "generate_content",
       variables: {
-        topic: input.topic,
-        story: storyText,
-        keywords: keywordsText,
-        redaction: redactionText || "—",
+        topic: safeTopic,
+        story: safeStoryText,
+        keywords: safeKeywordsText,
+        redaction: redactionText,
       },
-      idempotencyKey: `gen-${input.workspaceId}-${input.topic}-${Date.now()}`,
+      idempotencyKey: `gen-${input.workspaceId}-${safeTopic}-${Date.now()}`,
     },
     { profile: profileContext },
   );

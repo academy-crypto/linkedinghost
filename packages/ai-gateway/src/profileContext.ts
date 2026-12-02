@@ -26,6 +26,13 @@ import type { PersonaType, PromptEvidence } from "@ghost/domain";
  * atravessar a fronteira Deno/Node sem trazer dependências atrás — é o que
  * obriga a validar as linhas aqui em vez de reutilizar os schemas do domínio.
  */
+export interface PromptReferenceDoc {
+  title: string;
+  category: string;
+  summary: string;
+  url?: string | null;
+}
+
 export interface ProfileContextInput {
   /** Nível de carreira P1–P5 (esqueleto P1–P5 cruzado com o nicho livre). */
   persona: PersonaType;
@@ -43,6 +50,8 @@ export interface ProfileContextInput {
   outsideTopics: string[];
   /** Banco de evidências injetável no prompt. */
   evidence: PromptEvidence[];
+  /** Documentos de referência ativos para grounding terminológico e de posicionamento. */
+  references?: PromptReferenceDoc[];
 }
 
 /** Rótulos do nível de carreira. Espelha `CAREER_LEVEL_LABELS` do domínio. */
@@ -90,6 +99,9 @@ export function populatedProfileFields(context: ProfileContextInput): string[] {
   if (cleanList(context.bannedFramings).length > 0) populated.push("bannedFramings");
   if (cleanList(context.outsideTopics).length > 0) populated.push("outsideTopics");
   if (usableEvidence(context.evidence).length > 0) populated.push("evidence");
+  if ((context.references ?? []).some((r) => cleanText(r.title).length > 0)) {
+    populated.push("references");
+  }
   return populated;
 }
 
@@ -150,6 +162,19 @@ export function profileBlock(context: ProfileContextInput): string {
     }
   }
 
+  const references = (context.references ?? []).filter((r) => cleanText(r.title).length > 0);
+  if (references.length > 0) {
+    lines.push(
+      "Documentos de referência do workspace (alinha terminologia, posicionamento e diretrizes com estes guias; nunca inventes números fora do Banco de evidências):",
+    );
+    for (const ref of references) {
+      const category = cleanText(ref.category) || "Indústria";
+      const title = cleanText(ref.title);
+      const summary = cleanText(ref.summary);
+      lines.push(`- [${category}] ${title}${summary ? `: ${summary}` : ""}.`);
+    }
+  }
+
   if (lines.length === 0) return NEUTRAL_PROFILE_CONTEXT;
   return `${PROFILE_BLOCK_HEADER}\n${lines.join("\n")}`;
 }
@@ -179,6 +204,38 @@ export interface WorkspaceEvidenceRow {
   number?: unknown;
   source?: unknown;
   occurred_on?: unknown;
+}
+
+/** Linha de `reference_documents` como sai do PostgREST. */
+export interface WorkspaceReferenceRow {
+  title?: unknown;
+  description?: unknown;
+  content_type?: unknown;
+  file_url?: unknown;
+  is_active?: unknown;
+}
+
+const REFERENCE_CATEGORY_LABELS: Record<string, string> = {
+  branding: "Branding",
+  seo: "SEO",
+  industry: "Indústria",
+  voice: "Voz",
+};
+
+function normalizeReferences(rows: readonly WorkspaceReferenceRow[]): PromptReferenceDoc[] {
+  const out: PromptReferenceDoc[] = [];
+  for (const row of rows) {
+    if (row?.is_active === false) continue;
+    const title = str(row?.title, 200);
+    if (!title) continue;
+    const rawType = str(row?.content_type, 32).toLowerCase();
+    const category = REFERENCE_CATEGORY_LABELS[rawType] ?? "Indústria";
+    const summary = str(row?.description, 600);
+    const url = str(row?.file_url, 500) || null;
+    out.push({ title, category, summary, url });
+    if (out.length >= 10) break;
+  }
+  return out;
 }
 
 export interface WorkspacePromptProfile {
@@ -313,6 +370,7 @@ function normalizeEvidence(
 export function workspacePromptProfile(
   row: WorkspaceProfileRow | null | undefined,
   evidenceRows: readonly WorkspaceEvidenceRow[] | null | undefined,
+  referenceRows?: readonly WorkspaceReferenceRow[] | null | undefined,
 ): WorkspacePromptProfile {
   const warnings: string[] = [];
 
@@ -326,6 +384,7 @@ export function workspacePromptProfile(
   const voice = normalizeVoice(row?.voice, warnings);
   const profile = normalizeProfile(row?.profile, warnings);
   const evidence = normalizeEvidence(evidenceRows ?? [], warnings);
+  const references = normalizeReferences(referenceRows ?? []);
 
   // Público: a prioridade do perfil editorial manda; a descrição genérica da
   // voz é o fallback — é o que uma conta configurada antes da Fase 2 tem.
@@ -341,6 +400,7 @@ export function workspacePromptProfile(
       bannedFramings: [...profile.bannedFramings, ...profile.vocabulary],
       outsideTopics: voice.outsideTopics,
       evidence,
+      references,
     },
     evidence,
     warnings,

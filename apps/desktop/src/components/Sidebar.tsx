@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import ConfirmDialog from "./ConfirmDialog";
 import NotificationBell from "./NotificationBell";
-import type { Workspace } from "@ghost/domain";
+import { CAREER_LEVEL_LABELS, type PersonaType, type Workspace } from "@ghost/domain";
 import type { LucideIcon } from "lucide-react";
 import {
   BarChart3,
   CalendarDays,
+  Check,
   ChevronDown,
   ChevronRight,
+  ChevronsUpDown,
   CreditCard,
   Database,
   FileText,
@@ -23,6 +25,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   PenSquare,
+  Plus,
   Settings,
   Shield,
   ShieldCheck,
@@ -34,7 +37,7 @@ import {
   X,
 } from "lucide-react";
 import Icon from "./Icon";
-import { useAppStore, type Page } from "../lib/appState";
+import { useAppStore, type Page, type UserWorkspaceOption } from "../lib/appState";
 import { getStoredTheme, setTheme, type ThemePreference } from "../lib/theme";
 
 interface NavItem {
@@ -100,7 +103,6 @@ const PROFILE_MENU: ProfileMenuItem[] = [
   { key: "termos", label: "Termos de Uso", icon: FileText },
   { key: "privacidade", label: "Política de Privacidade", icon: Shield },
   { key: "tratamento", label: "Tratamento de Dados", icon: Database },
-  { key: "settings", label: "Definições de conta", icon: Settings },
   { key: "billing", label: "Planos & Upgrade", icon: CreditCard },
   { key: "admin", label: "Administração", icon: ShieldCheck },
 ];
@@ -109,6 +111,9 @@ interface SidebarProps {
   page: Page;
   onNavigate: (page: Page) => void;
   workspace: Workspace | null;
+  availableWorkspaces?: UserWorkspaceOption[];
+  onSwitchWorkspace?: (workspaceId: string) => void | Promise<void>;
+  onCreateWorkspace?: (name: string, persona: PersonaType) => void | Promise<void>;
   userEmail: string;
   userName?: string;
   userAvatar?: string;
@@ -131,6 +136,9 @@ export default function Sidebar({
   page,
   onNavigate,
   workspace,
+  availableWorkspaces: availableWorkspacesProp,
+  onSwitchWorkspace,
+  onCreateWorkspace,
   userEmail,
   userName,
   userAvatar,
@@ -142,14 +150,53 @@ export default function Sidebar({
   onCloseMobile,
 }: SidebarProps) {
   const isPlatformAdmin = useAppStore((s) => s.isPlatformAdmin);
+  const linkedInStatus = useAppStore((s) => s.linkedInStatus);
+  const currentUserRole = useAppStore((s) => s.currentUserRole);
+  const storeAvailableWorkspaces = useAppStore((s) => s.availableWorkspaces);
+  const workspaceOptions: UserWorkspaceOption[] = (() => {
+    const base = availableWorkspacesProp ?? storeAvailableWorkspaces;
+    if (base.length > 0) {
+      if (workspace && !base.some((w) => w.workspace.id === workspace.id)) {
+        return [{ workspace, role: currentUserRole ?? "owner", welcomedAt: null }, ...base];
+      }
+      return base;
+    }
+    return workspace ? [{ workspace, role: currentUserRole ?? "owner", welcomedAt: null }] : [];
+  })();
 
   const [collapsed, setCollapsed] = useState(false);
   const [avatarError, setAvatarError] = useState(false);
   const [themePref, setThemePref] = useState<ThemePreference>(() => getStoredTheme());
+  const [wsMenuOpen, setWsMenuOpen] = useState(false);
+  const [creatingWs, setCreatingWs] = useState(false);
+  const [newWsName, setNewWsName] = useState("");
+  const [newWsPersona, setNewWsPersona] = useState<PersonaType>("P2");
+  const wsMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setAvatarError(false);
   }, [userAvatar]);
+  useEffect(() => {
+    if (!wsMenuOpen) return;
+    const handleClickOutside = (e: MouseEvent) => {
+      if (wsMenuRef.current && !wsMenuRef.current.contains(e.target as Node)) {
+        setWsMenuOpen(false);
+        setCreatingWs(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setWsMenuOpen(false);
+        setCreatingWs(false);
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [wsMenuOpen]);
   const [open, setOpen] = useState<Record<string, boolean>>(() =>
     Object.fromEntries(NAV.map((cat) => [cat.id, true])),
   );
@@ -379,7 +426,35 @@ export default function Sidebar({
           </nav>
         </div>
 
-        <div className="p-3 border-t border-outline-variant bg-surface-container-lowest">
+        <div className="p-2.5 border-t border-outline-variant bg-surface-container-lowest space-y-2">
+          <button
+            type="button"
+            onClick={() => {
+              onNavigate("settings");
+              onCloseMobile?.();
+            }}
+            aria-current={page === "settings" ? "page" : undefined}
+            title="Definições"
+            className={`flex items-center gap-3 px-3 py-1.5 rounded-md transition-colors duration-150 cursor-pointer min-h-[36px] ${
+              collapsed ? "justify-center px-0 w-10 mx-auto" : "w-full"
+            } ${
+              page === "settings"
+                ? "bg-surface-container text-primary font-medium border border-primary/25"
+                : "text-on-surface-variant font-normal hover:bg-surface-container-high hover:text-on-surface"
+            }`}
+          >
+            <Icon
+              icon={Settings}
+              size={17}
+              className={page === "settings" ? "text-primary shrink-0" : "text-outline shrink-0"}
+            />
+            {!collapsed && (
+              <span className="truncate text-xs font-sans text-left font-medium">
+                Definições
+              </span>
+            )}
+          </button>
+
           <div ref={profileMenuRef} className="relative">
             {profileMenuOpen && (
               <div
@@ -450,10 +525,17 @@ export default function Sidebar({
                         {initialsOf(userName || userEmail)}
                       </div>
                     )}
-                    <span
-                      className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 bg-success border-2 border-surface-container-low rounded-full"
-                      title="Sessão Ativa"
-                    />
+                    {linkedInStatus === "connected" ? (
+                      <span
+                        className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 bg-success border-2 border-surface-container-low rounded-full"
+                        title="LinkedIn ligado"
+                      />
+                    ) : linkedInStatus === "expired" ? (
+                      <span
+                        className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 bg-warning border-2 border-surface-container-low rounded-full"
+                        title="Ligação LinkedIn expirada — clica em Definições para reconectar"
+                      />
+                    ) : null}
                   </div>
 
                   <div className="flex flex-col min-w-0 text-left">
@@ -521,17 +603,153 @@ export default function Sidebar({
             </div>
           ) : (
             <>
-              <div className="mt-2 flex items-center justify-between gap-2 min-w-0">
+              <div ref={wsMenuRef} className="relative mt-1.5 flex items-center justify-between gap-2 min-w-0">
+                {wsMenuOpen && workspace && (
+                  <div
+                    role="menu"
+                    aria-label="Workspaces disponíveis"
+                    data-testid="workspace-switcher-menu"
+                    className="absolute bottom-full left-0 right-0 mb-2 rounded-md border border-outline-variant bg-surface-container shadow-lg p-2 space-y-2 z-50"
+                  >
+                    <p className="px-1.5 pt-0.5 font-mono text-xs uppercase tracking-wider text-outline">
+                      Espaços de Trabalho ({workspaceOptions.length})
+                    </p>
+                    <div className="max-h-48 overflow-y-auto space-y-1">
+                      {workspaceOptions.map((item) => {
+                        const isActiveWs = item.workspace.id === workspace.id;
+                        const rolePt =
+                          item.role === "owner"
+                            ? "Proprietário"
+                            : item.role === "admin"
+                              ? "Administrador"
+                              : "Membro";
+                        return (
+                          <button
+                            key={item.workspace.id}
+                            type="button"
+                            role="menuitem"
+                            data-testid={`workspace-option-${item.workspace.id}`}
+                            onClick={() => {
+                              setWsMenuOpen(false);
+                              setCreatingWs(false);
+                              if (!isActiveWs) {
+                                void onSwitchWorkspace?.(item.workspace.id);
+                              }
+                            }}
+                            className={`w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-sm text-left text-xs transition-colors ${
+                              isActiveWs
+                                ? "bg-primary/10 text-primary font-medium"
+                                : "text-on-surface hover:bg-surface-container-high"
+                            }`}
+                          >
+                            <div className="min-w-0 flex-1">
+                              <p className="truncate font-medium">{item.workspace.name}</p>
+                              <p className="text-xs text-on-surface-variant truncate">
+                                {CAREER_LEVEL_LABELS[item.workspace.persona] ?? "Perfil editorial"} · {rolePt}
+                              </p>
+                            </div>
+                            {isActiveWs && <Icon icon={Check} size={14} className="shrink-0 text-primary" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {onCreateWorkspace && (
+                      <div className="border-t border-outline-variant/60 pt-2">
+                        {!creatingWs ? (
+                          <button
+                            type="button"
+                            onClick={() => setCreatingWs(true)}
+                            className="w-full flex items-center gap-1.5 px-2 py-1.5 rounded-sm text-xs font-medium text-primary hover:bg-surface-container-high transition-colors"
+                          >
+                            <Icon icon={Plus} size={14} />
+                            <span>Novo workspace</span>
+                          </button>
+                        ) : (
+                          <form
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              if (!newWsName.trim()) return;
+                              const name = newWsName.trim();
+                              const persona = newWsPersona;
+                              setNewWsName("");
+                              setCreatingWs(false);
+                              setWsMenuOpen(false);
+                              void onCreateWorkspace(name, persona);
+                            }}
+                            className="space-y-2 p-1"
+                          >
+                            <label htmlFor="new-ws-name" className="sr-only">
+                              Nome do novo workspace
+                            </label>
+                            <input
+                              id="new-ws-name"
+                              type="text"
+                              maxLength={80}
+                              value={newWsName}
+                              onChange={(e) => setNewWsName(e.target.value)}
+                              placeholder="Ex.: Cliente Acme B2B"
+                              className="h-8 w-full rounded border border-outline/40 bg-surface px-2 text-xs text-on-surface focus:border-primary"
+                            />
+                            <label htmlFor="new-ws-persona" className="sr-only">
+                              Nível de carreira
+                            </label>
+                            <select
+                              id="new-ws-persona"
+                              value={newWsPersona}
+                              onChange={(e) => setNewWsPersona(e.target.value as PersonaType)}
+                              className="h-8 w-full rounded border border-outline/40 bg-surface px-2 text-xs text-on-surface focus:border-primary"
+                            >
+                              {Object.entries(CAREER_LEVEL_LABELS).map(([k, label]) => (
+                                <option key={k} value={k}>
+                                  {label}
+                                </option>
+                              ))}
+                            </select>
+                            <div className="flex items-center justify-end gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setCreatingWs(false)}
+                                className="px-2 py-1 text-xs text-on-surface-variant hover:text-on-surface"
+                              >
+                                Cancelar
+                              </button>
+                              <button
+                                type="submit"
+                                disabled={!newWsName.trim()}
+                                className="px-2.5 py-1 rounded bg-primary text-primary-foreground text-xs font-medium disabled:opacity-50"
+                              >
+                                Criar
+                              </button>
+                            </div>
+                          </form>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 {workspace ? (
-                  <div className="px-1 flex items-center gap-1.5 font-mono text-xs min-w-0">
+                  <button
+                    type="button"
+                    data-testid="workspace-switcher-trigger"
+                    onClick={() => setWsMenuOpen((v) => !v)}
+                    aria-expanded={wsMenuOpen}
+                    aria-haspopup="menu"
+                    title="Alternar ou criar workspace"
+                    className="px-1.5 py-1 -mx-1 rounded flex items-center gap-1.5 font-sans text-xs min-w-0 hover:bg-surface-container-high transition-colors text-left"
+                  >
                     <span className="text-on-surface-variant truncate">
                       {workspace.name.trim().toLowerCase() === (userName || "").trim().toLowerCase()
                         ? "Espaço"
                         : workspace.name}
                     </span>
                     <span className="text-outline-variant shrink-0">·</span>
-                    <span className="text-primary font-semibold shrink-0">{workspace.persona}</span>
-                  </div>
+                    <span className="text-primary font-medium truncate">
+                      {CAREER_LEVEL_LABELS[workspace.persona] ?? "Perfil editorial"}
+                    </span>
+                    <Icon icon={ChevronsUpDown} size={12} className="text-outline shrink-0" />
+                  </button>
                 ) : (
                   <div className="min-w-0" />
                 )}
@@ -543,7 +761,7 @@ export default function Sidebar({
               <div
                 role="group"
                 aria-label="Tema da interface"
-                className="mt-2 grid w-full grid-cols-3 gap-0.5 rounded-md border border-outline-variant bg-surface-container-low p-0.5"
+                className="mt-1.5 grid w-full grid-cols-3 gap-0.5 rounded-md border border-outline-variant bg-surface-container-low p-0.5"
               >
                 {(
                   [

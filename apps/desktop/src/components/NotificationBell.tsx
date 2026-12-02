@@ -1,7 +1,9 @@
 import { useEffect, useState, useRef } from "react";
-import { Bell, BellOff } from "lucide-react";
+import { AlertTriangle, Bell, BellOff } from "lucide-react";
 import { getSupabaseClient } from "../lib/authService";
 import { useAppStore, type Page } from "../lib/appState";
+
+const LINKEDIN_EXPIRY_WARN_DAYS = 14;
 
 interface Notification {
   id: string;
@@ -19,9 +21,33 @@ export default function NotificationBell() {
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [open, setOpen] = useState(false);
+  const [expiryDismissed, setExpiryDismissed] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
   const user = useAppStore((s) => s.user);
   const workspace = useAppStore((s) => s.workspace);
+  const linkedInStatus = useAppStore((s) => s.linkedInStatus);
+  const linkedInExpiresAt = useAppStore((s) => s.linkedInExpiresAt);
+  const setPage = useAppStore((s) => s.setPage);
+  const setSettingsTargetTab = useAppStore((s) => s.setSettingsTargetTab);
+
+  useEffect(() => {
+    setExpiryDismissed(false);
+  }, [workspace?.id, linkedInStatus, linkedInExpiresAt]);
+
+  const expiryDaysRemaining = (() => {
+    if (!linkedInExpiresAt) return null;
+    const ms = Date.parse(linkedInExpiresAt);
+    if (Number.isNaN(ms)) return null;
+    return Math.ceil((ms - Date.now()) / 86_400_000);
+  })();
+
+  const hasLinkedInExpiryAlert =
+    linkedInStatus === "expired" ||
+    (linkedInStatus === "connected" &&
+      expiryDaysRemaining !== null &&
+      expiryDaysRemaining <= LINKEDIN_EXPIRY_WARN_DAYS);
+
+  const totalUnread = unreadCount + (hasLinkedInExpiryAlert && !expiryDismissed ? 1 : 0);
 
   // Close panel when clicking outside or pressing Escape
   useEffect(() => {
@@ -134,14 +160,14 @@ export default function NotificationBell() {
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
-        aria-label={`Notificações (${unreadCount} não lidas)`}
+        aria-label={`Notificações (${totalUnread} não lidas)`}
         aria-expanded={open}
         className="p-2 rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors relative"
       >
         <Bell size={20} />
-        {unreadCount > 0 && (
+        {totalUnread > 0 && (
           <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 bg-primary text-primary-foreground font-bold text-xs leading-none flex items-center justify-center rounded-full">
-            {unreadCount > 9 ? "9+" : unreadCount}
+            {totalUnread > 9 ? "9+" : totalUnread}
           </span>
         )}
       </button>
@@ -152,13 +178,46 @@ export default function NotificationBell() {
           role="region"
           aria-label="Notificações"
         >
-          {notifications.length === 0 ? (
+          {notifications.length === 0 && !hasLinkedInExpiryAlert ? (
             <div className="p-4 text-center text-on-surface-variant text-sm">
               <BellOff size={24} className="mx-auto mb-2" aria-hidden="true" />
               <p>Sem notificações</p>
             </div>
           ) : (
             <ul className="divide-y divide-outline-variant/40">
+              {hasLinkedInExpiryAlert && (
+                <li data-testid="linkedin-expiry-notification">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setExpiryDismissed(true);
+                      setSettingsTargetTab("channels");
+                      setPage("settings");
+                      setOpen(false);
+                    }}
+                    className={`w-full text-left p-3 hover:bg-surface-container-high transition-colors ${
+                      !expiryDismissed ? "bg-warning/10" : ""
+                    }`}
+                  >
+                    <div className="flex items-start gap-2">
+                      <AlertTriangle size={16} className="text-warning shrink-0 mt-0.5" aria-hidden="true" />
+                      <div className="flex-1 min-w-0">
+                        <p className="font-sans text-sm font-semibold text-on-surface">
+                          {linkedInStatus === "expired" || (expiryDaysRemaining !== null && expiryDaysRemaining <= 0)
+                            ? "Ligação LinkedIn expirada"
+                            : `Ligação LinkedIn expira em ${expiryDaysRemaining}d`}
+                        </p>
+                        <p className="font-sans text-xs text-on-surface-variant mt-0.5">
+                          Clica para abrir Canais de Publicação e renovar a autorização (validade de 60 dias).
+                        </p>
+                      </div>
+                      {!expiryDismissed && (
+                        <span className="w-2 h-2 bg-warning rounded-full shrink-0 mt-1.5" aria-label="Não lida" />
+                      )}
+                    </div>
+                  </button>
+                </li>
+              )}
               {notifications.map((notification) => (
                 <li key={notification.id}>
                   <button

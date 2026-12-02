@@ -82,7 +82,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
           return (
             <div
               key={t.id}
-              role="status"
+              role={isError ? "alert" : "status"}
               className={`flex items-start gap-2.5 p-3 rounded border text-sm pointer-events-auto transition-all transform translate-y-0 ${bgClass}`}
             >
               <Icon icon={icon} size={18} className={`shrink-0 mt-0.5 ${iconColorClass}`} />

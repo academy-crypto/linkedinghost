@@ -64,12 +64,15 @@ export interface WorkspaceApiKey {
   scopes: ApiKeyScope[];
   lastUsedAt: string | null;
   revokedAt: string | null;
+  expiresAt: string | null;
   createdAt: string;
 }
 
 export interface CreateWorkspaceApiKeyInput {
   name: string;
   scopes: ApiKeyScope[];
+  expiresAt?: string | null;
+  expiresInDays?: number | null;
 }
 
 export interface CreatedWorkspaceApiKey {
@@ -166,6 +169,12 @@ export function seedMemoryPublishTargets(targets: PublishTargetRecord[]): void {
 export function seedMemoryChannelConnections(connections: ChannelConnection[]): void {
   for (const conn of connections) {
     memoryState.connections.set(conn.id, { ...conn });
+  }
+}
+
+export function seedMemoryWorkspaceApiKeys(keys: WorkspaceApiKey[]): void {
+  for (const k of keys) {
+    memoryState.apiKeys.set(k.id, { ...k, keyHash: `seed_${k.id}` });
   }
 }
 
@@ -270,6 +279,7 @@ function mapApiKeyRow(row: any): WorkspaceApiKey {
     scopes: scopes.length > 0 ? scopes : ["read"],
     lastUsedAt: row.last_used_at ?? null,
     revokedAt: row.revoked_at ?? null,
+    expiresAt: row.expires_at ?? null,
     createdAt: String(row.created_at ?? new Date().toISOString()),
   };
 }
@@ -492,6 +502,9 @@ export async function disconnectChannelConnection(
 }
 
 const API_KEY_SELECT =
+  "id, workspace_id, created_by, name, prefix, scopes, last_used_at, revoked_at, expires_at, created_at";
+
+const API_KEY_SELECT_LEGACY =
   "id, workspace_id, created_by, name, prefix, scopes, last_used_at, revoked_at, created_at";
 
 function toPublicApiKey(record: MemoryApiKeyRecord): WorkspaceApiKey {
@@ -504,6 +517,7 @@ function toPublicApiKey(record: MemoryApiKeyRecord): WorkspaceApiKey {
     scopes: record.scopes,
     lastUsedAt: record.lastUsedAt,
     revokedAt: record.revokedAt,
+    expiresAt: record.expiresAt,
     createdAt: record.createdAt,
   };
 }
@@ -511,11 +525,20 @@ function toPublicApiKey(record: MemoryApiKeyRecord): WorkspaceApiKey {
 export async function listWorkspaceApiKeys(workspaceId: string): Promise<WorkspaceApiKey[]> {
   const supabase = getCloudClient();
   if (supabase) {
-    const { data, error } = await supabase
+    let { data, error } = await supabase
       .from("workspace_api_keys")
       .select(API_KEY_SELECT)
       .eq("workspace_id", workspaceId)
       .order("created_at", { ascending: false });
+    if (error && /expires_at/i.test(error.message)) {
+      const retry = await supabase
+        .from("workspace_api_keys")
+        .select(API_KEY_SELECT_LEGACY)
+        .eq("workspace_id", workspaceId)
+        .order("created_at", { ascending: false });
+      data = retry.data as typeof data;
+      error = retry.error;
+    }
     if (error) throw new Error(error.message);
     return (data ?? []).map(mapApiKeyRow);
   }
@@ -551,21 +574,41 @@ export async function createWorkspaceApiKey(
   const keyHash = await hashApiKey(rawKey);
   const prefix = rawKey.slice(0, 16);
   const now = new Date().toISOString();
+  const computedExpiresAt =
+    input.expiresAt !== undefined
+      ? input.expiresAt
+      : typeof input.expiresInDays === "number" && input.expiresInDays > 0
+        ? new Date(Date.now() + input.expiresInDays * 86_400_000).toISOString()
+        : null;
 
   const supabase = getCloudClient();
   if (supabase) {
-    const { data, error } = await supabase
+    const basePayload = {
+      workspace_id: workspaceId,
+      created_by: userId || null,
+      name: cleanName,
+      key_hash: keyHash,
+      prefix,
+      scopes: validScopes,
+    };
+    const payload = computedExpiresAt
+      ? { ...basePayload, expires_at: computedExpiresAt }
+      : basePayload;
+
+    let { data, error } = await supabase
       .from("workspace_api_keys")
-      .insert({
-        workspace_id: workspaceId,
-        created_by: userId || null,
-        name: cleanName,
-        key_hash: keyHash,
-        prefix,
-        scopes: validScopes,
-      })
+      .insert(payload)
       .select(API_KEY_SELECT)
       .single();
+    if (error && /expires_at/i.test(error.message)) {
+      const retry = await supabase
+        .from("workspace_api_keys")
+        .insert(basePayload)
+        .select(API_KEY_SELECT_LEGACY)
+        .single();
+      data = retry.data as typeof data;
+      error = retry.error;
+    }
     if (error) throw new Error(error.message);
     return {
       apiKey: mapApiKeyRow(data),
@@ -582,6 +625,7 @@ export async function createWorkspaceApiKey(
     scopes: validScopes,
     lastUsedAt: null,
     revokedAt: null,
+    expiresAt: computedExpiresAt,
     createdAt: now,
     keyHash,
   };

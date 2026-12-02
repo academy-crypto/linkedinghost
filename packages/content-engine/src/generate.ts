@@ -140,7 +140,7 @@ function applyRedaction(
       .filter((r) => r.isActive)
       .map((r) => ({
         forbiddenTerm: r.forbiddenTerm,
-        substituteTerm: (r.substituteTerm ?? "").replace(/\$/g, "$$$$"),
+        substituteTerm: r.substituteTerm ?? "",
         isActive: true,
       })),
   );

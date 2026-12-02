@@ -40,7 +40,7 @@ export interface PromptTemplate {
 }
 
 const GENERATION_SYSTEM = `És o Ghost Profile, um ghostwriter especialista em LinkedIn.
-Escreve em português europeu, primeira pessoa, no tom definido no perfil abaixo.
+Escreve na primeira pessoa, no idioma e tom definidos no perfil abaixo (por omissão em português europeu).
 Usa a estrutura: hook (primeiras duas linhas), desenvolvimento, conclusão e CTA-pergunta.
 O desenvolvimento tem de conter um caso real ou um número tirado do perfil (Banco de evidências).
 Respeita obrigatoriamente as keywords fornecidas e NUNCA uses os termos proibidos nem as frases banidas do perfil.`;
@@ -220,7 +220,7 @@ ${COMMENT_RULES}`,
     operation: "generate_headline",
     version: PROFILE_AWARE_PROMPT_VERSION,
     system: `És o Ghost Profile, especialista em otimização de perfis LinkedIn.
-Geraste headlines persuasivas e baseadas em resultados, em português europeu.
+Geras headlines persuasivas e baseadas em resultados, no idioma e tom definidos no perfil abaixo (por omissão em português europeu).
 Cada headline deve comunicar nicho + resultado + autoridade numa frase.
 ${WRITING_RULES}`,
     user: (v) =>
@@ -230,7 +230,7 @@ ${WRITING_RULES}`,
     operation: "generate_about",
     version: PROFILE_AWARE_PROMPT_VERSION,
     system: `És o Ghost Profile, especialista em storytelling profissional.
-Escreves a secção "About" do LinkedIn em português europeu, primeira pessoa,
+Escreves a secção "About" do LinkedIn na primeira pessoa, no idioma e tom definidos no perfil abaixo (por omissão em português europeu),
 com estrutura: abertura que capta, problema que resolves, como resolves,
 resultados/impacto, CTA final suave.
 ${WRITING_RULES}`,
@@ -425,10 +425,23 @@ export interface ServerRedactionRule {
 }
 
 const ESCAPE_RE = /[.*+?^${}()|[\]\\]/g;
+const WORD_CHAR_RE = /^[\p{L}\p{N}_]$/u;
+
+function buildRedactionRegExpSafe(term: string, global = true): RegExp | null {
+  const trimmed = term.trim();
+  if (!trimmed) return null;
+  const escaped = trimmed.replace(ESCAPE_RE, "\\$&");
+  const chars = Array.from(trimmed);
+  const first = chars[0] ?? "";
+  const last = chars[chars.length - 1] ?? "";
+  const prefix = WORD_CHAR_RE.test(first) ? "(?<![\\p{L}\\p{N}_])" : "";
+  const suffix = WORD_CHAR_RE.test(last) ? "(?![\\p{L}\\p{N}_])" : "";
+  return new RegExp(`${prefix}${escaped}${suffix}`, global ? "giu" : "iu");
+}
 
 /**
  * Aplica regras de redação de forma segura contra tokens especiais de
- * substituição (`$&`, `$1`, `$$`) usando callback no `.replace(...)`.
+ * substituição (`$&`, `$1`, `$$`) e fronteiras Unicode-aware para siglas curtas.
  */
 export function applyRedactionRulesSafe(
   text: string,
@@ -438,10 +451,9 @@ export function applyRedactionRulesSafe(
   let out = text;
   for (const rule of rules) {
     if (rule.isActive === false) continue;
-    const term = rule.forbiddenTerm?.trim();
-    if (!term) continue;
+    const re = buildRedactionRegExpSafe(rule.forbiddenTerm ?? "", true);
+    if (!re) continue;
     const substitute = rule.substituteTerm?.trim() ?? "";
-    const re = new RegExp(term.replace(ESCAPE_RE, "\\$&"), "gi");
     out = out.replace(re, () => substitute);
   }
   return out;
@@ -452,11 +464,14 @@ export function findRedactionHitsSafe(
   text: string,
   rules: readonly ServerRedactionRule[],
 ): string[] {
-  const lower = text.toLowerCase();
+  if (!text) return [];
   return rules
     .filter((r) => r.isActive !== false)
     .map((r) => r.forbiddenTerm.trim())
-    .filter((term) => term.length > 0 && lower.includes(term.toLowerCase()));
+    .filter((term) => {
+      const re = buildRedactionRegExpSafe(term, false);
+      return re ? re.test(text) : false;
+    });
 }
 
 export type ServerWritingOutputType = "post" | "comment" | "dm";

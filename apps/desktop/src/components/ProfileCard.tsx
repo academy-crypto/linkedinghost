@@ -140,7 +140,7 @@ export default function ProfileCard({ open, onClose }: ProfileCardProps) {
       <div
         ref={dialogRef}
         tabIndex={-1}
-        className="relative flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-outline-variant/60 bg-surface-container shadow-2xl animate-in fade-in zoom-in-95 duration-200"
+        className="relative flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-lg border border-outline-variant bg-surface-container shadow-lg"
       >
         {/* Header */}
         <div className="flex items-start justify-between gap-3 border-b border-outline-variant/40 bg-surface-container-low px-6 py-5">
@@ -253,7 +253,7 @@ export default function ProfileCard({ open, onClose }: ProfileCardProps) {
                   </summary>
                   {profile.experience.length === 0 ? (
                     <p className="mt-2 font-sans text-xs italic text-on-surface-variant">
-                      Sem experiência registada — adiciona-a em Definições.
+                      Sem experiência registada — usa «Editar perfil» para adicionar.
                     </p>
                   ) : (
                     <ul className="mt-2 space-y-3 border-l border-outline-variant/40 pl-4">
@@ -295,7 +295,7 @@ export default function ProfileCard({ open, onClose }: ProfileCardProps) {
                   </summary>
                   {profile.skills.length === 0 ? (
                     <p className="mt-2 font-sans text-xs italic text-on-surface-variant">
-                      Sem competências registadas — adiciona-as em Definições.
+                      Sem competências registadas — usa «Editar perfil» para adicionar.
                     </p>
                   ) : (
                     <div className="mt-2 flex flex-wrap gap-1.5">
@@ -319,7 +319,7 @@ export default function ProfileCard({ open, onClose }: ProfileCardProps) {
                   </summary>
                   {profile.languages.length === 0 ? (
                     <p className="mt-2 font-sans text-xs italic text-on-surface-variant">
-                      Sem idiomas registados — adiciona-os em Definições.
+                      Sem idiomas registados — usa «Editar perfil» para adicionar.
                     </p>
                   ) : (
                     <div className="mt-2 flex flex-wrap gap-1.5">

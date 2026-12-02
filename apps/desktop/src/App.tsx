@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import { useAppStore, type Page } from "./lib/appState";
+import { useAppStore, type Page, type UserWorkspaceOption } from "./lib/appState";
 import { listPublishTargets } from "./lib/multichannelService";
+import { sendLinkedInExpiryAlertEmail } from "./lib/notifications";
 import { suggestNextAction } from "./lib/networkingSuggestions";
 import {
   signOut,
@@ -8,12 +9,16 @@ import {
   subscribeAuth,
   handleOAuthCallback,
   fetchWorkspaceFromCloud,
+  fetchMyPendingInvitations,
+  acceptWorkspaceInvitation,
   checkIsPlatformAdmin,
   hydrateFromCloud,
   hasSupabaseConfig,
 } from "./lib/authService";
+import { linkedInConnectionState } from "./lib/linkedinConnect";
 import { startAutoSync } from "./lib/syncService";
-import { ArrowLeft, Menu } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Menu, X as CloseIcon } from "lucide-react";
+import type { PersonaType, Workspace, WorkspaceInvitation, WorkspaceRole } from "@ghost/domain";
 import Sidebar from "./components/Sidebar";
 import LandingPage, { type PublicLandingPage } from "./LandingPage";
 import LoginPage from "./LoginPage";
@@ -23,7 +28,8 @@ import DataProcessingPage from "./DataProcessingPage";
 import SupportPage from "./SupportPage";
 
 import { useOnboardingStore } from "./stores/onboarding";
-import { ToastProvider } from "./components/ToastProvider";
+import { ToastProvider, useToast } from "./components/ToastProvider";
+import ConfirmDialog from "./components/ConfirmDialog";
 import WelcomeModal from "./components/WelcomeModal";
 import { Button, LoadingState } from "./components/ui";
 
@@ -89,8 +95,51 @@ function AppShell() {
   const [platformAdminResolved, setPlatformAdminResolved] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [sidebarBadges, setSidebarBadges] = useState<Partial<Record<Page, number>>>({});
+  const [mobileAvatarError, setMobileAvatarError] = useState(false);
+  const [pendingNavPage, setPendingNavPage] = useState<Page | null>(null);
+  const [pendingSwitchWorkspaceId, setPendingSwitchWorkspaceId] = useState<string | null>(null);
+  const [linkedInBannerDismissed, setLinkedInBannerDismissed] = useState(false);
+  const [myInvitations, setMyInvitations] = useState<WorkspaceInvitation[]>([]);
+  const [acceptingInviteId, setAcceptingInviteId] = useState<string | null>(null);
+  const toast = useToast();
   const needsWelcome = useAppStore((s) => s.needsWelcome);
   const setNeedsWelcome = useAppStore((s) => s.setNeedsWelcome);
+  const linkedInStatus = useAppStore((s) => s.linkedInStatus);
+  const setLinkedInStatus = useAppStore((s) => s.setLinkedInStatus);
+  const linkedInExpiresAt = useAppStore((s) => s.linkedInExpiresAt);
+  const setLinkedInExpiresAt = useAppStore((s) => s.setLinkedInExpiresAt);
+  const setSettingsTargetTab = useAppStore((s) => s.setSettingsTargetTab);
+  const setSettingsDirty = useAppStore((s) => s.setSettingsDirty);
+  const availableWorkspaces = useAppStore((s) => s.availableWorkspaces);
+  const setAvailableWorkspaces = useAppStore((s) => s.setAvailableWorkspaces);
+
+  const applyCloudWorkspaceData = (cloudData: {
+    workspace: Workspace;
+    role: WorkspaceRole;
+    isPlatformAdmin: boolean;
+    welcomedAt: string | null;
+    workspaces?: UserWorkspaceOption[];
+  }) => {
+    setWorkspace(cloudData.workspace);
+    setCurrentUserRole(cloudData.role);
+    setIsPlatformAdmin(cloudData.isPlatformAdmin);
+    setNeedsWelcome(cloudData.welcomedAt === null);
+    setAvailableWorkspaces(
+      cloudData.workspaces && cloudData.workspaces.length > 0
+        ? cloudData.workspaces
+        : [
+            {
+              workspace: cloudData.workspace,
+              role: cloudData.role,
+              welcomedAt: cloudData.welcomedAt,
+            },
+          ],
+    );
+  };
+
+  useEffect(() => {
+    setMobileAvatarError(false);
+  }, [user?.avatarUrl]);
 
   // Navegação pré-login com histórico do browser: "Voltar" e F5 não podem
   // expulsar o visitante do site, e cada ecrã novo abre no topo (sem herdar o
@@ -141,10 +190,52 @@ function AppShell() {
       listPublishTargets(workspace.id),
       store.entriesDue(workspace.id, nowIso),
       store.listContacts(workspace.id),
-    ]).then(([prefsRes, targetsRes, dueRes, contactsRes]) => {
+      store.getLinkedInConnection(workspace.id),
+    ]).then(([prefsRes, targetsRes, dueRes, contactsRes, linkedInRes]) => {
       if (!active) return;
       if (prefsRes.status === "fulfilled") {
         setUserSsi(prefsRes.value.selfReportedSSI);
+      }
+      if (linkedInRes.status === "fulfilled") {
+        const conn = linkedInRes.value;
+        const connState = linkedInConnectionState(conn);
+        setLinkedInStatus(
+          connState === "active"
+            ? "connected"
+            : connState === "needs_reconnect" || connState === "expiring_soon"
+              ? "expired"
+              : "disconnected",
+        );
+        setLinkedInExpiresAt(conn?.expiresAt ?? null);
+        setLinkedInBannerDismissed(false);
+
+        if (
+          user &&
+          !user.demo &&
+          user.accessToken &&
+          conn?.status === "connected" &&
+          conn.expiresAt
+        ) {
+          const daysRemaining = Math.ceil((Date.parse(conn.expiresAt) - Date.now()) / 86_400_000);
+          if (!Number.isNaN(daysRemaining) && daysRemaining <= 7) {
+            const todayKey = `ghost.liExpiryNotified.${workspace.id}.${new Date().toISOString().slice(0, 10)}`;
+            try {
+              if (!localStorage.getItem(todayKey)) {
+                localStorage.setItem(todayKey, "1");
+                void sendLinkedInExpiryAlertEmail(
+                  {
+                    workspaceName: workspace.name,
+                    daysRemaining,
+                    expiresAt: conn.expiresAt,
+                  },
+                  user.accessToken,
+                );
+              }
+            } catch {
+              // ignore storage errors
+            }
+          }
+        }
       }
       const queueIssues =
         targetsRes.status === "fulfilled"
@@ -168,7 +259,101 @@ function AppShell() {
     return () => {
       active = false;
     };
-  }, [workspace?.id, page, store]);
+  }, [workspace?.id, page, store, setLinkedInStatus]);
+
+  useEffect(() => {
+    if (!user || user.demo) {
+      setMyInvitations([]);
+      return;
+    }
+    let cancelled = false;
+    void fetchMyPendingInvitations().then((list) => {
+      if (!cancelled) setMyInvitations(list);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id, user?.demo, workspace?.id]);
+
+  const handleAcceptPendingInvitation = async (inv: WorkspaceInvitation) => {
+    if (!user || acceptingInviteId) return;
+    setAcceptingInviteId(inv.id);
+    const res = await acceptWorkspaceInvitation(inv.id);
+    if (!res.ok) {
+      toast.error(res.error);
+      setAcceptingInviteId(null);
+      return;
+    }
+    try {
+      const cloudData = await fetchWorkspaceFromCloud(user);
+      if (cloudData) {
+        await hydrateFromCloud(cloudData.workspace.id, store);
+        applyCloudWorkspaceData(cloudData);
+      }
+      setMyInvitations((prev) => prev.filter((item) => item.id !== inv.id));
+      toast.success("Convite aceite! A entrar no workspace.");
+      setPage("dashboard");
+    } catch {
+      toast.error("Convite aceite, mas não foi possível carregar o workspace. Atualiza a página.");
+    } finally {
+      setAcceptingInviteId(null);
+    }
+  };
+
+  const performSwitchWorkspace = async (targetId: string) => {
+    const option = availableWorkspaces.find((item) => item.workspace.id === targetId);
+    if (!option) return;
+    if (user && !user.demo) {
+      try {
+        await hydrateFromCloud(option.workspace.id, store);
+      } catch (e) {
+        console.warn("[workspaceSwitcher] falha ao hidratar da cloud:", e);
+      }
+    }
+    setWorkspace(option.workspace);
+    setCurrentUserRole(option.role);
+    setNeedsWelcome(option.welcomedAt === null);
+    setSettingsDirty(false);
+    toast.success(`Workspace ativo alterado para "${option.workspace.name}".`);
+  };
+
+  const handleSwitchWorkspace = (targetId: string) => {
+    if (!workspace || targetId === workspace.id) return;
+    if (page === "settings" && useAppStore.getState().settingsDirty) {
+      setPendingSwitchWorkspaceId(targetId);
+      return;
+    }
+    void performSwitchWorkspace(targetId);
+  };
+
+  const handleCreateAdditionalWorkspace = async (name: string, persona: PersonaType) => {
+    const cleanName = name.trim();
+    if (!cleanName) return;
+    try {
+      const created = await store.createWorkspace({ name: cleanName, persona });
+      const newOption: UserWorkspaceOption = {
+        workspace: created,
+        role: "owner",
+        welcomedAt: new Date().toISOString(),
+      };
+      setAvailableWorkspaces([
+        ...(availableWorkspaces.length > 0
+          ? availableWorkspaces
+          : workspace
+            ? [{ workspace, role: currentUserRole ?? "owner", welcomedAt: null }]
+            : []),
+        newOption,
+      ]);
+      setWorkspace(created);
+      setCurrentUserRole("owner");
+      setNeedsWelcome(false);
+      setSettingsDirty(false);
+      setPage("settings");
+      toast.success(`Workspace "${created.name}" criado e selecionado.`);
+    } catch (e) {
+      toast.error((e as Error).message || "Não foi possível criar o novo workspace.");
+    }
+  };
 
   // Guarda de rota: utilizadores sem acesso à plataforma não podem aceder à consola admin.
   // Não basta ser owner do workspace — é necessário ser platform admin.
@@ -213,10 +398,7 @@ function AppShell() {
             const cloudData = await fetchWorkspaceFromCloud(oauthUser);
             if (!cancelled && cloudData) {
               await hydrateFromCloud(cloudData.workspace.id, store);
-              setWorkspace(cloudData.workspace);
-              setCurrentUserRole(cloudData.role);
-              setIsPlatformAdmin(cloudData.isPlatformAdmin);
-              setNeedsWelcome(cloudData.welcomedAt === null);
+              applyCloudWorkspaceData(cloudData);
               setPage("dashboard");
             } else if (!cancelled) {
               const isAdmin = await checkIsPlatformAdmin(oauthUser);
@@ -261,10 +443,7 @@ function AppShell() {
               if (cloudData.workspace.id !== initialHydratedWorkspaceId) {
                 await hydrateFromCloud(cloudData.workspace.id, store);
               }
-              setWorkspace(cloudData.workspace);
-              setCurrentUserRole(cloudData.role);
-              setIsPlatformAdmin(cloudData.isPlatformAdmin);
-              setNeedsWelcome(cloudData.welcomedAt === null);
+              applyCloudWorkspaceData(cloudData);
               if (useAppStore.getState().page === "onboarding") {
                 setPage("dashboard");
               }
@@ -324,10 +503,7 @@ function AppShell() {
             const cloudData = await fetchWorkspaceFromCloud(u);
             if (!cancelled && cloudData) {
               await hydrateFromCloud(cloudData.workspace.id, store);
-              setWorkspace(cloudData.workspace);
-              setCurrentUserRole(cloudData.role);
-              setIsPlatformAdmin(cloudData.isPlatformAdmin);
-              setNeedsWelcome(cloudData.welcomedAt === null);
+              applyCloudWorkspaceData(cloudData);
               setPage("dashboard");
             }
             // Sem workspace na cloud: permanece onde está (onboarding).
@@ -529,6 +705,50 @@ function AppShell() {
   if (page === "onboarding") {
     return (
       <div className="min-h-dvh bg-surface text-on-surface">
+        {myInvitations.length > 0 && (
+          <div className="max-w-3xl mx-auto px-4 pt-6">
+            <div
+              role="region"
+              aria-label="Convites pendentes"
+              className="rounded-lg border border-primary/30 bg-surface-container p-5 space-y-3"
+            >
+              <h2 className="font-serif text-lg font-medium text-on-surface">
+                Foste convidado para colaborar num workspace
+              </h2>
+              <p className="text-xs text-on-surface-variant">
+                Aceita o convite abaixo para entrar diretamente na conta da tua equipa sem criares
+                um novo espaço em branco.
+              </p>
+              <div className="space-y-2">
+                {myInvitations.map((inv) => (
+                  <div
+                    key={inv.id}
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-outline-variant bg-surface-container-low p-3 text-xs"
+                  >
+                    <div>
+                      <p className="font-medium text-on-surface">
+                        Função atribuída:{" "}
+                        <strong>{inv.role === "admin" ? "Administrador" : "Membro"}</strong>
+                      </p>
+                      <p className="text-on-surface-variant mt-0.5">
+                        Enviado para {inv.email}
+                      </p>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="primary"
+                      size="sm"
+                      disabled={acceptingInviteId === inv.id}
+                      onClick={() => void handleAcceptPendingInvitation(inv)}
+                    >
+                      {acceptingInviteId === inv.id ? "A aceitar..." : "Aceitar convite"}
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
         <Suspense
           fallback={
             <div className="flex min-h-dvh items-center justify-center p-6">
@@ -594,8 +814,13 @@ function AppShell() {
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          {user.avatarUrl ? (
-            <img src={user.avatarUrl} alt="" className="w-8 h-8 rounded-full border border-primary/30 object-cover" />
+          {user.avatarUrl && !mobileAvatarError ? (
+            <img
+              src={user.avatarUrl}
+              alt=""
+              onError={() => setMobileAvatarError(true)}
+              className="w-8 h-8 rounded-full border border-primary/30 object-cover"
+            />
           ) : (
             <div className="w-8 h-8 rounded-full bg-surface-container-high border border-outline-variant flex items-center justify-center font-serif text-xs font-semibold text-primary">
               {(user.name || user.email).slice(0, 2).toUpperCase()}
@@ -616,10 +841,22 @@ function AppShell() {
       <Sidebar
         page={page}
         onNavigate={(newPage) => {
+          if (
+            page === "settings" &&
+            newPage !== "settings" &&
+            useAppStore.getState().settingsDirty
+          ) {
+            setPendingNavPage(newPage);
+            setMobileSidebarOpen(false);
+            return;
+          }
           setPage(newPage);
           setMobileSidebarOpen(false);
         }}
         workspace={workspace}
+        availableWorkspaces={availableWorkspaces}
+        onSwitchWorkspace={handleSwitchWorkspace}
+        onCreateWorkspace={handleCreateAdditionalWorkspace}
         userEmail={user.email}
         userName={user.name}
         userAvatar={user.avatarUrl}
@@ -632,6 +869,60 @@ function AppShell() {
       />
       <main id="main-content" tabIndex={-1} className="flex-1 overflow-y-auto w-full min-w-0">
         <div className="px-3 py-4 sm:px-6 sm:py-6 max-w-7xl mx-auto w-full">
+          {(() => {
+            if (page === "settings" || linkedInBannerDismissed) return null;
+            const daysRemaining = linkedInExpiresAt
+              ? Math.ceil((Date.parse(linkedInExpiresAt) - Date.now()) / 86_400_000)
+              : null;
+            const showExpiryBanner =
+              linkedInStatus === "expired" ||
+              (linkedInStatus === "connected" &&
+                daysRemaining !== null &&
+                !Number.isNaN(daysRemaining) &&
+                daysRemaining <= 14);
+            if (!showExpiryBanner) return null;
+            const isAlreadyExpired =
+              linkedInStatus === "expired" || (daysRemaining !== null && daysRemaining <= 0);
+            return (
+              <div
+                role="status"
+                data-testid="proactive-linkedin-expiry-banner"
+                className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-warning/40 bg-warning/10 px-4 py-3 text-xs text-on-surface"
+              >
+                <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                  <AlertTriangle className="h-4 w-4 text-warning shrink-0 mt-0.5" aria-hidden="true" />
+                  <p className="leading-relaxed">
+                    <strong>
+                      {isAlreadyExpired
+                        ? "Ligação ao LinkedIn expirada."
+                        : `A tua ligação ao LinkedIn expira em ${daysRemaining} dia(s).`}
+                    </strong>{" "}
+                    Renova a autorização em Definições para evitar interrupções nas publicações agendadas.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSettingsTargetTab("channels");
+                      setPage("settings");
+                    }}
+                    className="min-h-[34px] rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary-active transition-colors"
+                  >
+                    Reconectar agora
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLinkedInBannerDismissed(true)}
+                    aria-label="Dispensar aviso do LinkedIn"
+                    className="min-h-[34px] min-w-[34px] inline-flex items-center justify-center rounded-md text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors"
+                  >
+                    <CloseIcon className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
           <Suspense fallback={<LoadingState message="A carregar vista..." />}>
             {page === "dashboard" && <DashboardPage />}
             {page === "composer" && <ComposerPage />}
@@ -666,6 +957,30 @@ function AppShell() {
       {needsWelcome && workspace && currentUserRole !== "owner" && (
         <WelcomeModal workspaceId={workspace.id} onClose={() => setNeedsWelcome(false)} />
       )}
+      <ConfirmDialog
+        open={pendingNavPage !== null || pendingSwitchWorkspaceId !== null}
+        title="Sair sem guardar alterações?"
+        description="Tens alterações por guardar nas definições deste workspace. Se saíres agora, essas alterações serão descartadas."
+        confirmLabel="Sair e descartar"
+        cancelLabel="Continuar a editar"
+        variant="warning"
+        onConfirm={() => {
+          const targetPage = pendingNavPage;
+          const targetWs = pendingSwitchWorkspaceId;
+          setPendingNavPage(null);
+          setPendingSwitchWorkspaceId(null);
+          setSettingsDirty(false);
+          if (targetWs) {
+            void performSwitchWorkspace(targetWs);
+            return;
+          }
+          if (targetPage) setPage(targetPage);
+        }}
+        onCancel={() => {
+          setPendingNavPage(null);
+          setPendingSwitchWorkspaceId(null);
+        }}
+      />
     </div>
   );
 }

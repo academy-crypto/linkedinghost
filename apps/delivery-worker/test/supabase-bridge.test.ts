@@ -306,4 +306,41 @@ describe("supabase-bridge P1-3, P1-1 & P2-3", () => {
       details: { code: "AMBIGUOUS_TARGET" },
     });
   });
+
+  it("P2-6: authenticateApiKey recusa chave expirada e aceita chave com expires_at futuro", async () => {
+    let mockedExpiresAt: string | null = new Date(Date.now() - 60_000).toISOString();
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("workspace_api_keys?")) {
+        const match = url.match(/key_hash=eq\.([^&]+)/);
+        const keyHash = match ? decodeURIComponent(match[1]!) : "";
+        return jsonResponse([
+          {
+            id: "key-1",
+            workspace_id: "ws-1",
+            created_by: "user-1",
+            key_hash: keyHash,
+            scopes: ["read"],
+            expires_at: mockedExpiresAt,
+          },
+        ]);
+      }
+      return jsonResponse([]);
+    });
+
+    const bridge = createSupabaseBridge({
+      supabaseUrl: "https://sb.example",
+      serviceRoleKey: "srk",
+      apiKeyHmacSecret: "hmac",
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+
+    const expiredAuth = await bridge.authenticateApiKey("gp_live_testkey");
+    expect(expiredAuth).toBeNull();
+
+    mockedExpiresAt = new Date(Date.now() + 86_400_000).toISOString();
+    const validAuth = await bridge.authenticateApiKey("gp_live_testkey");
+    expect(validAuth?.id).toBe("key-1");
+    expect(validAuth?.workspaceId).toBe("ws-1");
+  });
 });

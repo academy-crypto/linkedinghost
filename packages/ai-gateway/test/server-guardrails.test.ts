@@ -62,6 +62,15 @@ describe("P1-6 — redação segura e paridade de validateWritingServer", () => 
     );
   });
 
+  it("applyRedactionRulesSafe e findRedactionHitsSafe respeitam fronteiras de palavra Unicode", () => {
+    const text = "A minha experiência na XP trouxe resultados.";
+    const rules = [{ forbiddenTerm: "XP", substituteTerm: "corretora líder", isActive: true }];
+    const out = applyRedactionRulesSafe(text, rules);
+    expect(out).toBe("A minha experiência na corretora líder trouxe resultados.");
+    expect(findRedactionHitsSafe(out, rules)).toEqual([]);
+    expect(findRedactionHitsSafe("Sem menção, só experiência.", rules)).toEqual([]);
+  });
+
   it("validateWritingServer tem paridade exata com validateWriting do domínio", () => {
     const samples: Array<{ text: string; type: "post" | "comment" | "dm" }> = [
       { text: "Texto limpo e direto sobre liderança prática.", type: "post" },
@@ -105,10 +114,13 @@ describe("P1-5 / P1-6 / P2-2 — ligações nas Edge Functions", () => {
     expect(aiGatewaySource).toContain("402");
   });
 
-  it("ai-gateway valida variables, carrega redaction_rules via userClient e corre validateWritingServer", () => {
+  it("ai-gateway valida variables, sanitiza inputs pré-LLM e corre validateWritingServer", () => {
     expect(aiGatewaySource).toContain("validatePromptVariables");
     expect(aiGatewaySource).toMatch(/\.from\(["']redaction_rules["']\)/);
+    expect(aiGatewaySource).toMatch(/\.from\(["']reference_documents["']\)/);
     expect(aiGatewaySource).toContain("applyRedactionRulesSafe");
+    expect(aiGatewaySource).toContain("sanitizedVariables");
+    expect(aiGatewaySource).toContain("sanitizedProfileContext");
     expect(aiGatewaySource).toContain("validateWritingServer");
   });
 

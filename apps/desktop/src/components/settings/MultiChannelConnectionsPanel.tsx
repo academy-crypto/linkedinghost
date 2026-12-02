@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
-import { CheckCircle2, Globe, KeyRound, Link2, Plug, PowerOff, RefreshCw } from "lucide-react";
+import { CheckCircle2, Globe, KeyRound, Link2, Lock, Plug, PowerOff, RefreshCw } from "lucide-react";
 import ConfirmDialog from "../ConfirmDialog";
 import Icon from "../Icon";
 import { useToast } from "../ToastProvider";
 import { useAppStore } from "../../lib/appState";
 import { getSupabaseClient } from "../../lib/authService";
+import { mensagemDeErro } from "../../lib/copy";
 import {
   connectBluesky,
   deleteLiveConnection,
@@ -33,6 +34,9 @@ import {
 interface MultiChannelConnectionsPanelProps {
   workspaceId: string;
   refreshTrigger?: number;
+  excludeLinkedIn?: boolean;
+  readOnly?: boolean;
+  onConnectionChanged?: () => void;
 }
 
 const PLATFORM_META: Record<
@@ -48,31 +52,31 @@ const PLATFORM_META: Record<
     label: "LinkedIn",
     handlePlaceholder: "linkedin.com/in/nome",
     supportsZernio: true,
-    directNote: "OAuth oficial OpenID + w_member_social ou ponte Zernio.",
+    directNote: "Ligação oficial ao LinkedIn.",
   },
   x: {
     label: "X (Twitter)",
     handlePlaceholder: "@utilizador",
     supportsZernio: true,
-    directNote: "OAuth 2.0 PKCE (API Direta) ou Zernio sem Developer App.",
+    directNote: "Ligação direta à tua conta X ou via gestor Zernio.",
   },
   threads: {
     label: "Threads",
     handlePlaceholder: "@utilizador",
     supportsZernio: true,
-    directNote: "API oficial Meta Threads ou Zernio sem Developer App.",
+    directNote: "Ligação oficial à tua conta Threads ou via gestor Zernio.",
   },
   bluesky: {
     label: "Bluesky",
     handlePlaceholder: "nome.bsky.social",
     supportsZernio: true,
-    directNote: "AT Protocol (App Password) ou ligação gerida via Zernio.",
+    directNote: "Ligação com nome de utilizador e palavra-passe de aplicação Bluesky.",
   },
   mastodon: {
     label: "Mastodon",
     handlePlaceholder: "@utilizador",
     supportsZernio: true,
-    directNote: "Instância federada HTTPS (OAuth direto) ou Zernio.",
+    directNote: "Ligação ao teu servidor Mastodon.",
   },
 };
 
@@ -114,6 +118,9 @@ function statusLabel(status: ChannelConnectionStatus | "disconnected"): {
 export default function MultiChannelConnectionsPanel({
   workspaceId,
   refreshTrigger = 0,
+  excludeLinkedIn = true,
+  readOnly = false,
+  onConnectionChanged,
 }: MultiChannelConnectionsPanelProps) {
   const toast = useToast();
   const user = useAppStore((s) => s.user);
@@ -122,12 +129,17 @@ export default function MultiChannelConnectionsPanel({
     user && !user.demo && (user.accessToken || getSupabaseClient()),
   );
   const isLiveMode = workerConfigured && hasAuthenticatedSession;
+  const allowManualDemoMode = Boolean(user?.demo) && !isLiveMode;
+  const visiblePlatforms = excludeLinkedIn
+    ? CHANNEL_PLATFORMS.filter((p) => p !== "linkedin")
+    : CHANNEL_PLATFORMS;
 
   const [connections, setConnections] = useState<ChannelConnection[]>([]);
   const [loading, setLoading] = useState(true);
+  const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Estado do editor manual/fallback (modo demo ou sem delivery-worker)
+  // Estado do editor manual (apenas modo demonstração/testes offline)
   const [editingPlatform, setEditingPlatform] = useState<ChannelPlatform | null>(null);
   const [editingConnectionId, setEditingConnectionId] = useState<string | undefined>(undefined);
   const [transport, setTransport] = useState<ChannelTransport>("zernio");
@@ -167,8 +179,9 @@ export default function MultiChannelConnectionsPanel({
         : await listChannelConnections(workspaceId);
       setConnections(list);
     } catch (err) {
-      setError((err as Error).message);
+      setError(mensagemDeErro(err, "Não foi possível carregar os canais adicionais."));
     } finally {
+      setHasLoadedOnce(true);
       setLoading(false);
     }
   }, [workspaceId, isLiveMode]);
@@ -185,7 +198,7 @@ export default function MultiChannelConnectionsPanel({
         prev.filter((id) => res.accounts.some((a) => a.accountId === id)),
       );
     } catch (err) {
-      setZernioError((err as Error).message);
+      setZernioError(mensagemDeErro(err, "Não foi possível carregar as contas do gestor Zernio."));
     } finally {
       setZernioLoading(false);
     }
@@ -202,6 +215,7 @@ export default function MultiChannelConnectionsPanel({
   }, [isLiveMode, loadZernioAccounts, refreshTrigger]);
 
   const openEditor = (platform: ChannelPlatform, existing?: ChannelConnection) => {
+    if (readOnly) return;
     setError(null);
     setEditingPlatform(platform);
     setEditingConnectionId(existing?.id);
@@ -230,7 +244,7 @@ export default function MultiChannelConnectionsPanel({
 
   const handleSaveManualConnection = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingPlatform) return;
+    if (!editingPlatform || readOnly || !allowManualDemoMode) return;
     setSaving(true);
     setError(null);
     try {
@@ -248,26 +262,28 @@ export default function MultiChannelConnectionsPanel({
         return exists ? prev.map((c) => (c.id === saved.id ? saved : c)) : [...prev, saved];
       });
       toast.success(
-        `${PLATFORM_META[editingPlatform].label} ligado via ${
-          transport === "direct" ? "API Direta" : "Zernio"
-        }.`,
+        `${PLATFORM_META[editingPlatform].label} ligado (${
+          transport === "direct" ? "Ligação direta" : "Zernio"
+        }).`,
       );
       closeEditor();
+      onConnectionChanged?.();
     } catch (err) {
-      setError((err as Error).message);
+      setError(mensagemDeErro(err, "Não foi possível guardar esta ligação."));
     } finally {
       setSaving(false);
     }
   };
 
   const handleStartOAuth = async (platform: "x" | "threads") => {
+    if (readOnly) return;
     setError(null);
     setStartingOAuthPlatform(platform);
     try {
       const { authorizeUrl } = await startOAuthConnection(platform, { workspaceId });
       openOAuthAuthorizeUrl(authorizeUrl);
     } catch (err) {
-      setError((err as Error).message);
+      setError(mensagemDeErro(err, "Não foi possível iniciar a ligação a este canal."));
     } finally {
       setStartingOAuthPlatform(null);
     }
@@ -275,6 +291,7 @@ export default function MultiChannelConnectionsPanel({
 
   const handleConnectBluesky = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (readOnly) return;
     setSavingBluesky(true);
     setError(null);
     try {
@@ -289,8 +306,9 @@ export default function MultiChannelConnectionsPanel({
       });
       toast.success("Bluesky ligado com sucesso.");
       closeEditor();
+      onConnectionChanged?.();
     } catch (err) {
-      setError((err as Error).message);
+      setError(mensagemDeErro(err, "Não foi possível ligar a conta Bluesky. Confirma o utilizador e a palavra-passe de aplicação."));
     } finally {
       setBskyAppPassword("");
       setSavingBluesky(false);
@@ -299,6 +317,7 @@ export default function MultiChannelConnectionsPanel({
 
   const handleAuthorizeMastodon = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (readOnly) return;
     setAuthorizingMastodon(true);
     setError(null);
     try {
@@ -308,7 +327,7 @@ export default function MultiChannelConnectionsPanel({
       });
       openOAuthAuthorizeUrl(authorizeUrl);
     } catch (err) {
-      setError((err as Error).message);
+      setError(mensagemDeErro(err, "Não foi possível iniciar a autorização no servidor Mastodon."));
     } finally {
       setAuthorizingMastodon(false);
     }
@@ -316,16 +335,17 @@ export default function MultiChannelConnectionsPanel({
 
   const handleSaveZernioKey = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (readOnly) return;
     setSavingZernioKey(true);
     setZernioError(null);
     try {
       await saveZernioApiKey({ workspaceId, apiKey: zernioApiKeyInput });
       setZernioApiKeyInput("");
       setZernioHasKey(true);
-      toast.success("Chave API Zernio guardada.");
+      toast.success("Chave Zernio guardada.");
       await loadZernioAccounts();
     } catch (err) {
-      setZernioError((err as Error).message);
+      setZernioError(mensagemDeErro(err, "Não foi possível guardar a chave Zernio."));
     } finally {
       setZernioApiKeyInput("");
       setSavingZernioKey(false);
@@ -333,6 +353,7 @@ export default function MultiChannelConnectionsPanel({
   };
 
   const handleStartZernioConnect = async () => {
+    if (readOnly) return;
     setStartingZernioConnect(true);
     setZernioError(null);
     try {
@@ -342,7 +363,7 @@ export default function MultiChannelConnectionsPanel({
       });
       openOAuthAuthorizeUrl(authorizeUrl);
     } catch (err) {
-      setZernioError((err as Error).message);
+      setZernioError(mensagemDeErro(err, "Não foi possível abrir a autorização via Zernio."));
     } finally {
       setStartingZernioConnect(false);
     }
@@ -355,7 +376,7 @@ export default function MultiChannelConnectionsPanel({
   };
 
   const handleImportZernio = async () => {
-    if (selectedZernioIds.length === 0) return;
+    if (selectedZernioIds.length === 0 || readOnly) return;
     setImportingZernio(true);
     setZernioError(null);
     try {
@@ -363,18 +384,19 @@ export default function MultiChannelConnectionsPanel({
         workspaceId,
         accountIds: selectedZernioIds,
       });
-      toast.success(`${res.importedCount} conta(s) Zernio importada(s).`);
+      toast.success(`${res.importedCount} conta(s) importada(s) com sucesso.`);
       setSelectedZernioIds([]);
       await Promise.all([loadConnections(), loadZernioAccounts()]);
+      onConnectionChanged?.();
     } catch (err) {
-      setZernioError((err as Error).message);
+      setZernioError(mensagemDeErro(err, "Não foi possível importar as contas selecionadas."));
     } finally {
       setImportingZernio(false);
     }
   };
 
   const handleConfirmDisconnect = async () => {
-    if (!pendingDisconnect) return;
+    if (!pendingDisconnect || readOnly) return;
     const target = pendingDisconnect;
     setPendingDisconnect(null);
     setError(null);
@@ -389,17 +411,20 @@ export default function MultiChannelConnectionsPanel({
         );
       }
       toast.success(`Canal ${PLATFORM_META[target.provider].label} desligado.`);
+      onConnectionChanged?.();
     } catch (err) {
-      setError((err as Error).message);
+      setError(mensagemDeErro(err, "Não foi possível desligar este canal."));
     }
   };
 
-  const connectedCount = connections.filter((c) => c.status === "connected").length;
+  const connectedCount = visiblePlatforms.filter((platform) =>
+    connections.some((c) => c.provider === platform && c.status === "connected"),
+  ).length;
 
   return (
     <section
       aria-labelledby="multichannel-connections-heading"
-      className="rounded-md border border-outline-variant bg-surface-container p-6 space-y-5"
+      className="rounded-lg border border-outline-variant bg-surface-container p-6 space-y-5"
     >
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="space-y-1">
@@ -409,25 +434,25 @@ export default function MultiChannelConnectionsPanel({
               id="multichannel-connections-heading"
               className="font-serif text-xl font-medium text-on-surface"
             >
-              Ligações Multi-Canal
+              Outros Canais de Publicação
             </h2>
           </div>
           <p className="font-sans text-xs text-on-surface-variant max-w-2xl leading-relaxed">
-            Gere contas de LinkedIn, X, Threads, Bluesky e Mastodon com transporte por API Direta ou
-            Zernio (sem necessidade de registar Developer App própria).
+            Liga redes complementares (X, Threads, Bluesky e Mastodon) para adaptar e agendar as
+            tuas publicações a partir do mesmo fluxo editorial.
           </p>
         </div>
 
         <div className="flex items-center gap-2">
-          <span className="rounded-xs border border-outline-variant bg-surface-container-low px-2.5 py-1 font-mono text-xs tabular-nums text-on-surface-variant">
-            {connectedCount}/{CHANNEL_PLATFORMS.length} canais ativos
+          <span className="rounded-md border border-outline-variant bg-surface-container-low px-2.5 py-1 font-mono text-xs tabular-nums text-on-surface-variant">
+            {connectedCount}/{visiblePlatforms.length} canais ativos
           </span>
           <button
             type="button"
             onClick={() => void loadConnections()}
             disabled={loading}
-            aria-label="Atualizar ligações multi-canal"
-            className="inline-flex items-center gap-1.5 rounded-sm border border-outline-variant bg-surface px-3 py-1.5 text-xs font-medium text-on-surface hover:bg-surface-container-low transition-colors disabled:opacity-50"
+            aria-label="Atualizar lista de canais"
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-md border border-outline-variant bg-surface px-3 py-1.5 text-xs font-medium text-on-surface hover:bg-surface-container-low transition-colors disabled:opacity-60"
           >
             <Icon icon={RefreshCw} size={14} className={loading ? "animate-spin" : ""} />
             <span>Atualizar</span>
@@ -435,500 +460,538 @@ export default function MultiChannelConnectionsPanel({
         </div>
       </div>
 
+      {!isLiveMode && !allowManualDemoMode && (
+        <div
+          role="status"
+          className="flex items-start gap-2.5 rounded-md border border-outline-variant bg-surface-container-low p-3.5 text-xs text-on-surface-variant"
+        >
+          <Icon icon={Lock} size={15} className="mt-0.5 shrink-0 text-outline" />
+          <p className="leading-relaxed">
+            A ligação a redes sociais adicionais requer que o serviço de entrega multi-canal esteja
+            ativo neste ambiente.
+          </p>
+        </div>
+      )}
+
       {error && (
         <div
           role="alert"
-          className="rounded-sm border border-error/40 bg-error/10 px-3.5 py-2.5 text-xs text-error"
+          className="rounded-md border border-error/40 bg-error/10 px-3.5 py-2.5 text-xs text-error"
         >
           {error}
         </div>
       )}
 
-      <div className="divide-y divide-outline-variant border-t border-b border-outline-variant">
-        {CHANNEL_PLATFORMS.map((platform) => {
-          const meta = PLATFORM_META[platform];
-          const conn =
-            connections.find((c) => c.provider === platform && c.status === "connected") ??
-            connections.find((c) => c.provider === platform && c.status !== "revoked") ??
-            connections.find((c) => c.provider === platform);
-          const isConnected = conn?.status === "connected";
-          const badge = statusLabel(conn?.status ?? "disconnected");
-          const isEditing = editingPlatform === platform;
-          const isOAuthChannel = platform === "x" || platform === "threads";
+      {loading && !hasLoadedOnce ? (
+        <p role="status" className="text-xs text-on-surface-variant py-2">
+          A verificar canais ligados...
+        </p>
+      ) : (
+        <div className="divide-y divide-outline-variant border-t border-b border-outline-variant">
+          {visiblePlatforms.map((platform) => {
+            const meta = PLATFORM_META[platform];
+            const conn =
+              connections.find((c) => c.provider === platform && c.status === "connected") ??
+              connections.find((c) => c.provider === platform && c.status !== "revoked") ??
+              connections.find((c) => c.provider === platform);
+            const isConnected = conn?.status === "connected";
+            const badge = statusLabel(conn?.status ?? "disconnected");
+            const isEditing = editingPlatform === platform;
+            const isOAuthChannel = platform === "x" || platform === "threads";
+            const canConnectNow = isLiveMode || allowManualDemoMode;
 
-          return (
-            <div key={platform} data-testid={`channel-row-${platform}`} className="py-3.5 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="min-w-0 flex-1 space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-sans text-sm font-semibold text-on-surface">
-                      {meta.label}
-                    </span>
-                    <span
-                      className={`rounded-xs border px-2 py-0.5 font-mono text-xs ${badge.classes}`}
-                    >
-                      {badge.text}
-                    </span>
+            return (
+              <div key={platform} data-testid={`channel-row-${platform}`} className="py-3.5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-sans text-sm font-semibold text-on-surface">
+                        {meta.label}
+                      </span>
+                      <span
+                        className={`rounded-md border px-2 py-0.5 text-xs font-medium ${badge.classes}`}
+                      >
+                        {badge.text}
+                      </span>
+                      {conn && conn.status !== "revoked" && (
+                        <span className="rounded-md border border-outline-variant bg-surface-container-low px-2 py-0.5 text-xs text-on-surface-variant">
+                          {conn.transport === "direct" ? "Ligação direta" : "Via Zernio"}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-on-surface-variant">
+                      {conn?.handle ? (
+                        <span className="font-mono tabular-nums text-on-surface">{conn.handle}</span>
+                      ) : (
+                        <span>{meta.directNote}</span>
+                      )}
+                      {conn?.instanceUrl && (
+                        <span className="inline-flex items-center gap-1 font-mono text-xs text-outline">
+                          <Icon icon={Globe} size={12} />
+                          {conn.instanceUrl}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    {isLiveMode && isOAuthChannel ? (
+                      <button
+                        type="button"
+                        onClick={() => void handleStartOAuth(platform)}
+                        disabled={readOnly || startingOAuthPlatform === platform}
+                        aria-label={`${isConnected ? "Reconectar" : "Ligar"} ${meta.label}`}
+                        className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-medium transition-colors disabled:opacity-60 ${
+                          isConnected
+                            ? "border border-outline-variant bg-surface text-on-surface hover:bg-surface-container-low"
+                            : "bg-primary text-primary-foreground hover:bg-primary-active"
+                        }`}
+                      >
+                        <Icon icon={isConnected ? Plug : CheckCircle2} size={14} />
+                        <span>
+                          {startingOAuthPlatform === platform
+                            ? "A iniciar ligação..."
+                            : isConnected
+                              ? "Reconectar"
+                              : `Ligar ${meta.label}`}
+                        </span>
+                      </button>
+                    ) : canConnectNow ? (
+                      <button
+                        type="button"
+                        disabled={readOnly}
+                        onClick={() => (isEditing ? closeEditor() : openEditor(platform, conn))}
+                        aria-label={
+                          isEditing
+                            ? `Fechar configuração de ${meta.label}`
+                            : isConnected
+                              ? `Configurar ${meta.label}`
+                              : `Ligar ${meta.label}`
+                        }
+                        className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-medium transition-colors disabled:opacity-60 ${
+                          isConnected
+                            ? "border border-outline-variant bg-surface text-on-surface hover:bg-surface-container-low"
+                            : "bg-primary text-primary-foreground hover:bg-primary-active"
+                        }`}
+                      >
+                        <Icon icon={isConnected ? Plug : CheckCircle2} size={14} />
+                        <span>
+                          {isEditing ? "Fechar" : isConnected ? "Configurar" : `Ligar ${meta.label}`}
+                        </span>
+                      </button>
+                    ) : null}
+
                     {conn && conn.status !== "revoked" && (
-                      <span className="rounded-xs border border-outline-variant bg-surface-container-low px-2 py-0.5 font-mono text-xs text-on-surface-variant">
-                        {conn.transport === "direct" ? "API Direta" : "Zernio (sem Developer App)"}
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2 text-xs text-on-surface-variant">
-                    {conn?.handle ? (
-                      <span className="font-mono tabular-nums text-on-surface">{conn.handle}</span>
-                    ) : (
-                      <span>{meta.directNote}</span>
-                    )}
-                    {conn?.instanceUrl && (
-                      <span className="inline-flex items-center gap-1 font-mono text-xs text-outline">
-                        <Icon icon={Globe} size={12} />
-                        {conn.instanceUrl}
-                      </span>
+                      <button
+                        type="button"
+                        disabled={readOnly}
+                        onClick={() => setPendingDisconnect(conn)}
+                        aria-label={`Desligar ${meta.label}`}
+                        className="inline-flex min-h-[38px] items-center gap-1.5 rounded-md border border-error/30 bg-surface px-3.5 py-1.5 text-xs font-medium text-error hover:bg-error/10 transition-colors disabled:opacity-60"
+                      >
+                        <Icon icon={PowerOff} size={14} />
+                        <span>Desligar</span>
+                      </button>
                     )}
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2 shrink-0">
-                  {isLiveMode && isOAuthChannel ? (
-                    <button
-                      type="button"
-                      onClick={() => void handleStartOAuth(platform)}
-                      disabled={startingOAuthPlatform === platform}
-                      className={`inline-flex items-center gap-1.5 rounded-sm px-3 py-1.5 text-xs font-medium transition-colors disabled:opacity-50 ${
-                        isConnected
-                          ? "border border-outline-variant bg-surface text-on-surface hover:bg-surface-container-low"
-                          : "bg-primary text-primary-foreground hover:bg-primary-active"
-                      }`}
-                    >
-                      <Icon icon={isConnected ? Plug : CheckCircle2} size={14} />
-                      <span>
-                        {startingOAuthPlatform === platform
-                          ? "A iniciar OAuth..."
-                          : "Conectar via OAuth"}
-                      </span>
-                    </button>
-                  ) : isLiveMode && platform === "linkedin" ? (
-                    <span className="text-xs text-on-surface-variant">
-                      OAuth na secção LinkedIn acima
-                    </span>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => (isEditing ? closeEditor() : openEditor(platform, conn))}
-                      className={`inline-flex items-center gap-1.5 rounded-sm px-3 py-1.5 text-xs font-medium transition-colors ${
-                        isConnected
-                          ? "border border-outline-variant bg-surface text-on-surface hover:bg-surface-container-low"
-                          : "bg-primary text-primary-foreground hover:bg-primary-active"
-                      }`}
-                    >
-                      <Icon icon={isConnected ? Plug : CheckCircle2} size={14} />
-                      <span>
-                        {isEditing ? "Fechar" : isConnected ? "Configurar" : `Ligar ${meta.label}`}
-                      </span>
-                    </button>
-                  )}
-
-                  {conn && conn.status !== "revoked" && (
-                    <button
-                      type="button"
-                      onClick={() => setPendingDisconnect(conn)}
-                      aria-label={`Desligar ${meta.label}`}
-                      className="inline-flex items-center gap-1.5 rounded-sm border border-error/30 bg-surface px-3 py-1.5 text-xs font-medium text-error hover:bg-error/10 transition-colors"
-                    >
-                      <Icon icon={PowerOff} size={14} />
-                      <span>Desligar</span>
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {isEditing && isLiveMode && platform === "bluesky" && (
-                <form
-                  onSubmit={(e) => void handleConnectBluesky(e)}
-                  className="rounded-sm bg-surface-container-low p-4 space-y-3"
-                >
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                    <div className="space-y-1">
-                      <label
-                        htmlFor="bluesky-handle"
-                        className="block text-xs font-medium text-on-surface"
-                      >
-                        Handle (@utilizador.bsky.social)
-                      </label>
-                      <input
-                        id="bluesky-handle"
-                        type="text"
-                        value={bskyHandle}
-                        onChange={(e) => setBskyHandle(e.target.value)}
-                        placeholder="@utilizador.bsky.social"
-                        className="h-9 w-full rounded-sm border border-outline-variant bg-surface px-3 font-mono text-xs text-on-surface placeholder:text-outline focus:border-primary"
-                      />
-                    </div>
-
-                    <div className="space-y-1">
-                      <label
-                        htmlFor="bluesky-app-password"
-                        className="block text-xs font-medium text-on-surface"
-                      >
-                        App Password
-                      </label>
-                      <input
-                        id="bluesky-app-password"
-                        type="password"
-                        autoComplete="off"
-                        value={bskyAppPassword}
-                        onChange={(e) => setBskyAppPassword(e.target.value)}
-                        placeholder="xxxx-xxxx-xxxx-xxxx"
-                        className="h-9 w-full rounded-sm border border-outline-variant bg-surface px-3 font-mono text-xs text-on-surface placeholder:text-outline focus:border-primary"
-                      />
-                    </div>
-                  </div>
-
-                  <p className="text-xs text-on-surface-variant">
-                    A App Password é validada diretamente no servidor por HTTPS e nunca é guardada em
-                    texto limpo neste dispositivo.
-                  </p>
-
-                  <div className="flex items-center justify-end gap-2 pt-1">
-                    <button
-                      type="button"
-                      onClick={closeEditor}
-                      className="rounded-sm border border-outline-variant bg-surface px-3 py-1.5 text-xs font-medium text-on-surface-variant hover:text-on-surface"
-                    >
-                      Cancelar
-                    </button>
-                    <button
-                      type="submit"
-                      disabled={savingBluesky}
-                      className="rounded-sm bg-primary px-3.5 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary-active disabled:opacity-50"
-                    >
-                      {savingBluesky ? "A validar..." : "Conectar Bluesky"}
-                    </button>
-                  </div>
-                </form>
-              )}
-
-              {isEditing && isLiveMode && platform === "mastodon" && (
-                <form
-                  onSubmit={(e) => void handleAuthorizeMastodon(e)}
-                  className="rounded-sm bg-surface-container-low p-4 space-y-3"
-                >
-                  <div className="space-y-1">
-                    <label
-                      htmlFor="mastodon-live-instance"
-                      className="block text-xs font-medium text-on-surface"
-                    >
-                      Instância
-                    </label>
-                    <input
-                      id="mastodon-live-instance"
-                      type="url"
-                      value={mastodonLiveInstance}
-                      onChange={(e) => setMastodonLiveInstance(e.target.value)}
-                      placeholder="https://mastodon.social"
-                      className="h-9 w-full rounded-sm border border-outline-variant bg-surface px-3 font-mono text-xs text-on-surface placeholder:text-outline focus:border-primary"
-                    />
-                  </div>
-
-                  <div className="flex items-center justify-end gap-2 pt-1">
-                    <button
-                      type="button"
-                      onClick={closeEditor}
-                      className="rounded-sm border border-outline-variant bg-surface px-3 py-1.5 text-xs font-medium text-on-surface-variant hover:text-on-surface"
-                    >
-                      Cancelar
-                    </button>
-                    <button
-                      type="submit"
-                      disabled={authorizingMastodon}
-                      className="rounded-sm bg-primary px-3.5 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary-active disabled:opacity-50"
-                    >
-                      {authorizingMastodon ? "A autorizar..." : "Autorizar Mastodon"}
-                    </button>
-                  </div>
-                </form>
-              )}
-
-              {isEditing && !isLiveMode && (
-                <form
-                  onSubmit={(e) => void handleSaveManualConnection(e)}
-                  className="rounded-sm bg-surface-container-low p-4 space-y-3"
-                >
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                    <div className="space-y-1">
-                      <label
-                        htmlFor={`transport-${platform}`}
-                        className="block text-xs font-medium text-on-surface"
-                      >
-                        Modo de transporte
-                      </label>
-                      <select
-                        id={`transport-${platform}`}
-                        value={transport}
-                        onChange={(e) => setTransport(e.target.value as ChannelTransport)}
-                        className="h-9 w-full rounded-sm border border-outline-variant bg-surface px-3 text-xs text-on-surface focus:border-primary"
-                      >
-                        <option value="zernio">Zernio (sem Developer App)</option>
-                        <option value="direct">API Direta (OAuth / App Password)</option>
-                      </select>
-                    </div>
-
-                    <div className="space-y-1">
-                      <label
-                        htmlFor={`handle-${platform}`}
-                        className="block text-xs font-medium text-on-surface"
-                      >
-                        Handle / identificador
-                      </label>
-                      <input
-                        id={`handle-${platform}`}
-                        type="text"
-                        value={handle}
-                        onChange={(e) => setHandle(e.target.value)}
-                        placeholder={meta.handlePlaceholder}
-                        className="h-9 w-full rounded-sm border border-outline-variant bg-surface px-3 font-mono text-xs text-on-surface placeholder:text-outline focus:border-primary"
-                      />
-                    </div>
-
-                    <div className="space-y-1">
-                      <label
-                        htmlFor={`display-name-${platform}`}
-                        className="block text-xs font-medium text-on-surface"
-                      >
-                        Nome visível (opcional)
-                      </label>
-                      <input
-                        id={`display-name-${platform}`}
-                        type="text"
-                        value={displayName}
-                        onChange={(e) => setDisplayName(e.target.value)}
-                        placeholder="Ex.: Ana Silva"
-                        className="h-9 w-full rounded-sm border border-outline-variant bg-surface px-3 text-xs text-on-surface placeholder:text-outline focus:border-primary"
-                      />
-                    </div>
-
-                    {platform === "mastodon" && transport === "direct" && (
+                {isEditing && isLiveMode && platform === "bluesky" && (
+                  <form
+                    onSubmit={(e) => void handleConnectBluesky(e)}
+                    className="rounded-md border border-outline-variant bg-surface-container-low p-4 space-y-3"
+                  >
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                       <div className="space-y-1">
                         <label
-                          htmlFor="mastodon-instance-url"
+                          htmlFor="bluesky-handle"
                           className="block text-xs font-medium text-on-surface"
                         >
-                          Instância Mastodon (HTTPS)
+                          Nome de utilizador Bluesky (@nome.bsky.social)
                         </label>
                         <input
-                          id="mastodon-instance-url"
-                          type="url"
-                          value={instanceUrl}
-                          onChange={(e) => setInstanceUrl(e.target.value)}
-                          placeholder="https://mastodon.social"
-                          className="h-9 w-full rounded-sm border border-outline-variant bg-surface px-3 font-mono text-xs text-on-surface placeholder:text-outline focus:border-primary"
+                          id="bluesky-handle"
+                          type="text"
+                          required
+                          value={bskyHandle}
+                          onChange={(e) => setBskyHandle(e.target.value)}
+                          placeholder="@utilizador.bsky.social"
+                          className="h-[38px] w-full rounded-md border border-outline/40 bg-surface px-3 font-mono text-xs text-on-surface placeholder:text-outline focus:border-primary"
                         />
                       </div>
-                    )}
-                  </div>
 
-                  <div className="flex items-center justify-end gap-2 pt-1">
-                    <button
-                      type="button"
-                      onClick={closeEditor}
-                      className="rounded-sm border border-outline-variant bg-surface px-3 py-1.5 text-xs font-medium text-on-surface-variant hover:text-on-surface"
-                    >
-                      Cancelar
-                    </button>
-                    <button
-                      type="submit"
-                      disabled={saving}
-                      className="rounded-sm bg-primary px-3.5 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary-active disabled:opacity-50"
-                    >
-                      {saving ? "A guardar..." : "Guardar ligação"}
-                    </button>
-                  </div>
-                </form>
-              )}
-            </div>
-          );
-        })}
-      </div>
+                      <div className="space-y-1">
+                        <label
+                          htmlFor="bluesky-app-password"
+                          className="block text-xs font-medium text-on-surface"
+                        >
+                          Palavra-passe de aplicação (App Password)
+                        </label>
+                        <input
+                          id="bluesky-app-password"
+                          type="password"
+                          required
+                          autoComplete="off"
+                          value={bskyAppPassword}
+                          onChange={(e) => setBskyAppPassword(e.target.value)}
+                          placeholder="xxxx-xxxx-xxxx-xxxx"
+                          className="h-[38px] w-full rounded-md border border-outline/40 bg-surface px-3 font-mono text-xs text-on-surface placeholder:text-outline focus:border-primary"
+                        />
+                      </div>
+                    </div>
+
+                    <p className="text-xs text-on-surface-variant leading-relaxed">
+                      Cria uma palavra-passe dedicada em Bluesky → Definições → Privacidade e
+                      Segurança → Palavras-passe de Aplicação. Nunca partilhes a tua palavra-passe
+                      principal.
+                    </p>
+
+                    <div className="flex items-center justify-end gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={closeEditor}
+                        className="min-h-[38px] rounded-md border border-outline-variant bg-surface px-3.5 py-1.5 text-xs font-medium text-on-surface-variant hover:text-on-surface"
+                      >
+                        Cancelar
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={savingBluesky}
+                        className="min-h-[38px] rounded-md bg-primary px-4 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary-active disabled:opacity-60"
+                      >
+                        {savingBluesky ? "A validar..." : "Conectar Bluesky"}
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                {isEditing && isLiveMode && platform === "mastodon" && (
+                  <form
+                    onSubmit={(e) => void handleAuthorizeMastodon(e)}
+                    className="rounded-md border border-outline-variant bg-surface-container-low p-4 space-y-3"
+                  >
+                    <div className="space-y-1">
+                      <label
+                        htmlFor="mastodon-live-instance"
+                        className="block text-xs font-medium text-on-surface"
+                      >
+                        Servidor Mastodon
+                      </label>
+                      <input
+                        id="mastodon-live-instance"
+                        type="url"
+                        required
+                        value={mastodonLiveInstance}
+                        onChange={(e) => setMastodonLiveInstance(e.target.value)}
+                        placeholder="https://mastodon.social"
+                        className="h-[38px] w-full rounded-md border border-outline/40 bg-surface px-3 font-mono text-xs text-on-surface placeholder:text-outline focus:border-primary"
+                      />
+                    </div>
+
+                    <div className="flex items-center justify-end gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={closeEditor}
+                        className="min-h-[38px] rounded-md border border-outline-variant bg-surface px-3.5 py-1.5 text-xs font-medium text-on-surface-variant hover:text-on-surface"
+                      >
+                        Cancelar
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={authorizingMastodon}
+                        className="min-h-[38px] rounded-md bg-primary px-4 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary-active disabled:opacity-60"
+                      >
+                        {authorizingMastodon ? "A autorizar..." : "Autorizar Mastodon"}
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                {isEditing && allowManualDemoMode && (
+                  <form
+                    onSubmit={(e) => void handleSaveManualConnection(e)}
+                    className="rounded-md border border-outline-variant bg-surface-container-low p-4 space-y-3"
+                  >
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      <div className="space-y-1">
+                        <label
+                          htmlFor={`transport-${platform}`}
+                          className="block text-xs font-medium text-on-surface"
+                        >
+                          Método de ligação
+                        </label>
+                        <select
+                          id={`transport-${platform}`}
+                          value={transport}
+                          onChange={(e) => setTransport(e.target.value as ChannelTransport)}
+                          className="h-[38px] w-full rounded-md border border-outline/40 bg-surface px-3 text-xs text-on-surface focus:border-primary"
+                        >
+                          <option value="zernio">Via Zernio (gestor multi-rede)</option>
+                          <option value="direct">Ligação direta à plataforma</option>
+                        </select>
+                      </div>
+
+                      <div className="space-y-1">
+                        <label
+                          htmlFor={`handle-${platform}`}
+                          className="block text-xs font-medium text-on-surface"
+                        >
+                          Identificador / @utilizador
+                        </label>
+                        <input
+                          id={`handle-${platform}`}
+                          type="text"
+                          value={handle}
+                          onChange={(e) => setHandle(e.target.value)}
+                          placeholder={meta.handlePlaceholder}
+                          className="h-[38px] w-full rounded-md border border-outline/40 bg-surface px-3 font-mono text-xs text-on-surface placeholder:text-outline focus:border-primary"
+                        />
+                      </div>
+
+                      <div className="space-y-1">
+                        <label
+                          htmlFor={`display-name-${platform}`}
+                          className="block text-xs font-medium text-on-surface"
+                        >
+                          Nome visível (opcional)
+                        </label>
+                        <input
+                          id={`display-name-${platform}`}
+                          type="text"
+                          value={displayName}
+                          onChange={(e) => setDisplayName(e.target.value)}
+                          placeholder="Ex.: Ana Silva"
+                          className="h-[38px] w-full rounded-md border border-outline/40 bg-surface px-3 text-xs text-on-surface placeholder:text-outline focus:border-primary"
+                        />
+                      </div>
+
+                      {platform === "mastodon" && transport === "direct" && (
+                        <div className="space-y-1">
+                          <label
+                            htmlFor="mastodon-instance-url"
+                            className="block text-xs font-medium text-on-surface"
+                          >
+                            Servidor Mastodon (HTTPS)
+                          </label>
+                          <input
+                            id="mastodon-instance-url"
+                            type="url"
+                            value={instanceUrl}
+                            onChange={(e) => setInstanceUrl(e.target.value)}
+                            placeholder="https://mastodon.social"
+                            className="h-[38px] w-full rounded-md border border-outline/40 bg-surface px-3 font-mono text-xs text-on-surface placeholder:text-outline focus:border-primary"
+                          />
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="flex items-center justify-end gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={closeEditor}
+                        className="min-h-[38px] rounded-md border border-outline-variant bg-surface px-3.5 py-1.5 text-xs font-medium text-on-surface-variant hover:text-on-surface"
+                      >
+                        Cancelar
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={saving}
+                        className="min-h-[38px] rounded-md bg-primary px-4 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary-active disabled:opacity-60"
+                      >
+                        {saving ? "A guardar..." : "Guardar ligação"}
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
 
       {isLiveMode && (
-        <div
-          data-testid="zernio-hub-panel"
-          className="border-t border-outline-variant pt-5 space-y-4"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="space-y-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <Icon icon={KeyRound} size={16} className="text-primary" />
-                <h3 className="font-sans text-sm font-semibold text-on-surface">
-                  Hub Zernio (Importação &amp; Ligação sem Developer App)
-                </h3>
-                <span
-                  className={`rounded-xs border px-2 py-0.5 font-mono text-xs ${
-                    zernioHasKey
-                      ? "border-success/30 bg-success/10 text-success"
-                      : "border-outline-variant bg-surface-container-low text-on-surface-variant"
-                  }`}
-                >
-                  {zernioHasKey ? "Chave configurada" : "Sem chave configurada"}
-                </span>
-              </div>
-              <p className="text-xs text-on-surface-variant">
-                Guarda a chave API da Zernio, autoriza canais diretamente na Zernio ou importa contas
-                já ligadas para este workspace.
-              </p>
-            </div>
+        <details className="border-t border-outline-variant pt-4" data-testid="zernio-hub-panel">
+          <summary className="cursor-pointer font-sans text-sm font-semibold text-on-surface hover:text-primary transition-colors">
+            Ligação avançada via Zernio (para equipas e agências)
+          </summary>
 
-            <button
-              type="button"
-              onClick={() => void loadZernioAccounts()}
-              disabled={zernioLoading}
-              className="inline-flex items-center gap-1.5 rounded-sm border border-outline-variant bg-surface px-3 py-1.5 text-xs font-medium text-on-surface hover:bg-surface-container-low disabled:opacity-50"
-            >
-              <Icon icon={RefreshCw} size={14} className={zernioLoading ? "animate-spin" : ""} />
-              <span>Atualizar contas Zernio</span>
-            </button>
-          </div>
-
-          {zernioError && (
-            <div
-              role="alert"
-              className="rounded-sm border border-error/40 bg-error/10 px-3.5 py-2.5 text-xs text-error"
-            >
-              {zernioError}
-            </div>
-          )}
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <form
-              onSubmit={(e) => void handleSaveZernioKey(e)}
-              className="rounded-sm bg-surface-container-low p-4 space-y-2.5"
-            >
-              <label
-                htmlFor="zernio-api-key"
-                className="block text-xs font-medium text-on-surface"
-              >
-                Chave API Zernio
-              </label>
-              <div className="flex items-center gap-2">
-                <input
-                  id="zernio-api-key"
-                  type="password"
-                  autoComplete="off"
-                  value={zernioApiKeyInput}
-                  onChange={(e) => setZernioApiKeyInput(e.target.value)}
-                  placeholder={zernioHasKey ? "•••••••• (substituir chave)" : "zn_live_..."}
-                  className="h-9 flex-1 min-w-0 rounded-sm border border-outline-variant bg-surface px-3 font-mono text-xs text-on-surface placeholder:text-outline focus:border-primary"
-                />
-                <button
-                  type="submit"
-                  disabled={savingZernioKey || !zernioApiKeyInput.trim()}
-                  className="h-9 shrink-0 rounded-sm bg-primary px-3 text-xs font-medium text-primary-foreground hover:bg-primary-active disabled:opacity-50"
-                >
-                  {savingZernioKey ? "A guardar..." : "Guardar chave"}
-                </button>
-              </div>
-            </form>
-
-            <div className="rounded-sm bg-surface-container-low p-4 space-y-2.5">
-              <label
-                htmlFor="zernio-connect-channel"
-                className="block text-xs font-medium text-on-surface"
-              >
-                Iniciar ligação na Zernio
-              </label>
-              <div className="flex items-center gap-2">
-                <select
-                  id="zernio-connect-channel"
-                  value={zernioConnectChannel}
-                  onChange={(e) => setZernioConnectChannel(e.target.value as ChannelPlatform)}
-                  className="h-9 flex-1 min-w-0 rounded-sm border border-outline-variant bg-surface px-3 text-xs text-on-surface focus:border-primary"
-                >
-                  {CHANNEL_PLATFORMS.map((p) => (
-                    <option key={p} value={p}>
-                      {PLATFORM_META[p].label}
-                    </option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  onClick={() => void handleStartZernioConnect()}
-                  disabled={startingZernioConnect}
-                  className="h-9 shrink-0 rounded-sm border border-outline-variant bg-surface px-3 text-xs font-medium text-on-surface hover:bg-surface-container-high disabled:opacity-50"
-                >
-                  {startingZernioConnect ? "A iniciar..." : "Ligar na Zernio"}
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <div className="space-y-3">
-            {zernioLoading ? (
-              <p className="text-xs text-on-surface-variant py-2">
-                A carregar contas da Zernio...
-              </p>
-            ) : zernioAccounts.length === 0 ? (
-              <p className="text-xs text-on-surface-variant py-2">
-                {zernioHasKey
-                  ? "Nenhuma conta encontrada na Zernio. Inicia uma ligação acima e atualiza a lista."
-                  : "Guarda a tua chave API Zernio para listar e importar contas."}
-              </p>
-            ) : (
-              <>
-                <div className="divide-y divide-outline-variant border-t border-b border-outline-variant">
-                  {zernioAccounts.map((acc) => {
-                    const checked = selectedZernioIds.includes(acc.accountId);
-                    return (
-                      <label
-                        key={acc.accountId}
-                        className="flex items-center justify-between gap-3 py-2.5 text-xs cursor-pointer"
-                      >
-                        <div className="flex items-center gap-3 min-w-0">
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={() => toggleZernioAccount(acc.accountId)}
-                            className="h-4 w-4 rounded-xs border-outline-variant text-primary focus:ring-primary"
-                          />
-                          <span className="rounded-xs border border-outline-variant bg-surface-container-low px-2 py-0.5 font-mono text-xs uppercase text-on-surface-variant">
-                            {acc.channel}
-                          </span>
-                          <span className="font-mono text-on-surface truncate">{acc.handle}</span>
-                          {acc.displayName && acc.displayName !== acc.handle && (
-                            <span className="text-on-surface-variant truncate">
-                              ({acc.displayName})
-                            </span>
-                          )}
-                        </div>
-                        {acc.alreadyImported && (
-                          <span className="shrink-0 rounded-xs border border-success/30 bg-success/10 px-2 py-0.5 font-mono text-xs text-success">
-                            Já importada
-                          </span>
-                        )}
-                      </label>
-                    );
-                  })}
-                </div>
-
-                <div className="flex items-center justify-between gap-3">
-                  <span className="font-mono text-xs tabular-nums text-on-surface-variant">
-                    {selectedZernioIds.length} selecionada(s)
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => void handleImportZernio()}
-                    disabled={selectedZernioIds.length === 0 || importingZernio}
-                    className="rounded-sm bg-primary px-3.5 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary-active disabled:opacity-50"
+          <div className="space-y-4 pt-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Icon icon={KeyRound} size={16} className="text-primary" />
+                  <h3 className="font-sans text-sm font-semibold text-on-surface">
+                    Conector Zernio
+                  </h3>
+                  <span
+                    className={`rounded-md border px-2 py-0.5 text-xs font-medium ${
+                      zernioHasKey
+                        ? "border-success/30 bg-success/10 text-success"
+                        : "border-outline-variant bg-surface-container-low text-on-surface-variant"
+                    }`}
                   >
-                    {importingZernio ? "A importar..." : "Importar selecionadas"}
+                    {zernioHasKey ? "Chave configurada" : "Sem chave configurada"}
+                  </span>
+                </div>
+                <p className="text-xs text-on-surface-variant">
+                  Liga várias redes através da tua conta Zernio e importa perfis já autorizados para
+                  este workspace.
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => void loadZernioAccounts()}
+                disabled={zernioLoading || readOnly}
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-md border border-outline-variant bg-surface px-3 py-1.5 text-xs font-medium text-on-surface hover:bg-surface-container-low disabled:opacity-60"
+              >
+                <Icon icon={RefreshCw} size={14} className={zernioLoading ? "animate-spin" : ""} />
+                <span>Atualizar contas Zernio</span>
+              </button>
+            </div>
+
+            {zernioError && (
+              <div
+                role="alert"
+                className="rounded-md border border-error/40 bg-error/10 px-3.5 py-2.5 text-xs text-error"
+              >
+                {zernioError}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <form
+                onSubmit={(e) => void handleSaveZernioKey(e)}
+                className="rounded-md bg-surface-container-low p-4 space-y-2.5"
+              >
+                <label
+                  htmlFor="zernio-api-key"
+                  className="block text-xs font-medium text-on-surface"
+                >
+                  Chave de acesso Zernio
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    id="zernio-api-key"
+                    type="password"
+                    autoComplete="off"
+                    disabled={readOnly}
+                    value={zernioApiKeyInput}
+                    onChange={(e) => setZernioApiKeyInput(e.target.value)}
+                    placeholder={zernioHasKey ? "•••••••• (substituir chave)" : "zn_live_..."}
+                    className="h-[38px] flex-1 min-w-0 rounded-md border border-outline/40 bg-surface px-3 font-mono text-xs text-on-surface placeholder:text-outline focus:border-primary"
+                  />
+                  <button
+                    type="submit"
+                    disabled={readOnly || savingZernioKey || !zernioApiKeyInput.trim()}
+                    className="h-[38px] shrink-0 rounded-md bg-primary px-3.5 text-xs font-medium text-primary-foreground hover:bg-primary-active disabled:opacity-60"
+                  >
+                    {savingZernioKey ? "A guardar..." : "Guardar chave"}
                   </button>
                 </div>
-              </>
-            )}
+              </form>
+
+              <div className="rounded-md bg-surface-container-low p-4 space-y-2.5">
+                <label
+                  htmlFor="zernio-connect-channel"
+                  className="block text-xs font-medium text-on-surface"
+                >
+                  Autorizar novo canal na Zernio
+                </label>
+                <div className="flex items-center gap-2">
+                  <select
+                    id="zernio-connect-channel"
+                    disabled={readOnly}
+                    value={zernioConnectChannel}
+                    onChange={(e) => setZernioConnectChannel(e.target.value as ChannelPlatform)}
+                    className="h-[38px] flex-1 min-w-0 rounded-md border border-outline/40 bg-surface px-3 text-xs text-on-surface focus:border-primary"
+                  >
+                    {CHANNEL_PLATFORMS.map((p) => (
+                      <option key={p} value={p}>
+                        {PLATFORM_META[p].label}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => void handleStartZernioConnect()}
+                    disabled={readOnly || startingZernioConnect}
+                    className="h-[38px] shrink-0 rounded-md border border-outline-variant bg-surface px-3.5 text-xs font-medium text-on-surface hover:bg-surface-container-high disabled:opacity-60"
+                  >
+                    {startingZernioConnect ? "A iniciar..." : "Ligar na Zernio"}
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-3">
+              {zernioLoading ? (
+                <p role="status" className="text-xs text-on-surface-variant py-2">
+                  A carregar contas da Zernio...
+                </p>
+              ) : zernioAccounts.length === 0 ? (
+                <p className="text-xs text-on-surface-variant py-2">
+                  {zernioHasKey
+                    ? "Nenhuma conta encontrada na Zernio. Autoriza um canal acima e atualiza a lista."
+                    : "Guarda a tua chave Zernio para listar e importar contas."}
+                </p>
+              ) : (
+                <>
+                  <div className="divide-y divide-outline-variant border-t border-b border-outline-variant">
+                    {zernioAccounts.map((acc) => {
+                      const checked = selectedZernioIds.includes(acc.accountId);
+                      return (
+                        <label
+                          key={acc.accountId}
+                          className="flex items-center justify-between gap-3 py-2.5 text-xs cursor-pointer"
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <input
+                              type="checkbox"
+                              disabled={readOnly}
+                              checked={checked}
+                              onChange={() => toggleZernioAccount(acc.accountId)}
+                              className="h-4 w-4 rounded-xs border-outline/40 accent-primary"
+                            />
+                            <span className="rounded-xs border border-outline-variant bg-surface-container-low px-2 py-0.5 font-mono text-xs uppercase text-on-surface-variant">
+                              {acc.channel}
+                            </span>
+                            <span className="font-mono text-on-surface truncate">{acc.handle}</span>
+                            {acc.displayName && acc.displayName !== acc.handle && (
+                              <span className="text-on-surface-variant truncate">
+                                ({acc.displayName})
+                              </span>
+                            )}
+                          </div>
+                          {acc.alreadyImported && (
+                            <span className="shrink-0 rounded-xs border border-success/30 bg-success/10 px-2 py-0.5 text-xs font-medium text-success">
+                              Já importada
+                            </span>
+                          )}
+                        </label>
+                      );
+                    })}
+                  </div>
+
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="font-mono text-xs tabular-nums text-on-surface-variant">
+                      {selectedZernioIds.length} selecionada(s)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void handleImportZernio()}
+                      disabled={readOnly || selectedZernioIds.length === 0 || importingZernio}
+                      className="min-h-[38px] rounded-md bg-primary px-4 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary-active disabled:opacity-60"
+                    >
+                      {importingZernio ? "A importar..." : "Importar selecionadas"}
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
           </div>
-        </div>
+        </details>
       )}
 
       <ConfirmDialog
@@ -938,9 +1001,9 @@ export default function MultiChannelConnectionsPanel({
             ? `Desligar ${PLATFORM_META[pendingDisconnect.provider].label}?`
             : "Desligar canal?"
         }
-        description="As publicações agendadas para esta conta deixarão de ser enviadas até voltares a ligar o canal."
+        description="As publicações agendadas para este canal deixarão de poder ser enviadas até voltares a ligar a conta."
         confirmLabel="Sim, desligar"
-        cancelLabel="Manter ligado"
+        cancelLabel="Cancelar"
         variant="danger"
         onConfirm={() => void handleConfirmDisconnect()}
         onCancel={() => setPendingDisconnect(null)}

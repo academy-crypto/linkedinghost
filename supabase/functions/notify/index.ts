@@ -105,8 +105,8 @@ Deno.serve(async (req: Request) => {
     return json({ error: "sessão sem email — impossível notificar" }, 400, cors);
   }
 
-  // 2) Corpo: `action: "email_health"` (admin) ou `event: NotificationEvent`.
-  let body: { action?: string; event?: NotificationEvent };
+  // 2) Corpo: `action: "email_health"` (admin), `action: "workspace_invitation"` (owner/admin) ou `event: NotificationEvent`.
+  let body: { action?: string; invitationId?: string; appUrl?: string; event?: NotificationEvent };
   try {
     body = await req.json();
   } catch {
@@ -114,6 +114,70 @@ Deno.serve(async (req: Request) => {
   }
 
   const { brevoKey, resendKey } = await resolveProviderKeys();
+
+  // 2b) Envio de e-mail de convite para membro de workspace (exclusivo owner/admin).
+  // O destinatário é lido diretamente de `workspace_invitations` — o cliente não escolhe o endereço.
+  if (body.action === "workspace_invitation") {
+    const invitationId = typeof body.invitationId === "string" ? body.invitationId.trim() : "";
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(invitationId)) {
+      return json({ error: "invitationId inválido" }, 400, cors);
+    }
+
+    const userClient = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+      global: { headers: { Authorization: `Bearer ${token}` } },
+    });
+
+    const { data: inv, error: invErr } = await userClient
+      .from("workspace_invitations")
+      .select("id, workspace_id, email, role, status")
+      .eq("id", invitationId)
+      .maybeSingle();
+    if (invErr || !inv) {
+      return json({ error: "convite não encontrado" }, 404, cors);
+    }
+    if (inv.status !== "pending") {
+      return json({ error: "convite já não está pendente" }, 400, cors);
+    }
+
+    const { data: canInvite } = await userClient.rpc("is_workspace_owner_or_admin", {
+      ws: inv.workspace_id,
+    });
+    if (!canInvite) {
+      return json({ error: "sem permissão para notificar este convite" }, 403, cors);
+    }
+
+    const { data: wsRow } = await userClient
+      .from("workspaces")
+      .select("name")
+      .eq("id", inv.workspace_id)
+      .maybeSingle();
+
+    const safeAppUrl =
+      typeof body.appUrl === "string" && /^https?:\/\//i.test(body.appUrl.trim())
+        ? body.appUrl.trim()
+        : undefined;
+
+    const emailData = buildEmail({
+      type: "workspace_invitation",
+      workspaceName: typeof wsRow?.name === "string" && wsRow.name.trim() ? wsRow.name.trim() : "Ghost Profile",
+      role: inv.role === "admin" ? "admin" : "member",
+      inviterEmail: user.email,
+      appUrl: safeAppUrl,
+    });
+
+    const result = await sendEmailWithFallback(
+      { to: String(inv.email), ...emailData },
+      {
+        brevoKey,
+        brevoFromEmail: BREVO_FROM_EMAIL,
+        brevoFromName: BREVO_FROM_NAME,
+        resendKey,
+        resendFrom: RESEND_FROM,
+      },
+    );
+
+    return json(result, 200, cors);
+  }
 
   // 2a) Diagnóstico de saúde do serviço de email (exclusivo para platform_admins).
   if (body.action === "email_health") {

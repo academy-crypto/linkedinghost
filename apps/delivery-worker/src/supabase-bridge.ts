@@ -881,14 +881,21 @@ export function createSupabaseBridge(config: SupabaseBridgeConfig): FullSupabase
           created_by: string | null;
           key_hash: string;
           scopes: string[];
+          expires_at?: string | null;
         }>
       >(
         `workspace_api_keys?key_hash=eq.${encodeURIComponent(
           keyHash,
-        )}&revoked_at=is.null&select=id,workspace_id,created_by,key_hash,scopes&limit=1`,
+        )}&revoked_at=is.null&select=id,workspace_id,created_by,key_hash,scopes,expires_at&limit=1`,
       );
       const row = rows[0];
       if (!row || !timingSafeEqualStrings(row.key_hash, keyHash)) return null;
+      if (row.expires_at) {
+        const expiresAtMs = Date.parse(row.expires_at);
+        if (!Number.isNaN(expiresAtMs) && expiresAtMs <= Date.now()) {
+          return null;
+        }
+      }
 
       const scopes = (Array.isArray(row.scopes) ? row.scopes : []).filter((s): s is McpScope =>
         VALID_SCOPES.has(s),
