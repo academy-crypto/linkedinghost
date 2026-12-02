@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useCallback } from "react";
+import React, { createContext, useContext, useState, useCallback, useEffect, useRef } from "react";
 import { CheckCircle, XCircle, AlertCircle, Info, X } from "lucide-react";
 import Icon from "./Icon";
 
@@ -22,6 +22,15 @@ const ToastContext = createContext<ToastContextValue | null>(null);
 
 export function ToastProvider({ children }: { children: React.ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
+  const timersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
+
+  useEffect(() => {
+    const timers = timersRef.current;
+    return () => {
+      for (const timer of timers) clearTimeout(timer);
+      timers.clear();
+    };
+  }, []);
 
   const removeToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -32,9 +41,11 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     const newToast: Toast = { id, type, message };
     setToasts((prev) => [...prev, newToast]);
 
-    setTimeout(() => {
+    const timer = setTimeout(() => {
+      timersRef.current.delete(timer);
       removeToast(id);
     }, 4000);
+    timersRef.current.add(timer);
   }, [removeToast]);
 
   const success = useCallback((msg: string) => showToast(msg, "success"), [showToast]);

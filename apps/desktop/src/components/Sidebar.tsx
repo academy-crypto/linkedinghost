@@ -106,9 +106,7 @@ const PROFILE_MENU: ProfileMenuItem[] = [
   { key: "billing", label: "Planos & Subscrição", icon: CreditCard },
   { key: "admin", label: "Administração", icon: ShieldCheck },
   { key: "suporte", label: "Suporte", icon: HelpCircle },
-  { key: "termos", label: "Termos de Uso", icon: FileText },
-  { key: "privacidade", label: "Política de Privacidade", icon: Shield },
-  { key: "tratamento", label: "Tratamento de Dados", icon: Database },
+  { key: "privacidade", label: "Legal & Privacidade", icon: Shield },
 ];
 
 interface SidebarProps {
@@ -479,13 +477,17 @@ export default function Sidebar({
 
                 {PROFILE_MENU.filter((m) => m.key !== "admin" || isPlatformAdmin).map((menuItem) => {
                   const showDividerBefore = menuItem.key === "suporte";
+                  const isLegalActive =
+                    menuItem.key === "privacidade" &&
+                    (page === "termos" || page === "privacidade" || page === "tratamento");
+                  const isActiveItem = page === menuItem.key || isLegalActive;
                   return (
                     <div key={menuItem.key} className={showDividerBefore ? "border-t border-outline-variant/60" : undefined}>
                       <button
                         type="button"
                         role="menuitem"
                         onClick={() => handleProfileNavigate(menuItem.key)}
-                        className={`w-full flex items-center gap-2.5 px-3 py-2.5 text-xs font-sans transition-colors duration-100 ${page === menuItem.key
+                        className={`w-full flex items-center gap-2.5 px-3 py-2.5 text-xs font-sans transition-colors duration-100 ${isActiveItem
                           ? "bg-surface-container-high text-primary font-medium"
                           : "text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface"
                           }`}

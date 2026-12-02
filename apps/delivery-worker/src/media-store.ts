@@ -50,6 +50,15 @@ export interface R2BucketLike {
     options?: { httpMetadata?: R2HttpMetadataLike },
   ): Promise<R2ObjectLike | null>;
   delete(keys: string | string[]): Promise<void>;
+  list?(options?: {
+    prefix?: string;
+    cursor?: string;
+    limit?: number;
+  }): Promise<{
+    objects: Array<{ key: string }>;
+    truncated: boolean;
+    cursor?: string;
+  }>;
   createMultipartUpload(
     key: string,
     options?: { httpMetadata?: R2HttpMetadataLike },

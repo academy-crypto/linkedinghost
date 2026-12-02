@@ -531,4 +531,79 @@ describe("delivery execution", () => {
     expect(claimedScheduled?.status).toBe("publishing");
     expect(patchCalls).toHaveLength(1);
   });
+
+  it("bloqueia publicação multicanal quando texto contém termo confidencial sob NDA ativo", async () => {
+    const baseTarget: PublishTargetRow = {
+      id: "t-nda-1",
+      workspace_id: "ws-nda",
+      content_item_id: "c-nda-1",
+      calendar_entry_id: null,
+      connection_id: "conn-nda-1",
+      variant_id: null,
+      status: "publishing",
+      scheduled_for: null,
+      claim_id: "claim-nda-1",
+      claimed_at: "2026-12-02T10:00:00.000Z",
+      attempt_count: 1,
+      next_retry_at: null,
+      remote_post_id: null,
+      remote_url: null,
+      error_code: null,
+      error_message: null,
+      checkpoint_json: {},
+      created_at: "2026-12-02T09:50:00.000Z",
+      updated_at: "2026-12-02T10:00:00.000Z",
+    };
+    const mock = createMockBridge({
+      target: baseTarget,
+      contentItem: {
+        id: "c-nda-1",
+        workspace_id: "ws-nda",
+        topic: "Post NDA",
+        body: "Fechámos acordo confidencial com Banco Atlântico Secreto.",
+        status: "approved",
+        scheduled_for: null,
+        published_at: null,
+        created_at: "2026-12-02T09:00:00.000Z",
+        updated_at: "2026-12-02T09:00:00.000Z",
+      },
+      connection: {
+        id: "conn-nda-1",
+        workspace_id: "ws-nda",
+        provider: "linkedin",
+        status: "connected",
+        transport: "direct",
+        handle: "ana",
+        display_name: "Ana",
+        avatar_url: null,
+        instance_url: null,
+        meta_json: {},
+        token_ref: "li-tok",
+        expires_at: null,
+        created_at: "2026-12-02T09:00:00.000Z",
+        updated_at: "2026-12-02T09:00:00.000Z",
+      },
+    });
+    mock.bridge.listRedactionRules = async () => [
+      { forbidden_term: "Banco Atlântico Secreto", substitute_term: "[Instituição]", is_active: true },
+    ];
+    const providerFetchSpy = vi.fn(async () => new Response("ok", { status: 200 }));
+
+    const outcome = await executeClaimedTarget(
+      {
+        bridge: mock.bridge,
+        store: memoryMediaStore(),
+        fetchImpl: providerFetchSpy as unknown as typeof fetch,
+        env: { mediaSigningSecret: "secret-1234567890", publicBaseUrl: "https://worker.example" },
+      },
+      baseTarget,
+      { now: new Date("2026-12-02T10:01:00.000Z") },
+    );
+
+    expect(outcome.status).toBe("failed");
+    expect(outcome.error).toContain("NDA");
+    expect(providerFetchSpy).not.toHaveBeenCalled();
+    expect(mock.failedUpdates[0]?.errorCode).toBe("nda_redaction_blocked");
+    expect(mock.failedUpdates[0]?.errorMessage).not.toContain("Banco Atlântico Secreto");
+  });
 });

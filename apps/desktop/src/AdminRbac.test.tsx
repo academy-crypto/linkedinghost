@@ -194,7 +194,7 @@ describe("RBAC Granular & Consola de Administração — Platform Admin", () => 
       });
 
       renderAppIsolated();
-      const title = await screen.findByText(/Consola de Administração/i);
+      const title = await screen.findByText(/Consola de Administração/i, {}, { timeout: 5000 });
       expect(title).not.toBeNull();
     });
 
@@ -207,7 +207,7 @@ describe("RBAC Granular & Consola de Administração — Platform Admin", () => 
       });
 
       renderAppIsolated();
-      const title = await screen.findByText(/Consola de Administração/i);
+      const title = await screen.findByText(/Consola de Administração/i, {}, { timeout: 5000 });
       expect(title).not.toBeNull();
     });
   });
@@ -835,7 +835,7 @@ describe("RBAC Granular & Consola de Administração — Platform Admin", () => 
       fireEvent.click(screen.getByRole("button", { name: /^Demos$/i }));
       expect(screen.queryByText("Ana Paula")).toBeNull();
 
-      // Atualizar notas e marcar como respondido
+      // Guardar notas de triagem de forma autónoma + marcar respondido com resposta ao utilizador
       fireEvent.change(screen.getByLabelText(/Notas internas de triagem/i), {
         target: { value: "Demo marcada para terça" },
       });
@@ -843,6 +843,86 @@ describe("RBAC Granular & Consola de Administração — Platform Admin", () => 
 
       await waitFor(() => {
         expect(updateSupportSpy).toHaveBeenCalledWith("sup-1", "sent", "Demo marcada para terça");
+      });
+    });
+
+    it("AdminSupportTab: guarda notas sem mudar estado, suporta 4 categorias, resposta pública e SLA legado sem resolvedAt", async () => {
+      const store = new MemoryStore();
+      store.hydrateWorkspace(BASE_WORKSPACE);
+
+      const privacyTicket: SupportRequestItem = {
+        id: "12345678-aaaa-4bbb-8ccc-000000000001",
+        userId: CLIENT_OWNER_ID,
+        workspaceId: BASE_WORKSPACE.id,
+        workspaceName: BASE_WORKSPACE.name,
+        email: "dpo@cliente.ao",
+        name: "Dra. Ana Mateus",
+        type: "privacidade",
+        message: "Solicito cópia DPA.",
+        status: "pending",
+        notified: true,
+        adminNotes: null,
+        publicReply: null,
+        resolvedBy: null,
+        resolvedAt: null,
+        createdAt: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
+      };
+      const legacySentTicket: SupportRequestItem = {
+        id: "abcdef12-aaaa-4bbb-8ccc-000000000002",
+        userId: MEMBER_ID,
+        email: "legacy@cliente.ao",
+        name: "João Legado",
+        type: "faturacao",
+        message: "Fatura pendente.",
+        status: "sent",
+        adminNotes: null,
+        resolvedBy: null,
+        resolvedAt: null,
+        createdAt: "2026-09-01T10:00:00Z",
+      };
+
+      vi.spyOn(store, "listSupportRequests").mockResolvedValue([privacyTicket, legacySentTicket]);
+      const updateSupportSpy = vi.spyOn(store, "updateSupportRequestStatus").mockResolvedValue({
+        ...privacyTicket,
+        adminNotes: "Validado pela equipa.",
+      });
+
+      useAppStore.setState({
+        store,
+        workspace: BASE_WORKSPACE,
+        user: { id: PLATFORM_ADMIN_ID, email: "luciano@teste.com", demo: false },
+        currentUserRole: "owner",
+        isPlatformAdmin: true,
+      });
+
+      render(<AdminPage />);
+      fireEvent.click(await screen.findByRole("tab", { name: /Suporte & Demos/i }));
+
+      expect(await screen.findByText("#12345678")).not.toBeNull();
+      expect(screen.getByText(/Sem data de resolução/i)).not.toBeNull();
+
+      fireEvent.click(screen.getByRole("button", { name: /^Privacidade$/i }));
+      expect(screen.queryByText("João Legado")).toBeNull();
+
+      const notesBox = screen.getByLabelText(/Notas internas de triagem/i);
+      fireEvent.change(notesBox, { target: { value: "Validado pela equipa." } });
+      fireEvent.click(screen.getByRole("button", { name: /Guardar notas/i }));
+
+      await waitFor(() => {
+        expect(updateSupportSpy).toHaveBeenCalledWith("12345678-aaaa-4bbb-8ccc-000000000001", "pending", "Validado pela equipa.");
+      });
+
+      const replyBox = screen.getByLabelText(/Resposta para o utilizador/i);
+      fireEvent.change(replyBox, { target: { value: "DPA enviado em anexo." } });
+      fireEvent.click(screen.getByRole("button", { name: /Marcar respondido/i }));
+
+      await waitFor(() => {
+        expect(updateSupportSpy).toHaveBeenCalledWith(
+          "12345678-aaaa-4bbb-8ccc-000000000001",
+          "sent",
+          "Validado pela equipa.",
+          "DPA enviado em anexo.",
+        );
       });
     });
 

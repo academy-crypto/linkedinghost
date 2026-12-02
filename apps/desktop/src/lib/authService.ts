@@ -1,7 +1,8 @@
 import { createClient, type AuthChangeEvent, type SupabaseClient } from "@supabase/supabase-js";
 import type { SessionUser } from "./appState";
 import type { AppStore } from "./store";
-import { getStoredWorkspace } from "./workspaceStorage";
+import { getStoredWorkspace, purgeWorkspaceLocalStorage } from "./workspaceStorage";
+import { LEGAL_CONFIG } from "./legalConfig";
 import type {
   CalendarEntry,
   Contact,
@@ -287,7 +288,11 @@ export async function handleOAuthCallback(): Promise<SessionUser | null> {
  * Regista um utilizador (apenas cloud). Usado pelo E2E para criar a conta de
  * teste; em modo demo devolve erro (sem cloud não faz sentido registar).
  */
-export async function signUp(email: string, password: string): Promise<AuthResult> {
+export async function signUp(
+  email: string,
+  password: string,
+  metadata?: Record<string, unknown>,
+): Promise<AuthResult> {
   const normalized = email.trim().toLowerCase();
   if (!normalized || !password) {
     return { user: null, error: "Indica email e password." };
@@ -301,7 +306,17 @@ export async function signUp(email: string, password: string): Promise<AuthResul
   // H4/CLIENT-01: singleton partilhado (ver signIn).
   const c = getClient();
   if (!c) return { user: null, error: "Cliente Supabase indisponível." };
-  const { data, error } = await c.auth.signUp({ email: normalized, password });
+  const { data, error } = await c.auth.signUp({
+    email: normalized,
+    password,
+    options: {
+      data: {
+        terms_accepted_at: new Date().toISOString(),
+        terms_version: LEGAL_CONFIG.version,
+        ...(metadata ?? {}),
+      },
+    },
+  });
   if (error) {
     // O utilizador pode já existir — sinaliza para o chamador tentar login.
     if (/already registered|user already/i.test(error.message)) {
@@ -1306,14 +1321,44 @@ export async function updateAccountPassword(
 }
 
 /**
- * Elimina um workspace na cloud (requer papel de proprietário + política RLS `workspaces_delete_owner`).
+ * Elimina um workspace na cloud via Edge Function `delete-workspace` (purga Storage `media`,
+ * R2 e Cofre Vault preservando registos fiscais por 5 anos) com fallback à tabela apenas se a função
+ * ainda não estiver publicada (HTTP 404).
  */
 export async function deleteWorkspaceInCloud(
   workspaceId: string,
-): Promise<{ ok: true } | { ok: false; error: string; fallbackToSupport?: boolean }> {
+): Promise<{ ok: true; preservedFiscalRecords?: number } | { ok: false; error: string; fallbackToSupport?: boolean }> {
   const c = getClient();
   if (!c) {
+    purgeWorkspaceLocalStorage(workspaceId);
     return { ok: true };
+  }
+
+  const { data: sessionData } = await c.auth.getSession();
+  const token = sessionData.session?.access_token;
+
+  if (token) {
+    const fnRes = await c.functions.invoke("delete-workspace", {
+      body: { workspaceId },
+      headers: { Authorization: `Bearer ${token}` },
+    });
+
+    if (!fnRes.error) {
+      purgeWorkspaceLocalStorage(workspaceId);
+      const data = fnRes.data as { preservedFiscalRecords?: number } | null;
+      return { ok: true, preservedFiscalRecords: data?.preservedFiscalRecords };
+    }
+
+    const msg = fnRes.error.message || "";
+    const status = (fnRes.error as { context?: { status?: number } }).context?.status;
+    if (status !== 404 && !/404|not found/i.test(msg)) {
+      const isPermissionOrSchema = /row-level security|permission denied|violates foreign key|policy|403/i.test(msg);
+      return {
+        ok: false,
+        error: msg || "Não foi possível eliminar este workspace.",
+        fallbackToSupport: isPermissionOrSchema,
+      };
+    }
   }
 
   const { error } = await c.from("workspaces").delete().eq("id", workspaceId);
@@ -1326,11 +1371,13 @@ export async function deleteWorkspaceInCloud(
       fallbackToSupport: isPermissionOrSchema,
     };
   }
+  purgeWorkspaceLocalStorage(workspaceId);
   return { ok: true };
 }
 
 /**
- * Submete um pedido formal de eliminação RGPD / LGPD através do endpoint `submit-support`.
+ * Submete um pedido formal de eliminação (Lei n.º 22/11 / RGPD) através da Edge Function `submit-support`
+ * na categoria `privacidade` (usa `supabase.functions.invoke` garantindo `apikey` + JWT).
  */
 export async function submitPrivacyErasureRequest(input: {
   userEmail: string;
@@ -1338,7 +1385,7 @@ export async function submitPrivacyErasureRequest(input: {
   scope: "workspace" | "account";
   workspaceId?: string;
   workspaceName?: string;
-}): Promise<{ ok: true } | { ok: false; error: string }> {
+}): Promise<{ ok: true; requestId?: string } | { ok: false; error: string }> {
   const config = supabaseConfig();
   const c = getClient();
   if (!config || !c) {
@@ -1354,29 +1401,40 @@ export async function submitPrivacyErasureRequest(input: {
   const scopeLabel =
     input.scope === "workspace"
       ? `Eliminação definitiva do workspace "${input.workspaceName ?? input.workspaceId ?? "-"}" (ID: ${input.workspaceId ?? "-"})`
-      : `Eliminação completa da conta pessoal (${input.userEmail}) ao abrigo do RGPD`;
+      : `Eliminação completa da conta pessoal (${input.userEmail}) ao abrigo da Lei n.º 22/11 (Angola) e RGPD`;
 
-  const res = await fetch(`${config.url.replace(/\/+$/, "")}/functions/v1/submit-support`, {
-    method: "POST",
+  const { data, error } = await c.functions.invoke("submit-support", {
+    body: {
+      type: "privacidade",
+      workspaceId: input.workspaceId ?? null,
+      name: (input.userName?.trim() || input.userEmail).slice(0, 120),
+      message: `[Pedido de Privacidade Self-Service]\nPedido: ${scopeLabel}\nUtilizador: ${input.userEmail}`,
+    },
     headers: {
-      "Content-Type": "application/json",
       Authorization: `Bearer ${token}`,
     },
-    body: JSON.stringify({
-      type: "suporte",
-      name: input.userName?.trim() || input.userEmail,
-      message: `[RGPD Self-Service]\nPedido: ${scopeLabel}\nUtilizador: ${input.userEmail}`,
-    }),
   });
 
-  if (!res.ok) {
-    const bodyText = await res.text().catch(() => "");
-    return {
-      ok: false,
-      error: bodyText || `Falha ao registar pedido RGPD (HTTP ${res.status}).`,
-    };
+  if (error) {
+    let detailedError = error.message || "Falha ao registar pedido de privacidade.";
+    try {
+      const ctx = (error as { context?: { json?: () => Promise<{ error?: string }> } }).context;
+      if (ctx?.json) {
+        const parsed = await ctx.json();
+        if (parsed?.error) detailedError = parsed.error;
+      }
+    } catch {
+      // ignore parse fallback
+    }
+    return { ok: false, error: detailedError };
   }
-  return { ok: true };
+
+  const requestId =
+    data && typeof data === "object" && "requestId" in data
+      ? String((data as { requestId?: unknown }).requestId ?? "")
+      : undefined;
+
+  return { ok: true, requestId: requestId || undefined };
 }
 
 export { hasSupabaseConfig, getClient as getSupabaseClient };

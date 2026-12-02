@@ -8,7 +8,7 @@
 
 begin;
 
-select plan(123);
+select plan(126);
 
 truncate auth.users cascade;
 truncate public.workspaces cascade;
@@ -2123,6 +2123,74 @@ select is(
     and (select count(*)::int from public.audit_events where action = 'forged.event') = 0,
   true,
   'negativo (Governance): utilizador autenticado não pode inserir diretamente em audit_events'
+);
+select tests.clear_authentication();
+
+-- ------------------------------------------------------------
+-- Support & Privacy Hardening (20261003000000):
+--   spoofing block on support_requests + isolated internal notes
+-- ------------------------------------------------------------
+
+-- 124) Negativo (Support SEC-02): INSERT direto tentando falsificar email, status e admin_notes é neutralizado pelo trigger.
+select tests.authenticate_as('bob@example.com');
+insert into public.support_requests (user_id, email, name, type, message, status, admin_notes)
+values (auth.uid(), 'vitima@terceiro.com', '  Bob Spoofer  ', 'faturacao', 'Teste anti-spoof.', 'sent', 'forged note');
+select is(
+  (select count(*)::int
+   from public.support_requests
+   where user_id = auth.uid()
+     and type = 'faturacao'
+     and email = 'bob@example.com'
+     and status = 'pending'
+     and admin_notes is null),
+  1,
+  'negativo (Support SEC-02): trigger força email da sessão, status=pending e admin_notes=null em INSERT direto'
+);
+select tests.clear_authentication();
+
+-- 125) Negativo (Support Internal Notes): utilizador comum não consegue ler suporte interno de triagem.
+select tests.authenticate_as('plataforma@example.com');
+select set_config(
+  'request.jwt.claims',
+  jsonb_set(
+    coalesce(nullif(current_setting('request.jwt.claims', true), ''), '{}')::jsonb,
+    '{aal}',
+    '"aal2"'::jsonb
+  )::text,
+  true
+);
+insert into public.support_request_internal_notes (request_id, notes)
+select id, 'Nota confidencial de triagem'
+from public.support_requests
+where email = 'bob@example.com'
+limit 1
+on conflict (request_id) do update set notes = excluded.notes;
+select tests.clear_authentication();
+
+select tests.authenticate_as('bob@example.com');
+select is(
+  (select count(*)::int from public.support_request_internal_notes),
+  0,
+  'negativo (Support Internal Notes): utilizador comum não lê notas internas de triagem'
+);
+select tests.clear_authentication();
+
+-- 126) Positivo (Support Admin AAL2): admin AAL2 lê e atualiza notas internas via RPC com auditoria.
+select tests.authenticate_as('plataforma@example.com');
+select set_config(
+  'request.jwt.claims',
+  jsonb_set(
+    coalesce(nullif(current_setting('request.jwt.claims', true), ''), '{}')::jsonb,
+    '{aal}',
+    '"aal2"'::jsonb
+  )::text,
+  true
+);
+select is(
+  (select count(*)::int from public.support_request_internal_notes) >= 1
+    and (select count(*)::int from public.admin_list_support_requests() where email = 'bob@example.com' and admin_notes = 'Nota confidencial de triagem') = 1,
+  true,
+  'positivo (Support Admin AAL2): platform admin lê support_request_internal_notes via tabela e RPC'
 );
 select tests.clear_authentication();
 

@@ -41,6 +41,8 @@ const VALID_POST_BODY = [
   "Qual foi a mudança operacional que mais reduziu ruído na tua equipa este trimestre?",
 ].join("\n\n");
 
+const FUTURE_SCHEDULE_LOCAL = new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 16);
+
 async function renderComposer() {
   const utils = render(
     <ToastProvider>
@@ -170,7 +172,7 @@ describe("ComposerPage", () => {
     fireEvent.change(editor, { target: { value: VALID_POST_BODY } });
 
     const scheduleInput = screen.getByLabelText("Data e hora opcional para agendamento");
-    fireEvent.change(scheduleInput, { target: { value: "2026-12-01T09:30" } });
+    fireEvent.change(scheduleInput, { target: { value: FUTURE_SCHEDULE_LOCAL } });
 
     const publishBtn = screen.getByRole("button", { name: /Agendar publicação/i }) as HTMLButtonElement;
     await waitFor(() => {
@@ -435,7 +437,7 @@ describe("ComposerPage", () => {
     fireEvent.click(screen.getByRole("button", { name: /Auto-dividir em thread/i }));
     fireEvent.click(screen.getByRole("tab", { name: "Base" }));
     fireEvent.change(screen.getByLabelText("Data e hora opcional para agendamento"), {
-      target: { value: "2026-12-01T09:30" },
+      target: { value: FUTURE_SCHEDULE_LOCAL },
     });
 
     const publishBtn = screen.getByRole("button", { name: /Agendar publicação/i }) as HTMLButtonElement;
@@ -832,7 +834,7 @@ describe("ComposerPage", () => {
       target: { value: VALID_POST_BODY },
     });
     fireEvent.change(screen.getByLabelText("Data e hora opcional para agendamento"), {
-      target: { value: "2026-12-01T09:30" },
+      target: { value: FUTURE_SCHEDULE_LOCAL },
     });
 
     fireEvent.click(screen.getByRole("button", { name: /Agendar publicação/i }));

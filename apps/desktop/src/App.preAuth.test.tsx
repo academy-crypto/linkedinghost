@@ -17,6 +17,7 @@ vi.mock("@supabase/supabase-js", () => fakeSupabaseModule(state));
 beforeEach(() => {
   cleanup();
   localStorage.clear();
+  window.history.replaceState(null, "", "/");
   state.listeners = [];
   state.session = null;
   state.createClientCalls = 0;
@@ -92,9 +93,10 @@ describe("AppShell: landing → login → landing sem sessão", () => {
     await waitFor(() => expect(landingVisivel(container)).toBe(true));
 
     fireEvent.click(getByText("Termos"));
-    await waitFor(() => expect(container.textContent).toContain("Termos de Uso"));
+    await waitFor(() => expect(container.textContent).toContain("Termos de Utilização"));
     expect(container.textContent).not.toContain("e, por a,, renuncia");
     expect(container.textContent).not.toContain("[DATA]");
+    expect(window.location.hash).toBe("#legal/termos");
 
     fireEvent.click(getByText("Voltar ao site"));
     await waitFor(() => expect(landingVisivel(container)).toBe(true));
@@ -162,6 +164,53 @@ describe("AppShell: landing → login → landing sem sessão", () => {
     expect(tabSignIn?.getAttribute("aria-pressed")).toBe("false");
     expect(tabSignUp?.getAttribute("aria-pressed")).toBe("true");
     expect(container.querySelector('button[type="submit"]')?.textContent).toContain("Criar Minha Conta");
+    unmount();
+  });
+
+  it("abre diretamente via hash #legal/privacidade após F5/reload", async () => {
+    window.history.replaceState(null, "", "/#legal/privacidade");
+    const { container, unmount } = await bootFreshApp();
+    await waitFor(() => expect(container.textContent).toContain("Centro Legal & Privacidade"));
+    expect(container.textContent).toContain("Lei n.º 22/11");
+    unmount();
+  });
+
+  it("preserva o e-mail preenchido no Login ao consultar Privacidade e voltar ao login", async () => {
+    const { container, getByText, unmount } = await bootFreshApp();
+    await abrirLogin(container, getByText);
+
+    const emailInput = container.querySelector('[data-testid="login-email"]') as HTMLInputElement;
+    fireEvent.change(emailInput, { target: { value: "ana@empresa.ao" } });
+
+    fireEvent.click(getByText("Privacidade"));
+    await waitFor(() => expect(container.textContent).toContain("Centro Legal & Privacidade"));
+
+    fireEvent.click(getByText("Voltar ao login"));
+    await waitFor(() => {
+      const restored = container.querySelector('[data-testid="login-email"]') as HTMLInputElement | null;
+      expect(restored?.value).toBe("ana@empresa.ao");
+    });
+    unmount();
+  });
+
+  it("exige aceitação dos Termos e Privacidade antes de criar conta por e-mail", async () => {
+    const { container, getByText, unmount } = await bootFreshApp();
+    await abrirLogin(container, getByText);
+
+    const emailInput = container.querySelector('[data-testid="login-email"]') as HTMLInputElement;
+    const passInput = container.querySelector('[data-testid="login-password"]') as HTMLInputElement;
+    fireEvent.change(emailInput, { target: { value: "novo@empresa.ao" } });
+    fireEvent.change(passInput, { target: { value: "SegredoForte123!" } });
+
+    const submitBtn = container.querySelector('[data-testid="login-signup"]') as HTMLButtonElement;
+    const consentCheckbox = container.querySelector('[data-testid="signup-consent"]') as HTMLInputElement;
+    expect(consentCheckbox).toBeTruthy();
+    expect(consentCheckbox.checked).toBe(false);
+    expect(submitBtn.disabled).toBe(true);
+
+    fireEvent.click(consentCheckbox);
+    expect(consentCheckbox.checked).toBe(true);
+    expect(submitBtn.disabled).toBe(false);
     unmount();
   });
 });

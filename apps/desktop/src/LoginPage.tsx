@@ -25,15 +25,18 @@ import Icon from "./components/Icon";
 export default function LoginPage({
   onBackToLanding,
   initialMode = "signin",
+  onOpenPublicLegal,
 }: {
   onBackToLanding?: () => void;
   initialMode?: "signin" | "signup";
+  onOpenPublicLegal?: (target: "terms" | "privacy") => void;
 }) {
   const cloud = hasSupabaseConfig();
   const effectiveInitialMode: "signin" | "signup" = cloud ? initialMode : "signin";
   const [mode, setMode] = useState<"signin" | "signup">(effectiveInitialMode);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [acceptedLegal, setAcceptedLegal] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -97,6 +100,11 @@ export default function LoginPage({
       // o evento SIGNED_IN é capturado pelo subscribeAuth no AppShell, que centraliza bindUser,
       // limpeza de workspace e hidratação sem corridas assíncronas concorrentes.
     } else {
+      if (!acceptedLegal) {
+        setError("Aceita os Termos de Utilização e a Política de Privacidade para criar conta.");
+        setLoading(false);
+        return;
+      }
       // Modo criar conta (Sign Up)
       const result = await signUp(email, password);
       if (result.error === "already_registered") {
@@ -124,6 +132,10 @@ export default function LoginPage({
   };
 
   const handleLinkedInLogin = async () => {
+    if (mode === "signup" && !acceptedLegal) {
+      setError("Aceita os Termos de Utilização e a Política de Privacidade antes de registar com LinkedIn.");
+      return;
+    }
     setLoading(true);
     setError(null);
     setLinkedinRedirecting(false);
@@ -351,10 +363,43 @@ export default function LoginPage({
               </div>
             )}
 
+            {mode === "signup" && (
+              <div className="rounded-md border border-outline-variant bg-surface-container-low px-3 py-2">
+                <label className="flex min-h-[44px] items-start gap-2.5 text-xs text-on-surface-variant leading-relaxed">
+                  <input
+                    type="checkbox"
+                    checked={acceptedLegal}
+                    onChange={(e) => setAcceptedLegal(e.target.checked)}
+                    data-testid="signup-consent"
+                    className="mt-1 h-4 w-4 shrink-0 rounded border-outline-variant accent-primary"
+                  />
+                  <span>
+                    Li e aceito os{" "}
+                    <button
+                      type="button"
+                      onClick={() => onOpenPublicLegal?.("terms")}
+                      className="text-primary underline underline-offset-2 hover:text-primary-active"
+                    >
+                      Termos de Utilização
+                    </button>{" "}
+                    e a{" "}
+                    <button
+                      type="button"
+                      onClick={() => onOpenPublicLegal?.("privacy")}
+                      className="text-primary underline underline-offset-2 hover:text-primary-active"
+                    >
+                      Política de Privacidade
+                    </button>
+                    .
+                  </span>
+                </label>
+              </div>
+            )}
+
             <div className="pt-2">
               <button
                 type="submit"
-                disabled={loading || !email.trim() || !password}
+                disabled={loading || !email.trim() || !password || (mode === "signup" && !acceptedLegal)}
                 data-testid={mode === "signup" ? "login-signup" : undefined}
                 className="group flex w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 py-3 text-sm font-medium text-primary-foreground shadow-sm transition-all hover:bg-primary-active disabled:opacity-50 disabled:shadow-none"
               >

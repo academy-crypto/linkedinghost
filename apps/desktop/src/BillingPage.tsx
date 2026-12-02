@@ -114,6 +114,7 @@ export default function BillingPage() {
   const user = useAppStore((s) => s.user);
   const currentUserRole = useAppStore((s) => s.currentUserRole);
   const setPage = useAppStore((s) => s.setPage);
+  const setSupportTargetContext = useAppStore((s) => s.setSupportTargetContext);
   const toast = useToast();
 
   const canManageBilling =
@@ -717,7 +718,15 @@ export default function BillingPage() {
           </button>
           <button
             type="button"
-            onClick={() => setPage("suporte")}
+            onClick={() => {
+              setSupportTargetContext({
+                type: "faturacao",
+                prefillMessage: ws
+                  ? `Apoio comercial/faturação — Workspace: ${ws.name}`
+                  : "Apoio comercial/faturação",
+              });
+              setPage("suporte");
+            }}
             className="inline-flex min-h-[38px] items-center gap-1.5 rounded-md border border-outline-variant bg-surface px-3.5 py-2 text-xs font-medium text-on-surface-variant hover:text-on-surface hover:border-primary/40 transition-colors"
           >
             <Icon icon={Building} size={14} />
@@ -1083,7 +1092,15 @@ export default function BillingPage() {
             </div>
             <button
               type="button"
-              onClick={() => setPage("suporte")}
+              onClick={() => {
+                setSupportTargetContext({
+                  type: "demo",
+                  prefillMessage: ws
+                    ? `Interesse no Plano Platinum Corporativo — Workspace: ${ws.name}`
+                    : "Interesse no Plano Platinum Corporativo",
+                });
+                setPage("suporte");
+              }}
               className="shrink-0 inline-flex min-h-[40px] items-center justify-center gap-2 rounded-md border border-primary/40 bg-surface px-4 py-2 text-xs font-semibold text-primary hover:bg-primary/5 transition-colors"
             >
               <Icon icon={Building} size={14} />
@@ -1580,15 +1597,32 @@ export default function BillingPage() {
                               )}
 
                               {r.status === "rejected" && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleResubmitRejected(r)}
-                                  aria-label={`Corrigir e reenviar pedido ${r.paymentRef}`}
-                                  className="inline-flex items-center gap-1 px-2.5 min-h-[34px] rounded-sm bg-primary text-primary-foreground text-xs font-medium hover:bg-primary-active"
-                                >
-                                  <Icon icon={RotateCcw} size={12} />
-                                  <span>Corrigir e reenviar</span>
-                                </button>
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleResubmitRejected(r)}
+                                    aria-label={`Corrigir e reenviar pedido ${r.paymentRef}`}
+                                    className="inline-flex items-center gap-1 px-2.5 min-h-[34px] rounded-sm bg-primary text-primary-foreground text-xs font-medium hover:bg-primary-active"
+                                  >
+                                    <Icon icon={RotateCcw} size={12} />
+                                    <span>Corrigir e reenviar</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setSupportTargetContext({
+                                        type: "faturacao",
+                                        paymentRef: r.paymentRef,
+                                        prefillMessage: `Dúvida sobre pagamento rejeitado (Ref.: ${r.paymentRef}). Motivo indicado: ${r.rejectionReason ?? "—"}`,
+                                      });
+                                      setPage("suporte");
+                                    }}
+                                    aria-label={`Contactar suporte sobre ${r.paymentRef}`}
+                                    className="px-2.5 min-h-[34px] rounded-sm border border-outline-variant bg-surface text-xs font-medium text-on-surface hover:bg-surface-container-low"
+                                  >
+                                    Contactar suporte
+                                  </button>
+                                </>
                               )}
                             </div>
                           </td>

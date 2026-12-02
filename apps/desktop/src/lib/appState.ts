@@ -24,6 +24,14 @@ export interface SessionUser {
 
 export type SettingsTabId = "account" | "channels" | "nda" | "team" | "advanced";
 
+export type SupportRequestType = "demo" | "suporte" | "faturacao" | "privacidade";
+
+export interface SupportTargetContext {
+  type?: SupportRequestType;
+  prefillMessage?: string;
+  paymentRef?: string;
+}
+
 export interface UserWorkspaceOption {
   workspace: Workspace;
   role: WorkspaceRole;
@@ -55,6 +63,8 @@ export interface AppState {
   linkedInExpiresAt: string | null;
   /** Aba alvo ao navegar para Definições a partir de alertas ou notificações. */
   settingsTargetTab: SettingsTabId | null;
+  /** Contexto pré-preenchido ao navegar para Suporte (tipo, pagamento rejeitado, Platinum, Privacidade). */
+  supportTargetContext: SupportTargetContext | null;
   /** Sinaliza alterações por guardar no módulo de Definições. */
   settingsDirty: boolean;
   /** Estado do último sync outbox → cloud. */
@@ -72,6 +82,7 @@ export interface AppState {
   setLinkedInStatus: (status: "connected" | "expired" | "disconnected" | null) => void;
   setLinkedInExpiresAt: (expiresAt: string | null) => void;
   setSettingsTargetTab: (tab: SettingsTabId | null) => void;
+  setSupportTargetContext: (ctx: SupportTargetContext | null) => void;
   setSettingsDirty: (dirty: boolean) => void;
 }
 
@@ -170,6 +181,7 @@ export const useAppStore = create<AppState>((set, get) => {
   linkedInStatus: null,
   linkedInExpiresAt: null,
   settingsTargetTab: null,
+  supportTargetContext: null,
   settingsDirty: false,
   lastSync: null,
   setWorkspace: (workspace) => {
@@ -188,6 +200,7 @@ export const useAppStore = create<AppState>((set, get) => {
         linkedInStatus: null,
         linkedInExpiresAt: null,
         settingsTargetTab: null,
+        supportTargetContext: null,
         settingsDirty: false,
       });
     } else {
@@ -256,6 +269,7 @@ export const useAppStore = create<AppState>((set, get) => {
         linkedInStatus: null,
         linkedInExpiresAt: null,
         settingsTargetTab: null,
+        supportTargetContext: null,
         settingsDirty: false,
       });
     }
@@ -266,6 +280,7 @@ export const useAppStore = create<AppState>((set, get) => {
   setLinkedInStatus: (linkedInStatus) => set({ linkedInStatus }),
   setLinkedInExpiresAt: (linkedInExpiresAt) => set({ linkedInExpiresAt }),
   setSettingsTargetTab: (settingsTargetTab) => set({ settingsTargetTab }),
+  setSupportTargetContext: (supportTargetContext) => set({ supportTargetContext }),
   setSettingsDirty: (settingsDirty) => set({ settingsDirty }),
   };
 });

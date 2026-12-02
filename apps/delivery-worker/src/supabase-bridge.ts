@@ -283,6 +283,9 @@ export interface SupabaseBridge {
     stuckCount: number;
   }): Promise<void>;
   getMediaMetaByKey(storageKey: string): Promise<{ mime: string; workspaceId: string } | null>;
+  listRedactionRules?(
+    workspaceId: string,
+  ): Promise<Array<{ forbidden_term: string; substitute_term: string; is_active: boolean }>>;
   authenticateApiKey(rawKey: string): Promise<WorkspaceApiKeyAuth | null>;
   createMcpBackend(opts?: {
     appUrl?: string;
@@ -869,6 +872,21 @@ export function createSupabaseBridge(config: SupabaseBridgeConfig): FullSupabase
         workspaceId: row.workspace_id,
         mime: isCover ? coverMime : (row.media_items?.mime ?? "application/octet-stream"),
       };
+    },
+
+    async listRedactionRules(workspaceId) {
+      try {
+        const rows = await rest<
+          Array<{ forbidden_term: string; substitute_term: string; is_active: boolean }>
+        >(
+          `redaction_rules?workspace_id=eq.${encodeURIComponent(
+            workspaceId,
+          )}&is_active=eq.true&select=forbidden_term,substitute_term,is_active`,
+        );
+        return Array.isArray(rows) ? rows : [];
+      } catch {
+        return [];
+      }
     },
 
     async authenticateApiKey(rawKey) {

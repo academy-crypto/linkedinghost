@@ -446,6 +446,7 @@ export interface EmailPayload {
   subject: string;
   text: string;
   html?: string;
+  replyTo?: string;
 }
 
 export interface EmailProviderConfig {
@@ -527,7 +528,7 @@ export async function sendEmailWithFallback(
   config: EmailProviderConfig,
   fetchFn: typeof fetch = fetch,
 ): Promise<SendEmailResult> {
-  const { to, subject, text, html } = payload;
+  const { to, subject, text, html, replyTo } = payload;
   let brevoError: string | undefined;
   let resendError: string | undefined;
 
@@ -545,6 +546,9 @@ export async function sendEmailWithFallback(
       };
       if (html) {
         body.htmlContent = html;
+      }
+      if (replyTo) {
+        body.replyTo = { email: replyTo };
       }
 
       const res = await fetchFn("https://api.brevo.com/v3/smtp/email", {
@@ -585,6 +589,9 @@ export async function sendEmailWithFallback(
       };
       if (html) {
         body.html = html;
+      }
+      if (replyTo) {
+        body.reply_to = replyTo;
       }
 
       const res = await fetchFn("https://api.resend.com/emails", {

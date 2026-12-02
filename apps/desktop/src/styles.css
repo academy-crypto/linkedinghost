@@ -175,3 +175,15 @@
     background: rgb(var(--outline));
   }
 }
+
+@media print {
+  aside,
+  header.lg\:hidden,
+  .print\:hidden {
+    display: none !important;
+  }
+  main {
+    overflow: visible !important;
+    height: auto !important;
+  }
+}

@@ -60,8 +60,14 @@ import {
 import { auditProfile, type GeneratedDraft } from "@ghost/content-engine";
 import { computeWorkspaceAnalytics, type WorkspaceAnalytics } from "@ghost/analytics";
 import { getSupabaseClient, mapWorkspaceRowToDomain } from "./authService";
-import { getStoredWorkspace, saveStoredWorkspace } from "./workspaceStorage";
+import {
+  getStoredWorkspace,
+  saveStoredWorkspace,
+  purgeWorkspaceLocalStorage,
+} from "./workspaceStorage";
+export { purgeWorkspaceLocalStorage };
 import { readOutboxJournal, writeOutboxJournal, purgeOutboxJournal } from "./secureOutboxStorage";
+import type { SupportRequestType } from "./appState";
 
 const sessionResetHooks = new Set<() => void>();
 
@@ -118,11 +124,17 @@ export interface AdminWorkspaceOverview {
 export interface SupportRequestItem {
   id: string;
   userId: string;
+  workspaceId?: string | null;
+  workspaceName?: string | null;
   email: string;
   name: string;
-  type: "demo" | "suporte";
+  type: SupportRequestType;
   message: string;
   status: "pending" | "sent" | "archived";
+  notified?: boolean;
+  notificationSentAt?: string | null;
+  userNotifiedAt?: string | null;
+  publicReply?: string | null;
   adminNotes?: string | null;
   resolvedBy?: string | null;
   resolvedAt?: string | null;
@@ -287,6 +299,7 @@ export interface AppStore {
   // Calendar
   upsertCalendarEntry(entry: CalendarEntryCreateInput): Promise<CalendarEntry>;
   listCalendarWeek(workspaceId: string, weekKey: string): Promise<CalendarEntry[]>;
+  listAllCalendarEntries(workspaceId: string): Promise<CalendarEntry[]>;
   /** Entradas agendadas cuja data alvo já passou (ciclo automático de publicação). */
   entriesDue(workspaceId: string, now: string): Promise<CalendarEntry[]>;
   /** Regista o resultado de uma tentativa de publicação (published ou erro/retry). */
@@ -449,10 +462,21 @@ export interface AppStore {
     input: { monthlyTokens?: number; creditDelta?: number; reason: string },
   ): Promise<void>;
   listSupportRequests(): Promise<SupportRequestItem[]>;
+  listMySupportRequests(): Promise<SupportRequestItem[]>;
+  createSupportRequest(input: {
+    userId: string;
+    email: string;
+    name: string;
+    type: SupportRequestType;
+    message: string;
+    workspaceId?: string | null;
+    workspaceName?: string | null;
+  }): Promise<SupportRequestItem>;
   updateSupportRequestStatus(
     id: string,
     status: SupportRequestItem["status"],
     adminNotes?: string,
+    publicReply?: string,
   ): Promise<SupportRequestItem | null>;
   getPlatformSettings(): Promise<PlatformSettings>;
   updatePlatformSettings(
@@ -799,7 +823,13 @@ export class MemoryStore implements AppStore {
             k &&
             (k.startsWith("ghost_ssi_history_") ||
               k.startsWith("ghost_ssi_pillars_") ||
-              k.startsWith("ghost.mediaAlt."))
+              k.startsWith("ghost.mediaAlt.") ||
+              k.startsWith("ghost.billingNif.") ||
+              k.startsWith("ghost_concierge_chat_") ||
+              k.startsWith("ghost.liExpiryNotified.") ||
+              k.startsWith("ghost.checklist.dismissed:") ||
+              k.startsWith("ghost:r2-upload:") ||
+              k.startsWith("ghost.onboarding.v1:"))
           ) {
             toRemove.push(k);
           }
@@ -1504,6 +1534,12 @@ export class MemoryStore implements AppStore {
   async listCalendarWeek(workspaceId: string, weekKey: string): Promise<CalendarEntry[]> {
     return [...this.calendar.values()]
       .filter((c) => c.workspaceId === workspaceId && c.weekKey === weekKey)
+      .sort((a, b) => a.scheduledFor.localeCompare(b.scheduledFor));
+  }
+
+  async listAllCalendarEntries(workspaceId: string): Promise<CalendarEntry[]> {
+    return [...this.calendar.values()]
+      .filter((c) => c.workspaceId === workspaceId)
       .sort((a, b) => a.scheduledFor.localeCompare(b.scheduledFor));
   }
 
@@ -3011,29 +3047,107 @@ export class MemoryStore implements AppStore {
     });
   }
 
+  private mapSupportRequestRow(row: Record<string, unknown>): SupportRequestItem {
+    const rawType = String(row.type ?? "suporte");
+    const type: SupportRequestType =
+      rawType === "demo" || rawType === "suporte" || rawType === "faturacao" || rawType === "privacidade"
+        ? rawType
+        : "suporte";
+    return {
+      id: String(row.id),
+      userId: String(row.user_id),
+      workspaceId: (row.workspace_id as string | null) ?? null,
+      workspaceName: (row.workspace_name as string | null) ?? null,
+      email: String(row.email),
+      name: String(row.name),
+      type,
+      message: String(row.message),
+      status: (row.status as SupportRequestItem["status"]) ?? "pending",
+      notified: Boolean(row.notified),
+      notificationSentAt: (row.notification_sent_at as string | null) ?? null,
+      userNotifiedAt: (row.user_notified_at as string | null) ?? null,
+      publicReply: (row.public_reply as string | null) ?? null,
+      adminNotes: (row.admin_notes as string | null) ?? null,
+      resolvedBy: (row.resolved_by as string | null) ?? null,
+      resolvedAt: (row.resolved_at as string | null) ?? null,
+      createdAt: String(row.created_at),
+    };
+  }
+
+  async createSupportRequest(input: {
+    userId: string;
+    email: string;
+    name: string;
+    type: SupportRequestType;
+    message: string;
+    workspaceId?: string | null;
+    workspaceName?: string | null;
+  }): Promise<SupportRequestItem> {
+    const item: SupportRequestItem = {
+      id: crypto.randomUUID(),
+      userId: input.userId,
+      workspaceId: input.workspaceId ?? null,
+      workspaceName: input.workspaceName ?? null,
+      email: input.email.trim(),
+      name: input.name.trim(),
+      type: input.type,
+      message: input.message.trim(),
+      status: "pending",
+      notified: true,
+      notificationSentAt: new Date().toISOString(),
+      userNotifiedAt: null,
+      publicReply: null,
+      adminNotes: null,
+      resolvedBy: null,
+      resolvedAt: null,
+      createdAt: new Date().toISOString(),
+    };
+    this.supportRequests.set(item.id, item);
+    return item;
+  }
+
+  async listMySupportRequests(): Promise<SupportRequestItem[]> {
+    const uid = getStoredSessionUser()?.id ?? null;
+    const c = getSupabaseClient();
+    if (c && uid) {
+      const { data, error } = await c
+        .from("support_requests")
+        .select(
+          "id, user_id, workspace_id, email, name, type, message, status, notified, notification_sent_at, user_notified_at, public_reply, resolved_at, created_at",
+        )
+        .eq("user_id", uid)
+        .order("created_at", { ascending: false })
+        .limit(20);
+      if (error) throw new Error(error.message || "Falha ao carregar os teus pedidos.");
+      return (data ?? []).map((row) => this.mapSupportRequestRow(row as Record<string, unknown>));
+    }
+
+    return [...this.supportRequests.values()]
+      .filter((r) => !uid || r.userId === uid)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
+
   async listSupportRequests(): Promise<SupportRequestItem[]> {
     const c = getSupabaseClient();
     if (c) {
+      const rpcRes = typeof c.rpc === "function" ? await c.rpc("admin_list_support_requests") : null;
+      if (rpcRes && !rpcRes.error && Array.isArray(rpcRes.data)) {
+        const mapped = rpcRes.data.map((row) =>
+          this.mapSupportRequestRow(row as Record<string, unknown>),
+        );
+        for (const item of mapped) this.supportRequests.set(item.id, item);
+        return mapped;
+      }
+
       const { data, error } = await c
         .from("support_requests")
         .select("*")
         .order("created_at", { ascending: false });
       if (error) throw new Error(error.message || "Falha ao carregar pedidos de suporte.");
 
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const mapped: SupportRequestItem[] = (data ?? []).map((row: any) => ({
-        id: String(row.id),
-        userId: String(row.user_id),
-        email: String(row.email),
-        name: String(row.name),
-        type: row.type === "demo" ? "demo" : "suporte",
-        message: String(row.message),
-        status: (row.status as SupportRequestItem["status"]) ?? "pending",
-        adminNotes: (row.admin_notes as string | null) ?? null,
-        resolvedBy: (row.resolved_by as string | null) ?? null,
-        resolvedAt: (row.resolved_at as string | null) ?? null,
-        createdAt: String(row.created_at),
-      }));
+      const mapped = (data ?? []).map((row) =>
+        this.mapSupportRequestRow(row as Record<string, unknown>),
+      );
       for (const item of mapped) this.supportRequests.set(item.id, item);
       return mapped;
     }
@@ -3047,13 +3161,35 @@ export class MemoryStore implements AppStore {
     id: string,
     status: SupportRequestItem["status"],
     adminNotes?: string,
+    publicReply?: string,
   ): Promise<SupportRequestItem | null> {
     const now = new Date().toISOString();
     const actorId = getStoredSessionUser()?.id ?? null;
     const c = getSupabaseClient();
     if (c) {
+      if (typeof c.rpc === "function") {
+        const rpcRes = await c.rpc("admin_update_support_request", {
+          p_id: id,
+          p_status: status,
+          p_admin_notes: adminNotes ?? null,
+          p_public_reply: publicReply ?? null,
+        });
+        if (!rpcRes.error && rpcRes.data) {
+          const row = Array.isArray(rpcRes.data) ? rpcRes.data[0] : rpcRes.data;
+          if (row) {
+            const mapped = this.mapSupportRequestRow(row as Record<string, unknown>);
+            this.supportRequests.set(mapped.id, mapped);
+            return mapped;
+          }
+        }
+        if (rpcRes.error && rpcRes.error.code !== "PGRST202" && rpcRes.error.code !== "42883") {
+          throw new Error(rpcRes.error.message || "Falha ao atualizar pedido de suporte.");
+        }
+      }
+
       const patch: Record<string, unknown> = {
         status,
+        ...(publicReply !== undefined ? { public_reply: publicReply || null } : {}),
         ...(adminNotes !== undefined ? { admin_notes: adminNotes } : {}),
         ...(status === "pending"
           ? { resolved_by: null, resolved_at: null }
@@ -3068,21 +3204,7 @@ export class MemoryStore implements AppStore {
       if (error) throw new Error(error.message || "Falha ao atualizar pedido de suporte.");
       if (!data) return null;
 
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const row = data as any;
-      const mapped: SupportRequestItem = {
-        id: String(row.id),
-        userId: String(row.user_id),
-        email: String(row.email),
-        name: String(row.name),
-        type: row.type === "demo" ? "demo" : "suporte",
-        message: String(row.message),
-        status: (row.status as SupportRequestItem["status"]) ?? "pending",
-        adminNotes: (row.admin_notes as string | null) ?? null,
-        resolvedBy: (row.resolved_by as string | null) ?? null,
-        resolvedAt: (row.resolved_at as string | null) ?? null,
-        createdAt: String(row.created_at),
-      };
+      const mapped = this.mapSupportRequestRow(data as Record<string, unknown>);
       this.supportRequests.set(mapped.id, mapped);
       return mapped;
     }
@@ -3093,8 +3215,9 @@ export class MemoryStore implements AppStore {
       ...existing,
       status,
       adminNotes: adminNotes !== undefined ? adminNotes : existing.adminNotes,
+      publicReply: publicReply !== undefined ? (publicReply.trim() || null) : existing.publicReply,
       resolvedBy: status === "pending" ? null : actorId,
-      resolvedAt: status === "pending" ? null : now,
+      resolvedAt: status === "pending" ? null : (existing.resolvedAt ?? now),
     };
     this.supportRequests.set(id, updated);
     return updated;

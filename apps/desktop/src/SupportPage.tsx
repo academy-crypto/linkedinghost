@@ -1,63 +1,232 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { Check, Clock, Copy, Mail } from "lucide-react";
 import { getSupabaseClient } from "./lib/authService";
-import { useAppStore } from "./lib/appState";
-import { buildSupportMailto, SUPPORT_CONTACT_EMAIL } from "./lib/supportMailto";
+import { useAppStore, type SupportRequestType } from "./lib/appState";
+import { mensagemDeErro } from "./lib/copy";
+import type { SupportRequestItem } from "./lib/store";
+import {
+  PRIVACY_CONTACT_EMAIL,
+  SUPPORT_CONTACT_EMAIL,
+  buildSupportMailto,
+  buildSupportPlainText,
+  getSupportTargetEmail,
+  getSupportTypeLabel,
+} from "./lib/supportMailto";
 import { Button, Card, PageHeader } from "./components/ui";
+import Icon from "./components/Icon";
+import { SUPPORT_STATUS_META, formatDateTimePt } from "./components/admin/adminTypes";
 
 /**
- * Página de Suporte / Demonstração
+ * Página de Suporte / Demonstração / Faturação / Privacidade
  *
- * Formulário para pedidos de demonstração e suporte, e contacto comercial direto.
- * Com sessão, o pedido é registado na app (edge function `submit-support`).
- * Sem sessão, o visitante preenche o mesmo formulário e a app abre o e-mail
- * com o pedido pronto a enviar: ninguém fica diante de um formulário bloqueado.
+ * - Utilizador autenticado (cloud): regista o pedido em `submit-support` com contexto
+ *   do workspace ativo, devolve referência tabular `#XXXXXXXX` e lista histórico recente.
+ * - Modo demo local: regista em `MemoryStore` e gera referência para teste ponta-a-ponta.
+ * - Visitante sem sessão: respeita SEC-02 compondo `mailto:` e oferecendo cópia integral para webmail.
  */
-type FormData = {
+interface FormData {
   name: string;
   email: string;
-  type: "demo" | "suporte";
+  type: SupportRequestType;
   message: string;
-};
+}
+
+const MAX_NAME_LEN = 120;
+const MAX_MESSAGE_LEN = 4000;
 
 const INPUT_CLASS =
   "w-full h-[44px] rounded-sm border border-outline-variant bg-surface px-3 text-sm text-on-surface placeholder:text-outline focus:border-primary focus:outline-none";
 
-export default function SupportPage({ onGoToLogin }: { onGoToLogin?: () => void }) {
+// Sem `focus:outline-none` para preservar `:focus-visible` em `<select>` (DESIGN.md)
+const SELECT_CLASS =
+  "w-full h-[44px] rounded-sm border border-outline-variant bg-surface px-3 text-sm text-on-surface focus:border-primary";
+
+const PAGE_HEADINGS: Record<SupportRequestType, { title: string; subtitle: string }> = {
+  suporte: {
+    title: "Suporte técnico",
+    subtitle: "Fala diretamente com a nossa equipa técnica sobre publicações, ligações ou conta.",
+  },
+  faturacao: {
+    title: "Faturação & Kwanzas",
+    subtitle: "Esclarece dúvidas sobre planos em Kwanzas, comprovativos, Boosters ou cancelamentos.",
+  },
+  demo: {
+    title: "Solicitar demonstração",
+    subtitle: "Agenda uma apresentação do Ghost Profile ou conhece o Plano Platinum Corporativo.",
+  },
+  privacidade: {
+    title: "Privacidade & Dados Pessoais",
+    subtitle: "Submete pedidos ao abrigo da Lei n.º 22/11 (Angola) e do RGPD junto da equipa de privacidade.",
+  },
+};
+
+export interface SupportPageProps {
+  onGoToLogin?: () => void;
+  initialType?: SupportRequestType;
+  onOpenLegal?: (tab: "termos" | "privacidade" | "tratamento") => void;
+}
+
+export default function SupportPage({ onGoToLogin, initialType, onOpenLegal }: SupportPageProps) {
   const user = useAppStore((s) => s.user);
-  const [form, setForm] = useState<FormData>({
+  const workspace = useAppStore((s) => s.workspace);
+  const store = useAppStore((s) => s.store);
+  const setPage = useAppStore((s) => s.setPage);
+  const supportTargetContext = useAppStore((s) => s.supportTargetContext);
+  const setSupportTargetContext = useAppStore((s) => s.setSupportTargetContext);
+
+  const defaultType: SupportRequestType =
+    supportTargetContext?.type ?? initialType ?? (user ? "suporte" : "demo");
+
+  const [form, setForm] = useState<FormData>(() => ({
     name: user?.name ?? "",
     email: user?.email ?? "",
-    type: "demo",
-    message: "",
-  });
-  const [submitted, setSubmitted] = useState(false);
+    type: defaultType,
+    message: supportTargetContext?.prefillMessage ?? "",
+  }));
+
+  const [submittedInfo, setSubmittedInfo] = useState<{
+    requestId: string;
+    notified: boolean;
+    confirmationSent: boolean;
+    type: SupportRequestType;
+  } | null>(null);
   const [mailtoHref, setMailtoHref] = useState<string | null>(null);
+  const [copiedPlain, setCopiedPlain] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [myRequests, setMyRequests] = useState<SupportRequestItem[]>([]);
+
+  const headingFocusRef = useRef<HTMLHeadingElement | null>(null);
+
+  // Consome contexto pré-preenchido (Billing/Platinum/Privacidade) ao montar ou atualizar
+  useEffect(() => {
+    if (!supportTargetContext) return;
+    setForm((prev) => ({
+      ...prev,
+      type: supportTargetContext.type ?? prev.type,
+      message: supportTargetContext.prefillMessage ?? prev.message,
+    }));
+    setSupportTargetContext(null);
+  }, [supportTargetContext, setSupportTargetContext]);
+
+  // Sincroniza nome/e-mail se `user` hidratar após montagem
+  useEffect(() => {
+    if (!user) return;
+    setForm((prev) => ({
+      ...prev,
+      name: prev.name || user.name || "",
+      email: prev.email || user.email || "",
+    }));
+  }, [user?.id, user?.name, user?.email]);
+
+  // Move foco para o cabeçalho ao mudar para confirmação / ecrã mailto
+  useEffect(() => {
+    if (submittedInfo || mailtoHref) {
+      headingFocusRef.current?.focus();
+    }
+  }, [submittedInfo, mailtoHref]);
+
+  // Carrega pedidos recentes do utilizador autenticado
+  useEffect(() => {
+    if (!user) {
+      setMyRequests([]);
+      return;
+    }
+    let active = true;
+    void store
+      .listMySupportRequests()
+      .then((rows) => {
+        if (active) setMyRequests(rows);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [user?.id, store, submittedInfo?.requestId]);
+
+  const directEmail = getSupportTargetEmail(form.type);
+  const effectiveEmail = (user?.email || form.email).trim();
+
+  const buildFallbackMailto = () =>
+    buildSupportMailto({
+      name: form.name.trim() || user?.name || effectiveEmail || "Utilizador Ghost Profile",
+      email: effectiveEmail || "sem-email@utilizador",
+      type: form.type,
+      message: form.message.trim(),
+      workspaceName: workspace?.name,
+    });
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setSubmitting(true);
     setError(null);
 
+    const cleanName = form.name.trim();
+    const cleanMessage = form.message.trim();
+    const cleanEmail = (user?.email || form.email).trim();
+
+    if (!cleanName) {
+      setError("Indica o teu nome antes de enviar o pedido.");
+      return;
+    }
+    if (!user && !cleanEmail) {
+      setError("Indica um endereço de e-mail válido para resposta.");
+      return;
+    }
+    if (!cleanMessage) {
+      setError("Escreve uma mensagem descrevendo o teu pedido.");
+      return;
+    }
+
+    setSubmitting(true);
     try {
+      // Modo demo offline sem cloud: regista na MemoryStore para fluxo completo
+      if (user?.demo) {
+        const created = await store.createSupportRequest({
+          userId: user.id,
+          email: user.email,
+          name: cleanName,
+          type: form.type,
+          message: cleanMessage,
+          workspaceId: workspace?.id ?? null,
+          workspaceName: workspace?.name ?? null,
+        });
+        setSubmittedInfo({
+          requestId: created.id,
+          notified: true,
+          confirmationSent: true,
+          type: form.type,
+        });
+        return;
+      }
+
       const supabase = getSupabaseClient();
       const session = supabase ? (await supabase.auth.getSession()).data.session : null;
 
-      // Visitante (ou app sem cloud): abre o e-mail com o pedido preenchido.
+      // Visitante sem sessão (SEC-02): compõe mailto e oferece cópia para webmail
       if (!supabase || !session) {
-        const email = (user?.email || form.email).trim();
-        const href = buildSupportMailto({ ...form, email });
+        const href = buildSupportMailto({
+          name: cleanName,
+          email: cleanEmail,
+          type: form.type,
+          message: cleanMessage,
+          workspaceName: workspace?.name,
+        });
         setMailtoHref(href);
-        window.location.href = href;
+        setCopiedPlain(false);
+        try {
+          window.location.href = href;
+        } catch {
+          // ambientes de teste sem handler mailto
+        }
         return;
       }
 
       const response = await supabase.functions.invoke("submit-support", {
         body: {
-          name: form.name.trim(),
+          name: cleanName,
           type: form.type,
-          message: form.message.trim(),
+          message: cleanMessage,
+          workspaceId: workspace?.id ?? null,
         },
         headers: {
           Authorization: `Bearer ${session.access_token}`,
@@ -65,35 +234,90 @@ export default function SupportPage({ onGoToLogin }: { onGoToLogin?: () => void 
       });
 
       if (response.error) {
-        throw new Error(response.error.message || "Erro ao submeter pedido.");
+        let serverMessage = response.error.message || "Não foi possível enviar o pedido.";
+        try {
+          const ctx = (
+            response.error as { context?: { json?: () => Promise<{ error?: string }> } }
+          ).context;
+          if (ctx?.json) {
+            const parsed = await ctx.json();
+            if (parsed?.error) serverMessage = parsed.error;
+          }
+        } catch {
+          // mantém fallback
+        }
+        throw new Error(serverMessage);
       }
 
-      setSubmitted(true);
+      const data = (response.data ?? {}) as {
+        requestId?: string;
+        notified?: boolean;
+        confirmationSent?: boolean;
+      };
+      setSubmittedInfo({
+        requestId: String(data.requestId ?? ""),
+        notified: data.notified !== false,
+        confirmationSent: data.confirmationSent !== false,
+        type: form.type,
+      });
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Erro inesperado ao submeter pedido.",
+        mensagemDeErro(
+          err,
+          "Não foi possível enviar o pedido agora. Tenta novamente ou envia por e-mail.",
+        ),
       );
     } finally {
       setSubmitting(false);
     }
   };
 
+  const handleCopyPlain = async () => {
+    const plain = buildSupportPlainText({
+      name: form.name.trim(),
+      email: effectiveEmail,
+      type: form.type,
+      message: form.message.trim(),
+      workspaceName: workspace?.name,
+    });
+    try {
+      await navigator.clipboard.writeText(plain);
+      setCopiedPlain(true);
+      window.setTimeout(() => setCopiedPlain(false), 2500);
+    } catch {
+      setError("Não foi possível copiar automaticamente. Seleciona e copia manualmente.");
+    }
+  };
+
   if (mailtoHref) {
     return (
       <div className="max-w-2xl mx-auto space-y-6">
-        <PageHeader
-          title="Falta só enviar o e-mail"
-          subtitle="Abrimos o seu cliente de e-mail com o pedido já preenchido."
-        />
+        <div aria-live="polite" className="sr-only">
+          Pedido preparado para envio por e-mail.
+        </div>
+        <header className="space-y-1">
+          <h1
+            ref={headingFocusRef}
+            tabIndex={-1}
+            className="font-serif text-2xl font-medium text-on-surface tracking-tight focus:outline-none"
+          >
+            Falta só enviar o e-mail
+          </h1>
+          <p className="text-sm text-on-surface-variant">
+            {user
+              ? "Abrimos o teu cliente de e-mail com o pedido já preenchido."
+              : "Abrimos o seu cliente de e-mail com o pedido já preenchido."}
+          </p>
+        </header>
         <Card className="space-y-4">
           <p className="text-sm text-on-surface-variant leading-relaxed">
-            Carregue em enviar no e-mail que se abriu. O pedido só chega à equipa depois disso.
-            Se nada se abriu, use o botão abaixo ou escreva para{" "}
+            Carrega em enviar no e-mail que se abriu — o pedido só chega à equipa depois disso.
+            Se usares webmail ou nada tiver aberto, copia o texto completo e envia para{" "}
             <a
-              href={`mailto:${SUPPORT_CONTACT_EMAIL}`}
-              className="text-primary underline underline-offset-2 hover:text-primary-active"
+              href={`mailto:${directEmail}`}
+              className="font-mono text-primary underline underline-offset-2 hover:text-primary-active"
             >
-              {SUPPORT_CONTACT_EMAIL}
+              {directEmail}
             </a>
             .
           </p>
@@ -101,10 +325,20 @@ export default function SupportPage({ onGoToLogin }: { onGoToLogin?: () => void 
             <a
               href={mailtoHref}
               data-testid="support-mailto-retry"
-              className="inline-flex min-h-[44px] items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary-active"
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary-active"
             >
-              Abrir e-mail novamente
+              <Icon icon={Mail} size={15} />
+              <span>Abrir e-mail novamente</span>
             </a>
+            <Button
+              type="button"
+              variant="outline"
+              size="md"
+              onClick={() => void handleCopyPlain()}
+            >
+              <Icon icon={copiedPlain ? Check : Copy} size={15} />
+              <span>{copiedPlain ? "Texto copiado" : "Copiar texto do pedido"}</span>
+            </Button>
             <Button type="button" variant="outline" size="md" onClick={() => setMailtoHref(null)}>
               Editar pedido
             </Button>
@@ -114,26 +348,83 @@ export default function SupportPage({ onGoToLogin }: { onGoToLogin?: () => void 
     );
   }
 
-  if (submitted) {
+  if (submittedInfo) {
+    const shortRef = submittedInfo.requestId
+      ? submittedInfo.requestId.slice(0, 8).toUpperCase()
+      : "REGISTADO";
+    const targetInbox = getSupportTargetEmail(submittedInfo.type);
+
     return (
       <div className="max-w-2xl mx-auto space-y-6">
-        <PageHeader
-          title="Pedido registado"
-          subtitle="Recebemos o seu contacto. Responderemos no prazo máximo de 24 horas úteis."
-        />
-        <Card className="space-y-4">
-          <p className="text-sm text-on-surface-variant leading-relaxed">
-            A nossa equipa recebeu o seu pedido associado à conta{" "}
-            <span className="font-mono text-on-surface">{user?.email}</span>.
+        <div aria-live="polite" className="sr-only">
+          Pedido registado com a referência {shortRef}.
+        </div>
+        <header className="space-y-1">
+          <h1
+            ref={headingFocusRef}
+            tabIndex={-1}
+            className="font-serif text-2xl font-medium text-on-surface tracking-tight focus:outline-none"
+          >
+            Pedido registado
+          </h1>
+          <p className="text-sm text-on-surface-variant">
+            Recebemos o teu contacto. Responderemos no prazo máximo de 24 horas úteis.
           </p>
-          <div>
+        </header>
+
+        <Card className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-outline-variant bg-surface-container-low px-3.5 py-2.5 text-xs">
+            <span className="text-on-surface-variant">Referência do pedido</span>
+            <span
+              data-testid="support-request-ref"
+              className="font-mono font-semibold text-on-surface tabular-nums"
+            >
+              #{shortRef}
+            </span>
+          </div>
+
+          <p className="text-sm text-on-surface-variant leading-relaxed">
+            O teu pedido (<strong className="text-on-surface">{getSupportTypeLabel(submittedInfo.type)}</strong>) ficou associado à conta{" "}
+            <span className="font-mono text-on-surface">{user?.email}</span>
+            {workspace ? (
+              <>
+                {" "}
+                no workspace <span className="font-mono text-on-surface">{workspace.name}</span>
+              </>
+            ) : null}
+            .
+          </p>
+
+          {!submittedInfo.notified && (
+            <p className="rounded-sm border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-warning leading-relaxed">
+              O pedido ficou gravado na plataforma, mas o envio automático de alerta por e-mail
+              falhou. Se for urgente, envia a referência #{shortRef} para {targetInbox}.
+            </p>
+          )}
+
+          <div className="flex flex-wrap gap-3 pt-1">
+            {workspace && (
+              <Button
+                type="button"
+                variant="primary"
+                size="md"
+                onClick={() => setPage("dashboard")}
+              >
+                Voltar ao Centro de Ações
+              </Button>
+            )}
             <Button
               type="button"
-              variant="primary"
+              variant={workspace ? "outline" : "primary"}
               size="md"
               onClick={() => {
-                setSubmitted(false);
-                setForm({ name: user?.name ?? "", email: user?.email ?? "", type: "demo", message: "" });
+                setSubmittedInfo(null);
+                setForm({
+                  name: user?.name ?? "",
+                  email: user?.email ?? "",
+                  type: user ? "suporte" : "demo",
+                  message: "",
+                });
               }}
             >
               Novo pedido
@@ -144,32 +435,50 @@ export default function SupportPage({ onGoToLogin }: { onGoToLogin?: () => void 
     );
   }
 
+  const headerCopy = PAGE_HEADINGS[form.type] ?? PAGE_HEADINGS.suporte;
+
   return (
     <div className="max-w-2xl mx-auto space-y-6">
-      <PageHeader
-        title={form.type === "demo" ? "Solicitar Demonstração" : "Suporte"}
-        subtitle="Fale diretamente com a equipa do Ghost Profile para demonstrações, planos ou apoio técnico."
-      />
+      <div className="space-y-2">
+        <PageHeader title={headerCopy.title} subtitle={headerCopy.subtitle} />
+        <p className="inline-flex items-center gap-1.5 font-mono text-xs text-on-surface-variant">
+          <Icon icon={Clock} size={13} className="text-primary" />
+          <span>Tempo médio de resposta: até 24 horas úteis</span>
+        </p>
+      </div>
 
       {error && (
         <div
           role="alert"
-          className="rounded-md border border-error/30 bg-error/10 p-4 text-sm text-error"
+          className="rounded-md border border-error/30 bg-error/10 p-4 space-y-2.5 text-sm text-error"
         >
-          {error}
+          <p>{error}</p>
+          <div className="flex flex-wrap items-center gap-3 text-xs">
+            <a
+              href={buildFallbackMailto()}
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-sm border border-error/40 bg-surface px-3 font-medium text-error hover:bg-error/5"
+            >
+              <Icon icon={Mail} size={13} />
+              <span>Enviar por e-mail para {directEmail}</span>
+            </a>
+          </div>
         </div>
       )}
 
       {!user && (
-        <div
-          role="status"
-          className="rounded-md border border-outline-variant bg-surface-container-low p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
-        >
-          <p className="text-sm text-on-surface-variant">
-            Não precisa de conta para pedir uma demonstração: preencha o formulário e abrimos o seu e-mail com o pedido pronto a enviar. Já tem conta? Entre para registar o pedido diretamente na aplicação.
+        <div className="rounded-md border border-outline-variant bg-surface-container-low p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <p className="text-sm text-on-surface-variant leading-relaxed">
+            Sem sessão iniciada, preenchemos o pedido diretamente no teu cliente de e-mail. Se já
+            tens conta, entra para acompanhar o estado e histórico na aplicação.
           </p>
           {onGoToLogin && (
-            <Button type="button" variant="outline" size="sm" onClick={onGoToLogin} className="shrink-0">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={onGoToLogin}
+              className="shrink-0"
+            >
               Entrar
             </Button>
           )}
@@ -177,7 +486,7 @@ export default function SupportPage({ onGoToLogin }: { onGoToLogin?: () => void 
       )}
 
       <Card>
-        <form onSubmit={handleSubmit} className="space-y-5">
+        <form onSubmit={handleSubmit} noValidate className="space-y-5">
           <div>
             <label
               htmlFor="support-name"
@@ -189,7 +498,9 @@ export default function SupportPage({ onGoToLogin }: { onGoToLogin?: () => void 
               id="support-name"
               type="text"
               required
+              maxLength={MAX_NAME_LEN}
               disabled={submitting}
+              placeholder="Ex.: Ana Mateus"
               className={INPUT_CLASS}
               value={form.name}
               onChange={(e) => setForm({ ...form, name: e.target.value })}
@@ -228,6 +539,7 @@ export default function SupportPage({ onGoToLogin }: { onGoToLogin?: () => void 
                 required
                 autoComplete="email"
                 disabled={submitting}
+                placeholder="nome@empresa.ao"
                 className={INPUT_CLASS}
                 value={form.email}
                 onChange={(e) => setForm({ ...form, email: e.target.value })}
@@ -240,69 +552,150 @@ export default function SupportPage({ onGoToLogin }: { onGoToLogin?: () => void 
               htmlFor="support-type"
               className="block text-xs font-medium text-on-surface mb-1.5"
             >
-              Tipo de pedido
+              Categoria do pedido
             </label>
             <select
               id="support-type"
               disabled={submitting}
-              className={INPUT_CLASS}
+              className={SELECT_CLASS}
               value={form.type}
               onChange={(e) =>
                 setForm({
                   ...form,
-                  type: e.target.value as "demo" | "suporte",
+                  type: e.target.value as SupportRequestType,
                 })
               }
             >
-              <option value="demo">Solicitar Demonstração</option>
-              <option value="suporte">Suporte Técnico</option>
+              <option value="suporte">Suporte técnico</option>
+              <option value="faturacao">Faturação e Kwanzas</option>
+              <option value="demo">Solicitar demonstração ou Platinum</option>
+              <option value="privacidade">Privacidade e dados pessoais</option>
             </select>
           </div>
 
+          {workspace && (
+            <p className="font-mono text-xs text-on-surface-variant">
+              Workspace associado: <span className="text-on-surface">{workspace.name}</span>
+            </p>
+          )}
+
           <div>
-            <label
-              htmlFor="support-message"
-              className="block text-xs font-medium text-on-surface mb-1.5"
-            >
-              Mensagem
-            </label>
+            <div className="flex items-center justify-between mb-1.5">
+              <label
+                htmlFor="support-message"
+                className="block text-xs font-medium text-on-surface"
+              >
+                Mensagem
+              </label>
+              <span className="font-mono text-[11px] text-on-surface-variant tabular-nums">
+                {form.message.length}/{MAX_MESSAGE_LEN}
+              </span>
+            </div>
             <textarea
               id="support-message"
               required
               rows={5}
+              maxLength={MAX_MESSAGE_LEN}
               disabled={submitting}
+              placeholder={
+                form.type === "faturacao"
+                  ? "Indica a referência de pagamento (ex.: GP-...) ou dúvida sobre o plano."
+                  : form.type === "privacidade"
+                    ? "Descreve o teu pedido ao abrigo da Lei n.º 22/11 ou do RGPD."
+                    : "Descreve o contexto ou questão para que possamos ajudar mais depressa."
+              }
               className="w-full rounded-sm border border-outline-variant bg-surface px-3 py-2 text-sm text-on-surface placeholder:text-outline focus:border-primary focus:outline-none"
               value={form.message}
               onChange={(e) => setForm({ ...form, message: e.target.value })}
             />
           </div>
 
-          <div className="pt-1">
-            <Button
-              type="submit"
-              variant="primary"
-              size="md"
-              disabled={submitting}
-            >
+          <div className="pt-1 flex flex-wrap items-center justify-between gap-3">
+            <Button type="submit" variant="primary" size="md" disabled={submitting}>
               {submitting
                 ? "A enviar..."
                 : form.type === "demo"
-                  ? "Solicitar Demonstração"
-                  : "Enviar Pedido"}
+                  ? "Solicitar demonstração"
+                  : "Enviar pedido"}
             </Button>
+
+            {onOpenLegal && (
+              <button
+                type="button"
+                onClick={() => onOpenLegal("privacidade")}
+                className="text-xs text-on-surface-variant hover:text-primary underline underline-offset-2"
+              >
+                Consultar Política de Privacidade
+              </button>
+            )}
           </div>
         </form>
       </Card>
 
-      <div className="rounded-md border border-outline-variant bg-surface-container-low p-4">
+      {user && myRequests.length > 0 && (
+        <section aria-labelledby="my-support-history-heading" className="space-y-3">
+          <h2
+            id="my-support-history-heading"
+            className="font-serif text-lg font-medium text-on-surface"
+          >
+            Os teus pedidos recentes
+          </h2>
+          <div className="space-y-2.5">
+            {myRequests.map((req) => {
+              const statusMeta = SUPPORT_STATUS_META[req.status];
+              return (
+                <article
+                  key={req.id}
+                  className="rounded-md border border-outline-variant bg-surface-container p-4 space-y-2 text-xs"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono text-on-surface-variant tabular-nums">
+                        #{req.id.slice(0, 8).toUpperCase()}
+                      </span>
+                      <span className="font-medium text-on-surface">
+                        {getSupportTypeLabel(req.type)}
+                      </span>
+                      <span className={`px-2 py-0.5 rounded-xs border ${statusMeta.className}`}>
+                        {statusMeta.label}
+                      </span>
+                    </div>
+                    <span className="font-mono text-on-surface-variant">
+                      {formatDateTimePt(req.createdAt)}
+                    </span>
+                  </div>
+                  <p className="text-on-surface-variant leading-relaxed line-clamp-2 whitespace-pre-wrap">
+                    {req.message}
+                  </p>
+                  {req.publicReply && (
+                    <div className="rounded-sm border border-primary/25 bg-surface-container-low p-2.5 text-on-surface">
+                      <strong className="font-semibold">Resposta da equipa:</strong>{" "}
+                      <span className="whitespace-pre-wrap">{req.publicReply}</span>
+                    </div>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      <div className="rounded-md border border-outline-variant bg-surface-container-low p-4 space-y-1">
         <p className="text-sm text-on-surface-variant">
-          <strong className="font-semibold text-on-surface">Contacto direto:</strong>{" "}
-          Também pode escrever diretamente para{" "}
+          <strong className="font-semibold text-on-surface">Contacto direto:</strong> comercial e
+          suporte em{" "}
           <a
             href={`mailto:${SUPPORT_CONTACT_EMAIL}`}
             className="text-primary underline underline-offset-2 hover:text-primary-active"
           >
             {SUPPORT_CONTACT_EMAIL}
+          </a>
+          {" · "}privacidade e dados em{" "}
+          <a
+            href={`mailto:${PRIVACY_CONTACT_EMAIL}`}
+            className="text-primary underline underline-offset-2 hover:text-primary-active"
+          >
+            {PRIVACY_CONTACT_EMAIL}
           </a>
           .
         </p>

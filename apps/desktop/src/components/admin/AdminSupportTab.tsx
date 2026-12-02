@@ -1,9 +1,12 @@
 import { useState } from "react";
-import { Archive, CheckCircle2, Clock, Mail, RotateCcw } from "lucide-react";
-import type { AppStore, SupportRequestItem } from "../../lib/store";
+import { Archive, CheckCircle2, Clock, Mail, RotateCcw, Save } from "lucide-react";
+import type { SupportRequestType } from "../../lib/appState";
+import { getSupabaseClient } from "../../lib/authService";
 import { mensagemDeErro } from "../../lib/copy";
-import { useToast } from "../ToastProvider";
+import type { AppStore, SupportRequestItem } from "../../lib/store";
+import { getSupportTypeLabel } from "../../lib/supportMailto";
 import Icon from "../Icon";
+import { useToast } from "../ToastProvider";
 import { SUPPORT_STATUS_META, formatDateTimePt } from "./adminTypes";
 
 interface AdminSupportTabProps {
@@ -11,6 +14,14 @@ interface AdminSupportTabProps {
   store: AppStore;
   onRequestsChange: (next: SupportRequestItem[]) => void;
 }
+
+const TYPE_FILTER_OPTIONS: Array<{ value: "all" | SupportRequestType; label: string }> = [
+  { value: "all", label: "Todos os tipos" },
+  { value: "suporte", label: "Suporte" },
+  { value: "faturacao", label: "Faturação" },
+  { value: "demo", label: "Demos" },
+  { value: "privacidade", label: "Privacidade" },
+];
 
 /**
  * Calcula horas úteis decorridas (segunda a sexta) entre duas datas.
@@ -24,7 +35,6 @@ function calculateBusinessHoursElapsed(startIso: string, endIso: string): number
 
   let hours = 0;
   const cursor = new Date(start.getTime());
-  // Avança em passos de 1 hora (suficiente e preciso para SLA de 24h úteis)
   const stepMs = 60 * 60 * 1000;
   while (cursor.getTime() < end.getTime()) {
     const day = cursor.getUTCDay();
@@ -43,9 +53,10 @@ export default function AdminSupportTab({
   onRequestsChange,
 }: AdminSupportTabProps) {
   const toast = useToast();
-  const [typeFilter, setTypeFilter] = useState<"all" | SupportRequestItem["type"]>("all");
+  const [typeFilter, setTypeFilter] = useState<"all" | SupportRequestType>("all");
   const [statusFilter, setStatusFilter] = useState<"all" | SupportRequestItem["status"]>("all");
   const [notesDraft, setNotesDraft] = useState<Record<string, string>>({});
+  const [replyDraft, setReplyDraft] = useState<Record<string, string>>({});
   const [updatingId, setUpdatingId] = useState<string | null>(null);
 
   const visibleRequests = requests.filter((r) => {
@@ -57,23 +68,68 @@ export default function AdminSupportTab({
   const handleUpdateStatus = async (
     req: SupportRequestItem,
     nextStatus: SupportRequestItem["status"],
+    options?: { notesOnly?: boolean },
   ) => {
     setUpdatingId(req.id);
     try {
       const notes = notesDraft[req.id] ?? req.adminNotes ?? undefined;
-      const updated = await store.updateSupportRequestStatus(req.id, nextStatus, notes);
+      const rawReply = replyDraft[req.id] ?? req.publicReply ?? "";
+      const cleanReply = rawReply.trim();
+
+      const updated =
+        !options?.notesOnly && cleanReply
+          ? await store.updateSupportRequestStatus(req.id, nextStatus, notes, cleanReply)
+          : await store.updateSupportRequestStatus(req.id, nextStatus, notes);
+
       if (updated) {
         onRequestsChange(requests.map((item) => (item.id === req.id ? updated : item)));
       } else {
         onRequestsChange(
           requests.map((item) =>
             item.id === req.id
-              ? { ...item, status: nextStatus, adminNotes: notes ?? item.adminNotes }
+              ? {
+                  ...item,
+                  status: nextStatus,
+                  adminNotes: notes ?? item.adminNotes,
+                  publicReply: cleanReply || item.publicReply,
+                }
               : item,
           ),
         );
       }
-      toast.success("Pedido de suporte atualizado.");
+
+      // Notifica utilizador por e-mail quando o pedido é marcado como respondido/arquivado
+      let userNotified = false;
+      if (!options?.notesOnly && nextStatus !== "pending") {
+        const supabase = getSupabaseClient();
+        const session = supabase ? (await supabase.auth.getSession()).data.session : null;
+        if (supabase && session) {
+          const notifyRes = await supabase.functions
+            .invoke("submit-support", {
+              method: "PATCH",
+              body: {
+                requestId: req.id,
+                status: nextStatus,
+                publicReply: cleanReply || null,
+              },
+              headers: {
+                Authorization: `Bearer ${session.access_token}`,
+              },
+            })
+            .catch(() => null);
+          userNotified = Boolean(
+            notifyRes && !notifyRes.error && (notifyRes.data as { userNotified?: boolean } | null)?.userNotified,
+          );
+        }
+      }
+
+      if (options?.notesOnly) {
+        toast.success("Notas internas guardadas.");
+      } else if (nextStatus === "sent" && userNotified) {
+        toast.success("Pedido marcado como respondido e notificação enviada ao utilizador.");
+      } else {
+        toast.success("Pedido de suporte atualizado.");
+      }
     } catch (err) {
       toast.error(mensagemDeErro(err, "Não foi possível atualizar o pedido de suporte."));
     } finally {
@@ -87,23 +143,23 @@ export default function AdminSupportTab({
     <div className="space-y-5">
       <h2 className="sr-only">Suporte e Pedidos de Demonstração</h2>
 
-      {/* Filters */}
+      {/* Filtros */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2.5">
-          <div className="flex items-center gap-1 p-1 bg-surface-container-low rounded-md border border-outline-variant text-[13px]">
-            {(["all", "demo", "suporte"] as const).map((t) => (
+          <div className="flex flex-wrap items-center gap-1 p-1 bg-surface-container-low rounded-md border border-outline-variant text-[13px]">
+            {TYPE_FILTER_OPTIONS.map((t) => (
               <button
-                key={t}
+                key={t.value}
                 type="button"
-                onClick={() => setTypeFilter(t)}
-                aria-pressed={typeFilter === t}
+                onClick={() => setTypeFilter(t.value)}
+                aria-pressed={typeFilter === t.value}
                 className={`px-3 py-1.5 rounded-xs font-medium transition-colors ${
-                  typeFilter === t
+                  typeFilter === t.value
                     ? "bg-primary text-primary-foreground"
                     : "text-on-surface-variant hover:text-on-surface"
                 }`}
               >
-                {t === "all" ? "Todos os tipos" : t === "demo" ? "Demos" : "Suporte"}
+                {t.label}
               </button>
             ))}
           </div>
@@ -163,17 +219,26 @@ export default function AdminSupportTab({
         <div className="space-y-4">
           {visibleRequests.map((req) => {
             const statusMeta = SUPPORT_STATUS_META[req.status];
-            const endTimestamp =
-              req.status === "pending" ? nowIso : req.resolvedAt ?? nowIso;
-            const businessHours = calculateBusinessHoursElapsed(req.createdAt, endTimestamp);
+            const shortRef = req.id.slice(0, 8).toUpperCase();
+            const hasResolvedTimestamp = Boolean(req.resolvedAt);
+            const businessHours =
+              req.status === "pending"
+                ? calculateBusinessHoursElapsed(req.createdAt, nowIso)
+                : req.resolvedAt
+                  ? calculateBusinessHoursElapsed(req.createdAt, req.resolvedAt)
+                  : 0;
             const slaBreached = businessHours > 24;
             const noteVal = notesDraft[req.id] ?? req.adminNotes ?? "";
+            const replyVal = replyDraft[req.id] ?? req.publicReply ?? "";
+            const notesChanged = (notesDraft[req.id] ?? req.adminNotes ?? "") !== (req.adminNotes ?? "");
             const isBusy = updatingId === req.id;
 
+            const typeLabel = getSupportTypeLabel(req.type);
             const mailtoSubject = encodeURIComponent(
-              req.type === "demo"
-                ? "Ghost Profile — Agendamento de Demonstração"
-                : "Ghost Profile — Resposta ao pedido de suporte",
+              `Ghost Profile [#${shortRef}] — ${typeLabel}`,
+            );
+            const mailtoBody = encodeURIComponent(
+              `Olá ${req.name || ""},\n\nEm resposta ao teu pedido #${shortRef}:\n\n`,
             );
 
             return (
@@ -184,24 +249,33 @@ export default function AdminSupportTab({
                 <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
                   <div className="space-y-1">
                     <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-mono text-xs px-2 py-0.5 rounded-xs bg-surface-container-low border border-outline-variant text-on-surface-variant tabular-nums">
+                        #{shortRef}
+                      </span>
                       <h3 className="font-sans text-base font-semibold text-on-surface">
                         {req.name || req.email}
                       </h3>
-                      <span className="px-2 py-0.5 rounded-xs text-xs font-medium bg-surface-container-low border border-outline-variant text-on-surface-variant uppercase">
-                        {req.type === "demo" ? "Demo" : "Suporte"}
+                      <span className="px-2 py-0.5 rounded-xs text-xs font-medium bg-surface-container-low border border-outline-variant text-on-surface-variant">
+                        {typeLabel}
                       </span>
                       <span
                         className={`px-2 py-0.5 rounded-xs text-xs font-medium border ${statusMeta.className}`}
                       >
                         {statusMeta.label}
                       </span>
+                      {req.workspaceName && (
+                        <span className="px-2 py-0.5 rounded-xs text-xs font-mono bg-surface-container-low border border-outline-variant text-on-surface-variant">
+                          WS: {req.workspaceName}
+                        </span>
+                      )}
                     </div>
                     <p className="font-mono text-xs text-on-surface-variant">
                       {req.email} · {formatDateTimePt(req.createdAt)}
+                      {req.notified ? " · Alerta interno enviado" : ""}
                     </p>
                   </div>
 
-                  {/* 24h Business-day SLA indicator */}
+                  {/* Indicador de SLA 24h úteis */}
                   <div
                     className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xs border text-xs font-medium shrink-0 ${
                       slaBreached && req.status === "pending"
@@ -217,9 +291,11 @@ export default function AdminSupportTab({
                         ? slaBreached
                           ? `SLA excedido (${Math.floor(businessHours)}h úteis / 24h)`
                           : `Dentro do SLA (${Math.floor(businessHours)}h / 24h úteis)`
-                        : slaBreached
-                          ? `Resolvido após ${Math.floor(businessHours)}h úteis`
-                          : "Resolvido dentro do SLA (24h úteis)"}
+                        : !hasResolvedTimestamp
+                          ? "Sem data de resolução"
+                          : slaBreached
+                            ? `Resolvido após ${Math.floor(businessHours)}h úteis`
+                            : "Resolvido dentro do SLA (24h úteis)"}
                     </span>
                   </div>
                 </div>
@@ -228,33 +304,66 @@ export default function AdminSupportTab({
                   {req.message}
                 </p>
 
-                <div className="space-y-2">
-                  <label
-                    htmlFor={`support-notes-${req.id}`}
-                    className="block text-xs font-medium text-on-surface-variant"
-                  >
-                    Notas internas de triagem
-                  </label>
-                  <textarea
-                    id={`support-notes-${req.id}`}
-                    rows={2}
-                    value={noteVal}
-                    onChange={(e) =>
-                      setNotesDraft((prev) => ({ ...prev, [req.id]: e.target.value }))
-                    }
-                    placeholder="Regista contexto da resposta ou próximos passos..."
-                    className="w-full px-3 py-2 rounded-sm bg-surface-container border border-outline-variant text-[13px] text-on-surface focus:border-primary transition-colors"
-                  />
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor={`support-notes-${req.id}`}
+                      className="block text-xs font-medium text-on-surface-variant"
+                    >
+                      Notas internas de triagem (invisíveis ao cliente)
+                    </label>
+                    <textarea
+                      id={`support-notes-${req.id}`}
+                      rows={2}
+                      value={noteVal}
+                      onChange={(e) =>
+                        setNotesDraft((prev) => ({ ...prev, [req.id]: e.target.value }))
+                      }
+                      placeholder="Regista contexto interno ou próximos passos..."
+                      className="w-full px-3 py-2 rounded-sm bg-surface-container border border-outline-variant text-[13px] text-on-surface focus:border-primary transition-colors"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor={`support-reply-${req.id}`}
+                      className="block text-xs font-medium text-on-surface-variant"
+                    >
+                      Resposta para o utilizador (visível na app e enviada por e-mail)
+                    </label>
+                    <textarea
+                      id={`support-reply-${req.id}`}
+                      rows={2}
+                      value={replyVal}
+                      onChange={(e) =>
+                        setReplyDraft((prev) => ({ ...prev, [req.id]: e.target.value }))
+                      }
+                      placeholder="Escreve a resposta final ao cliente (opcional)..."
+                      className="w-full px-3 py-2 rounded-sm bg-surface-container border border-outline-variant text-[13px] text-on-surface focus:border-primary transition-colors"
+                    />
+                  </div>
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2 border-t border-outline-variant">
-                  <a
-                    href={`mailto:${encodeURIComponent(req.email)}?subject=${mailtoSubject}`}
-                    className="inline-flex items-center gap-1.5 px-3 h-8 rounded-sm bg-surface border border-outline-variant text-[13px] font-medium text-primary hover:underline"
-                  >
-                    <Icon icon={Mail} size={14} />
-                    <span>Responder por e-mail</span>
-                  </a>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <a
+                      href={`mailto:${encodeURIComponent(req.email)}?subject=${mailtoSubject}&body=${mailtoBody}`}
+                      className="inline-flex items-center gap-1.5 px-3 h-8 rounded-sm bg-surface border border-outline-variant text-[13px] font-medium text-primary hover:underline"
+                    >
+                      <Icon icon={Mail} size={14} />
+                      <span>Responder por e-mail</span>
+                    </a>
+
+                    <button
+                      type="button"
+                      disabled={isBusy || !notesChanged}
+                      onClick={() => void handleUpdateStatus(req, req.status, { notesOnly: true })}
+                      className="inline-flex items-center gap-1.5 px-3 h-8 rounded-sm bg-surface border border-outline-variant text-[13px] font-medium text-on-surface hover:bg-surface-container-low transition-colors disabled:opacity-50"
+                    >
+                      <Icon icon={Save} size={14} />
+                      <span>Guardar notas</span>
+                    </button>
+                  </div>
 
                   <div className="flex flex-wrap items-center gap-2">
                     {req.status !== "sent" && (

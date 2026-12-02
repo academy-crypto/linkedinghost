@@ -11,6 +11,7 @@ import {
   submitPrivacyErasureRequest,
 } from "../../lib/authService";
 import { mensagemDeErro } from "../../lib/copy";
+import { LEGAL_CONFIG } from "../../lib/legalConfig";
 import { listPublishTargets } from "../../lib/multichannelService";
 import { useOnboardingStore } from "../../stores/onboarding";
 
@@ -53,31 +54,48 @@ export default function WorkspacePrivacyPanel({
     setExporting(true);
     setExportError(null);
     try {
+      const auditLimit = 1000;
       const [
         profile,
         stories,
         contentItems,
+        calendarEntries,
+        mediaItems,
         publishTargets,
         contacts,
         leads,
+        engagements,
         redactionRules,
         keywordProfile,
         evidence,
         referenceDocuments,
+        profileAudits,
+        maturitySnapshots,
+        billingRequests,
+        creditTransactions,
+        pendingInvitations,
         auditEvents,
         members,
       ] = await Promise.all([
         store.getProfile(workspace.id),
         store.listStories(workspace.id),
         store.listContent(workspace.id),
+        store.listAllCalendarEntries(workspace.id),
+        store.listMediaItems(workspace.id),
         listPublishTargets(workspace.id),
         store.listContacts(workspace.id),
         store.listLeads(workspace.id),
+        store.listEngagements(workspace.id),
         store.listRedactionRules(workspace.id),
         store.getKeywordProfile(workspace.id),
         store.listEvidence(workspace.id),
         store.listReferenceDocuments(workspace.id),
-        store.listAuditEvents({ workspaceId: workspace.id, limit: 200 }),
+        store.listAudits(workspace.id),
+        store.listMaturitySnapshots(workspace.id),
+        store.listBillingRequests(workspace.id),
+        store.listCreditTransactions(workspace.id),
+        store.listPendingInvitations(workspace.id),
+        store.listAuditEvents({ workspaceId: workspace.id, limit: auditLimit }),
         store.listWorkspaceMembers(workspace.id),
       ]);
 
@@ -85,6 +103,7 @@ export default function WorkspacePrivacyPanel({
       const payload = {
         exportedAt: new Date().toISOString(),
         schemaVersion: "ghost-profile-rgpd-v1",
+        framework: "Lei n.º 22/11 (Angola) & RGPD",
         workspace: {
           id: workspace.id,
           name: workspace.name,
@@ -97,15 +116,28 @@ export default function WorkspacePrivacyPanel({
         profile,
         stories,
         contentItems,
+        calendarEntries,
+        mediaItems,
         publishTargets,
         contacts,
         leads,
+        engagements,
         redactionRules,
         keywordProfile,
         evidence,
         referenceDocuments,
+        profileAudits,
+        maturitySnapshots,
+        billingRequests,
+        creditTransactions,
+        pendingInvitations,
         members,
         auditEvents,
+        auditEventsMeta: {
+          limit: auditLimit,
+          returned: auditEvents.length,
+          truncated: auditEvents.length >= auditLimit,
+        },
       };
 
       const slug =
@@ -125,7 +157,7 @@ export default function WorkspacePrivacyPanel({
       a.remove();
       URL.revokeObjectURL(url);
 
-      toast.success("Exportação JSON gerada com os dados do workspace.");
+      toast.success("Exportação JSON completa gerada com os dados do workspace.");
     } catch (err) {
       setExportError(mensagemDeErro(err, "Não foi possível exportar os dados deste workspace."));
     } finally {
@@ -195,20 +227,38 @@ export default function WorkspacePrivacyPanel({
     if (!user?.email || requestingAccountDelete) return;
     setRequestingAccountDelete(true);
     try {
+      if (isDemo) {
+        const demoReq = await store.createSupportRequest({
+          userId: user.id,
+          email: user.email,
+          name: user.name?.trim() || user.email,
+          type: "privacidade",
+          workspaceId: workspace.id,
+          workspaceName: workspace.name,
+          message: `[Pedido de Privacidade Self-Service]\nPedido: Eliminação completa da conta pessoal (${user.email}) ao abrigo da Lei n.º 22/11 e RGPD.`,
+        });
+        setAccountConfirmInput("");
+        toast.success(
+          `Simulação: pedido de privacidade #${demoReq.id.slice(0, 8).toUpperCase()} registado.`,
+        );
+        return;
+      }
+
       const res = await submitPrivacyErasureRequest({
         userEmail: user.email,
         userName: user.name,
         scope: "account",
+        workspaceId: workspace.id,
+        workspaceName: workspace.name,
       });
       if (!res.ok) {
         toast.error(res.error);
         return;
       }
       setAccountConfirmInput("");
+      const refNote = res.requestId ? ` (Ref. #${res.requestId.slice(0, 8).toUpperCase()})` : "";
       toast.success(
-        isDemo
-          ? "Simulação: pedido RGPD de eliminação de conta registado."
-          : "Pedido RGPD de eliminação de conta enviado com sucesso. Receberás confirmação por e-mail.",
+        `Pedido de eliminação de conta enviado para ${LEGAL_CONFIG.emails.privacy}${refNote}. Receberás confirmação por e-mail.`,
       );
     } catch (err) {
       toast.error(mensagemDeErro(err, "Não foi possível enviar o pedido de eliminação de conta."));
@@ -225,17 +275,27 @@ export default function WorkspacePrivacyPanel({
       aria-labelledby="rgpd-privacy-heading"
       className="bg-surface-container rounded-lg border border-outline-variant p-6 space-y-5"
     >
-      <div className="space-y-1">
-        <div className="flex items-center gap-2">
-          <Icon icon={ShieldAlert} size={18} className="text-primary" />
-          <h2 id="rgpd-privacy-heading" className="font-serif text-xl font-medium text-on-surface">
-            Privacidade &amp; Portabilidade de Dados (RGPD)
-          </h2>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="space-y-1">
+          <div className="flex items-center gap-2">
+            <Icon icon={ShieldAlert} size={18} className="text-primary" />
+            <h2 id="rgpd-privacy-heading" className="font-serif text-xl font-medium text-on-surface">
+              Privacidade &amp; Portabilidade de Dados (Lei n.º 22/11 &amp; RGPD)
+            </h2>
+          </div>
+          <p className="font-sans text-xs text-on-surface-variant max-w-2xl leading-relaxed">
+            Exporta os dados editoriais, calendário, média, CRM e histórico de faturação deste
+            workspace em JSON ou exerce o direito ao apagamento. Tokens OAuth, App Passwords e
+            chaves API secretas nunca são incluídos na exportação.
+          </p>
         </div>
-        <p className="font-sans text-xs text-on-surface-variant max-w-2xl leading-relaxed">
-          Exporta todos os dados editoriais deste workspace em formato JSON ou exerce o direito ao
-          apagamento. Tokens OAuth e chaves API secretas nunca são incluídos na exportação.
-        </p>
+        <button
+          type="button"
+          onClick={() => setPage("privacidade")}
+          className="inline-flex min-h-[36px] items-center rounded-sm border border-outline-variant bg-surface px-3 py-1.5 text-xs font-medium text-primary hover:bg-surface-container-low transition-colors"
+        >
+          Ver Centro Legal &amp; DPA
+        </button>
       </div>
 
       {exportError && (
@@ -253,8 +313,9 @@ export default function WorkspacePrivacyPanel({
             Exportar dados do workspace (JSON)
           </h3>
           <p className="text-xs text-on-surface-variant leading-relaxed">
-            Inclui perfil profissional, voz editorial, histórias, rascunhos, calendário, contactos,
-            regras NDA, evidências, guias de referência e registo de atividade.
+            Inclui perfil, voz editorial, histórias, rascunhos, calendário completo, biblioteca de
+            média, contactos, leads, interações, regras NDA, evidências, guias, faturação e
+            auditoria (até 1 000 eventos).
           </p>
         </div>
         <button
@@ -276,8 +337,10 @@ export default function WorkspacePrivacyPanel({
               Zona de Perigo — Eliminação Definitiva
             </h3>
             <p className="text-xs text-on-surface-variant leading-relaxed">
-              Estas ações são irreversíveis. Recomendamos transferir primeiro uma cópia JSON dos
-              dados acima.
+              A eliminação remove conteúdos editoriais, ficheiros de média (Storage e R2) e tokens
+              no Cofre de imediato. Por obrigação fiscal legal ({LEGAL_CONFIG.fiscalRetentionYears}{" "}
+              anos), os comprovativos e registos de pagamento em Kwanzas são mantidos de forma
+              segregada.
             </p>
           </div>
         </div>
@@ -328,8 +391,8 @@ export default function WorkspacePrivacyPanel({
                 htmlFor="rgpd-confirm-account-phrase"
                 className="block text-xs text-on-surface-variant mb-1"
               >
-                Escreve <strong className="text-on-surface">ELIMINAR CONTA</strong> para submeter
-                o pedido RGPD
+                Escreve <strong className="text-on-surface">ELIMINAR CONTA</strong> para enviar o
+                pedido para {LEGAL_CONFIG.emails.privacy}
               </label>
               <input
                 id="rgpd-confirm-account-phrase"
@@ -355,7 +418,7 @@ export default function WorkspacePrivacyPanel({
       <ConfirmDialog
         open={pendingDeleteWs}
         title={`Eliminar definitivamente "${workspace.name}"?`}
-        description="Todos os conteúdos, histórias, calendário, regras NDA e membros associados a este workspace serão removidos sem possibilidade de recuperação."
+        description="Todos os conteúdos, histórias, calendário, média em Storage/R2, regras NDA e ligações OAuth deste workspace serão apagados de imediato. Registos fiscais de faturação permanecem arquivados por 5 anos por imposição legal."
         confirmLabel="Sim, eliminar workspace"
         cancelLabel="Cancelar"
         variant="danger"
@@ -365,8 +428,8 @@ export default function WorkspacePrivacyPanel({
 
       <ConfirmDialog
         open={pendingDeleteAccount}
-        title="Submeter pedido RGPD de eliminação de conta?"
-        description="Será registado um pedido formal de apagamento dos teus dados pessoais ao abrigo do RGPD."
+        title="Submeter pedido de eliminação de conta?"
+        description="Será registado um pedido formal de apagamento dos teus dados pessoais ao abrigo da Lei n.º 22/11 (Angola) e do RGPD, tratado pela equipa de privacidade até 30 dias."
         confirmLabel="Sim, enviar pedido"
         cancelLabel="Cancelar"
         variant="danger"

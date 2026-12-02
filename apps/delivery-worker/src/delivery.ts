@@ -445,6 +445,34 @@ export async function executeClaimedTarget(
 
   try {
     const built = buildNormalizedPostFromContext(context);
+    if (deps.bridge.listRedactionRules) {
+      const rules = await deps.bridge.listRedactionRules(workspaceId).catch(() => []);
+      const activeTerms = rules
+        .filter((r) => r.is_active && typeof r.forbidden_term === "string" && r.forbidden_term.trim())
+        .map((r) => r.forbidden_term.trim());
+      if (activeTerms.length > 0) {
+        const textsToCheck = [
+          built.text,
+          ...(built.thread?.map((seg) => seg.text) ?? []),
+          ...(built.media?.map((m) => m.alt ?? "") ?? []),
+        ].join("\n");
+        const lowerText = textsToCheck.toLowerCase();
+        const matched = activeTerms.find((term) => lowerText.includes(term.toLowerCase()));
+        if (matched) {
+          const msg =
+            "Publicação bloqueada pelas regras NDA do workspace (termo confidencial detetado).";
+          await deps.bridge.markTargetFailed(workspaceId, claimed.id, claimId, {
+            status: "failed",
+            nextRetryAt: null,
+            errorCode: "nda_redaction_blocked",
+            errorMessage: msg,
+            checkpointJson: context.target.checkpoint_json ?? {},
+            now,
+          });
+          return { targetId: claimed.id, workspaceId, status: "failed", error: msg };
+        }
+      }
+    }
     const content = provider.mediaByUrl ? built : await hydrateMedia(built, store);
     const connMeta: ConnectionMeta = {
       ...(context.connection.meta_json as ConnectionMeta),

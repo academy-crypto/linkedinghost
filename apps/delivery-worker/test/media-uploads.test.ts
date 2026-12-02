@@ -76,6 +76,14 @@ function createMockR2(): {
       const list = Array.isArray(keys) ? keys : [keys];
       for (const k of list) objects.delete(k);
     },
+    async list(options) {
+      const prefix = options?.prefix ?? "";
+      const matched = [...objects.keys()]
+        .filter((k) => k.startsWith(prefix))
+        .sort()
+        .map((key) => ({ key }));
+      return { objects: matched, truncated: false };
+    },
     async createMultipartUpload(key, options) {
       const uploadId = `r2-up-${seq++}`;
       activeUploads.set(uploadId, {
@@ -857,5 +865,46 @@ describe("media-uploads R2 direct & multipart", () => {
     });
     expect(r2.objects.has(keyWs1)).toBe(false);
     expect(r2.objects.has(coverWs1)).toBe(false);
+  });
+
+  it("purges all workspace R2 keys on POST /api/media/delete-workspace for owners only", async () => {
+    const r2 = createMockR2();
+    const env = makeEnv(r2.bucket);
+    await r2.bucket.put("workspaces/ws-1/media/a.png", pngBytes());
+    await r2.bucket.put("workspaces/ws-1/media/b.jpg", jpegBytes());
+    await r2.bucket.put("workspaces/ws-2/media/keep.png", pngBytes());
+
+    const memberRes = await handleMediaUploadRoute(
+      new Request("https://worker.example/api/media/delete-workspace", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer jwt-user-1",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ workspaceId: "ws-2" }),
+      }),
+      env,
+      new URL("https://worker.example/api/media/delete-workspace"),
+    );
+    expect(memberRes?.status).toBe(403);
+    expect(r2.objects.has("workspaces/ws-2/media/keep.png")).toBe(true);
+
+    const ownerRes = await handleMediaUploadRoute(
+      new Request("https://worker.example/api/media/delete-workspace", {
+        method: "POST",
+        headers: {
+          Authorization: "Bearer jwt-user-1",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ workspaceId: "ws-1" }),
+      }),
+      env,
+      new URL("https://worker.example/api/media/delete-workspace"),
+    );
+    expect(ownerRes?.status).toBe(200);
+    expect(await ownerRes!.json()).toEqual({ ok: true, deletedCount: 2 });
+    expect(r2.objects.has("workspaces/ws-1/media/a.png")).toBe(false);
+    expect(r2.objects.has("workspaces/ws-1/media/b.jpg")).toBe(false);
+    expect(r2.objects.has("workspaces/ws-2/media/keep.png")).toBe(true);
   });
 });

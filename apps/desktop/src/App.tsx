@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import { useAppStore, type Page, type UserWorkspaceOption } from "./lib/appState";
+import { useAppStore, type Page, type SupportRequestType, type UserWorkspaceOption } from "./lib/appState";
 import { listPublishTargets } from "./lib/multichannelService";
 import { sendLinkedInExpiryAlertEmail } from "./lib/notifications";
 import { suggestNextAction } from "./lib/networkingSuggestions";
@@ -22,9 +22,7 @@ import type { PersonaType, Workspace, WorkspaceInvitation, WorkspaceRole } from 
 import Sidebar from "./components/Sidebar";
 import LandingPage, { type PublicLandingPage } from "./LandingPage";
 import LoginPage from "./LoginPage";
-import TermsPage from "./TermsPage";
-import PrivacyPage from "./PrivacyPage";
-import DataProcessingPage from "./DataProcessingPage";
+import LegalCenterPage, { type LegalTabId } from "./LegalCenterPage";
 import SupportPage from "./SupportPage";
 
 import { useOnboardingStore } from "./stores/onboarding";
@@ -57,6 +55,71 @@ const SettingsPage = lazy(() => import("./SettingsPage"));
  * - Utilizador sem workspace → OnboardingPage (sem sidebar).
  * - Utilizador + workspace → shell com Sidebar colapsável + conteúdo.
  */
+type PreAuthScreen = "landing" | "login" | PublicLandingPage;
+
+const LEGAL_HASH_MAP: Record<string, PreAuthScreen> = {
+  "#legal/termos": "terms",
+  "#termos": "terms",
+  "#legal/privacidade": "privacy",
+  "#privacidade": "privacy",
+  "#legal/tratamento": "data-processing",
+  "#tratamento": "data-processing",
+  "#suporte": "support",
+};
+
+function resolveInitialPreAuthScreen(): PreAuthScreen {
+  if (typeof window === "undefined") return "landing";
+  const path = window.location.pathname.toLowerCase().replace(/\/+$/, "");
+  if (path === "/termos") return "terms";
+  if (path === "/privacidade") return "privacy";
+  if (path === "/tratamento-de-dados" || path === "/tratamento") return "data-processing";
+  if (path === "/suporte") return "support";
+  const hash = window.location.hash.toLowerCase();
+  return LEGAL_HASH_MAP[hash] ?? "landing";
+}
+
+function urlForPreAuthScreen(screen: PreAuthScreen): string {
+  if (typeof window === "undefined") return "/";
+  const base = `${window.location.pathname}${window.location.search}`;
+  switch (screen) {
+    case "terms":
+      return `${base}#legal/termos`;
+    case "privacy":
+      return `${base}#legal/privacidade`;
+    case "data-processing":
+      return `${base}#legal/tratamento`;
+    case "support":
+      return `${base}#suporte`;
+    default: {
+      const currentHash = window.location.hash.toLowerCase();
+      if (LEGAL_HASH_MAP[currentHash]) return base;
+      return `${base}${window.location.hash}`;
+    }
+  }
+}
+
+function legalTabForPublicScreen(screen: PreAuthScreen): LegalTabId | null {
+  if (screen === "terms") return "termos";
+  if (screen === "privacy") return "privacidade";
+  if (screen === "data-processing") return "tratamento";
+  return null;
+}
+
+function publicScreenForLegalTab(tab: LegalTabId): PublicLandingPage {
+  if (tab === "termos") return "terms";
+  if (tab === "tratamento") return "data-processing";
+  return "privacy";
+}
+
+const PRE_AUTH_TITLES: Record<PreAuthScreen, string> = {
+  landing: "Ghost Profile — Sistema Editorial para LinkedIn",
+  login: "Entrar ou Criar Conta · Ghost Profile",
+  terms: "Termos de Utilização · Ghost Profile",
+  privacy: "Política de Privacidade · Ghost Profile",
+  "data-processing": "Tratamento de Dados (DPA) · Ghost Profile",
+  support: "Suporte · Ghost Profile",
+};
+
 export default function App() {
   return (
     <ToastProvider>
@@ -82,9 +145,15 @@ function AppShell() {
   // ("Começar agora" / "Testar grátis") é que se abre o login. Após um
   // sign-out explícito mantém-se o ecrã de login (utilizador já pediu
   // entrar nesta visita) — a landing volta a ser a porta num boot novo.
-  const [preAuthScreen, setPreAuthScreen] = useState<"landing" | "login" | PublicLandingPage>("landing");
+  const [preAuthScreen, setPreAuthScreen] = useState<PreAuthScreen>(() =>
+    resolveInitialPreAuthScreen(),
+  );
   const [preAuthReturn, setPreAuthReturn] = useState<"landing" | "login">("landing");
   const [loginInitialMode, setLoginInitialMode] = useState<"signin" | "signup">("signin");
+  const [publicSupportType, setPublicSupportType] = useState<SupportRequestType>("demo");
+  const [onboardingOverlay, setOnboardingOverlay] = useState<
+    "legal-termos" | "legal-privacidade" | "legal-tratamento" | "suporte" | null
+  >(null);
   // Primeira verificação assíncrona de sessão terminada (OAuth/restore).
   // Sem ela, um F5 com sessão válida pintaria a landing antes do dashboard.
   const [sessaoVerificada, setSessaoVerificada] = useState(false);
@@ -146,9 +215,13 @@ function AppShell() {
   const preAuthFromPop = useRef(false);
   useEffect(() => {
     preAuthRef.current = preAuthScreen;
+    if (!user && typeof document !== "undefined") {
+      document.title = PRE_AUTH_TITLES[preAuthScreen] ?? "Ghost Profile";
+    }
+    const nextUrl = urlForPreAuthScreen(preAuthScreen);
     if (preAuthFirst.current) {
       preAuthFirst.current = false;
-      window.history.replaceState({ preAuth: preAuthScreen }, "");
+      window.history.replaceState({ preAuth: preAuthScreen }, "", nextUrl);
       return;
     }
     try {
@@ -160,8 +233,8 @@ function AppShell() {
       preAuthFromPop.current = false;
       return;
     }
-    window.history.pushState({ preAuth: preAuthScreen }, "");
-  }, [preAuthScreen]);
+    window.history.pushState({ preAuth: preAuthScreen }, "", nextUrl);
+  }, [preAuthScreen, user]);
   useEffect(() => {
     const valid = ["landing", "login", "privacy", "terms", "data-processing", "support"];
     const onPop = (e: PopStateEvent) => {
@@ -571,13 +644,21 @@ function AppShell() {
       );
     }
 
-    const openPublicPage = (from: "landing" | "login", target: PublicLandingPage) => {
+    const openPublicPage = (
+      from: "landing" | "login",
+      target: PublicLandingPage,
+      supportType?: "demo" | "suporte",
+    ) => {
       setPreAuthReturn(from);
+      if (target === "support") {
+        setPublicSupportType(supportType ?? (from === "login" ? "suporte" : "demo"));
+      }
       setPreAuthScreen(target);
     };
 
     const openLogin = (mode: "signin" | "signup") => {
       setLoginInitialMode(mode);
+      setPreAuthReturn("landing");
       setPreAuthScreen("login");
     };
 
@@ -595,96 +676,124 @@ function AppShell() {
             openLogin("signup");
           }}
           onSignIn={() => openLogin("signin")}
-          onNavigatePublic={(target) => openPublicPage("landing", target)}
+          onNavigatePublic={(target, supportType) =>
+            openPublicPage("landing", target, supportType)
+          }
         />
       );
     }
 
-    if (
+    const isPublicDocumentScreen =
       preAuthScreen === "privacy" ||
       preAuthScreen === "terms" ||
       preAuthScreen === "data-processing" ||
-      preAuthScreen === "support"
-    ) {
-      return (
-        <div className="min-h-dvh bg-surface text-on-surface flex flex-col">
-          <header className="border-b border-outline-variant bg-surface-container-lowest">
-            <div className="max-w-3xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
-              <button
-                type="button"
-                onClick={() => setPreAuthScreen(preAuthReturn)}
-                data-testid="public-back"
-                className="inline-flex min-h-[36px] items-center gap-1.5 px-2 -ml-2 rounded-md font-mono text-xs uppercase tracking-widest text-on-surface-variant hover:text-primary transition-colors"
-              >
-                <ArrowLeft size={14} aria-hidden="true" />
-                {preAuthReturn === "login" ? "Voltar ao login" : "Voltar ao site"}
-              </button>
-              <Button
-                type="button"
-                variant="primary"
-                size="sm"
-                onClick={() => openLogin("signin")}
-              >
-                Entrar
-              </Button>
-            </div>
-          </header>
-          <main id="main-content" className="flex-1 px-4 sm:px-6 py-8">
-            {preAuthScreen === "privacy" && <PrivacyPage />}
-            {preAuthScreen === "terms" && <TermsPage />}
-            {preAuthScreen === "data-processing" && <DataProcessingPage />}
-            {preAuthScreen === "support" && (
-              <SupportPage onGoToLogin={() => openLogin("signin")} />
-            )}
-          </main>
-        </div>
-      );
-    }
+      preAuthScreen === "support";
+    const activePublicLegalTab = legalTabForPublicScreen(preAuthScreen);
+    const keepLoginMounted = preAuthScreen === "login" || preAuthReturn === "login";
 
     return (
-      <div className="min-h-dvh bg-surface text-on-surface flex flex-col">
-        <div className="flex-1">
-          <LoginPage
-            initialMode={loginInitialMode}
-            onBackToLanding={() => setPreAuthScreen("landing")}
-          />
-        </div>
-        <footer className="border-t border-outline-variant bg-surface-container-lowest py-3 px-4">
-          <nav
-            aria-label="Links públicos"
-            className="max-w-md mx-auto flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs text-on-surface-variant"
+      <>
+        {isPublicDocumentScreen && (
+          <div className="min-h-dvh bg-surface text-on-surface flex flex-col">
+            <a
+              href="#main-content"
+              className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[200] focus:rounded-md focus:bg-primary focus:px-4 focus:py-2 focus:text-xs focus:font-semibold focus:text-primary-foreground focus:shadow-md"
+            >
+              Saltar para o conteúdo principal
+            </a>
+            <header className="print:hidden border-b border-outline-variant bg-surface-container-lowest">
+              <div className="max-w-5xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
+                <button
+                  type="button"
+                  onClick={() => setPreAuthScreen(preAuthReturn)}
+                  data-testid="public-back"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 px-2 -ml-2 rounded-md font-mono text-xs uppercase tracking-widest text-on-surface-variant hover:text-primary transition-colors"
+                >
+                  <ArrowLeft size={14} aria-hidden="true" />
+                  {preAuthReturn === "login" ? "Voltar ao login" : "Voltar ao site"}
+                </button>
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="sm"
+                  onClick={() => openLogin("signin")}
+                >
+                  Entrar
+                </Button>
+              </div>
+            </header>
+            <main id="main-content" className="flex-1 px-4 sm:px-6 py-8">
+              {activePublicLegalTab && (
+                <LegalCenterPage
+                  initialTab={activePublicLegalTab}
+                  onTabChange={(tab) => setPreAuthScreen(publicScreenForLegalTab(tab))}
+                  onOpenSupport={(type) => {
+                    setPublicSupportType(type);
+                    setPreAuthScreen("support");
+                  }}
+                />
+              )}
+              {preAuthScreen === "support" && (
+                <SupportPage
+                  initialType={publicSupportType}
+                  onGoToLogin={() => openLogin("signin")}
+                  onOpenLegal={(tab) => setPreAuthScreen(publicScreenForLegalTab(tab))}
+                />
+              )}
+            </main>
+          </div>
+        )}
+
+        {keepLoginMounted && (
+          <div
+            className={isPublicDocumentScreen ? "hidden" : "min-h-dvh bg-surface text-on-surface flex flex-col"}
+            aria-hidden={isPublicDocumentScreen || undefined}
           >
-            <button
-              type="button"
-              onClick={() => openPublicPage("login", "support")}
-              className="inline-flex min-h-[32px] items-center px-2 rounded hover:text-primary transition-colors"
-            >
-              Suporte
-            </button>
-            <button
-              type="button"
-              onClick={() => openPublicPage("login", "terms")}
-              className="inline-flex min-h-[32px] items-center px-2 rounded hover:text-primary transition-colors"
-            >
-              Termos
-            </button>
-            <button
-              type="button"
-              onClick={() => openPublicPage("login", "privacy")}
-              className="inline-flex min-h-[32px] items-center px-2 rounded hover:text-primary transition-colors"
-            >
-              Privacidade
-            </button>
-            <button
-              type="button"
-              onClick={() => openPublicPage("login", "data-processing")}
-              className="inline-flex min-h-[32px] items-center px-2 rounded hover:text-primary transition-colors"
-            >
-              Tratamento de dados
-            </button>
-          </nav>
-        </footer>
-      </div>
+            <div className="flex-1">
+              <LoginPage
+                initialMode={loginInitialMode}
+                onBackToLanding={() => setPreAuthScreen("landing")}
+                onOpenPublicLegal={(target) => openPublicPage("login", target)}
+              />
+            </div>
+            <footer className="border-t border-outline-variant bg-surface-container-lowest py-3 px-4">
+              <nav
+                aria-label="Links públicos"
+                className="max-w-md mx-auto flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-xs text-on-surface-variant"
+              >
+                <button
+                  type="button"
+                  onClick={() => openPublicPage("login", "support", "suporte")}
+                  className="inline-flex min-h-[44px] items-center px-2.5 rounded hover:text-primary transition-colors"
+                >
+                  Suporte
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openPublicPage("login", "terms")}
+                  className="inline-flex min-h-[44px] items-center px-2.5 rounded hover:text-primary transition-colors"
+                >
+                  Termos
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openPublicPage("login", "privacy")}
+                  className="inline-flex min-h-[44px] items-center px-2.5 rounded hover:text-primary transition-colors"
+                >
+                  Privacidade
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openPublicPage("login", "data-processing")}
+                  className="inline-flex min-h-[44px] items-center px-2.5 rounded hover:text-primary transition-colors"
+                >
+                  Tratamento de dados
+                </button>
+              </nav>
+            </footer>
+          </div>
+        )}
+      </>
     );
   }
 
@@ -755,6 +864,92 @@ function AppShell() {
         >
           <OnboardingPage onSignOut={handleSignOut} />
         </Suspense>
+        <footer className="max-w-3xl mx-auto px-4 pb-8 pt-4 border-t border-outline-variant/60 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs text-on-surface-variant">
+          <button
+            type="button"
+            onClick={() => setOnboardingOverlay("legal-termos")}
+            className="inline-flex min-h-[44px] items-center px-2 hover:text-primary transition-colors"
+          >
+            Termos de Utilização
+          </button>
+          <button
+            type="button"
+            onClick={() => setOnboardingOverlay("legal-privacidade")}
+            className="inline-flex min-h-[44px] items-center px-2 hover:text-primary transition-colors"
+          >
+            Privacidade
+          </button>
+          <button
+            type="button"
+            onClick={() => setOnboardingOverlay("legal-tratamento")}
+            className="inline-flex min-h-[44px] items-center px-2 hover:text-primary transition-colors"
+          >
+            Tratamento de Dados
+          </button>
+          <button
+            type="button"
+            onClick={() => setOnboardingOverlay("suporte")}
+            className="inline-flex min-h-[44px] items-center px-2 hover:text-primary transition-colors"
+          >
+            Suporte
+          </button>
+        </footer>
+
+        {onboardingOverlay && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Centro Legal e Suporte"
+            className="fixed inset-0 z-[150] bg-surface/95 backdrop-blur-sm overflow-y-auto px-4 sm:px-6 py-6"
+          >
+            <div className="max-w-5xl mx-auto space-y-6">
+              <div className="flex items-center justify-between border-b border-outline-variant pb-3">
+                <button
+                  type="button"
+                  onClick={() => setOnboardingOverlay(null)}
+                  className="inline-flex min-h-[44px] items-center gap-1.5 px-2 -ml-2 rounded-md font-mono text-xs uppercase tracking-widest text-on-surface-variant hover:text-primary"
+                >
+                  <ArrowLeft size={14} aria-hidden="true" />
+                  Voltar à configuração
+                </button>
+              </div>
+              {onboardingOverlay === "suporte" ? (
+                <SupportPage
+                  initialType="suporte"
+                  onOpenLegal={(tab) =>
+                    setOnboardingOverlay(
+                      tab === "termos"
+                        ? "legal-termos"
+                        : tab === "tratamento"
+                          ? "legal-tratamento"
+                          : "legal-privacidade",
+                    )
+                  }
+                />
+              ) : (
+                <LegalCenterPage
+                  initialTab={
+                    onboardingOverlay === "legal-termos"
+                      ? "termos"
+                      : onboardingOverlay === "legal-tratamento"
+                        ? "tratamento"
+                        : "privacidade"
+                  }
+                  onTabChange={(tab) =>
+                    setOnboardingOverlay(
+                      tab === "termos"
+                        ? "legal-termos"
+                        : tab === "tratamento"
+                          ? "legal-tratamento"
+                          : "legal-privacidade",
+                    )
+                  }
+                  onOpenSupport={() => setOnboardingOverlay("suporte")}
+                />
+              )}
+            </div>
+          </div>
+        )}
       </div>
     );
   }
@@ -778,11 +973,16 @@ function AppShell() {
     admin: "Administração",
     concierge: "Modo Concierge",
     settings: "Definições",
-    termos: "Termos de Uso",
+    termos: "Termos de Utilização",
     privacidade: "Política de Privacidade",
     tratamento: "Tratamento de Dados",
     suporte: "Suporte",
   };
+
+  if (typeof document !== "undefined") {
+    const titlePrefix = PAGE_TITLES[page];
+    document.title = titlePrefix ? `${titlePrefix} · Ghost Profile` : "Ghost Profile";
+  }
 
   return (
     <div className="flex flex-col lg:flex-row h-dvh overflow-hidden bg-surface text-on-surface">
@@ -949,10 +1149,19 @@ function AppShell() {
             {page === "admin" && platformAdminResolved && isPlatformAdmin && <AdminPage />}
             {page === "concierge" && <ConciergePage />}
             {page === "settings" && <SettingsPage />}
-            {page === "termos" && <TermsPage />}
-            {page === "privacidade" && <PrivacyPage />}
-            {page === "tratamento" && <DataProcessingPage />}
-            {page === "suporte" && <SupportPage />}
+            {(page === "termos" || page === "privacidade" || page === "tratamento") && (
+              <LegalCenterPage
+                initialTab={page}
+                onTabChange={(tab) => setPage(tab)}
+                onOpenSupport={(type) => {
+                  useAppStore.getState().setSupportTargetContext({ type });
+                  setPage("suporte");
+                }}
+              />
+            )}
+            {page === "suporte" && (
+              <SupportPage onOpenLegal={(tab) => setPage(tab)} />
+            )}
           </Suspense>
         </div>
       </main>

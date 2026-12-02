@@ -148,3 +148,29 @@ export function saveStoredWorkspace(workspace: WorkspaceWithOptionalOwner | null
     // ignore
   }
 }
+
+/** Remove chaves de localStorage associadas a um workspace eliminado. */
+export function purgeWorkspaceLocalStorage(workspaceId: string): void {
+  const storage = getStorage();
+  if (!storage || !workspaceId) return;
+  try {
+    const toRemove: string[] = [];
+    for (let i = 0; i < storage.length; i += 1) {
+      const k = storage.key(i);
+      if (!k) continue;
+      if (
+        k === `ghost.billingNif.${workspaceId}` ||
+        k === `ghost_concierge_chat_${workspaceId}` ||
+        k === `ghost.mediaAlt.${workspaceId}` ||
+        k === `ghost.checklist.dismissed:${workspaceId}` ||
+        k.startsWith(`ghost.liExpiryNotified.${workspaceId}.`) ||
+        k.startsWith(`ghost:r2-upload:${workspaceId}:`)
+      ) {
+        toRemove.push(k);
+      }
+    }
+    for (const k of toRemove) storage.removeItem(k);
+  } catch {
+    // ignore
+  }
+}

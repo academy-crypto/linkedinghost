@@ -68,6 +68,15 @@ export interface MediaR2Bucket {
     options?: { httpMetadata?: MediaR2HttpMetadata },
   ): Promise<MediaR2Object | null>;
   delete(keys: string | string[]): Promise<void>;
+  list?(options?: {
+    prefix?: string;
+    cursor?: string;
+    limit?: number;
+  }): Promise<{
+    objects: Array<{ key: string }>;
+    truncated: boolean;
+    cursor?: string;
+  }>;
   createMultipartUpload(
     key: string,
     options?: { httpMetadata?: MediaR2HttpMetadata },
@@ -762,6 +771,49 @@ async function handleMediaDelete(
   });
 }
 
+async function handleWorkspaceMediaDelete(
+  request: Request,
+  env: MediaUploadEnv,
+): Promise<Response> {
+  if (request.method !== "POST") return methodNotAllowed("POST");
+  requireBearerHeader(request);
+
+  const body = await readJsonBody(request);
+  const explicitWorkspaceId =
+    typeof body.workspaceId === "string" ? body.workspaceId.trim() : undefined;
+  const auth = await authenticateWorkspaceUser(request, env, explicitWorkspaceId);
+  if (auth.role !== "owner") {
+    throw new HttpAuthError(
+      403,
+      "Apenas o proprietário pode eliminar todos os ficheiros deste workspace.",
+      "forbidden",
+    );
+  }
+
+  const bucket = requireMediaBucket(env);
+  if (!bucket.list) {
+    return Response.json({ ok: true, deletedCount: 0 });
+  }
+
+  const prefix = `workspaces/${auth.workspaceId}/`;
+  let cursor: string | undefined;
+  let deletedCount = 0;
+
+  do {
+    const page = await bucket.list({ prefix, cursor, limit: 500 });
+    const keys = page.objects
+      .map((obj) => obj.key)
+      .filter((key) => key.startsWith(prefix));
+    if (keys.length > 0) {
+      await bucket.delete(keys);
+      deletedCount += keys.length;
+    }
+    cursor = page.truncated ? page.cursor : undefined;
+  } while (cursor);
+
+  return Response.json({ ok: true, deletedCount });
+}
+
 async function handleMediaSign(
   request: Request,
   env: MediaUploadEnv,
@@ -816,6 +868,8 @@ export async function handleMediaUploadRoute(
         return await handleDirectImageUpload(request, env, url, nowMs);
       case "/api/media/delete":
         return await handleMediaDelete(request, env);
+      case "/api/media/delete-workspace":
+        return await handleWorkspaceMediaDelete(request, env);
       case "/api/media/sign":
         return await handleMediaSign(request, env, url, nowMs);
       case "/api/media/multipart/start":

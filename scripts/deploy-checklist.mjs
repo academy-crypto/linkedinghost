@@ -91,10 +91,12 @@ export function checkEdgeFunctionColumns(functionsDir = join(ROOT_DIR, "supabase
       continue;
     }
 
-    // Encontra blocos .from("table").select/insert/update/eq
+    // Encontra blocos .from("table").select/insert/update/eq (ignora `.storage.from("bucket")`)
     const fromRegex = /\.from\(["']([a-zA-Z0-9_]+)["']\)([\s\S]*?)(?=(?:\.from\(|Deno\.serve|const\s+|function\s+|\n\s*return|\n\s*let|\n\s*if|\Z))/g;
     let fromMatch;
     while ((fromMatch = fromRegex.exec(content)) !== null) {
+      const beforeFrom = content.slice(Math.max(0, fromMatch.index - 12), fromMatch.index);
+      if (/\.storage\s*$/.test(beforeFrom)) continue;
       const table = fromMatch[1].toLowerCase();
       const chain = fromMatch[2];
 

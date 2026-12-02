@@ -170,6 +170,18 @@ export const useOnboardingStore = create<OnboardingState>()(
     {
       name: "ghost.onboarding",
       storage: createJSONStorage(() => userScopedStorage),
+      // Segurança NDA: nunca persistir termos confidenciais proibidos em texto simples no localStorage
+      partialize: (state) => ({
+        step: state.step,
+        name: state.name,
+        persona: state.persona,
+        archetypeId: state.archetypeId,
+        niche: state.niche,
+        ideaText: state.ideaText,
+        hideConfidential: state.hideConfidential,
+        redactionSubstitute: state.redactionSubstitute,
+        createdWorkspaceId: state.createdWorkspaceId,
+      }),
       merge: (persistedState, currentState) => {
         const persisted = (persistedState ?? {}) as Record<string, unknown>;
         return {

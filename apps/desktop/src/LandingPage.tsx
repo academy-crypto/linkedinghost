@@ -44,7 +44,7 @@ export default function LandingPage({
 }: {
   onStart: (selectedTier?: PlanTier) => void;
   onSignIn?: () => void;
-  onNavigatePublic?: (page: PublicLandingPage) => void;
+  onNavigatePublic?: (page: PublicLandingPage, supportType?: "demo" | "suporte") => void;
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const headerRef = useRef<HTMLElement>(null);
@@ -164,12 +164,16 @@ export default function LandingPage({
     onClick: onSignIn ?? (() => onStart()),
   });
 
-  const publicLinkProps = (target: PublicLandingPage, hash: string) => ({
+  const publicLinkProps = (
+    target: PublicLandingPage,
+    hash: string,
+    supportType?: "demo" | "suporte",
+  ) => ({
     href: hash,
     onClick: (e: MouseEvent<HTMLAnchorElement>) => {
       if (onNavigatePublic) {
         e.preventDefault();
-        onNavigatePublic(target);
+        onNavigatePublic(target, supportType);
       }
     },
   });
@@ -295,7 +299,7 @@ export default function LandingPage({
               </h1>
               <p className="lede reveal" style={cssVars({ "--d": ".08s" })}>
                 Transforme as suas histórias reais em posts prontos a publicar na sua voz. Antes de chegar à sua
-                revisão, cada rascunho passa por 12 verificações determinísticas: bloqueia clichês de gerador, trava
+                revisão, cada rascunho passa por 12 verificações determinísticas: bloqueia clichés de gerador, trava
                 termos sob NDA e recusa qualquer métrica fora do seu Banco de Evidências. Nada sai sem o seu clique
                 final.
               </p>
@@ -563,7 +567,7 @@ export default function LandingPage({
               <div className="enterprise-intro">
                 <h3>Agências, ghostwriters e equipas corporativas</h3>
                 <p>
-                  Gerencie várias vozes executivas, regras de confidencialidade independentes e entregas em bloco num
+                  Gira várias vozes executivas, regras de confidencialidade independentes e entregas em bloco num
                   único painel sem misturar contextos entre clientes.
                 </p>
               </div>
@@ -600,7 +604,7 @@ export default function LandingPage({
                   </div>
                   <a
                     className="btn"
-                    {...publicLinkProps("support", "#suporte")}
+                    {...publicLinkProps("support", "#suporte", "demo")}
                     data-testid="landing-plan-cta-platinum"
                   >
                     {platinumPlan.cta}
@@ -671,7 +675,7 @@ export default function LandingPage({
               <button className="btn btn-cta" data-testid="landing-start-offer" {...startCta()}>
                 Começar agora
               </button>
-              <a className="btn btn-cta2" {...publicLinkProps("support", "#suporte")}>
+              <a className="btn btn-cta2" {...publicLinkProps("support", "#suporte", "demo")}>
                 Falar com a equipa comercial
               </a>
             </div>
@@ -719,13 +723,13 @@ export default function LandingPage({
                   <a href="mailto:comercial@ghostprofile.app">comercial@ghostprofile.app</a>
                 </li>
                 <li>
-                  <a {...publicLinkProps("support", "#suporte")}>Marcar demonstração</a>
+                  <a {...publicLinkProps("support", "#suporte", "demo")}>Marcar demonstração</a>
                 </li>
                 <li>
                   <a href="#planos">Planos em Kwanzas</a>
                 </li>
                 <li>
-                  <a {...publicLinkProps("support", "#suporte")}>Suporte</a>
+                  <a {...publicLinkProps("support", "#suporte", "suporte")}>Suporte</a>
                 </li>
               </ul>
             </nav>
@@ -770,7 +774,7 @@ function cssVars(vars: Record<string, string | number>): CSSProperties {
 const GATE_ROWS: ReadonlyArray<readonly [string, string]> = [
   ["Evidence Gate", "38% ancorado na fonte #12"],
   ["Regras NDA e empregador", "1 termo mascarado · 0 fugas"],
-  ["Content Gate (anti-IA)", "0 clichês · 0 travessões"],
+  ["Content Gate (anti-IA)", "0 clichés · 0 travessões"],
   ["Estrutura 3 atos e CTA", "aprovado"],
 ];
 
@@ -804,7 +808,7 @@ const PILARES = [
   {
     titulo: "12 verificações do Content Gate e Evidence Gate",
     texto:
-      "Valida o rascunho em tempo real contra clichês de IA, travessões, aberturas fracas e qualquer número que não tenha fonte registada no seu Banco de Evidências.",
+      "Valida o rascunho em tempo real contra clichés de IA, travessões, aberturas fracas e qualquer número que não tenha fonte registada no seu Banco de Evidências.",
   },
   {
     titulo: "Regras NDA, proteção de empregador e aprovação humana",
@@ -842,7 +846,7 @@ const FLUXO_TABS = [
       {
         titulo: "Editor em 3 atos com validação ao vivo",
         texto:
-          "Escreve Hook, Desenvolvimento e CTA com pré-visualização fiel ao feed e bloqueio imediato de clichês ou números sem fonte.",
+          "Escreve Hook, Desenvolvimento e CTA com pré-visualização fiel ao feed e bloqueio imediato de clichés ou números sem fonte.",
       },
       {
         titulo: "Modo Concierge para C-level e fundadores",
@@ -924,7 +928,7 @@ const FAQ = [
   },
   {
     q: "A auditoria de perfil, as métricas e o SSI são lidos automaticamente do LinkedIn?",
-    a: "Não fazemos scraping do LinkedIn. A auditoria analisa os textos que introduz ou importa pelo ficheiro Profile.csv oficial, e os indicadores de engajamento ou SSI são atualizados por si ou importados dos seus relatórios da rede.",
+    a: "Não fazemos scraping do LinkedIn. A auditoria analisa os textos que introduz ou importa pelo ficheiro Profile.csv oficial, e os indicadores de envolvimento ou SSI são atualizados por si ou importados dos seus relatórios da rede.",
   },
   {
     q: "Preciso de instalar alguma aplicação ou posso gerir vários clientes no browser?",
