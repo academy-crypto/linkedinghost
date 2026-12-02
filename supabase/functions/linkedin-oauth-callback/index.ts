@@ -234,19 +234,6 @@ Deno.serve(async (req: Request) => {
 
 const DEFAULT_APP_URL = "http://localhost:5173";
 
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
-
-function safeJsLiteral(value: string): string {
-  return JSON.stringify(value).replace(/</g, "\\u003c");
-}
-
 function resolveAppUrls(): { appOrigin: string; returnUrl: string } {
   const rawAppUrl =
     Deno.env.get("APP_URL")?.trim() || Deno.env.get("SITE_URL")?.trim() || DEFAULT_APP_URL;
@@ -288,14 +275,12 @@ function validateReturnUrl(candidateUrl: string, allowedOrigin: string): string 
 }
 
 function htmlResponse(
-  title: string,
+  _title: string,
   message: string,
   isSuccess: boolean,
   redirectUrl: string,
   appOrigin: string,
 ): Response {
-  const brandColor = isSuccess ? "#0a66c2" : "#ef4444";
-  const icon = isSuccess ? "&#10003;" : "&#10007;";
   let safeOrigin = DEFAULT_APP_URL;
   try {
     const parsedOrigin = new URL(appOrigin);
@@ -308,54 +293,28 @@ function htmlResponse(
   } catch {
     safeOrigin = DEFAULT_APP_URL;
   }
+
   const safeRedirectUrl = validateReturnUrl(redirectUrl, safeOrigin);
-  const safeTitle = escapeHtml(title);
-  const safeMessage = escapeHtml(message);
-  const safeHref = escapeHtml(safeRedirectUrl);
-  const eventTypeLiteral = safeJsLiteral(isSuccess ? "LINKEDIN_AUTH_SUCCESS" : "LINKEDIN_AUTH_ERROR");
-  const targetOriginLiteral = safeJsLiteral(safeOrigin);
-  const redirectUrlLiteral = safeJsLiteral(safeRedirectUrl);
-
-  const html = `<!DOCTYPE html>
-<html lang="pt">
-<head>
-  <meta charset="utf-8">
-  <title>${safeTitle}</title>
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <style>
-    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #0f172a; color: #f8fafc; display: flex; align-items: center; justify-content: center; height: 100vh; margin: 0; padding: 1rem; box-sizing: border-box; }
-    .card { background: #1e293b; padding: 2.5rem; border-radius: 1rem; border: 1px solid #334155; text-align: center; max-width: 440px; box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.4); }
-    .icon { width: 56px; height: 56px; background: ${brandColor}; border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto 1.5rem; font-size: 26px; color: #fff; font-weight: bold; line-height: 56px; }
-    h1 { font-size: 1.4rem; margin: 0 0 0.5rem; font-weight: 600; }
-    p { color: #94a3b8; font-size: 0.95rem; line-height: 1.5; margin: 0 0 1.5rem; }
-    .btn { display: inline-block; background: ${brandColor}; color: #fff; text-decoration: none; padding: 0.75rem 1.5rem; border-radius: 0.5rem; font-weight: 500; }
-  </style>
-</head>
-<body>
-  <div class="card">
-    <div class="icon">${icon}</div>
-    <h1>${safeTitle}</h1>
-    <p>${safeMessage}</p>
-    <a href="${safeHref}" class="btn" id="returnBtn">Voltar à Aplicação</a>
-  </div>
-  <script>
+  let finalUrl = safeRedirectUrl;
+  if (!isSuccess) {
     try {
-      if (window.opener) {
-        window.opener.postMessage({ type: ${eventTypeLiteral} }, ${targetOriginLiteral});
-        setTimeout(function() { window.close(); }, 1500);
-      } else {
-        setTimeout(function() { window.location.href = ${redirectUrlLiteral}; }, 2000);
-      }
-    } catch (e) {
-      setTimeout(function() { window.location.href = ${redirectUrlLiteral}; }, 2500);
+      const errUrl = new URL(safeRedirectUrl);
+      errUrl.searchParams.delete("connected");
+      errUrl.searchParams.set("oauth_error", message.slice(0, 180));
+      finalUrl = validateReturnUrl(errUrl.toString(), safeOrigin);
+    } catch {
+      finalUrl = `${safeOrigin}/settings?oauth_error=${encodeURIComponent(message.slice(0, 180))}`;
     }
-  </script>
-</body>
-</html>`;
+  }
 
-  return new Response(html, {
-    status: isSuccess ? 200 : 400,
-    headers: { "Content-Type": "text/html; charset=utf-8", ...cors },
+  // Redirecionamento HTTP 302 direto evita o sandbox de text/html das Edge Functions Supabase.
+  return new Response(null, {
+    status: 302,
+    headers: {
+      Location: finalUrl,
+      "Cache-Control": "no-store",
+      ...cors,
+    },
   });
 }
 

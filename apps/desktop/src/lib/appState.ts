@@ -104,6 +104,12 @@ const ALL_PAGES = Object.keys(PAGE_KEYS) as Page[];
 function loadStoredPage(hasWorkspace: boolean): Page {
   if (!hasWorkspace) return "onboarding";
   try {
+    if (typeof window !== "undefined") {
+      const qs = new URLSearchParams(window.location.search);
+      if (qs.has("connected") || qs.has("oauth_error")) {
+        return "settings";
+      }
+    }
     const raw = localStorage.getItem(PAGE_KEY);
     return raw && (ALL_PAGES as string[]).includes(raw) ? (raw as Page) : "onboarding";
   } catch {
