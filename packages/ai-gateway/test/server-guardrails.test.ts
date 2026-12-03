@@ -17,12 +17,13 @@ describe("P1-6 — validação de variables e cerca contra prompt injection", ()
     expect(validatePromptVariables("generate_content", []).ok).toBe(false);
     expect(validatePromptVariables("generate_content", { topic: 123 }).ok).toBe(false);
     expect(validatePromptVariables("unknown_op", { topic: "ok" }).ok).toBe(false);
-    expect(validatePromptVariables("generate_content", { topic: "a".repeat(1001) }).ok).toBe(false);
+    expect(validatePromptVariables("generate_content", { topic: "a".repeat(8001) }).ok).toBe(false);
     expect(
       validatePromptVariables("generate_content", {
         profile: "a".repeat(12_000),
         stories: "b".repeat(12_000),
-        topic: "c",
+        story: "c".repeat(12_000),
+        topic: "d",
       }).ok,
     ).toBe(false);
   });

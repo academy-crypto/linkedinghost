@@ -881,4 +881,63 @@ describe("ConciergePage — interface simplificada e modelos OpenRouter gratuito
     expect(screen.getByRole("button", { name: /Tentar novamente/i })).toBeTruthy();
     expect(screen.queryByText(/A maior mentira que contam aos líderes técnicos/)).toBeNull();
   });
+
+  it("aceita posts longos (>2500 chars) sem exceder topic e renderiza **negrito** como <strong>", async () => {
+    const { ws } = await seedWorkspace();
+    act(() => {
+      useAppStore.setState({
+        workspace: ws,
+        user: {
+          id: crypto.randomUUID(),
+          email: "ana@teste.pt",
+          demo: false,
+          accessToken: "jwt-openrouter",
+          name: "Ana Teste",
+        },
+      });
+    });
+
+    vi.stubEnv("VITE_SUPABASE_URL", "https://stub.supabase.co");
+    const fetchCalls: Array<Record<string, unknown>> = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (String(input).includes("ai-gateway")) {
+          fetchCalls.push(JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>);
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              text: "Aqui está uma **estratégia clara**.\n\n**Primeiro passo**: define a tese sem copiar a referência.",
+              runId: "run-long-0001",
+              model: "mimo-v2.6-flash:free",
+              resolvedModel: "mimo-v2.6-flash:free",
+              provider: "tokenharbor",
+              promptVersion: "1.1.0",
+            }),
+          } as unknown as Response;
+        }
+        return { ok: true, status: 200, json: async () => ({}) } as unknown as Response;
+      }),
+    );
+
+    renderPage();
+
+    const longReference =
+      "Cria um post inspirado neste texto sem plagiar: " +
+      "Na hotelaria de luxo, a segurança não se vê mas sente-se em cada decisão operacional. ".repeat(35);
+    expect(longReference.length).toBeGreaterThan(2500);
+
+    const composer = screen.getByLabelText("Mensagem para o Concierge");
+    fireEvent.change(composer, { target: { value: longReference } });
+    fireEvent.click(screen.getByLabelText("Enviar mensagem"));
+
+    await waitFor(() => expect(fetchCalls.length).toBe(1));
+    const vars = fetchCalls[0]!.variables as Record<string, string>;
+    expect((vars.topic ?? "").length).toBeLessThanOrEqual(8000);
+    expect((vars.story ?? "").length).toBeGreaterThan(2000);
+
+    const strongEl = await screen.findByText("estratégia clara");
+    expect(strongEl.tagName).toBe("STRONG");
+  });
 });

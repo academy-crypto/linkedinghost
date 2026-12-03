@@ -1,5 +1,34 @@
-import { AiGatewayRequestSchema, AiGatewayResponseSchema } from "@ghost/ai-gateway";
+import {
+  AiGatewayRequestSchema,
+  AiGatewayResponseSchema,
+  CONCIERGE_FREE_MODELS,
+} from "@ghost/ai-gateway";
 import type { AiOperation } from "@ghost/domain";
+
+export const CONCIERGE_MODEL_STORAGE_KEY = "ghost_concierge_preferred_model";
+const VALID_PREFERRED_MODEL_IDS = new Set(CONCIERGE_FREE_MODELS.map((m) => m.id));
+
+/**
+ * Lê a preferência de modelo guardada pelo utilizador no Concierge para a aplicar
+ * automaticamente em todos os módulos que chamam `generateWithAiBridge`.
+ */
+export function readStoredPreferredAiModel(workspaceId?: string | null): string | undefined {
+  if (typeof localStorage === "undefined") return undefined;
+  try {
+    const keys = workspaceId
+      ? [`${CONCIERGE_MODEL_STORAGE_KEY}_${workspaceId}`, CONCIERGE_MODEL_STORAGE_KEY]
+      : [CONCIERGE_MODEL_STORAGE_KEY];
+    for (const key of keys) {
+      const candidate = localStorage.getItem(key)?.trim();
+      if (candidate && VALID_PREFERRED_MODEL_IDS.has(candidate)) {
+        return candidate;
+      }
+    }
+  } catch {
+    // Ignora falha de acesso ao localStorage
+  }
+  return undefined;
+}
 
 /**
  * Bridge cliente → Edge Function ai-gateway (R5).
@@ -86,12 +115,15 @@ export async function generateWithAiBridge(input: AiBridgeInput): Promise<AiResu
   if (!url) return { status: "offline", reason: "no_env" };
   if (!input.accessToken) return { status: "offline", reason: "no_token" };
 
+  const resolvedPreferredModel =
+    input.preferredModel?.trim() || readStoredPreferredAiModel(input.workspaceId);
+
   const requestPayload = {
     workspaceId: input.workspaceId,
     operation: input.operation,
     variables: input.variables,
     ...(input.idempotencyKey !== undefined ? { idempotencyKey: input.idempotencyKey } : {}),
-    ...(input.preferredModel?.trim() ? { preferredModel: input.preferredModel.trim() } : {}),
+    ...(resolvedPreferredModel ? { preferredModel: resolvedPreferredModel } : {}),
   };
 
   // Validar com o schema partilhado (mesmo contrato da Edge Function).

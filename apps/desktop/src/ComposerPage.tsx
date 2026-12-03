@@ -20,12 +20,14 @@ import {
 import {
   AlertTriangle,
   BookOpen,
+  Compass,
   Layers,
   Plus,
   RotateCcw,
   Scissors,
   Send,
   ShieldCheck,
+  Sparkles,
   Wand2,
 } from "lucide-react";
 import ConfirmDialog from "./components/ConfirmDialog";
@@ -600,6 +602,24 @@ export default function ComposerPage() {
     }
   };
 
+  const handleOpenInModule = (destination: "concierge" | "architect") => {
+    if (!workspace) return;
+    const text = (baseText || activeText).trim();
+    if (!text) return;
+    const itemId = lastSavedId ?? crypto.randomUUID();
+    const evaluated = evaluateTextWithGate(text, itemId);
+    setDraft({
+      item: { ...evaluated.item, status: "draft" },
+      gate: evaluated.gate,
+    });
+    toast.success(
+      destination === "concierge"
+        ? "Rascunho enviado para o Editorial Concierge."
+        : "Rascunho aberto no Arquiteto Editorial.",
+    );
+    setPage(destination);
+  };
+
   const handleSaveDraft = async () => {
     if (!workspace || !activeText.trim()) return;
     setSaving(true);
@@ -829,15 +849,37 @@ export default function ComposerPage() {
         title="Compositor Multi-Canal"
         subtitle="Redige o rascunho base, adapta por plataforma e valida o Content Gate antes da confirmação."
         action={
-          (hasText || topic.trim().length > 0 || lastSavedId) ? (
-            <button
-              type="button"
-              onClick={handleResetNewDraft}
-              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-outline-variant bg-surface-container px-3 py-1.5 font-sans text-xs font-semibold text-on-surface transition-colors hover:bg-surface-container-low"
-            >
-              <Icon icon={Plus} size={14} />
-              <span>Novo rascunho</span>
-            </button>
+          hasText || topic.trim().length > 0 || lastSavedId ? (
+            <div className="flex flex-wrap items-center gap-2">
+              {hasText && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => handleOpenInModule("concierge")}
+                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-outline-variant bg-surface-container px-3 py-1.5 font-sans text-xs font-medium text-on-surface transition-colors hover:border-primary hover:bg-surface-container-low cursor-pointer"
+                  >
+                    <Icon icon={Sparkles} size={14} className="text-primary" />
+                    <span>Refinar no Concierge</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleOpenInModule("architect")}
+                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-outline-variant bg-surface-container px-3 py-1.5 font-sans text-xs font-medium text-on-surface transition-colors hover:border-primary hover:bg-surface-container-low cursor-pointer"
+                  >
+                    <Icon icon={Compass} size={14} />
+                    <span>Abrir no Architect</span>
+                  </button>
+                </>
+              )}
+              <button
+                type="button"
+                onClick={handleResetNewDraft}
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-outline-variant bg-surface-container px-3 py-1.5 font-sans text-xs font-semibold text-on-surface transition-colors hover:bg-surface-container-low cursor-pointer"
+              >
+                <Icon icon={Plus} size={14} />
+                <span>Novo rascunho</span>
+              </button>
+            </div>
           ) : undefined
         }
       />

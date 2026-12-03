@@ -13,6 +13,7 @@ import {
   Quote,
   RefreshCw,
   ShieldCheck,
+  Sparkles,
   TrendingUp,
   UnfoldVertical,
 } from "lucide-react";
@@ -38,6 +39,7 @@ interface EditorialDraftPanelProps {
   onCopyDraft: () => void;
   onSaveToStoryBank: () => void;
   onOpenInComposer: () => void;
+  onOpenInConcierge?: () => void;
   onScheduleInCalendar: () => void;
   onGoToProfileTab: () => void;
 }
@@ -62,6 +64,7 @@ export default function EditorialDraftPanel({
   onCopyDraft,
   onSaveToStoryBank,
   onOpenInComposer,
+  onOpenInConcierge,
   onScheduleInCalendar,
   onGoToProfileTab,
 }: EditorialDraftPanelProps) {
@@ -193,6 +196,17 @@ export default function EditorialDraftPanel({
           </div>
 
           <div className="flex items-center gap-2 flex-wrap">
+            {onOpenInConcierge && (
+              <button
+                type="button"
+                onClick={onOpenInConcierge}
+                disabled={!hasDraftContent}
+                className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-container border border-outline-variant text-xs font-medium text-on-surface hover:border-primary transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+              >
+                <Sparkles className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+                <span>Refinar no Concierge</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={onOpenInComposer}

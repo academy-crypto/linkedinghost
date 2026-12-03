@@ -249,6 +249,21 @@ function buildStrategyQuickActions(rawText: string, topic: string): QuickActionI
   ];
 }
 
+/** Renderiza negrito leve (`**texto**`) em React puro sem HTML injetado. */
+function renderFormattedText(text: string) {
+  const parts = text.split(/(\*\*[^*\n]+\*\*)/g);
+  return parts.map((part, idx) => {
+    if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
+      return (
+        <strong key={idx} className="font-semibold text-on-surface">
+          {part.slice(2, -2)}
+        </strong>
+      );
+    }
+    return <span key={idx}>{part}</span>;
+  });
+}
+
 function renderQuickActionIcon(icon?: QuickActionIcon) {
   switch (icon) {
     case "write":
@@ -1106,9 +1121,11 @@ export default function ConciergePage() {
             : ["liderança", "estratégia"];
           const activeRules = rules.filter((r) => r.isActive);
 
-          const baseStoryText = attachedStory
-            ? `${attachedStory.title}\nContexto: ${attachedStory.context}\nFacto: ${attachedStory.fact}`
-            : text;
+          const baseStoryText = (
+            attachedStory
+              ? `${attachedStory.title}\nContexto: ${attachedStory.context}\nFacto: ${attachedStory.fact}`
+              : text
+          ).slice(0, 11_000);
 
           const contextParts = [baseStoryText];
           if (options?.extraContext) {
@@ -1118,21 +1135,29 @@ export default function ConciergePage() {
             contextParts.push(`Contexto recente da conversa: ${recentHistory}`);
           }
           // NDA pré-envio no cliente: termos confidenciais não viajam em claro para o servidor
-          const storyText = applyRedactionRules(contextParts.join("\n\n"), activeRules);
+          const storyText = applyRedactionRules(contextParts.join("\n\n"), activeRules).slice(0, 11_500);
 
-          let promptTopic = applyRedactionRules(text, activeRules);
+          const cleanInputTopic = applyRedactionRules(text, activeRules);
+          const condensedTopic =
+            !attachedStory && cleanInputTopic.length > 600
+              ? `${cleanInputTopic.slice(0, 420).trimEnd()}… [texto de referência completo incluído em História]`
+              : cleanInputTopic;
+
+          let promptTopic = condensedTopic;
           if (effectiveMode === "audit") {
-            promptTopic = `Audita e refina este gancho/ideia editorial para máximo impacto no LinkedIn: "${promptTopic}"`;
+            promptTopic = `Audita e refina este gancho/ideia editorial para máximo impacto no LinkedIn: "${condensedTopic}"`;
           } else if (effectiveMode === "strategy") {
-            promptTopic = `Propõe 3 ângulos editoriais estratégicos e estruturados para o tema: "${promptTopic}"`;
+            promptTopic = `Propõe 3 ângulos editoriais estratégicos e estruturados para o tema: "${condensedTopic}"`;
           } else if (isFreeChat) {
-            promptTopic = `[Conversa livre no Concierge — responde diretamente ao utilizador em português europeu de forma natural, clara e útil, sem forçar formato de post LinkedIn nem hashtags]: "${promptTopic}"`;
+            promptTopic = `[Conversa livre no Concierge — responde diretamente ao utilizador em português europeu de forma natural, clara e útil, sem forçar formato de post LinkedIn nem hashtags]: "${condensedTopic}"`;
           }
 
           if (rawEvidence.length === 0) {
             promptTopic +=
               " [Nota editorial: sem evidências numéricas registadas no banco; foca o desenvolvimento em reflexão e conceitos práticos, sem citar estatísticas ou números inventados]";
           }
+
+          promptTopic = promptTopic.slice(0, 7_800);
 
           const bridgeRes = await generateWithAiBridge({
             accessToken,
@@ -1598,11 +1623,13 @@ export default function ConciergePage() {
 
           <div className="px-5 py-5">
             <div className="font-serif text-base leading-relaxed text-on-surface space-y-3.5 select-text border-l-2 border-primary/35 pl-4">
-              <p className="font-semibold text-on-surface text-lg leading-snug">{cardDraft.hook}</p>
+              <p className="font-semibold text-on-surface text-lg leading-snug">
+                {renderFormattedText(cardDraft.hook)}
+              </p>
               {cardDraft.body.map((paragraph, pIdx) => (
-                <p key={pIdx}>{paragraph}</p>
+                <p key={pIdx}>{renderFormattedText(paragraph)}</p>
               ))}
-              <p className="text-primary font-medium">{cardDraft.cta}</p>
+              <p className="text-primary font-medium">{renderFormattedText(cardDraft.cta)}</p>
 
               <div className="pt-1 text-xs font-mono text-on-surface-variant tracking-wider flex flex-wrap gap-2">
                 {cardDraft.tags.map((tag) => (
@@ -2183,7 +2210,7 @@ export default function ConciergePage() {
 
                       <div className="flex-1 space-y-4 min-w-0">
                         <div className="font-sans text-sm md:text-[15px] text-on-surface space-y-3 leading-relaxed whitespace-pre-line">
-                          {msg.content}
+                          {renderFormattedText(msg.content)}
                         </div>
 
                         {msg.thoughtItems && msg.thoughtItems.length > 0 && (

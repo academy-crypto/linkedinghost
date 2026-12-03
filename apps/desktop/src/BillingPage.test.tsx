@@ -236,4 +236,40 @@ describe("BillingPage — Planos & Subscrição Executiva", () => {
       expect(screen.queryByRole("heading", { name: /Finalizar Plano Bronze/i })).toBeNull();
     });
   });
+
+  it("mostra a faixa do plano ativo real (ex.: Gold) em vez da faixa Plano Gratuito", async () => {
+    const store = new MemoryStore();
+    const ws = makeWorkspace();
+    store.hydrateWorkspace(ws);
+
+    const req = await store.createBillingRequest({
+      workspaceId: ws.id,
+      requestType: "plan",
+      plan: "gold",
+      billingCycle: "monthly",
+      paymentMethod: "transferencia",
+      paymentRef: "GP-GOLD-ACTIVE",
+      amountKz: 19900,
+      receiptUrl: "https://example.com/gold.pdf",
+    });
+    await store.updateBillingRequestStatus(req.id, "approved", "admin-1");
+
+    useAppStore.setState({
+      store,
+      workspace: ws,
+      user: { id: "owner-gold", email: "gold@luanda.ao", demo: false },
+      currentUserRole: "owner",
+    });
+
+    render(
+      <ToastProvider>
+        <BillingPage />
+      </ToastProvider>,
+    );
+
+    expect(await screen.findByText("Plano Atual Ativo")).toBeTruthy();
+    expect(screen.getByText(/Subscrição em vigor: Gold/)).toBeTruthy();
+    expect(screen.queryByText(/^Plano Gratuito$/)).toBeNull();
+    expect(screen.queryByText(/^Grátis$/i)).toBeNull();
+  });
 });

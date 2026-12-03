@@ -726,6 +726,15 @@ export default function ArchitectPage() {
     setPage("composer");
   };
 
+  const handleOpenInConcierge = () => {
+    if (!ws || !draftBody.trim()) return;
+    const { candidate, gateResult } = buildCurrentCandidate();
+    hydratedDraftIdRef.current = candidate.id;
+    setDraft({ item: { ...candidate, status: "draft" }, gate: gateResult });
+    toast.success("Rascunho enviado para o Editorial Concierge.");
+    setPage("concierge");
+  };
+
   const handleScheduleInCalendar = async () => {
     if (!ws || !draftBody.trim() || schedulingRef.current) return;
     schedulingRef.current = true;
@@ -1118,6 +1127,7 @@ export default function ArchitectPage() {
             onCopyDraft={() => handleCopyText(draftBody, "Rascunho")}
             onSaveToStoryBank={() => void handleSaveToStoryBank()}
             onOpenInComposer={handleOpenInComposer}
+            onOpenInConcierge={handleOpenInConcierge}
             onScheduleInCalendar={() => void handleScheduleInCalendar()}
             onGoToProfileTab={() => setActiveTab("profile")}
           />

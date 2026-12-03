@@ -291,14 +291,15 @@ export function promptFor(operation: AiOperation): PromptTemplate {
  */
 const DEFAULT_VARIABLE_MAX_LENGTH = 2000;
 const MAX_VARIABLES_COUNT = 20;
-const MAX_TOTAL_VARIABLES_LENGTH = 24_000;
+const MAX_TOTAL_VARIABLES_LENGTH = 36_000;
 
 export const VARIABLE_MAX_LENGTHS: Readonly<Record<string, number>> = {
   profile: 12_000,
   stories: 12_000,
-  postText: 6_000,
-  sourceBody: 6_000,
-  story: 4_000,
+  story: 12_000,
+  postText: 10_000,
+  sourceBody: 10_000,
+  topic: 8_000,
   checks: 4_000,
   redaction: 2_000,
   goals: 2_000,
@@ -310,7 +311,6 @@ export const VARIABLE_MAX_LENGTHS: Readonly<Record<string, number>> = {
   problem: 2_000,
   solution: 2_000,
   result: 1_000,
-  topic: 1_000,
   keywords: 500,
   contact: 500,
   niche: 500,

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { generateWithAiBridge } from "./aiBridge";
+import { CONCIERGE_MODEL_STORAGE_KEY, generateWithAiBridge } from "./aiBridge";
 
 /**
  * Bridge cliente → Edge Function ai-gateway (R5).
@@ -237,5 +237,27 @@ describe("generateWithAiBridge (R5)", () => {
       expect(result.code).toBe("bad_request");
       expect(result.unsupportedNumbers).toBeUndefined();
     }
+  });
+
+  it("(f) propaga automaticamente a preferência de modelo guardada em localStorage para todos os módulos", async () => {
+    const key = `${CONCIERGE_MODEL_STORAGE_KEY}_${request.workspaceId}`;
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => (k === key ? "deepseek-v4.1-flash:free" : null),
+    });
+    vi.stubEnv("VITE_SUPABASE_URL", SUPABASE_URL);
+    const fetchSpy = vi.fn().mockResolvedValue(
+      okResponse({ text: "Headline gerada.", runId: RUN_ID, promptVersion: "1.0.0" }),
+    );
+    vi.stubGlobal("fetch", fetchSpy);
+
+    await generateWithAiBridge({
+      accessToken: TOKEN,
+      workspaceId: request.workspaceId,
+      operation: "generate_headline",
+      variables: { niche: "Engenharia", keywords: "arquitetura", problem: "escala", result: "rapidez" },
+    });
+
+    const sentBody = JSON.parse(String(fetchSpy.mock.calls[0]?.[1]?.body));
+    expect(sentBody.preferredModel).toBe("deepseek-v4.1-flash:free");
   });
 });

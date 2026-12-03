@@ -963,22 +963,44 @@ export default function BillingPage() {
             </div>
           </div>
 
-          {/* Faixa compacta do plano base Gratuito */}
+          {/* Faixa compacta do plano ativo (ou base Gratuito quando no plano livre) */}
           <div className="rounded-lg border border-outline-variant bg-surface-container-low px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-3">
-              <span className="font-serif text-base font-bold text-on-surface">
-                Plano {PLANS.free.label}
-              </span>
-              {activePlan === "free" && (
-                <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-success/10 text-success border border-success/30">
-                  Plano Atual
+            {activePlan === "free" ? (
+              <>
+                <div className="flex flex-wrap items-center gap-3">
+                  <span className="font-serif text-base font-bold text-on-surface">
+                    Plano {PLANS.free.label}
+                  </span>
+                  <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-success/10 text-success border border-success/30">
+                    Plano Atual
+                  </span>
+                  <span className="text-xs text-on-surface-variant">
+                    10 créditos de IA/mês · Voice DNA, regras NDA e Content Gate completos.
+                  </span>
+                </div>
+                <span className="font-mono text-sm font-semibold text-on-surface">Grátis</span>
+              </>
+            ) : (
+              <>
+                <div className="flex flex-wrap items-center gap-3">
+                  <span className="font-serif text-base font-bold text-on-surface">
+                    Subscrição em vigor: {currentPlanCfg.label}
+                  </span>
+                  <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-success/10 text-success border border-success/30">
+                    Plano Atual Ativo
+                  </span>
+                  <span className="text-xs text-on-surface-variant">
+                    {activePlan === "platinum"
+                      ? "Créditos de IA ilimitados"
+                      : `${currentPlanCfg.limits.aiCredits} créditos de IA/mês`}{" "}
+                    · Voice DNA, regras NDA e Content Gate completos incluídos.
+                  </span>
+                </div>
+                <span className="font-mono text-xs font-semibold uppercase tracking-wider text-success">
+                  Ativo
                 </span>
-              )}
-              <span className="text-xs text-on-surface-variant">
-                10 créditos de IA/mês · Voice DNA, regras NDA e Content Gate completos.
-              </span>
-            </div>
-            <span className="font-mono text-sm font-semibold text-on-surface">Grátis</span>
+              </>
+            )}
           </div>
 
           {/* Grelha principal em 3 colunas (Bronze, Silver, Gold) */}
