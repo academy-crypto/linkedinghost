@@ -76,6 +76,7 @@ interface QuickActionItem {
   actionText: string;
   modeOverride?: ConciergeMode;
   icon?: QuickActionIcon;
+  navigatePage?: Page;
 }
 
 interface ChatMessage {
@@ -1324,11 +1325,33 @@ export default function ConciergePage() {
             console.warn("[ConciergePage] falha na geração:", bridgeRes);
             let errorExplanation =
               "Não foi possível obter resposta da IA neste momento. Podes tentar novamente ou selecionar outro modelo em Avançado.";
+            let errorActions: QuickActionItem[] = [
+              {
+                label: "Tentar novamente",
+                actionText: text,
+                modeOverride: effectiveMode,
+                icon: "spark",
+              },
+            ];
             if (bridgeRes.status === "error") {
               if (bridgeRes.code === "unsupported_evidence") {
                 const numbers = bridgeRes.unsupportedNumbers?.join(", ") || "métricas não verificadas";
-                errorExplanation = `A proteção editorial bloqueou esta resposta porque o modelo citou números sem evidência registada (${numbers}). Regista esses números no Banco de Evidências ou reformula o pedido sem métricas.`;
+                errorExplanation = `A proteção editorial bloqueou esta resposta porque o modelo citou números sem evidência registada (${numbers}). Regista esses números no Banco de Evidências ou gera sem métricas.`;
                 toast.info(errorExplanation);
+                errorActions = [
+                  {
+                    label: "Gerar sem números",
+                    actionText: `${text}\n\n[Reescreve de forma 100% qualitativa, sem citar quaisquer números, anos de experiência, percentagens ou estatísticas.]`,
+                    modeOverride: effectiveMode,
+                    icon: "spark",
+                  },
+                  {
+                    label: "Abrir Banco de Evidências",
+                    actionText: "",
+                    navigatePage: "settings",
+                    icon: "audit",
+                  },
+                ];
               } else if (bridgeRes.code === "quota") {
                 errorExplanation =
                   "Os créditos ou o limite de utilização de IA deste workspace estão esgotados. Consulta Planos & Subscrição ou tenta novamente mais tarde.";
@@ -1344,14 +1367,7 @@ export default function ConciergePage() {
               role: "concierge",
               timestamp: nowLabel(),
               content: errorExplanation,
-              quickActions: [
-                {
-                  label: "Tentar novamente",
-                  actionText: text,
-                  modeOverride: effectiveMode,
-                  icon: "spark",
-                },
-              ],
+              quickActions: errorActions,
             };
             setMessages((prev) => [...prev, errReply]);
             sendingRef.current = false;
@@ -2240,6 +2256,10 @@ export default function ConciergePage() {
                                 key={i}
                                 type="button"
                                 onClick={() => {
+                                  if (qa.navigatePage) {
+                                    setPage(qa.navigatePage);
+                                    return;
+                                  }
                                   if (qa.modeOverride) setMode(qa.modeOverride);
                                   handleSendMessage(qa.actionText, { modeOverride: qa.modeOverride });
                                 }}

@@ -940,4 +940,53 @@ describe("ConciergePage — interface simplificada e modelos OpenRouter gratuito
     const strongEl = await screen.findByText("estratégia clara");
     expect(strongEl.tagName).toBe("STRONG");
   });
+
+  it("em erro unsupported_evidence mostra botões Gerar sem números e Abrir Banco de Evidências", async () => {
+    const { ws } = await seedWorkspace();
+    act(() => {
+      useAppStore.setState({
+        workspace: ws,
+        user: {
+          id: crypto.randomUUID(),
+          email: "ana@teste.pt",
+          demo: false,
+          accessToken: "jwt-openrouter",
+          name: "Ana Teste",
+        },
+      });
+    });
+
+    vi.stubEnv("VITE_SUPABASE_URL", "https://stub.supabase.co");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        if (String(input).includes("ai-gateway")) {
+          return {
+            ok: false,
+            status: 422,
+            json: async () => ({
+              code: "unsupported_evidence",
+              error: "Números sem evidência registada: 25.",
+              unsupportedNumbers: ["25"],
+              runId: "run-ev-422",
+            }),
+          } as unknown as Response;
+        }
+        return { ok: true, status: 200, json: async () => ({}) } as unknown as Response;
+      }),
+    );
+
+    renderPage();
+
+    const composer = screen.getByLabelText("Mensagem para o Concierge");
+    fireEvent.change(composer, { target: { value: "Cria um post sobre os 25 anos na hotelaria" } });
+    fireEvent.click(screen.getByLabelText("Enviar mensagem"));
+
+    expect((await screen.findAllByText(/A proteção editorial bloqueou esta resposta/i)).length).toBeGreaterThan(0);
+    expect(screen.getByRole("button", { name: /Gerar sem números/i })).toBeTruthy();
+
+    const bankBtn = screen.getByRole("button", { name: /Abrir Banco de Evidências/i });
+    fireEvent.click(bankBtn);
+    expect(useAppStore.getState().page).toBe("settings");
+  });
 });

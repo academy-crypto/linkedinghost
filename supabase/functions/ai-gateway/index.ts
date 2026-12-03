@@ -552,11 +552,64 @@ Deno.serve(async (req: Request) => {
     }
   }
 
-  // 5d-2) Gate de evidência (Fase 2): recusar números citados sem evidência
-  //       registada. Verifica o texto redigido do modelo E as `variables` do cliente.
+  // 5d-2) Gate de evidência (Fase 2): valida apenas o texto gerado (`outputText`)
+  //       contra o banco de evidências (evita bloquear referências coladas pelo utilizador
+  //       cujos números o modelo não copiou) e tenta 1 reescrita qualitativa automática
+  //       se o modelo citar métricas sem evidência registada.
+  const missingEvidence = evaluateEvidence(outputText, null, promptProfile.evidence).unsupportedNumbers;
+  if (missingEvidence.length > 0) {
+    console.warn(
+      `ai-gateway: números sem evidência no rascunho (${resolvedModel}): ${missingEvidence.join(", ")} — a tentar reescrita qualitativa`,
+    );
+    try {
+      const corrected = await callProvider(
+        resolvedProviderCfg.baseUrl,
+        resolvedProviderCfg.apiKey,
+        resolvedModel,
+        messages.system,
+        `${messages.user}\n\n[Correção obrigatória de evidência: reescreve a resposta removendo todos os números/métricas não verificados (${missingEvidence.join(", ")}), expressando a ideia de forma qualitativa sem copiar números da referência.]`,
+      );
+      completion.inputTokens += corrected.inputTokens;
+      completion.outputTokens += corrected.outputTokens;
+      if (corrected.text) {
+        const nextText = sanitizeServerPunctuation(
+          applyRedactionRulesSafe(corrected.text, activeRedactionRules),
+        );
+        const nextRedactionHits = findRedactionHitsSafe(nextText, activeRedactionRules);
+        if (nextRedactionHits.length > 0) {
+          const errMsg = `Termos confidenciais proibidos no output: ${nextRedactionHits.join(", ")}`;
+          await userClient
+            .from("ai_runs")
+            .update({
+              status: "failed",
+              input_tokens: completion.inputTokens,
+              output_tokens: completion.outputTokens,
+              completed_at: completedAt,
+              error: errMsg,
+            })
+            .eq("id", runId);
+          return json(
+            { error: errMsg, code: "redaction_violation", redactionHits: nextRedactionHits, runId },
+            422,
+            cors,
+          );
+        }
+        const nextWritingViolations =
+          writingType !== null
+            ? validateWritingServer(nextText, writingType).filter((v) => v.blocking)
+            : [];
+        if (nextWritingViolations.length === 0) {
+          outputText = nextText;
+        }
+      }
+    } catch (evidenceRetryErr) {
+      console.warn("ai-gateway: falha na reescrita qualitativa de evidência:", evidenceRetryErr);
+    }
+  }
+
   const verdict = evaluateEvidence(
     outputText,
-    sanitizedVariables,
+    null,
     promptProfile.evidence,
   );
   const unsupportedNumbers = verdict.unsupportedNumbers;
