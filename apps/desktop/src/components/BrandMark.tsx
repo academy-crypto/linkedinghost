@@ -37,14 +37,14 @@ export default function BrandMark({
     <div className={`inline-flex items-center ${compact ? "gap-2" : "gap-3"} min-w-0`}>
       <span
         aria-hidden="true"
-        className={`${boxSize} inline-flex items-center justify-center shrink-0 bg-primary text-primary-foreground font-serif italic font-semibold shadow-sm border border-primary/20 select-none`}
+        className={`${boxSize} inline-flex items-center justify-center shrink-0 bg-primary text-primary-foreground font-serif italic font-semibold border border-primary/20 select-none`}
       >
         G
       </span>
       {showWordmark && (
         <div className="flex flex-col min-w-0 text-left">
           <span
-            className={`font-serif font-bold tracking-tight truncate ${
+            className={`font-serif font-medium tracking-tight truncate ${
               size === "lg"
                 ? "text-3xl text-on-surface leading-none"
                 : size === "sm"

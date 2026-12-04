@@ -49,6 +49,9 @@ function getFocusableElements(container: HTMLElement): HTMLElement[] {
 export function PublishDialog({
   item,
   accessToken,
+  workspaceName,
+  targetAccountLabel,
+  activeNdaRulesCount,
   onClose,
   onPublishedReal,
   onConfirmedManual,
@@ -57,6 +60,9 @@ export function PublishDialog({
   item: ContentItem;
   /** JWT da sessão Supabase; omisso = modo demo (sem sessão). O token LinkedIn nunca chega aqui. */
   accessToken?: string;
+  workspaceName?: string;
+  targetAccountLabel?: string;
+  activeNdaRulesCount?: number;
   onClose: () => void;
   /** Só é chamado quando o LinkedIn confirmou a publicação (ID real devolvido). */
   onPublishedReal: (id: string) => void;
@@ -251,6 +257,39 @@ export function PublishDialog({
           </button>
         </div>
 
+        {/* Identidade multi-tenant (workspace, destino e proteção NDA) */}
+        {(workspaceName || targetAccountLabel || activeNdaRulesCount !== undefined) && (
+          <div
+            data-testid="publish-dialog-identity"
+            className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-sm border border-outline-variant bg-surface-container-low px-3 py-2 text-xs text-on-surface-variant"
+          >
+            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+              {workspaceName && (
+                <span className="font-medium text-on-surface truncate">
+                  Workspace: {workspaceName}
+                </span>
+              )}
+              {workspaceName && targetAccountLabel && (
+                <span aria-hidden="true">·</span>
+              )}
+              {targetAccountLabel && (
+                <span className="truncate">Destino: {targetAccountLabel}</span>
+              )}
+            </div>
+            {activeNdaRulesCount !== undefined && (
+              <span
+                className={`font-mono text-xs tabular-nums ${
+                  activeNdaRulesCount > 0 ? "text-success" : "text-on-surface-variant"
+                }`}
+              >
+                {activeNdaRulesCount > 0
+                  ? `Escudo NDA ativo (${activeNdaRulesCount})`
+                  : "Sem regras NDA"}
+              </span>
+            )}
+          </div>
+        )}
+
         {/* Pré-visualização do conteúdo */}
         <div className="mb-3 border border-outline-variant bg-surface p-3 text-sm text-on-surface whitespace-pre-wrap">
           {item.body}
@@ -280,7 +319,9 @@ export function PublishDialog({
             className="mt-0.5 h-4 w-4 shrink-0"
           />
           <span>
-            Confirmo que quero publicar este conteúdo no meu perfil LinkedIn.
+            {workspaceName
+              ? `Confirmo que quero publicar este conteúdo no LinkedIn (${workspaceName}).`
+              : "Confirmo que quero publicar este conteúdo no LinkedIn."}
             {!demo && " Esta ação é irreversível na API pública."}
           </span>
         </label>
@@ -291,7 +332,9 @@ export function PublishDialog({
             role="alert"
             data-failure-kind={failure ? (failure.offersReconnect ? "reconnect" : "other") : "generic"}
           >
-            <p className="font-semibold text-on-surface">{failure ? failure.title : error}</p>
+            <p className="font-semibold text-on-surface">
+              {failure ? failure.title : mensagemDeErro(error, "Não foi possível publicar no LinkedIn.")}
+            </p>
             {failure && <p className="mt-1 leading-relaxed">{failure.hint}</p>}
             {failure?.offersReconnect && onGoToSettings && (
               <button

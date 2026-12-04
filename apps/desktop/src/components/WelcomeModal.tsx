@@ -133,17 +133,17 @@ export default function WelcomeModal({ workspaceId, onClose }: WelcomeModalProps
       {/* Panel */}
       <div
         ref={panelRef}
-        className="relative w-full max-w-lg max-h-[90dvh] overflow-y-auto rounded-2xl border border-outline-variant/60 bg-surface-container shadow-lg animate-in fade-in zoom-in-95 duration-200"
+        className="relative w-full max-w-lg max-h-[90dvh] overflow-y-auto rounded-md border border-outline-variant bg-surface-container"
       >
         {/* Header */}
         <div className="px-6 pt-6 pb-4 bg-surface-container-low border-b border-outline-variant/40 flex items-center justify-between">
           <div className="flex items-center gap-3">
-            <div className="p-2 rounded-xl bg-surface-container">
+            <div className="p-2 rounded-md bg-surface-container">
               <Sparkles size={20} className="text-primary" aria-hidden="true" />
             </div>
             <h2
               id="welcome-modal-title"
-              className="font-serif font-bold text-on-surface text-base leading-tight"
+              className="font-serif font-medium text-on-surface text-base leading-tight"
             >
               Bem-vindo ao Ghost Profile
             </h2>
@@ -169,7 +169,7 @@ export default function WelcomeModal({ workspaceId, onClose }: WelcomeModalProps
                 <div>
                   <h3 className="font-sans font-semibold text-on-surface">Modo Concierge</h3>
                   <p className="font-sans text-sm text-on-surface-variant mt-1">
-                    A tua assistente de IA para gerar conteúdos, guiões e campanhas.
+                    O teu assistente editorial de IA para gerar conteúdos, guiões e lotes semanais.
                     Começa por abrir o Modo Concierge no menu lateral.
                   </p>
                 </div>
@@ -193,8 +193,8 @@ export default function WelcomeModal({ workspaceId, onClose }: WelcomeModalProps
                 <div>
                   <h3 className="font-sans font-semibold text-on-surface">Gera o teu primeiro rascunho</h3>
                   <p className="font-sans text-sm text-on-surface-variant mt-1">
-                    Vai ao Modo Concierge ou ao Arquiteto Editorial e clica em &quot;Gerar conteúdo&quot;.
-                    Em segundos tens um post ou artigo para rever.
+                    Vai ao Modo Concierge ou ao Arquiteto Editorial e clica em &quot;Gerar narrativa com IA&quot;.
+                    Em segundos tens um post para rever.
                   </p>
                 </div>
               </div>

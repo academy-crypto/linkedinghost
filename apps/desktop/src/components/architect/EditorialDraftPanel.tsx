@@ -326,7 +326,7 @@ export default function EditorialDraftPanel({
             <li>• Gancho claro nas primeiras 2 linhas</li>
             <li>• Estrutura em 3 atos e pergunta específica no fecho</li>
             <li>• Números e métricas apoiados no Banco de Evidências</li>
-            <li>• Zero termos confidenciais do Escudo NDA ou clichês</li>
+            <li>• Zero termos confidenciais do Escudo NDA ou clichés</li>
           </ul>
         </section>
       ) : (
@@ -335,7 +335,7 @@ export default function EditorialDraftPanel({
           <section
             data-testid="architect-guardrails-card"
             aria-live="polite"
-            className="rounded-xl bg-surface-container border border-outline-variant p-5 flex flex-col justify-between shadow-sm"
+            className="rounded-md bg-surface-container border border-outline-variant p-5 flex flex-col justify-between"
           >
             <div>
               <div className="flex items-center justify-between gap-2 mb-3">
@@ -362,7 +362,7 @@ export default function EditorialDraftPanel({
                 <div className="space-y-1.5 text-xs text-on-surface-variant">
                   <p className="flex items-center gap-2">
                     <CheckCircle2 className="h-3.5 w-3.5 text-success shrink-0" aria-hidden="true" />
-                    <span>Zero termos banidos ou clichês detetados.</span>
+                    <span>Zero termos banidos ou clichés detetados.</span>
                   </p>
                   <p className="flex items-center gap-2">
                     <CheckCircle2 className="h-3.5 w-3.5 text-success shrink-0" aria-hidden="true" />
@@ -406,7 +406,7 @@ export default function EditorialDraftPanel({
           </section>
 
           {/* Cartão 2: Sinais do Rascunho & Perfil */}
-          <section className="rounded-xl bg-surface-container border border-outline-variant p-5 flex flex-col justify-between shadow-sm">
+          <section className="rounded-md bg-surface-container border border-outline-variant p-5 flex flex-col justify-between">
             <div>
               <div className="flex items-center justify-between mb-3">
                 <div className="flex items-center gap-2">
@@ -422,7 +422,7 @@ export default function EditorialDraftPanel({
                 <div className="flex items-center justify-between">
                   <span className="text-on-surface-variant">Primeira linha</span>
                   <span className="font-mono text-on-surface font-medium tabular-nums">
-                    {firstLineLength} carateres
+                    {firstLineLength} caracteres
                   </span>
                 </div>
                 <div className="flex items-center justify-between">

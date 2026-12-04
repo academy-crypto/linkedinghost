@@ -301,10 +301,11 @@ function PostDrawer({
   const isAmbiguous =
     (entry.status === "scheduled" || post.status === "failed") && (!!entry.publishError || attempts >= MAX_ATTEMPTS);
   const ambiguousMessage = isAmbiguous
-    ? (entry.publishError ??
-      (attempts >= MAX_ATTEMPTS
-        ? `Tentativas de publicação esgotadas (${MAX_ATTEMPTS}/${MAX_ATTEMPTS}). O agendamento automático parou.`
-        : null))
+    ? (entry.publishError
+        ? mensagemDeErro(entry.publishError, "Falha na publicação automática. Confirma o estado antes de repetir.")
+        : attempts >= MAX_ATTEMPTS
+          ? `Tentativas de publicação esgotadas (${MAX_ATTEMPTS}/${MAX_ATTEMPTS}). O agendamento automático parou.`
+          : null)
     : null;
 
   const paragraphs = post.body.split("\n\n").filter(Boolean);
@@ -747,30 +748,41 @@ export default function CalendarPage() {
     return () => window.removeEventListener("keydown", onKey);
   }, [selectedId, publishing]);
 
-  // Consome resultado de tarefa calendar_topic concluída enquanto o utilizador navegou noutra página
+  // Consome resultado (ou erro) de tarefa calendar_topic em segundo plano
   useEffect(() => {
     if (!ws) return;
-    const finished = Object.values(bgAiTasks).filter(
+    const tasks = Object.values(bgAiTasks).filter(
       (t) =>
         t.workspaceId === ws.id &&
         t.targetPage === "calendar" &&
         t.kind === "calendar_topic" &&
-        !t.consumed &&
-        t.status === "done",
+        !t.consumed,
     );
-    for (const task of finished) {
-      useBackgroundTasksStore.getState().markAiTaskConsumed(task.id);
-      const res = task.result as
-        | { entry: CalendarEntry; savedItem: ContentItem }
-        | undefined;
-      if (res?.entry && res?.savedItem) {
-        setEntries((prev) =>
-          prev.some((e) => e.id === res.entry.id) ? prev : [...prev, res.entry],
-        );
-        setContentIndex((prev) => ({ ...prev, [res.savedItem.id]: res.savedItem }));
+    if (tasks.some((t) => t.status === "running")) {
+      setGenerating(true);
+    }
+    for (const task of tasks) {
+      if (task.status === "done") {
+        useBackgroundTasksStore.getState().markAiTaskConsumed(task.id);
+        setGenerating(false);
+        const res = task.result as
+          | { entry: CalendarEntry; savedItem: ContentItem }
+          | undefined;
+        if (res?.entry && res?.savedItem) {
+          setEntries((prev) =>
+            prev.some((e) => e.id === res.entry.id) ? prev : [...prev, res.entry],
+          );
+          setContentIndex((prev) => ({ ...prev, [res.savedItem.id]: res.savedItem }));
+        }
+      } else if (task.status === "error") {
+        useBackgroundTasksStore.getState().markAiTaskConsumed(task.id);
+        setGenerating(false);
+        const msg = mensagemDeErro(task.error, "Não foi possível gerar o rascunho para o calendário.");
+        setError(msg);
+        toast.error(msg);
       }
     }
-  }, [bgAiTasks, ws?.id]);
+  }, [bgAiTasks, ws?.id, toast]);
 
   // ─── Ações ────────────────────────────────────────────────────────────────
 
@@ -901,9 +913,6 @@ export default function CalendarPage() {
       useBackgroundTasksStore.getState().markAiTaskConsumed(taskId);
       const { saved, entry, source } = outcome;
 
-      if (source === "ai") toast.success("Rascunho gerado com IA.");
-      else toast.info("Gerado com o motor de reserva, sem IA.");
-
       setEntries((prev) => (prev.some((e) => e.id === entry.id) ? prev : [...prev, entry]));
       setContentIndex((prev) => ({ ...prev, [saved.item.id]: saved.item }));
       setDraft({ item: saved.item, gate: saved.gate });
@@ -911,13 +920,14 @@ export default function CalendarPage() {
       if (!visibleWeekKeys.includes(entry.weekKey)) setCurrentDate(slot);
       setSelectedId(entry.id);
 
+      const engineLabel = source === "ai" ? "com IA" : "com o motor de reserva";
       if (saved.gate.status === "approved") {
-        toast.info(
-          `Rascunho guardado para ${formatSlot(slot)} (Gate aprovado). Revê antes de aprovar ou publicar.`,
+        toast.success(
+          `Rascunho gerado ${engineLabel} para ${formatSlot(slot)} (Gate aprovado). Revê antes de aprovar ou publicar.`,
         );
       } else {
         toast.info(
-          `Rascunho guardado para ${formatSlot(slot)} com critérios do Gate por cumprir. Revê antes de publicar.`,
+          `Rascunho gerado ${engineLabel} para ${formatSlot(slot)} com critérios do Gate por cumprir. Revê antes de publicar.`,
         );
       }
     } catch (e) {
@@ -1315,7 +1325,7 @@ export default function CalendarPage() {
                       <StatusChip status={p.status} />
                       {p.entry.publishError && (
                         <span className="max-w-[250px] truncate font-mono text-xs text-error">
-                          ({p.entry.publishError})
+                          ({mensagemDeErro(p.entry.publishError, "Erro ao publicar")})
                         </span>
                       )}
                     </div>
@@ -1370,6 +1380,7 @@ export default function CalendarPage() {
         <PublishDialog
           item={publishing.item}
           accessToken={user?.accessToken}
+          workspaceName={ws?.name}
           onClose={() => setPublishing(null)}
           onPublishedReal={handlePublished}
           onConfirmedManual={handlePublished}

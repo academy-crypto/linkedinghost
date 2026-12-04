@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 
 export interface UndoRedoHistory {
   past: string[];
@@ -149,15 +149,18 @@ export function useUndoRedo(
 
   const activeHistory = histories[stackKey] ?? createUndoRedoHistory();
 
-  return {
-    canUndo: activeHistory.past.length > 0,
-    canRedo: activeHistory.future.length > 0,
-    histories,
-    commit,
-    recordSnapshot,
-    undo,
-    redo,
-    reset,
-    resetAll,
-  };
+  return useMemo(
+    () => ({
+      canUndo: activeHistory.past.length > 0,
+      canRedo: activeHistory.future.length > 0,
+      histories,
+      commit,
+      recordSnapshot,
+      undo,
+      redo,
+      reset,
+      resetAll,
+    }),
+    [activeHistory.past.length, activeHistory.future.length, histories, commit, recordSnapshot, undo, redo, reset, resetAll],
+  );
 }

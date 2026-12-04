@@ -27,6 +27,8 @@ import LegalCenterPage, { type LegalTabId } from "./LegalCenterPage";
 import SupportPage from "./SupportPage";
 
 import { useOnboardingStore } from "./stores/onboarding";
+import { useRetentionPreferencesStore } from "./stores/retentionPreferences";
+import { mensagemDeErro } from "./lib/copy";
 import { ToastProvider, useToast } from "./components/ToastProvider";
 import ConfirmDialog from "./components/ConfirmDialog";
 import ModalDialog from "./components/ModalDialog";
@@ -485,7 +487,7 @@ function AppShell() {
       setPage("settings");
       toast.success(`Workspace "${created.name}" criado e selecionado.`);
     } catch (e) {
-      toast.error((e as Error).message || "Não foi possível criar o novo workspace.");
+      toast.error(mensagemDeErro(e, "Não foi possível criar o novo workspace."));
     }
   };
 
@@ -505,13 +507,20 @@ function AppShell() {
 
     // Se já há user+workspace persistidos (localStorage / F5), hidrata a store a partir da cloud
     const initialHydratedWorkspaceId = user && workspace ? workspace.id : null;
+    if (user) {
+      useRetentionPreferencesStore.getState().reloadForSession();
+    }
     if (user && workspace) {
       void hydrateFromCloud(workspace.id, store).catch((e) => {
         console.warn("[appBoot] hidratação inicial da cloud falhou (mantém estado local):", e);
       });
+      void useOnboardingStore.persist?.rehydrate?.();
+      const ob = useOnboardingStore.getState();
+      const keepOnboardingStep2 =
+        ob.step === "primeiro_post" && ob.createdWorkspaceId === workspace.id;
       // Não sobrepor um ecrã persistido (F5 em Settings/Contacts): só o
-      // onboarding cede o passo ao dashboard.
-      if (useAppStore.getState().page === "onboarding") {
+      // onboarding cede o passo ao dashboard (exceto se o Passo 2 está em curso).
+      if (useAppStore.getState().page === "onboarding" && !keepOnboardingStep2) {
         setPage("dashboard");
       }
     }
@@ -525,6 +534,7 @@ function AppShell() {
         if (oauthUser) {
           setUser(oauthUser);
           void useOnboardingStore.persist?.rehydrate?.();
+          useRetentionPreferencesStore.getState().reloadForSession();
           // LEAK-01: o store pode ter nascido sem esta sessão (anon/estado
           // anterior) — ligá-lo ao dono antes de enfileirar/hidratar.
           store.bindUser(oauthUser.id);
@@ -533,7 +543,14 @@ function AppShell() {
             if (!cancelled && cloudData) {
               await hydrateFromCloud(cloudData.workspace.id, store);
               applyCloudWorkspaceData(cloudData);
-              setPage("dashboard");
+              const ob = useOnboardingStore.getState();
+              const keepOnboardingStep2 =
+                useAppStore.getState().page === "onboarding" &&
+                ob.step === "primeiro_post" &&
+                ob.createdWorkspaceId === cloudData.workspace.id;
+              if (!keepOnboardingStep2) {
+                setPage("dashboard");
+              }
             } else if (!cancelled) {
               const isAdmin = await checkIsPlatformAdmin(oauthUser);
               if (!cancelled) setIsPlatformAdmin(isAdmin);
@@ -570,6 +587,8 @@ function AppShell() {
           // antes de `restoreSession()` resolver, revalidamos sempre `isPlatformAdmin` e o
           // papel/workspace na cloud antes de libertar `platformAdminResolved`.
           setUser(restored);
+          void useOnboardingStore.persist?.rehydrate?.();
+          useRetentionPreferencesStore.getState().reloadForSession();
           store.bindUser(restored.id); // LEAK-01 (mesma razão do caminho OAuth)
           try {
             const cloudData = await fetchWorkspaceFromCloud(restored);
@@ -578,7 +597,10 @@ function AppShell() {
                 await hydrateFromCloud(cloudData.workspace.id, store);
               }
               applyCloudWorkspaceData(cloudData);
-              if (useAppStore.getState().page === "onboarding") {
+              const ob = useOnboardingStore.getState();
+              const keepOnboardingStep2 =
+                ob.step === "primeiro_post" && ob.createdWorkspaceId === cloudData.workspace.id;
+              if (useAppStore.getState().page === "onboarding" && !keepOnboardingStep2) {
                 setPage("dashboard");
               }
             } else if (!cancelled) {
@@ -632,6 +654,7 @@ function AppShell() {
         setPlatformAdminResolved(false);
         useOnboardingStore.getState().resetOnboarding();
         setUser(u);
+        useRetentionPreferencesStore.getState().reloadForSession();
         void (async () => {
           try {
             const cloudData = await fetchWorkspaceFromCloud(u);
@@ -1130,7 +1153,12 @@ function AppShell() {
       />
       <main id="main-content" tabIndex={-1} className="flex-1 overflow-y-auto w-full min-w-0">
         <div className="px-3 py-4 sm:px-6 sm:py-6 max-w-7xl mx-auto w-full">
-          {workspace && (page === "composer" || page === "architect" || page === "concierge") && (
+          {workspace &&
+            (page === "composer" ||
+              page === "architect" ||
+              page === "concierge" ||
+              page === "queue" ||
+              page === "calendar") && (
             <div
               data-testid="workspace-context-strip"
               className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-md border border-outline-variant bg-surface-container-low px-3.5 py-2 text-xs text-on-surface-variant"
@@ -1145,13 +1173,13 @@ function AppShell() {
               <div className="inline-flex items-center gap-1.5 shrink-0 font-mono text-xs tabular-nums">
                 <Shield
                   size={14}
-                  className={activeNdaRulesCount > 0 ? "text-success" : "text-primary"}
+                  className={activeNdaRulesCount > 0 ? "text-success" : "text-on-surface-variant"}
                   aria-hidden="true"
                 />
                 <span className={activeNdaRulesCount > 0 ? "text-on-surface font-medium" : "text-on-surface-variant"}>
                   {activeNdaRulesCount > 0
                     ? `Escudo NDA ativo (${activeNdaRulesCount} ${activeNdaRulesCount === 1 ? "regra" : "regras"})`
-                    : "Escudo NDA pronto"}
+                    : "Sem regras NDA"}
                 </span>
               </div>
             </div>

@@ -282,7 +282,7 @@ describe("Sintoma reportado: a app salta sozinha para o dashboard durante ediç�
     act(() => useAppStore.getState().setPage("composer"));
     const strip = await screen.findByTestId("workspace-context-strip");
     expect(strip.textContent).toContain("Workspace de Teste");
-    expect(strip.textContent).toMatch(/Escudo NDA (pronto|ativo)/);
+    expect(strip.textContent).toMatch(/Escudo NDA ativo|Sem regras NDA/);
 
     // Navega para settings, marca dirty e tenta Voltar no browser: abre confirmação sem perder settings
     act(() => useAppStore.getState().setPage("settings"));
@@ -300,6 +300,34 @@ describe("Sintoma reportado: a app salta sozinha para o dashboard durante ediç�
     fireEvent.click(screen.getByRole("button", { name: "Sair e descartar" }));
     await waitFor(() => expect(useAppStore.getState().page).toBe("composer"));
 
+    utils.unmount();
+  });
+
+  it("P0: F5 durante o Passo 2 do Onboarding (primeiro_post) mantém page='onboarding' em vez de saltar para o dashboard", async () => {
+    seedPersistedSession();
+    localStorage.setItem("ghost.page", "onboarding");
+    localStorage.setItem(
+      `ghost.onboarding.v1:${USER_ID}`,
+      JSON.stringify({
+        state: {
+          step: "primeiro_post",
+          name: "Ana",
+          persona: "P2",
+          archetypeId: null,
+          niche: "Tech",
+          ideaText: "",
+          hideConfidential: false,
+          redactionSubstitute: "",
+          createdWorkspaceId: WS_ID,
+        },
+        version: 0,
+      }),
+    );
+
+    const { utils, useAppStore } = await bootFreshApp();
+    await waitFor(() => expect(useAppStore.getState().user).not.toBeNull());
+    await new Promise((r) => setTimeout(r, 250));
+    expect(useAppStore.getState().page).toBe("onboarding");
     utils.unmount();
   });
 });

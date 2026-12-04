@@ -40,6 +40,7 @@ interface MediaAttachmentBarProps {
   onChange: (items: ComposerMediaItem[]) => void;
   validationError: string | null;
   workspaceId?: string;
+  draftKey?: string;
   accessToken?: string;
 }
 
@@ -95,6 +96,7 @@ export function MediaAttachmentBar({
   onChange,
   validationError,
   workspaceId = "local",
+  draftKey,
   accessToken,
 }: MediaAttachmentBarProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -210,14 +212,20 @@ export function MediaAttachmentBar({
       return existing;
     });
 
-    // Se o utilizador voltou ao Compositor e havia uploads ativos/concluídos que ainda não estavam na lista local
+    // Se o utilizador voltou ao Compositor no mesmo rascunho e havia uploads ativos/concluídos que ainda não estavam na lista local
     for (const task of wsTasks) {
+      const matchesDraft =
+        !draftKey || !task.draftKey || task.draftKey === draftKey;
+      const isActiveUpload =
+        task.status === "probing" ||
+        task.status === "uploading" ||
+        task.status === "paused";
+      const isMatchingCompleted =
+        (task.status === "uploaded" || task.status === "error") &&
+        Boolean(draftKey && task.draftKey && task.draftKey === draftKey);
       if (
-        (task.status === "probing" ||
-          task.status === "uploading" ||
-          task.status === "paused" ||
-          task.status === "uploaded" ||
-          task.status === "error") &&
+        matchesDraft &&
+        (isActiveUpload || isMatchingCompleted) &&
         !updated.some((it) => it.id === task.id)
       ) {
         changed = true;
@@ -229,7 +237,7 @@ export function MediaAttachmentBar({
       itemsRef.current = updated;
       onChange(updated);
     }
-  }, [bgUploads, workspaceId, onChange]);
+  }, [bgUploads, workspaceId, draftKey, onChange]);
 
   const commitItems = (next: ComposerMediaItem[]) => {
     itemsRef.current = next;
@@ -311,7 +319,9 @@ export function MediaAttachmentBar({
           : {}),
       };
       next.push(itemEntry);
-      useBackgroundTasksStore.getState().registerPendingUpload(workspaceId, itemEntry, file);
+      useBackgroundTasksStore
+        .getState()
+        .registerPendingUpload(workspaceId, itemEntry, file, undefined, draftKey);
 
       pendingTasks.push({
         item: itemEntry,
@@ -329,6 +339,7 @@ export function MediaAttachmentBar({
       void useBackgroundTasksStore.getState().startUploadTask({
         id: task.item.id,
         workspaceId,
+        draftKey,
         item: task.item,
         file: task.file,
         accessToken,

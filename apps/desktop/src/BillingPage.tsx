@@ -321,12 +321,11 @@ export default function BillingPage() {
           if (loadEpochRef.current !== epoch) return;
 
           setBillingConfig(cfg);
-          if (
-            cfg.enabledPaymentMethods.length > 0 &&
-            !cfg.enabledPaymentMethods.includes(paymentMethod)
-          ) {
-            setPaymentMethod(cfg.enabledPaymentMethods[0]!);
-          }
+          setPaymentMethod((prev) =>
+            cfg.enabledPaymentMethods.length > 0 && !cfg.enabledPaymentMethods.includes(prev)
+              ? cfg.enabledPaymentMethods[0]!
+              : prev,
+          );
           setRequests(reqs);
           setActivePlan(planTier);
           setCreditBalance(bal);
@@ -349,7 +348,7 @@ export default function BillingPage() {
         }
       }
     },
-    [ws?.id, canManageBilling, store, user?.demo, paymentMethod],
+    [ws?.id, canManageBilling, store, user?.demo],
   );
 
   useEffect(() => {

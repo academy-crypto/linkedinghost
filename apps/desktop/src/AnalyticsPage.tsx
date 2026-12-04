@@ -740,7 +740,7 @@ export default function AnalyticsPage({ embedded = false, onOpenMaturity }: Anal
                   onClick={() => (onOpenMaturity ? onOpenMaturity() : setPage("progress"))}
                   className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md border border-outline-variant bg-surface px-3 py-1.5 font-sans text-xs font-medium text-primary hover:border-primary transition-colors"
                 >
-                  <span>Atualizar na aba Maturidade &amp; SSI</span>
+                  <span>Atualizar no separador Maturidade &amp; SSI</span>
                   <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
               </div>
@@ -750,7 +750,7 @@ export default function AnalyticsPage({ embedded = false, onOpenMaturity }: Anal
             <div className="flex flex-col justify-between rounded-md border border-outline-variant bg-surface-container p-6">
               <div>
                 <div className="flex items-start justify-between gap-2">
-                  <h3 className="font-serif text-lg font-bold text-on-surface">
+                  <h3 className="font-serif text-lg font-semibold text-on-surface">
                     Interações médias por post
                   </h3>
                   <Activity className="h-4 w-4 text-warning shrink-0" aria-hidden="true" />
@@ -806,7 +806,7 @@ export default function AnalyticsPage({ embedded = false, onOpenMaturity }: Anal
             <div className="flex flex-col justify-between rounded-md border border-outline-variant bg-surface-container p-6">
               <div>
                 <div className="flex items-start justify-between gap-2">
-                  <h3 className="font-serif text-lg font-bold text-on-surface">Alcance registado</h3>
+                  <h3 className="font-serif text-lg font-semibold text-on-surface">Alcance registado</h3>
                   <Zap className="h-4 w-4 text-success shrink-0" aria-hidden="true" />
                 </div>
 

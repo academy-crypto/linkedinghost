@@ -181,7 +181,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
               <button
                 type="button"
                 onClick={() => removeToast(t.id)}
-                className="opacity-70 hover:opacity-100 p-0.5"
+                className="inline-flex min-h-[24px] min-w-[24px] shrink-0 items-center justify-center rounded-sm p-1 opacity-70 hover:opacity-100"
                 aria-label="Fechar notificação"
               >
                 <Icon icon={X} size={14} />

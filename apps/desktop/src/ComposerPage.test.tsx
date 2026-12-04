@@ -1058,4 +1058,42 @@ describe("ComposerPage", () => {
       expect(statuses.some((t) => t.includes("sincronização cloud falhou"))).toBe(true);
     });
   });
+
+  it("P0: uploads concluídos de rascunho anterior não se reanexam ao iniciar 'Novo rascunho'", async () => {
+    const staleId = "stale-media-1";
+    useBackgroundTasksStore.setState({
+      uploads: {
+        [staleId]: {
+          id: staleId,
+          workspaceId: WS_ID,
+          draftKey: "old-draft-id",
+          item: {
+            id: staleId,
+            name: "antigo.png",
+            mime: "image/png",
+            size: 1024,
+            altText: "",
+            kind: "image",
+            storageProvider: "r2",
+            storageKey: "uploads/antigo.png",
+            uploadStatus: "uploaded",
+            uploadProgress: 100,
+          },
+          status: "uploaded",
+          progress: 100,
+          updatedAt: Date.now(),
+        },
+      },
+    });
+
+    await renderComposer();
+    expect(screen.queryByText("antigo.png")).toBeNull();
+
+    fireEvent.change(screen.getByLabelText("Conteúdo da publicação"), {
+      target: { value: "Novo texto qualquer" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Novo rascunho/i }));
+    expect(screen.queryByText("antigo.png")).toBeNull();
+    expect(useBackgroundTasksStore.getState().uploads[staleId]).toBeUndefined();
+  });
 });

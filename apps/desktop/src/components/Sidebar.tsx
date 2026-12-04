@@ -359,6 +359,8 @@ export default function Sidebar({
       <aside
         ref={asideRef}
         tabIndex={-1}
+        role={mobileOpen ? "dialog" : undefined}
+        aria-modal={mobileOpen ? true : undefined}
         aria-label="Navegação Global Ghost Profile"
         className={`fixed inset-y-0 left-0 z-50 lg:static h-dvh flex flex-col justify-between shrink-0 bg-surface-container-lowest border-r border-outline-variant select-none transition-transform lg:transition-all duration-300 ${mobileOpen ? "translate-x-0 shadow-2xl" : "-translate-x-full lg:translate-x-0"
           } ${collapsed ? "lg:w-[68px] w-64" : "w-64"}`}
@@ -531,10 +533,13 @@ export default function Sidebar({
                 !t.consumed &&
                 t.targetPage !== page,
             );
+            const wsAiError = Object.values(bgAiTasks).filter(
+              (t) => t.workspaceId === workspace.id && t.status === "error" && !t.consumed,
+            );
             const syncFailed = Boolean(lastSync && lastSync.failed > 0);
 
             const hasUploads = wsUploads.length > 0;
-            const hasAi = wsAiRunning.length > 0 || wsAiReady.length > 0;
+            const hasAi = wsAiRunning.length > 0 || wsAiReady.length > 0 || wsAiError.length > 0;
             const activeCategories = [hasUploads, hasAi, syncFailed].filter(Boolean).length;
 
             if (activeCategories === 0) {
@@ -547,7 +552,8 @@ export default function Sidebar({
                     wsUploadsActive.reduce((acc, u) => acc + u.progress, 0) / wsUploadsActive.length,
                   )
                 : 0;
-            const hasAttention = wsUploadsError.length > 0 || syncFailed;
+            const hasAttention =
+              wsUploadsError.length > 0 || wsAiError.length > 0 || syncFailed;
             const hasWarning = wsUploadsPaused.length > 0;
 
             const pillToneClass = hasAttention
@@ -562,7 +568,7 @@ export default function Sidebar({
               if (activeCategories > 1) {
                 const parts: string[] = [];
                 if (hasUploads) parts.push(`${wsUploads.length} media`);
-                if (hasAi) parts.push(`${wsAiRunning.length + wsAiReady.length} IA`);
+                if (hasAi) parts.push(`${wsAiRunning.length + wsAiReady.length + wsAiError.length} IA`);
                 if (syncFailed) parts.push(`Sync (${lastSync?.failed})`);
                 return parts.join(" · ");
               }
@@ -576,6 +582,7 @@ export default function Sidebar({
                 return `${ROTULO_UPLOAD_MEDIA} (${wsUploads.length})`;
               }
               if (wsAiRunning.length > 0) return `${wsAiRunning[0]!.label}…`;
+              if (wsAiError.length > 0) return `Erro na IA (${wsAiError.length})`;
               if (wsAiReady.length > 0) return "IA pronta · Ver";
               return "Sync pendente";
             })();
@@ -652,7 +659,10 @@ export default function Sidebar({
                         type="button"
                         onClick={() => {
                           const target =
-                            wsAiRunning[0]?.targetPage ?? wsAiReady[0]?.targetPage ?? "architect";
+                            wsAiRunning[0]?.targetPage ??
+                            wsAiReady[0]?.targetPage ??
+                            wsAiError[0]?.targetPage ??
+                            "architect";
                           setBgTasksOpen(false);
                           onNavigate(target);
                           onCloseMobile?.();
@@ -661,7 +671,7 @@ export default function Sidebar({
                       >
                         <div className="min-w-0">
                           <p className="font-medium text-on-surface truncate">
-                            IA ({wsAiRunning.length + wsAiReady.length})
+                            IA ({wsAiRunning.length + wsAiReady.length + wsAiError.length})
                           </p>
                           <p className="text-xs text-on-surface-variant truncate">
                             {[
@@ -671,15 +681,26 @@ export default function Sidebar({
                               wsAiReady.length > 0
                                 ? `${wsAiReady.length} pronta para rever`
                                 : null,
+                              wsAiError.length > 0
+                                ? `${wsAiError.length} com falha`
+                                : null,
                             ]
                               .filter(Boolean)
                               .join(" · ")}
                           </p>
                         </div>
                         <Icon
-                          icon={wsAiRunning.length > 0 ? Loader2 : Sparkles}
+                          icon={
+                            wsAiError.length > 0
+                              ? AlertTriangle
+                              : wsAiRunning.length > 0
+                                ? Loader2
+                                : Sparkles
+                          }
                           size={14}
-                          className={`shrink-0 text-primary ${wsAiRunning.length > 0 ? "animate-spin" : ""}`}
+                          className={`shrink-0 ${
+                            wsAiError.length > 0 ? "text-warning" : "text-primary"
+                          } ${wsAiRunning.length > 0 ? "animate-spin" : ""}`}
                         />
                       </button>
                     )}
@@ -918,6 +939,18 @@ export default function Sidebar({
 
           {collapsed ? (
             <div className="mt-2 flex flex-col items-center gap-1.5">
+              {workspace && (
+                <button
+                  type="button"
+                  onClick={() => setCollapsed(false)}
+                  aria-label={`Workspace ativo: ${workspace.name}. Expandir barra lateral para trocar`}
+                  title={`Workspace ativo: ${workspace.name}`}
+                  data-testid="collapsed-workspace-badge"
+                  className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-md border border-outline-variant bg-surface-container-low font-mono text-xs font-semibold text-primary hover:bg-surface-container-high transition-colors"
+                >
+                  {initialsOf(workspace.name)}
+                </button>
+              )}
               <NotificationBell />
               <button
                 type="button"

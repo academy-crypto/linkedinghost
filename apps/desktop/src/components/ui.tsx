@@ -8,9 +8,9 @@ import { type ReactNode } from "react";
 
 // ─── Variants de marca (Editorial Instrument) ─────────────────────────────
 export const BRAND = {
-  primary: "bg-primary text-primary-foreground hover:bg-primary-active shadow-sm transition-all",
-  cta: "bg-secondary text-secondary-foreground hover:bg-secondary/90 font-medium shadow-sm transition-all",
-  outline: "border border-outline-variant text-on-surface hover:bg-surface-container-high hover:border-outline transition-all",
+  primary: "bg-primary text-primary-foreground hover:bg-primary-active transition-colors",
+  cta: "bg-secondary text-secondary-foreground hover:bg-secondary/90 font-medium transition-colors",
+  outline: "border border-outline-variant text-on-surface hover:bg-surface-container-high hover:border-outline transition-colors",
   ghost: "text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors",
   danger: "bg-error/15 text-error border border-error/30 hover:bg-error/25 transition-colors",
 } as const;
@@ -18,7 +18,7 @@ export const BRAND = {
 // ─── Card ───────────────────────────────────────────────────────────────
 export function Card({ children, className = "" }: { children: ReactNode; className?: string }) {
   return (
-    <div className={`rounded-xl border border-outline-variant/80 bg-surface-container p-5 shadow-sm transition-all hover:border-outline-variant ${className}`}>
+    <div className={`rounded-md border border-outline-variant/80 bg-surface-container p-5 transition-colors hover:border-outline-variant ${className}`}>
       {children}
     </div>
   );
@@ -44,7 +44,7 @@ interface ButtonProps {
 export function Button({
   children, onClick, disabled, variant = "primary", size = "sm", className = "", "aria-label": ariaLabel, "data-testid": testId, type = "button",
 }: ButtonProps) {
-  const sizeClass = size === "lg" ? "px-4 py-2.5 text-sm rounded-xl" : size === "sm" ? "px-3 py-1.5 text-xs rounded-lg" : "px-3.5 py-2 text-sm rounded-lg";
+  const sizeClass = size === "lg" ? "px-4 py-2.5 text-sm rounded-md" : size === "sm" ? "px-3 py-1.5 text-xs rounded-sm" : "px-3.5 py-2 text-sm rounded-md";
   return (
     <button
       type={type}
@@ -117,7 +117,7 @@ export function PageHeader({
   return (
     <div className="flex items-start justify-between gap-4">
       <div>
-        <h1 className="font-serif text-2xl font-bold text-on-surface">{title}</h1>
+        <h1 className="font-serif text-2xl font-medium text-on-surface">{title}</h1>
         {subtitle && <p className="mt-1 text-sm text-on-surface-variant">{subtitle}</p>}
       </div>
       {action && <div className="shrink-0">{action}</div>}

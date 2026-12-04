@@ -459,17 +459,32 @@ export default function SettingsPage() {
     setLoadingMembers(true);
     setLoadingInvitations(true);
 
-    void store.getProfile(ws.id).then((p) => {
-      if (!cancelled) setProfileSummary(p);
-    });
+    void store
+      .getProfile(ws.id)
+      .then((p) => {
+        if (!cancelled) setProfileSummary(p);
+      })
+      .catch(() => {
+        // Non-blocking
+      });
 
-    void store.listEvidence(ws.id).then((items) => {
-      if (!cancelled) setEvidenceList(items);
-    });
+    void store
+      .listEvidence(ws.id)
+      .then((items) => {
+        if (!cancelled) setEvidenceList(items);
+      })
+      .catch((e) => {
+        if (!cancelled) toast.error(mensagemDeErro(e, "Não foi possível carregar as evidências."));
+      });
 
-    void store.listReferenceDocuments(ws.id).then((docs) => {
-      if (!cancelled) setRefDocs(docs);
-    });
+    void store
+      .listReferenceDocuments(ws.id)
+      .then((docs) => {
+        if (!cancelled) setRefDocs(docs);
+      })
+      .catch(() => {
+        // Non-blocking
+      });
 
     void store
       .listRedactionRules(ws.id)
@@ -550,8 +565,11 @@ export default function SettingsPage() {
           setLoadingInvitations(false);
         }
       })
-      .catch(() => {
-        if (!cancelled) setLoadingInvitations(false);
+      .catch((e) => {
+        if (!cancelled) {
+          setLoadingInvitations(false);
+          toast.error(mensagemDeErro(e, "Não foi possível carregar os convites pendentes."));
+        }
       });
 
     return () => {
@@ -680,6 +698,25 @@ export default function SettingsPage() {
     }
   };
 
+  const requestSwitchTab = (targetId: SettingsTab) => {
+    if (targetId === activeTab) return;
+    if ((activeTab === "team" && hasSecurityDraft) || (activeTab === "api" && hasApiKeyDraft)) {
+      setPendingDestruct({
+        title: "Descartar alterações não guardadas?",
+        description:
+          "Tens campos preenchidos neste separador que ainda não foram submetidos. Se mudares de separador, serão perdidos.",
+        confirmLabel: "Mudar e descartar",
+        onConfirm: () => {
+          setHasSecurityDraft(false);
+          setHasApiKeyDraft(false);
+          setActiveTab(targetId);
+        },
+      });
+      return;
+    }
+    setActiveTab(targetId);
+  };
+
   const handleTabKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, index: number) => {
     let nextIndex: number | null = null;
     if (e.key === "ArrowRight") {
@@ -694,7 +731,7 @@ export default function SettingsPage() {
     if (nextIndex === null) return;
     e.preventDefault();
     const targetTab = SETTINGS_TABS[nextIndex]!;
-    setActiveTab(targetTab.id);
+    requestSwitchTab(targetTab.id);
     tabRefs.current[targetTab.id]?.focus();
   };
 
@@ -914,7 +951,7 @@ export default function SettingsPage() {
       if (res.sent) {
         toast.success("Lembrete de renovação enviado para o teu e-mail.");
       } else {
-        toast.error(res.error ?? "Não foi possível enviar o lembrete por e-mail.");
+        toast.error(mensagemDeErro(res.error, "Não foi possível enviar o lembrete por e-mail."));
       }
     } catch (e) {
       toast.error(mensagemDeErro(e, "Não foi possível enviar o lembrete por e-mail."));
@@ -1151,6 +1188,8 @@ export default function SettingsPage() {
           `Convite continua ativo para ${inv.email}. A pessoa pode aceitá-lo ao entrar com esse e-mail.`,
         );
       }
+    } catch (e) {
+      toast.error(mensagemDeErro(e, "Não foi possível reenviar o convite."));
     } finally {
       setResendingInviteId(null);
     }
@@ -1276,7 +1315,9 @@ export default function SettingsPage() {
     try {
       const res = await buildAuthorizeRedirect();
       if (!res.ok) {
-        toast.error(res.error);
+        toast.error(
+          mensagemDeErro(res.error, "Não foi possível iniciar a ligação ao LinkedIn. Tenta novamente."),
+        );
         setIsConnectingLinkedIn(false);
         return;
       }
@@ -1444,7 +1485,7 @@ export default function SettingsPage() {
               tabIndex={isActive ? 0 : -1}
               aria-selected={isActive}
               aria-controls={`settings-panel-${tab.id}`}
-              onClick={() => setActiveTab(tab.id)}
+              onClick={() => requestSwitchTab(tab.id)}
               onKeyDown={(e) => handleTabKeyDown(e, index)}
               className={`flex items-center gap-2 px-4 py-2.5 text-xs font-medium border-b-2 transition-colors whitespace-nowrap min-h-[42px] ${
                 isActive
@@ -2457,7 +2498,7 @@ export default function SettingsPage() {
             <div className="p-3.5 rounded-md bg-surface-container-low flex items-start gap-3">
               <Lock className="h-4 w-4 text-success shrink-0 mt-0.5" aria-hidden="true" />
               <p className="font-sans text-xs text-on-surface-variant leading-relaxed">
-                Os termos definidos na aba Proteção NDA são substituídos antes de qualquer envio
+                Os termos definidos no separador Proteção NDA são substituídos antes de qualquer envio
                 para a inteligência artificial. Nenhuma publicação é enviada para as tuas redes sem
                 aprovação humana explícita.
               </p>

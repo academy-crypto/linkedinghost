@@ -101,11 +101,17 @@ export default function NetworkPipelinePage({ initialTab = "today" }: NetworkPip
   const handleQuickComment = async (contact: Contact) => {
     try {
       const now = new Date().toISOString();
+      const prevHistory = contact.interactionHistory ?? [];
+      const nextHistory = [
+        ...prevHistory,
+        { id: crypto.randomUUID(), type: "comment" as const, at: now },
+      ].slice(-100);
       const updated = await store.upsertContact({
         ...contact,
         lastInteractionAt: now,
         commentActivityStartedAt: contact.commentActivityStartedAt ?? now,
         connectionPhase: contact.connectionPhase === "observing" ? "commenting" : contact.connectionPhase,
+        interactionHistory: nextHistory,
       });
       setContacts((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
       toast.success(`Comentário registado para ${contact.name}.`);
@@ -245,7 +251,7 @@ export default function NetworkPipelinePage({ initialTab = "today" }: NetworkPip
                 Tudo em dia na tua rede
               </h2>
               <p className="text-xs text-on-surface-variant max-w-md mx-auto">
-                Adiciona novos contactos na aba Rede de Contactos ou revê o Pipeline de Leads para acompanhar conversas em curso.
+                Adiciona novos contactos no separador Rede de Contactos ou revê o Pipeline de Leads para acompanhar conversas em curso.
               </p>
               <div className="pt-2 flex justify-center gap-2">
                 <button

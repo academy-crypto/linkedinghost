@@ -299,9 +299,9 @@ export default function LandingPage({
                 Autoridade no LinkedIn sem soar a IA, sem inventar números e sem expor clientes.
               </h1>
               <p className="lede reveal" style={cssVars({ "--d": ".08s" })}>
-                Transforme as suas histórias reais em posts prontos a publicar na sua voz. Antes de chegar à sua
+                Transforma as tuas histórias reais em posts prontos a publicar na tua voz. Antes de chegar à tua
                 revisão, cada rascunho passa por 12 verificações determinísticas: bloqueia clichés de gerador, trava
-                termos sob NDA e recusa qualquer métrica fora do seu Banco de Evidências. Nada sai sem o seu clique
+                termos sob NDA e recusa qualquer métrica fora do teu Banco de Evidências. Nada sai sem o teu clique
                 final.
               </p>
               <div className="acoes reveal" style={cssVars({ "--d": ".14s" })}>
@@ -313,10 +313,10 @@ export default function LandingPage({
                 </a>
               </div>
               <p className="nota reveal" style={cssVars({ "--d": ".18s" })}>
-                {`Conta gratuita com ${FREE_CREDITS} créditos de IA no browser. Sem cartão internacional. Publicação na API oficial do LinkedIn apenas após a sua aprovação.`}
+                {`Conta gratuita com ${FREE_CREDITS} créditos de IA no browser. Sem cartão internacional. Publicação na API oficial do LinkedIn apenas após a tua aprovação.`}
               </p>
               <p className="nota nota-entrar reveal" style={cssVars({ "--d": ".2s" })}>
-                Já tem conta?{" "}
+                Já tens conta?{" "}
                 <button className="link-entrar" data-testid="landing-login-hero" {...signInCta()}>
                   Entrar agora
                 </button>
@@ -345,7 +345,7 @@ export default function LandingPage({
                     retrabalho caiu <span className="tag-evidencia">38% (fonte #12)</span> no trimestre seguinte.
                   </p>
                   <p className="rot">Ato 3 · CTA</p>
-                  <p className="forte">Qual foi a decisão de contratação que mais custou à sua equipa reverter?</p>
+                  <p className="forte">Qual foi a decisão de contratação que mais custou à tua equipa reverter?</p>
                 </div>
                 <div className="gate" ref={gateRef}>
                   <p className="rot">verificações determinísticas</p>
@@ -370,8 +370,8 @@ export default function LandingPage({
             <div>
               <h2 className="reveal">Por que a IA genérica queima credibilidade sénior no LinkedIn.</h2>
               <p className="lede reveal">
-                Quem decide contratá-lo ou fechar negócio consigo lê três posts antes de responder. Um texto genérico ou
-                um número sem fonte custa mais do que ficar em silêncio.
+                Quem decide contratar-te ou fechar negócio contigo lê três posts antes de responder. Um texto genérico
+                ou um número sem fonte custa mais do que ficar em silêncio.
               </p>
             </div>
             <ul className="lista">
@@ -393,9 +393,9 @@ export default function LandingPage({
         {/* ------------------------------------------------------- solucao */}
         <section className="sec" id="solucao">
           <div className="wrap">
-            <h2 className="reveal">Três camadas que blindam cada publicação antes da sua revisão.</h2>
+            <h2 className="reveal">Três camadas que blindam cada publicação antes da tua revisão.</h2>
             <p className="lede reveal">
-              Em vez de gerar texto solto, o Ghost Profile cruza a sua voz configurada, os factos verificados da conta e
+              Em vez de gerar texto solto, o Ghost Profile cruza a tua voz configurada, os factos verificados da conta e
               as regras de confidencialidade antes de libertar qualquer rascunho.
             </p>
             <div className="pilares">
@@ -466,8 +466,8 @@ export default function LandingPage({
             <div className="equipas-cab">
               <h2 className="reveal">Preparado para ghostwriters, equipas de comunicação e integrações técnicas.</h2>
               <p className="lede reveal">
-                Opere múltiplos perfis executivos sem cruzar dados confidenciais e ligue o fluxo editorial às ferramentas
-                da sua equipa mantendo a aprovação humana obrigatória.
+                Opera múltiplos perfis executivos sem cruzar dados confidenciais e liga o fluxo editorial às ferramentas
+                da tua equipa mantendo a aprovação humana obrigatória.
               </p>
             </div>
 
@@ -498,7 +498,7 @@ export default function LandingPage({
               <div>
                 <h2 className="reveal">Planos em Kwanzas, pagos localmente sem cartão internacional.</h2>
                 <p className="lede reveal">
-                  {`Comece na conta gratuita diretamente no browser. Quando precisar de mais créditos de IA, Modo Concierge ou múltiplos workspaces, pague em Kwanzas por ${PAYMENT_METHODS_TEXT}.`}
+                  {`Começa na conta gratuita diretamente no browser. Quando precisares de mais créditos de IA, Modo Concierge ou múltiplos workspaces, paga em Kwanzas por ${PAYMENT_METHODS_TEXT}.`}
                 </p>
               </div>
               <div className="ciclo-toggle reveal" role="group" aria-label="Ciclo de faturação">
@@ -568,7 +568,7 @@ export default function LandingPage({
               <div className="enterprise-intro">
                 <h3>Agências, ghostwriters e equipas corporativas</h3>
                 <p>
-                  Gira várias vozes executivas, regras de confidencialidade independentes e entregas em bloco num
+                  Gere várias vozes executivas, regras de confidencialidade independentes e entregas em bloco num
                   único painel sem misturar contextos entre clientes.
                 </p>
               </div>
@@ -615,7 +615,7 @@ export default function LandingPage({
             </div>
 
             <p className="nota reveal">
-              {`Cada geração de post, auditoria assistida ou pacote Concierge consome créditos de IA de forma visível na conta, com opção de recarga quando precisar. Pagamento local em Kwanzas via ${PAYMENT_METHODS_TEXT}.`}
+              {`Cada geração de post, auditoria assistida ou pacote Concierge consome créditos de IA de forma visível na conta, com opção de recarga quando precisares. Pagamento local em Kwanzas via ${PAYMENT_METHODS_TEXT}.`}
             </p>
           </div>
         </section>
@@ -626,9 +626,9 @@ export default function LandingPage({
             <div>
               <h2 className="reveal">Perguntas frequentes antes de começar</h2>
               <p className="lede reveal">
-                Se a sua dúvida não estiver aqui,{" "}
+                Se a tua dúvida não estiver aqui,{" "}
                 <a className="link-entrar" href="mailto:comercial@ghostprofile.app">
-                  escreva para comercial@ghostprofile.app
+                  escreve para comercial@ghostprofile.app
                 </a>
                 . Respondemos diretamente, sem funil de vendas.
               </p>
@@ -666,10 +666,10 @@ export default function LandingPage({
         <section className="sec sec-cta" id="teste">
           <div className="wrap cta-fecho">
             <div>
-              <h2 className="reveal">{`Comece com ${FREE_CREDITS} créditos de IA no browser, sem cartão internacional.`}</h2>
+              <h2 className="reveal">{`Começa com ${FREE_CREDITS} créditos de IA no browser, sem cartão internacional.`}</h2>
               <p className="lede reveal">
-                Configure a sua voz, as suas regras de confidencialidade e teste as 12 verificações num rascunho real
-                antes de decidir qualquer upgrade.
+                Configura a tua voz, as tuas regras de confidencialidade e testa as 12 verificações num rascunho real
+                antes de decidires qualquer upgrade.
               </p>
             </div>
             <div className="acoes reveal">
@@ -735,13 +735,13 @@ export default function LandingPage({
               </ul>
             </nav>
             <div>
-              <h2>Comece pelo teste</h2>
+              <h2>Começa pelo teste</h2>
               <p className="mini">{`Conta gratuita com ${FREE_CREDITS} créditos de IA, sem cartão internacional.`}</p>
               <button className="btn" data-testid="landing-start-footer" {...startCta()}>
                 Testar gratuitamente
               </button>
               <p className="mini mini-entrar">
-                Já tem conta?{" "}
+                Já tens conta?{" "}
                 <button className="link-entrar" data-testid="landing-login-footer" {...signInCta()}>
                   Entrar agora
                 </button>
@@ -804,17 +804,17 @@ const PILARES = [
   {
     titulo: "Voice DNA e Banco de Histórias",
     texto:
-      "Regista o seu tom, vocabulário, temas interditos e casos reais. O sistema reaproveita as suas histórias com rotação inteligente para nunca repetir o mesmo ângulo na semana seguinte.",
+      "Regista o teu tom, vocabulário, temas interditos e casos reais. O sistema reaproveita as tuas histórias com rotação inteligente para nunca repetir o mesmo ângulo na semana seguinte.",
   },
   {
     titulo: "12 verificações do Content Gate e Evidence Gate",
     texto:
-      "Valida o rascunho em tempo real contra clichés de IA, travessões, aberturas fracas e qualquer número que não tenha fonte registada no seu Banco de Evidências.",
+      "Valida o rascunho em tempo real contra clichés de IA, travessões, aberturas fracas e qualquer número que não tenha fonte registada no teu Banco de Evidências.",
   },
   {
     titulo: "Regras NDA, proteção de empregador e aprovação humana",
     texto:
-      "Define uma vez o que nunca pode aparecer: empregador atual, clientes, contratos ou incidentes. Nada é publicado na API oficial do LinkedIn sem a sua confirmação explícita.",
+      "Define uma vez o que nunca pode aparecer: empregador atual, clientes, contratos ou incidentes. Nada é publicado na API oficial do LinkedIn sem a tua confirmação explícita.",
   },
 ] as const;
 
@@ -836,7 +836,7 @@ const FLUXO_TABS = [
       {
         titulo: "Banco de Histórias e Evidências",
         texto:
-          "Guarda projetos, aprendizagens e métricas verificáveis com controlo de rotação para sustentar os seus argumentos com factos.",
+          "Guarda projetos, aprendizagens e métricas verificáveis com controlo de rotação para sustentar os teus argumentos com factos.",
       },
     ],
   },
@@ -893,12 +893,12 @@ const EQUIPAS_CARDS = [
   {
     titulo: "API oficial do LinkedIn e multi-canal opcional",
     texto:
-      "Ligação oficial sem guardar a sua palavra-passe e revogável a qualquer momento. Quando a estratégia pedir, o compositor também suporta adaptação para canais adicionais.",
+      "Ligação oficial sem guardar a tua palavra-passe e revogável a qualquer momento. Quando a estratégia pedir, o compositor também suporta adaptação para canais adicionais.",
   },
   {
     titulo: "API keys pessoais e servidor MCP",
     texto:
-      "Gere chaves com permissões de leitura ou escrita controladas pelo administrador do workspace e integre fluxos externos via MCP sob as mesmas regras de aprovação.",
+      "Cria chaves com permissões de leitura ou escrita controladas pelo administrador do workspace e integra fluxos externos via MCP sob as mesmas regras de aprovação.",
   },
   {
     titulo: "Entrega auditável e anti-duplicação",
@@ -917,7 +917,7 @@ const FACTOS_REAIS = [
 const FAQ = [
   {
     q: "Alguma coisa é publicada no meu LinkedIn sem a minha aprovação?",
-    a: "Nunca. A publicação e o agendamento ficam bloqueados até à sua confirmação explícita em cada peça ou pacote Concierge. A ligação OAuth oficial não guarda a sua palavra-passe e pode ser revogada a qualquer momento.",
+    a: "Nunca. A publicação e o agendamento ficam bloqueados até à tua confirmação explícita em cada peça ou pacote Concierge. A ligação OAuth oficial não guarda a tua palavra-passe e pode ser revogada a qualquer momento.",
   },
   {
     q: "Como funciona a proteção de empregador atual e clientes sob NDA?",
@@ -925,11 +925,11 @@ const FAQ = [
   },
   {
     q: "O que consome créditos de IA e como funcionam os pagamentos em Kwanzas?",
-    a: "Operações de geração assistida, auditoria de perfil por IA e pacotes Concierge consomem créditos visíveis no saldo do workspace. Pode começar grátis com 10 créditos e fazer upgrade ou recarga em Kwanzas por Multicaixa Express, UNITEL Money, Referência ou Transferência bancária, sem cartão internacional.",
+    a: "Operações de geração assistida, auditoria de perfil por IA e pacotes Concierge consomem créditos visíveis no saldo do workspace. Podes começar grátis com 10 créditos e fazer upgrade ou recarga em Kwanzas por Multicaixa Express, UNITEL Money, Referência ou Transferência bancária, sem cartão internacional.",
   },
   {
     q: "A auditoria de perfil, as métricas e o SSI são lidos automaticamente do LinkedIn?",
-    a: "Não fazemos scraping do LinkedIn. A auditoria analisa os textos que introduz ou importa pelo ficheiro Profile.csv oficial, e os indicadores de envolvimento ou SSI são atualizados por si ou importados dos seus relatórios da rede.",
+    a: "Não fazemos scraping do LinkedIn. A auditoria analisa os textos que introduzes ou importas pelo ficheiro Profile.csv oficial, e os indicadores de envolvimento ou SSI são atualizados por ti ou importados dos teus relatórios da rede.",
   },
   {
     q: "Preciso de instalar alguma aplicação ou posso gerir vários clientes no browser?",

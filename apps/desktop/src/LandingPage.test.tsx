@@ -24,7 +24,7 @@ describe("LandingPage", () => {
       screen.getByRole("heading", { name: /Por que a IA genérica queima credibilidade sénior no LinkedIn/ }),
     ).toBeTruthy();
     expect(
-      screen.getByRole("heading", { name: /Três camadas que blindam cada publicação antes da sua revisão/ }),
+      screen.getByRole("heading", { name: /Três camadas que blindam cada publicação antes da tua revisão/ }),
     ).toBeTruthy();
     expect(
       screen.getByRole("heading", { name: /Planos em Kwanzas, pagos localmente sem cartão internacional/ }),
@@ -69,15 +69,15 @@ describe("LandingPage", () => {
     expect(onStart.mock.calls.map((c) => c[0])).toEqual(["bronze", "silver", "gold"]);
   });
 
-  it("mantém registo formal consistente (você), sem travessões, sem jargão interno nem promessas legadas", () => {
+  it("mantém registo PT-PT consistente (tu), sem travessões, sem jargão interno nem promessas legadas", () => {
     const { container } = render(<LandingPage onStart={() => undefined} />);
     const text = container.textContent ?? "";
 
-    // Registo formal consistente
-    expect(text).not.toMatch(/\babrirás\b/i);
-    expect(text).not.toMatch(/\bescreves\b/i);
-    expect(text).not.toMatch(/\bpagas\b/i);
-    expect(text).not.toMatch(/\busas\b/i);
+    // Registo PT-PT consistente ("tu")
+    expect(text).not.toMatch(/\bvocê\b/i);
+    expect(text).not.toMatch(/\bconsigo\b/i);
+    expect(text).not.toMatch(/\bcontratá-lo\b/i);
+    expect(text).toContain("tua revisão");
 
     // Zero travessões (regra RF-1.1 do próprio Content Gate)
     expect(text).not.toContain("—");

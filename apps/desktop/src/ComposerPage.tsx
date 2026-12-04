@@ -51,6 +51,7 @@ import {
   type ComposerTab,
 } from "./components/composer/types";
 import { useAppStore } from "./lib/appState";
+import { useBackgroundTasksStore } from "./stores/backgroundTasks";
 import { getSupabaseClient } from "./lib/authService";
 import {
   adaptPlatformVariant,
@@ -152,6 +153,7 @@ export default function ComposerPage() {
   const setPage = useAppStore((s) => s.setPage);
   const toast = useToast();
   const publishInFlightRef = useRef(false);
+  const saveInFlightRef = useRef(false);
   const hydratedDraftKeyRef = useRef<string | null>(null);
   const autosaveReadyRef = useRef(false);
   const dirtySincePersistRef = useRef(false);
@@ -235,6 +237,18 @@ export default function ComposerPage() {
       setScheduleAt(currentHandoff.scheduleAt);
       setSelectedStoryId(currentHandoff.selectedStoryId);
       setLastSavedId(currentHandoff.itemId);
+      dirtySincePersistRef.current = true;
+      saveComposerAutosave(workspace.id, {
+        topic: currentHandoff.topic,
+        baseText: currentHandoff.baseText,
+        overrides: currentHandoff.overrides,
+        enabledPlatforms:
+          currentHandoff.enabledPlatforms.length > 0 ? currentHandoff.enabledPlatforms : ["linkedin"],
+        mediaItems: currentHandoff.mediaItems,
+        scheduleAt: currentHandoff.scheduleAt,
+        selectedStoryId: currentHandoff.selectedStoryId,
+        lastSavedId: currentHandoff.itemId,
+      });
       setHandoffBundle(null);
     } else {
       const savedLocal = loadComposerAutosave(workspace.id);
@@ -309,6 +323,18 @@ export default function ComposerPage() {
       setSelectedStoryId(handoffBundle.selectedStoryId);
       setLastSavedId(handoffBundle.itemId);
       setRestoredFromAutosave(false);
+      dirtySincePersistRef.current = true;
+      saveComposerAutosave(workspace.id, {
+        topic: handoffBundle.topic,
+        baseText: handoffBundle.baseText,
+        overrides: handoffBundle.overrides,
+        enabledPlatforms:
+          handoffBundle.enabledPlatforms.length > 0 ? handoffBundle.enabledPlatforms : ["linkedin"],
+        mediaItems: handoffBundle.mediaItems,
+        scheduleAt: handoffBundle.scheduleAt,
+        selectedStoryId: handoffBundle.selectedStoryId,
+        lastSavedId: handoffBundle.itemId,
+      });
       setHandoffBundle(null);
       return;
     }
@@ -517,7 +543,10 @@ export default function ComposerPage() {
     dirtySincePersistRef.current = false;
     hydratedDraftKeyRef.current = null;
     useAppStore.setState({ draft: null, handoffBundle: null });
-    if (workspace?.id) clearComposerAutosave(workspace.id);
+    if (workspace?.id) {
+      clearComposerAutosave(workspace.id);
+      useBackgroundTasksStore.getState().dismissCompletedUploadsForWorkspace(workspace.id);
+    }
     setRestoredFromAutosave(false);
     setActiveTab("base");
     setTopic("");
@@ -601,12 +630,14 @@ export default function ComposerPage() {
           undoRedo.commit(adaptedText, overrides[activeTab] ?? baseText);
         }
       }
+      for (const { platform, res } of results) {
+        if (platform !== activeTab) {
+          undoRedo.recordSnapshot(overrides[platform] ?? baseText, res.text, platform);
+        }
+      }
       setOverrides((prev) => {
         const next = { ...prev };
         for (const { platform, res } of results) {
-          if (platform !== activeTab) {
-            undoRedo.recordSnapshot(prev[platform] ?? baseText, res.text, platform);
-          }
           next[platform] = res.text;
         }
         return next;
@@ -924,7 +955,8 @@ export default function ComposerPage() {
   };
 
   const handleSaveDraft = async () => {
-    if (!workspace || !activeText.trim()) return;
+    if (!workspace || !activeText.trim() || saveInFlightRef.current) return;
+    saveInFlightRef.current = true;
     flushTypingSnapshot();
     setSaving(true);
     try {
@@ -943,6 +975,7 @@ export default function ComposerPage() {
       setDraft(saved);
       dirtySincePersistRef.current = false;
       clearComposerAutosave(workspace.id);
+      useBackgroundTasksStore.getState().dismissCompletedUploadsForWorkspace(workspace.id);
       setRestoredFromAutosave(false);
       if (syncSummary && syncSummary.failed > 0) {
         toast.warning(
@@ -960,6 +993,7 @@ export default function ComposerPage() {
     } catch (e) {
       toast.error(mensagemDeErro(e, "Não foi possível guardar o rascunho."));
     } finally {
+      saveInFlightRef.current = false;
       setSaving(false);
     }
   };
@@ -1145,6 +1179,7 @@ export default function ComposerPage() {
       setDraft({ item: finalItem, gate: saved.gate });
       dirtySincePersistRef.current = false;
       clearComposerAutosave(workspace.id);
+      useBackgroundTasksStore.getState().dismissCompletedUploadsForWorkspace(workspace.id);
       setRestoredFromAutosave(false);
       const channelNames = enabledPlatforms.map((p) => PLATFORM_SPECS[p].label).join(", ");
       const baseMsg = targetScheduleDate
@@ -1447,6 +1482,7 @@ export default function ComposerPage() {
               onChange={handleMediaItemsChange}
               validationError={mediaError}
               workspaceId={workspace.id}
+              draftKey={lastSavedId ?? appDraft?.item?.id ?? "new"}
               accessToken={user?.accessToken}
             />
           </div>

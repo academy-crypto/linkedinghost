@@ -30,6 +30,7 @@ import {
 import { useAppStore } from "./lib/appState";
 import { mensagemDeErro } from "./lib/copy";
 import { coachMaturityWithAI } from "./lib/maturityCoach";
+import { runSync } from "./lib/syncService";
 import { parseSsi } from "./lib/ssi";
 import { useRetentionPreferencesStore } from "./stores/retentionPreferences";
 import { useToast } from "./components/ToastProvider";
@@ -212,7 +213,12 @@ export default function ProgressPage({ embedded = false }: { embedded?: boolean 
     void refreshMomentum();
   }, [ws?.id, ws?.updatedAt, refreshMomentum]);
 
-  const recalc = async (ssiValue: number | null, nominationValue: boolean, pausedOverride?: string | null) => {
+  const recalc = async (
+    ssiValue: number | null,
+    nominationValue: boolean,
+    pausedOverride?: string | null,
+    options?: { silent?: boolean },
+  ) => {
     if (!ws) return;
     setLoading(true);
     setRecalcError(null);
@@ -227,7 +233,9 @@ export default function ProgressPage({ embedded = false }: { embedded?: boolean 
       const snaps = await store.listMaturitySnapshots(ws.id);
       setSnapshots(snaps);
       void refreshMomentum();
-      toast.success("Maturidade recalculada e guardada.");
+      if (!options?.silent) {
+        toast.success("Maturidade recalculada e guardada.");
+      }
     } catch (e) {
       const msg = mensagemDeErro(e, "Não foi possível calcular a tua maturidade agora. Tenta outra vez.");
       setRecalcError(msg);
@@ -239,21 +247,27 @@ export default function ProgressPage({ embedded = false }: { embedded?: boolean 
 
   const handleTogglePause = async (days: number | null) => {
     if (!ws) return;
+    const prevPausedUntil = ws.voice.pausedUntil ?? null;
     const until = setPauseDays(ws.id, days);
     try {
       const updated = await store.updateWorkspace(ws.id, {
         voice: { ...ws.voice, pausedUntil: until },
       });
       setWorkspace(updated);
+      void runSync(store, user).catch(() => {
+        // O outbox mantém a alteração para a próxima sincronização automática
+      });
     } catch (e) {
+      syncPauseFromWorkspace(ws.id, prevPausedUntil);
       toast.error(mensagemDeErro(e, "Não foi possível sincronizar o Modo Pausa na conta."));
+      return;
     }
     toast.success(
       days !== null
         ? `Modo Pausa / Férias ativado por ${days} dias. O teu patamar conquistado fica protegido.`
         : "Modo Pausa desativado — bem-vindo de volta ao ritmo ativo.",
     );
-    void recalc(parsedSsi.ok ? parsedSsi.value : null, nomination, until);
+    void recalc(parsedSsi.ok ? parsedSsi.value : null, nomination, until, { silent: true });
   };
 
   useEffect(() => {

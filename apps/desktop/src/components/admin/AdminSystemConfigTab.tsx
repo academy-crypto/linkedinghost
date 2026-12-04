@@ -294,7 +294,7 @@ export default function AdminSystemConfigTab({
         {[1, 2, 3].map((i) => (
           <div
             key={i}
-            className="h-32 rounded-md bg-surface-container border border-outline-variant animate-pulse"
+            className="h-32 rounded-md bg-surface-container border border-outline-variant"
           />
         ))}
       </div>

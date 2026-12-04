@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useAppStore } from "./lib/appState";
 import { mensagemDeErro } from "./lib/copy";
 import {
@@ -126,6 +126,7 @@ export default function StoriesPage({ embedded = false }: StoriesPageProps) {
   const [formSensitive, setFormSensitive] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const registeringUseRef = useRef(false);
 
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [formatPickerStory, setFormatPickerStory] = useState<StoryBankItem | null>(null);
@@ -282,6 +283,8 @@ export default function StoriesPage({ embedded = false }: StoriesPageProps) {
   };
 
   const handleRegisterUse = async (storyId: string) => {
+    if (registeringUseRef.current) return;
+    registeringUseRef.current = true;
     try {
       await store.registerStoryUse(storyId);
       if (!ws) return;
@@ -290,6 +293,8 @@ export default function StoriesPage({ embedded = false }: StoriesPageProps) {
       toast.info("Uso da história contabilizado (+1).");
     } catch (e) {
       toast.error(mensagemDeErro(e, "Não foi possível registar o uso desta história."));
+    } finally {
+      registeringUseRef.current = false;
     }
   };
 
@@ -939,7 +944,9 @@ export default function StoriesPage({ embedded = false }: StoriesPageProps) {
           onClose={() => setFormatPickerStory(null)}
           onUsed={() => {
             if (!ws) return;
-            void store.listStories(ws.id).then(setStories);
+            void store.listStories(ws.id).then(setStories).catch(() => {
+              // não bloqueia se a atualização da lista falhar
+            });
           }}
         />
       )}

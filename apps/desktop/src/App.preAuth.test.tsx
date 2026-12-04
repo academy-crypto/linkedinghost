@@ -163,7 +163,7 @@ describe("AppShell: landing → login → landing sem sessão", () => {
     const tabSignUp = container.querySelector('[data-testid="login-tab-signup"]');
     expect(tabSignIn?.getAttribute("aria-pressed")).toBe("false");
     expect(tabSignUp?.getAttribute("aria-pressed")).toBe("true");
-    expect(container.querySelector('button[type="submit"]')?.textContent).toContain("Criar Minha Conta");
+    expect(container.querySelector('button[type="submit"]')?.textContent).toContain("Criar a minha conta");
     unmount();
   });
 

@@ -22,6 +22,7 @@ export type BackgroundAiTaskKind =
 export interface BackgroundUploadTask {
   id: string;
   workspaceId: string;
+  draftKey?: string;
   item: ComposerMediaItem;
   status: "probing" | "uploading" | "paused" | "uploaded" | "error" | "local";
   progress: number;
@@ -46,6 +47,7 @@ export interface BackgroundAiTask {
 interface StartUploadParams {
   id: string;
   workspaceId: string;
+  draftKey?: string;
   item: ComposerMediaItem;
   file: File;
   probe?: VideoProbeResult | null;
@@ -66,11 +68,18 @@ interface RunAiTaskParams<T> {
 interface BackgroundTasksState {
   uploads: Record<string, BackgroundUploadTask>;
   aiTasks: Record<string, BackgroundAiTask>;
-  registerPendingUpload: (workspaceId: string, item: ComposerMediaItem, file: File, probe?: VideoProbeResult | null) => void;
+  registerPendingUpload: (
+    workspaceId: string,
+    item: ComposerMediaItem,
+    file: File,
+    probe?: VideoProbeResult | null,
+    draftKey?: string,
+  ) => void;
   startUploadTask: (params: StartUploadParams) => Promise<void>;
   pauseUploadTask: (id: string) => void;
   resumeUploadTask: (id: string, accessToken?: string) => boolean;
   cancelOrRemoveUploadTask: (id: string, workspaceId: string, accessToken?: string) => Promise<void>;
+  dismissCompletedUploadsForWorkspace: (workspaceId: string, draftKey?: string) => void;
   syncUploadAltText: (id: string, altText: string) => void;
   hasUploadFile: (id: string) => boolean;
   runAiTask: <T>(params: RunAiTaskParams<T>) => Promise<T>;
@@ -98,7 +107,7 @@ export const useBackgroundTasksStore = create<BackgroundTasksState>((set, get) =
   uploads: {},
   aiTasks: {},
 
-  registerPendingUpload: (workspaceId, item, file, probe) => {
+  registerPendingUpload: (workspaceId, item, file, probe, draftKey) => {
     uploadFiles.set(item.id, file);
     if (probe !== undefined && probe !== null) {
       uploadProbes.set(item.id, probe);
@@ -109,6 +118,7 @@ export const useBackgroundTasksStore = create<BackgroundTasksState>((set, get) =
         [item.id]: {
           id: item.id,
           workspaceId,
+          draftKey,
           item,
           status: item.uploadStatus ?? "local",
           progress: item.uploadProgress ?? 0,
@@ -122,6 +132,7 @@ export const useBackgroundTasksStore = create<BackgroundTasksState>((set, get) =
   startUploadTask: async ({
     id,
     workspaceId,
+    draftKey,
     item,
     file,
     probe,
@@ -162,6 +173,7 @@ export const useBackgroundTasksStore = create<BackgroundTasksState>((set, get) =
         [id]: {
           id,
           workspaceId,
+          draftKey: draftKey ?? state.uploads[id]?.draftKey,
           item: initialItem,
           status: initialStatus,
           progress: localOnly ? 0 : initialPercent,
@@ -606,6 +618,24 @@ export const useBackgroundTasksStore = create<BackgroundTasksState>((set, get) =
       delete nextUploads[id];
       delete nextAi[id];
       return { uploads: nextUploads, aiTasks: nextAi };
+    });
+  },
+
+  dismissCompletedUploadsForWorkspace: (workspaceId, draftKey) => {
+    set((state) => {
+      let changed = false;
+      const nextUploads = { ...state.uploads };
+      for (const [id, task] of Object.entries(nextUploads)) {
+        if (task.workspaceId !== workspaceId) continue;
+        if (draftKey && task.draftKey && task.draftKey !== draftKey) continue;
+        if (task.status === "uploaded" || task.status === "local" || task.status === "error") {
+          delete nextUploads[id];
+          uploadFiles.delete(id);
+          uploadProbes.delete(id);
+          changed = true;
+        }
+      }
+      return changed ? { uploads: nextUploads } : state;
     });
   },
 

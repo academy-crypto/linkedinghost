@@ -23,7 +23,7 @@ export const ROTULOS_GATE: Record<GateCheckKey, string> = {
   cta_specific: "Pergunta final específica",
   max_hashtags: "Limite de hashtags",
   no_redaction_terms: "Sem termos confidenciais",
-  no_forbidden_cliches: "Sem clichês de LinkedIn",
+  no_forbidden_cliches: "Sem clichés de LinkedIn",
   no_employer_reference: "Sem referência ao empregador",
   no_forbidden_transitions: "Sem transições batidas",
   no_dashes: "Sem travessões",

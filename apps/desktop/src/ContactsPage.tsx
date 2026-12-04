@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   Users,
   UserPlus,
@@ -168,6 +168,10 @@ export default function ContactsPage({
   const [formPhase, setFormPhase] = useState<ContactConnectionPhase>("observing");
   const [formNotes, setFormNotes] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
+  const [savingContact, setSavingContact] = useState(false);
+  const savingContactRef = useRef(false);
+  const recordingInteractionIdsRef = useRef(new Set<string>());
+  const promotingLeadIdsRef = useRef(new Set<string>());
 
   useEffect(() => {
     setIsModalOpen(false);
@@ -257,7 +261,7 @@ export default function ContactsPage({
   };
 
   const handleSaveContact = async () => {
-    if (!ws) return;
+    if (!ws || savingContactRef.current) return;
     const trimmedName = formName.trim();
     if (!trimmedName) {
       setFormError("Indica pelo menos o nome do contacto.");
@@ -313,6 +317,8 @@ export default function ContactsPage({
     }
 
     setFormError(null);
+    savingContactRef.current = true;
+    setSavingContact(true);
 
     try {
       const tags = formTags
@@ -376,6 +382,9 @@ export default function ContactsPage({
       );
     } catch (e) {
       toast.error(mensagemDeErro(e, "Erro ao guardar contacto."));
+    } finally {
+      savingContactRef.current = false;
+      setSavingContact(false);
     }
   };
 
@@ -406,6 +415,8 @@ export default function ContactsPage({
   };
 
   const handleRecordInteraction = async (contact: Contact, type: "comment" | "dm" | "meeting") => {
+    if (recordingInteractionIdsRef.current.has(contact.id)) return;
+    recordingInteractionIdsRef.current.add(contact.id);
     try {
       const now = new Date().toISOString();
       const prevHistory = contact.interactionHistory ?? [];
@@ -432,12 +443,15 @@ export default function ContactsPage({
       toast.success(`Interação registada com ${contact.name}.`);
     } catch (e) {
       toast.error(mensagemDeErro(e, "Não foi possível registar a interação."));
+    } finally {
+      recordingInteractionIdsRef.current.delete(contact.id);
     }
   };
 
   // Promover contacto para Pipeline sem duplicar oportunidades existentes
   const handlePromoteToLead = async (contact: Contact) => {
-    if (!ws) return;
+    if (!ws || promotingLeadIdsRef.current.has(contact.id)) return;
+    promotingLeadIdsRef.current.add(contact.id);
     try {
       const existingLeads = await store.listLeads(ws.id);
       const normUrl = contact.linkedinUrl?.trim().toLowerCase();
@@ -493,6 +507,8 @@ export default function ContactsPage({
       }
     } catch (e) {
       toast.error(mensagemDeErro(e, "Não foi possível promover para o Pipeline."));
+    } finally {
+      promotingLeadIdsRef.current.delete(contact.id);
     }
   };
 
@@ -1198,9 +1214,10 @@ export default function ContactsPage({
             </button>
             <button
               type="submit"
-              className="min-h-[36px] px-4 py-2 rounded-md bg-primary text-primary-foreground text-xs font-semibold hover:bg-primary-active transition-colors"
+              disabled={savingContact}
+              className="min-h-[36px] px-4 py-2 rounded-md bg-primary text-primary-foreground text-xs font-semibold hover:bg-primary-active transition-colors disabled:opacity-60"
             >
-              {editingContact ? "Atualizar Contacto" : "Guardar Contacto"}
+              {savingContact ? "A guardar..." : editingContact ? "Atualizar Contacto" : "Guardar Contacto"}
             </button>
           </div>
         </form>

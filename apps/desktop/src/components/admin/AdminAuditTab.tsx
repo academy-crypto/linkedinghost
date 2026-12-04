@@ -205,7 +205,7 @@ export default function AdminAuditTab({
         ) : loading ? (
           <div role="status" aria-busy="true" className="p-4 space-y-3">
             {[1, 2, 3, 4].map((i) => (
-              <div key={i} className="h-10 rounded-sm bg-surface-container-low animate-pulse" />
+              <div key={i} className="h-10 rounded-sm bg-surface-container-low" />
             ))}
           </div>
         ) : events.length === 0 ? (

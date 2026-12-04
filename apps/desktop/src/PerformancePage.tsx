@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { PageHeader } from "./components/ui";
 import AnalyticsPage from "./AnalyticsPage";
 import ProgressPage from "./ProgressPage";
@@ -11,6 +11,7 @@ interface PerformancePageProps {
 
 export default function PerformancePage({ initialTab = "analytics" }: PerformancePageProps) {
   const [tab, setTab] = useState<PerformanceTab>(initialTab);
+  const tabRefs = useRef<Partial<Record<PerformanceTab, HTMLButtonElement | null>>>({});
 
   useEffect(() => {
     setTab(initialTab);
@@ -24,7 +25,10 @@ export default function PerformancePage({ initialTab = "analytics" }: Performanc
   const handleTabKeyDown = (e: React.KeyboardEvent, idx: number) => {
     if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
       e.preventDefault();
-      setTab(tabs[(idx + 1) % tabs.length]!.id);
+      const delta = e.key === "ArrowRight" ? 1 : -1;
+      const next = tabs[(idx + delta + tabs.length) % tabs.length]!.id;
+      setTab(next);
+      tabRefs.current[next]?.focus();
     }
   };
 
@@ -46,6 +50,9 @@ export default function PerformancePage({ initialTab = "analytics" }: Performanc
             return (
               <button
                 key={item.id}
+                ref={(el) => {
+                  tabRefs.current[item.id] = el;
+                }}
                 type="button"
                 role="tab"
                 aria-selected={active}

@@ -312,10 +312,13 @@ export default function ConciergePage() {
   const isEngineConnected = isConciergeAiConnected(user);
   const preservedHandoffRef = useRef<EditorialHandoffBundle | null>(null);
 
-  // Visualização ativa: Chat Conversacional vs Pacote Semanal em Bloco
-  const [activeTab, setActiveTab] = useState<"chat" | "package">(
-    () => useAppStore.getState().conciergeTargetTab ?? "chat",
-  );
+  // Visualização ativa: Chat Conversacional vs Pacote Semanal em Bloco (P4/P5 abrem em pacote por defeito)
+  const [activeTab, setActiveTab] = useState<"chat" | "package">(() => {
+    const state = useAppStore.getState();
+    if (state.conciergeTargetTab) return state.conciergeTargetTab;
+    const p = state.workspace?.persona;
+    return p === "P4" || p === "P5" ? "package" : "chat";
+  });
   const chatTabRef = useRef<HTMLButtonElement>(null);
   const packageTabRef = useRef<HTMLButtonElement>(null);
 
@@ -588,6 +591,7 @@ export default function ConciergePage() {
         } else if (task.kind === "concierge_package") {
           setPkgLoading(false);
         }
+        toast.error(errMsg(task.error));
       }
     }
   }, [bgAiTasks, ws?.id]);
@@ -679,7 +683,7 @@ export default function ConciergePage() {
         workspaceId: targetWorkspaceId,
         kind: "concierge_package",
         targetPage: "concierge",
-        label: "Gerando pacote semanal",
+        label: "A gerar pacote semanal",
         runner: async () => {
           const profile = await store.getProfile(targetWorkspaceId);
           const keywordProfile = await store.getKeywordProfile(targetWorkspaceId);
@@ -1549,10 +1553,10 @@ export default function ConciergePage() {
                   "Os créditos ou o limite de utilização de IA deste workspace estão esgotados. Consulta Planos & Subscrição ou tenta novamente mais tarde.";
                 if (sessionEpochRef.current === requestEpoch) toast.error(errorExplanation);
               } else {
-                const cleanMsg = bridgeRes.message.replace(/^ai-gateway:\s*/i, "");
-                errorExplanation = `Não foi possível obter resposta da IA agora (${cleanMsg}). Podes tentar novamente ou escolher outro modelo em Avançado.`;
+                const friendlyMsg = errMsg(bridgeRes.message);
+                errorExplanation = `Não foi possível obter resposta da IA agora (${friendlyMsg}). Podes tentar novamente ou escolher outro modelo em Avançado.`;
                 if (sessionEpochRef.current === requestEpoch) {
-                  toast.error(`Não foi possível gerar agora: ${cleanMsg}`);
+                  toast.error(`Não foi possível gerar agora: ${friendlyMsg}`);
                 }
               }
             }
@@ -1597,6 +1601,7 @@ export default function ConciergePage() {
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.nativeEvent.isComposing) return;
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       handleSendMessage();
@@ -1663,6 +1668,8 @@ export default function ConciergePage() {
 
       let linked = 0;
       let targetsCreated = 0;
+      let targetFailures = 0;
+      let missingLinkedInConnection = false;
       const slotsToSchedule =
         packageScheduledSlots.length === pkg.calendar.length
           ? packageScheduledSlots
@@ -1677,21 +1684,9 @@ export default function ConciergePage() {
         if (belongsToExcludedStory) continue;
 
         const contentItemId = entry.storyId ? contentIdByStory.get(entry.storyId) ?? null : null;
-        await store.upsertCalendarEntry({
-          id: entry.id,
-          workspaceId: ws.id,
-          scheduledFor: slot.scheduledFor,
-          weekKey: slot.weekKey,
-          topic: entry.topic,
-          status: contentItemId ? "scheduled" : "draft",
-          contentItemId,
-          publishedAt: null,
-          publishError: null,
-        });
+        let canScheduleEntry = false;
 
         if (contentItemId) {
-          linked += 1;
-          scheduledByStory.set(entry.storyId!, slot.scheduledFor);
           try {
             const res = await createPublishTargetsForDraft(ws.id, {
               contentItemId,
@@ -1701,10 +1696,33 @@ export default function ConciergePage() {
               gatePassed: true,
             });
             targetsCreated += res.created;
+            if (res.mode === "cloud" && res.created === 0 && res.missingPlatforms.length > 0) {
+              missingLinkedInConnection = true;
+            } else {
+              canScheduleEntry = true;
+              linked += 1;
+              scheduledByStory.set(entry.storyId!, slot.scheduledFor);
+            }
           } catch (targetErr) {
+            targetFailures += 1;
             console.warn("[ConciergePage] falha ao criar PublishTarget do lote:", targetErr);
           }
         }
+
+        await store.upsertCalendarEntry({
+          id: entry.id,
+          workspaceId: ws.id,
+          scheduledFor: slot.scheduledFor,
+          weekKey: slot.weekKey,
+          topic: entry.topic,
+          status: canScheduleEntry ? "scheduled" : "draft",
+          contentItemId,
+          publishedAt: null,
+          publishError:
+            contentItemId && !canScheduleEntry
+              ? "Sem alvo de publicação criado — verifica a ligação LinkedIn."
+              : null,
+        });
       }
 
       // Garante fila também para rascunhos selecionados que não tinham tema correspondente no top-3 do calendário
@@ -1720,7 +1738,11 @@ export default function ConciergePage() {
             gatePassed: true,
           });
           targetsCreated += res.created;
+          if (res.mode === "cloud" && res.created === 0 && res.missingPlatforms.length > 0) {
+            missingLinkedInConnection = true;
+          }
         } catch (targetErr) {
+          targetFailures += 1;
           console.warn("[ConciergePage] falha ao criar PublishTarget pendente do lote:", targetErr);
         }
       }
@@ -1741,9 +1763,15 @@ export default function ConciergePage() {
         calendarLinked: linked,
         targetsCreated,
       });
-      toast.success(
-        `Pacote aprovado: ${selectedApprovedDrafts.length} rascunhos guardados e ${linked} tema(s) agendados no Calendário.`,
-      );
+      if (targetFailures > 0 || missingLinkedInConnection) {
+        toast.warning(
+          `Rascunhos guardados (${selectedApprovedDrafts.length}), mas não foi possível colocar todos na fila automática de publicação (${targetsCreated} alvo(s) criado(s)). Confere a ligação LinkedIn nas Definições.`,
+        );
+      } else {
+        toast.success(
+          `Pacote aprovado: ${selectedApprovedDrafts.length} rascunhos guardados e ${linked} tema(s) agendados no Calendário.`,
+        );
+      }
     } catch (e) {
       toast.error(`Falha ao aprovar o pacote: ${errMsg(e)}`);
     } finally {
@@ -2618,7 +2646,7 @@ export default function ConciergePage() {
                       <p className="text-xs text-on-surface-variant font-sans">
                         A analisar o teu contexto editorial…
                       </p>
-                      <div className="space-y-1.5 pt-1 animate-pulse">
+                      <div className="space-y-1.5 pt-1" aria-hidden="true">
                         <div className="h-3 w-1/3 bg-surface-container-high rounded" />
                         <div className="h-3 w-2/3 bg-surface-container rounded" />
                       </div>
@@ -2633,17 +2661,17 @@ export default function ConciergePage() {
 
           {/* Composer fixo e limpo */}
           <div className="sticky bottom-0 z-20 bg-surface pt-3 pb-1 border-t border-outline-variant/60">
-            <div className="bg-surface-container border border-outline-variant rounded-2xl p-3.5 shadow-sm focus-within:border-primary focus-within:ring-1 focus-within:ring-primary/30 transition-colors">
+            <div className="bg-surface-container border border-outline-variant rounded-md p-3.5 focus-within:border-primary transition-colors">
               {(mode !== "ghostwriting" || selectedStoryObj) && (
                 <div className="flex flex-wrap items-center gap-2 pb-2.5 mb-2 border-b border-outline-variant/50 text-xs">
                   {mode !== "ghostwriting" && (
-                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-primary/10 border border-primary/25 text-primary font-medium">
+                    <span className="inline-flex items-center gap-1 pl-2.5 pr-1 py-0.5 rounded-full bg-primary/10 border border-primary/25 text-primary font-medium">
                       <span>{mode === "strategy" ? "Modo: Estratégia & Teses" : "Modo: Auditoria de Hook"}</span>
                       <button
                         type="button"
                         aria-label="Repor modo predefinido"
                         onClick={() => setMode("ghostwriting")}
-                        className="hover:text-on-surface cursor-pointer"
+                        className="inline-flex min-h-[24px] min-w-[24px] items-center justify-center rounded-full hover:text-on-surface cursor-pointer"
                       >
                         <X className="h-3 w-3" />
                       </button>
@@ -2651,7 +2679,7 @@ export default function ConciergePage() {
                   )}
 
                   {selectedStoryObj && (
-                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-container-high border border-outline-variant text-on-surface max-w-full">
+                    <span className="inline-flex items-center gap-1 pl-2.5 pr-1 py-0.5 rounded-full bg-surface-container-high border border-outline-variant text-on-surface max-w-full">
                       <span className="truncate max-w-[260px]">
                         História: {selectedStoryObj.title}
                       </span>
@@ -2659,7 +2687,7 @@ export default function ConciergePage() {
                         type="button"
                         aria-label="Remover história do contexto"
                         onClick={() => setSelectedStoryId("")}
-                        className="text-on-surface-variant hover:text-on-surface cursor-pointer shrink-0"
+                        className="inline-flex min-h-[24px] min-w-[24px] items-center justify-center rounded-full text-on-surface-variant hover:text-on-surface cursor-pointer shrink-0"
                       >
                         <X className="h-3 w-3" />
                       </button>
@@ -2757,7 +2785,7 @@ export default function ConciergePage() {
           open={approveConfirmOpen}
           title="Confirmar aprovação e agendamento do lote?"
           description={
-            `Vais aprovar ${selectedApprovedCount} rascunho(s) validado(s) pelo Gate e agendar os temas correspondentes no Calendário Editorial` +
+            `Workspace: ${ws?.name ?? "Ativo"}. Vais aprovar ${selectedApprovedCount} rascunho(s) validado(s) pelo Gate e agendar os temas correspondentes no Calendário Editorial` +
             (packageScheduledSlots.length > 0
               ? ` (de ${formatDate(packageScheduledSlots[0]!.slot.scheduledFor)} a ${formatDate(packageScheduledSlots[packageScheduledSlots.length - 1]!.slot.scheduledFor)} às 09:30)`
               : "") +

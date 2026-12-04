@@ -16,6 +16,7 @@ import { useToast } from "./components/ToastProvider";
 import { EmptyState } from "./components/ui";
 import { useAppStore } from "./lib/appState";
 import { mensagemDeErro } from "./lib/copy";
+import { runSync } from "./lib/syncService";
 import {
   cancelPublishTarget,
   computeDeliveryInsights,
@@ -132,10 +133,13 @@ function matchesFilter(status: PublishTargetStatus, filter: PublishTargetFilter)
 
 export default function QueuePage() {
   const workspace = useAppStore((s) => s.workspace);
+  const user = useAppStore((s) => s.user);
+  const lastSync = useAppStore((s) => s.lastSync);
   const store = useAppStore((s) => s.store);
   const setDraft = useAppStore((s) => s.setDraft);
   const setPage = useAppStore((s) => s.setPage);
   const toast = useToast();
+  const [syncingNow, setSyncingNow] = useState(false);
 
   const [targets, setTargets] = useState<PublishTargetRecord[]>([]);
   const [loading, setLoading] = useState(true);
@@ -196,6 +200,27 @@ export default function QueuePage() {
       </div>
     );
   }
+
+  const handleRetrySyncNow = async () => {
+    if (syncingNow) return;
+    setSyncingNow(true);
+    try {
+      const summary = await runSync(store, user);
+      if (summary.failed > 0) {
+        toast.warning(
+          summary.error
+            ? mensagemDeErro(summary.error, `${summary.failed} alteração(ões) ainda por sincronizar.`)
+            : `${summary.failed} alteração(ões) ainda por sincronizar.`,
+        );
+      } else {
+        toast.success("Sincronização concluída.");
+      }
+    } catch (err) {
+      toast.error(mensagemDeErro(err, "Não foi possível sincronizar agora."));
+    } finally {
+      setSyncingNow(false);
+    }
+  };
 
   const updateTargetInList = (updated: PublishTargetRecord) => {
     setTargets((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
@@ -441,6 +466,38 @@ export default function QueuePage() {
         </div>
       )}
 
+      {lastSync && lastSync.failed > 0 && (
+        <div
+          role="alert"
+          data-testid="queue-sync-error-banner"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-sm border border-warning/40 bg-warning/10 px-4 py-3 text-xs text-on-surface"
+        >
+          <div className="flex items-start gap-2 min-w-0">
+            <Icon icon={AlertTriangle} size={15} className="mt-0.5 shrink-0 text-warning" />
+            <div className="space-y-0.5 min-w-0">
+              <p className="font-semibold text-on-surface">
+                Sincronização cloud pendente ({lastSync.failed}{" "}
+                {lastSync.failed === 1 ? "alteração" : "alterações"})
+              </p>
+              {lastSync.error && (
+                <p className="text-on-surface-variant">
+                  {mensagemDeErro(lastSync.error, "Verifica a tua ligação e tenta novamente.")}
+                </p>
+              )}
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={syncingNow}
+            onClick={() => void handleRetrySyncNow()}
+            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-sm border border-outline-variant bg-surface px-3 py-1.5 font-medium text-on-surface hover:bg-surface-container-low disabled:opacity-50"
+          >
+            <Icon icon={RefreshCw} size={13} className={syncingNow ? "animate-spin" : ""} />
+            <span>{syncingNow ? "A sincronizar..." : "Tentar sincronizar agora"}</span>
+          </button>
+        </div>
+      )}
+
       {/* Filtros + Lista de publish_targets */}
       <section className="rounded-md border border-outline-variant bg-surface-container">
         <div
@@ -547,8 +604,11 @@ export default function QueuePage() {
 
                       {target.status === "failed" && (target.errorMessage || target.errorCode) && (
                         <p className="text-xs text-error">
-                          Erro{target.errorCode ? ` (${target.errorCode})` : ""}:{" "}
-                          {target.errorMessage ?? "Falha no envio para o canal."}
+                          Erro:{" "}
+                          {mensagemDeErro(
+                            target.errorMessage ?? target.errorCode,
+                            "Falha no envio para o canal.",
+                          )}
                         </p>
                       )}
                     </div>
@@ -634,8 +694,11 @@ export default function QueuePage() {
                             Verificação manual necessária antes de repetir
                           </p>
                           <p className="text-on-surface-variant leading-relaxed">
-                            O pedido expirou após o envio ({target.errorMessage ?? "sem confirmação"}).
-                            Verifica diretamente no teu perfil {PLATFORM_LABELS[target.platform]} se
+                            O pedido expirou após o envio (
+                            {target.errorMessage
+                              ? mensagemDeErro(target.errorMessage, "sem confirmação")
+                              : "sem confirmação"}
+                            ). Verifica diretamente no teu perfil {PLATFORM_LABELS[target.platform]} se
                             o post foi publicado antes de tentar novamente, para evitar publicações
                             duplicadas.
                           </p>

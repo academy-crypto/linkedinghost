@@ -449,7 +449,7 @@ export default function DashboardPage() {
     !isWelcomeBackDismissedRecently(cmd.workspace!.id);
 
   const voiceConfiguredForChecklist = Boolean(
-    cmd.workspace?.voice.tone?.trim() || cmd.workspace?.voice.audience?.trim(),
+    cmd.workspace?.voice.tone?.trim() && cmd.workspace?.voice.audience?.trim(),
   );
   const onboardingAllDone = Boolean(
     cmd.workspace &&
@@ -660,6 +660,7 @@ export default function DashboardPage() {
             linkedinConnected={cmd.radar.linkedin.uiState === "active"}
             hasRedactionRules={effectiveNdaActive}
             hasProfileAudit={Boolean(cmd.audit)}
+            hideCompletedBanner={showOnboardingMilestone}
             onNavigate={cmd.navigate}
           />
         )}
@@ -671,7 +672,15 @@ export default function DashboardPage() {
         >
           <button
             type="button"
-            onClick={() => coverageSectionRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" })}
+            onClick={() => {
+              const reduceMotion =
+                typeof window !== "undefined" &&
+                window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+              coverageSectionRef.current?.scrollIntoView?.({
+                behavior: reduceMotion ? "auto" : "smooth",
+                block: "start",
+              });
+            }}
             className="flex items-center justify-between gap-2 px-4 py-3 text-left transition-colors hover:bg-surface-container-low"
           >
             <div>
@@ -1668,7 +1677,18 @@ export default function DashboardPage() {
                     </div>
                     {cmd.radar.maturity.level && (
                       <span className="rounded-full border border-outline-variant bg-surface-container-low px-2.5 py-0.5 font-mono text-xs text-on-surface-variant">
-                        Maturidade {cmd.radar.maturity.level}
+                        Maturidade{" "}
+                        {
+                          (
+                            {
+                              foundation: "M1 · Fundação do Perfil",
+                              solid_profile: "M2 · Consistência Editorial",
+                              consistent_content: "M3 · Autoridade Reconhecida",
+                              topical_authority: "M4 · Alavanca & Inbound",
+                              top_voice_eligible: "M5 · Elegível para Top Voice",
+                            } as Record<string, string>
+                          )[cmd.radar.maturity.level] ?? cmd.radar.maturity.level
+                        }
                       </span>
                     )}
                   </div>
@@ -1789,6 +1809,13 @@ export default function DashboardPage() {
         <PublishDialog
           item={publishingItem}
           accessToken={cmd.user?.accessToken}
+          workspaceName={cmd.workspace?.name}
+          targetAccountLabel={
+            cmd.radar.linkedin.uiState === "active"
+              ? "LinkedIn (conta ligada)"
+              : "LinkedIn (simulação)"
+          }
+          activeNdaRulesCount={activeNdaCount}
           onClose={() => setPublishingItem(null)}
           onPublishedReal={(id) => {
             void cmd.markItemPublished(id);

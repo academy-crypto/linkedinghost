@@ -253,7 +253,7 @@ export default function SupportPage({ onGoToLogin, initialType, onOpenLegal }: S
       setError("Indica o teu nome antes de enviar o pedido.");
       return;
     }
-    if (!user && !cleanEmail) {
+    if (!user && (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail))) {
       setError("Indica um endereço de e-mail válido para resposta.");
       return;
     }
@@ -391,9 +391,7 @@ export default function SupportPage({ onGoToLogin, initialType, onOpenLegal }: S
             Falta só enviar o e-mail
           </h1>
           <p className="text-sm text-on-surface-variant">
-            {user
-              ? "Abrimos o teu cliente de e-mail com o pedido já preenchido."
-              : "Abrimos o seu cliente de e-mail com o pedido já preenchido."}
+            Abrimos o teu cliente de e-mail com o pedido já preenchido.
           </p>
         </header>
         <Card className="space-y-4">

@@ -435,7 +435,7 @@ export default function NarrativeConfigPanel({
           />
           <div className="px-3 py-2 border-t border-outline-variant/60 flex items-center justify-between text-xs font-mono">
             <span className={coreIdea.length >= 480 ? "text-on-surface font-semibold" : "text-on-surface-variant"}>
-              {coreIdea.length} / 500 carateres
+              {coreIdea.length} / 500 caracteres
             </span>
             <span className="text-on-surface-variant">
               {coreIdea.trim() ? "Pronto para gerar (Ctrl+Enter)" : "Por preencher"}
@@ -449,7 +449,7 @@ export default function NarrativeConfigPanel({
         onClick={onRequestGenerate}
         disabled={!coreIdea.trim() || generatingDraft}
         aria-busy={generatingDraft}
-        className="w-full min-h-[40px] py-2.5 px-4 rounded-xl bg-primary hover:bg-primary-active disabled:opacity-60 text-primary-foreground font-sans text-xs font-semibold flex items-center justify-center gap-2 transition-colors shadow-sm cursor-pointer disabled:cursor-not-allowed"
+        className="w-full min-h-[40px] py-2.5 px-4 rounded-md bg-primary hover:bg-primary-active disabled:opacity-60 text-primary-foreground font-sans text-xs font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:cursor-not-allowed"
       >
         <Sparkles className="h-4 w-4" aria-hidden="true" />
         <span>{generatingDraft ? "A estruturar narrativa..." : "Gerar narrativa com IA"}</span>

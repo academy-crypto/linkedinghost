@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import ArchitectPage from "./ArchitectPage";
 import { ToastProvider } from "./components/ToastProvider";
 import { useAppStore } from "./lib/appState";
+import { loadArchitectAutosave } from "./stores/draftAutosave";
 import type { Profile } from "@ghost/domain";
 
 const now = new Date().toISOString();
@@ -299,5 +300,26 @@ describe("ArchitectPage — P0–P2 Gate, estado vazio, toolbar, Limpar, Composi
     const scheduledDate = new Date(scheduledIso);
     expect(scheduledDate.getHours()).toBe(14);
     expect(scheduledDate.getMinutes()).toBe(45);
+  });
+
+  it("P0: digitação manual suporta Ctrl+Z/Y e guardar limpa o autosave", async () => {
+    const { ws } = await seedArchitectWorkspace();
+    renderArchitect();
+
+    const editor = screen.getByPlaceholderText(/Escreve ou edita o rascunho/i) as HTMLTextAreaElement;
+    fireEvent.change(editor, { target: { value: "Primeiro parágrafo do rascunho" } });
+    await waitFor(() => expect(loadArchitectAutosave(ws.id)?.draftBody).toBe("Primeiro parágrafo do rascunho"), {
+      timeout: 3000,
+    });
+
+    editor.focus();
+    fireEvent.keyDown(window, { key: "z", ctrlKey: true });
+    expect(editor.value).toBe("");
+
+    fireEvent.keyDown(window, { key: "y", ctrlKey: true });
+    expect(editor.value).toBe("Primeiro parágrafo do rascunho");
+
+    fireEvent.keyDown(window, { key: "s", ctrlKey: true });
+    await waitFor(() => expect(loadArchitectAutosave(ws.id)).toBeNull());
   });
 });

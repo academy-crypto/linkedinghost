@@ -211,7 +211,7 @@ export default function LoginPage({
           <div className="mb-4">
             <BrandMark size="lg" showWordmark={false} />
           </div>
-          <h1 className="font-serif text-4xl font-bold tracking-tight text-on-surface">
+          <h1 className="font-serif text-4xl font-medium tracking-tight text-on-surface">
             Ghost Profile
           </h1>
           <p className="mt-2 font-mono text-xs uppercase tracking-widest text-on-surface-variant">
@@ -219,8 +219,8 @@ export default function LoginPage({
           </p>
         </div>
 
-        {/* Card de login */}
-        <div className="relative rounded-2xl border border-outline-variant/80 bg-surface-container p-8 shadow-sm">
+        {/* Card de login (papel editorial plano, sem sombra em repouso) */}
+        <div className="relative rounded-md border border-outline-variant bg-surface-container p-8">
           {!cloud && (
             <div
               role="status"
@@ -230,15 +230,15 @@ export default function LoginPage({
             </div>
           )}
           {/* Alternância de Modo (Entrar vs Criar Conta) */}
-          <div className="mb-6 flex rounded-xl bg-surface-container-lowest p-1 border border-outline-variant/60">
+          <div className="mb-6 flex rounded-md bg-surface-container-lowest p-1 border border-outline-variant/60">
             <button
               type="button"
               onClick={() => { setMode("signin"); setError(null); setSuccessMessage(null); }}
               data-testid="login-tab-signin"
               aria-pressed={mode === "signin"}
-              className={`flex-1 min-h-[44px] flex items-center justify-center rounded-lg py-2 text-xs font-semibold tracking-wider transition-all ${
+              className={`flex-1 min-h-[44px] flex items-center justify-center rounded-sm py-2 text-xs font-semibold tracking-wider transition-colors ${
                 mode === "signin"
-                  ? "bg-surface-container-high text-on-surface shadow-sm"
+                  ? "bg-surface-container-high text-on-surface"
                   : "text-on-surface-variant hover:text-on-surface"
               }`}
             >
@@ -249,9 +249,9 @@ export default function LoginPage({
               onClick={() => { setMode("signup"); setError(null); setSuccessMessage(null); }}
               data-testid="login-tab-signup"
               aria-pressed={mode === "signup"}
-              className={`flex-1 min-h-[44px] flex items-center justify-center rounded-lg py-2 text-xs font-semibold tracking-wider transition-all ${
+              className={`flex-1 min-h-[44px] flex items-center justify-center rounded-sm py-2 text-xs font-semibold tracking-wider transition-colors ${
                 mode === "signup"
-                  ? "bg-primary text-primary-foreground shadow-sm"
+                  ? "bg-primary text-primary-foreground"
                   : "text-on-surface-variant hover:text-on-surface"
               }`}
             >
@@ -266,7 +266,7 @@ export default function LoginPage({
             disabled={loading}
             aria-label={mode === "signin" ? "Continuar com LinkedIn" : "Registar com LinkedIn"}
             data-testid="login-linkedin-btn"
-            className="flex w-full items-center justify-center gap-3 rounded-xl border border-outline-variant bg-surface-container-high px-4 py-3 text-sm font-medium text-on-surface shadow-sm transition-all hover:border-outline hover:bg-surface-bright focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50"
+            className="flex w-full items-center justify-center gap-3 rounded-md border border-outline-variant bg-surface-container-high px-4 py-3 text-sm font-medium text-on-surface transition-colors hover:border-outline hover:bg-surface-bright focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50"
           >
             {linkedinRedirecting ? (
               <>
@@ -403,9 +403,9 @@ export default function LoginPage({
                 type="submit"
                 disabled={loading || !email.trim() || !password || (mode === "signup" && !acceptedLegal)}
                 data-testid={mode === "signup" ? "login-signup" : undefined}
-                className="group flex w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 py-3 text-sm font-medium text-primary-foreground shadow-sm transition-all hover:bg-primary-active disabled:opacity-50 disabled:shadow-none"
+                className="group flex w-full items-center justify-center gap-2 rounded-md bg-primary px-4 py-3 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary-active disabled:opacity-50"
               >
-                <span>{loading ? "A processar..." : mode === "signin" ? "Entrar" : "Criar Minha Conta"}</span>
+                <span>{loading ? "A processar..." : mode === "signin" ? "Entrar" : "Criar a minha conta"}</span>
                 <Icon
                   icon={ArrowRight}
                   size={16}

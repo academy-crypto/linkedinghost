@@ -574,7 +574,7 @@ export default function AdminWorkspacesTab({
                     {[1, 2, 3].map((row) => (
                       <div
                         key={row}
-                        className="h-12 rounded-sm bg-surface-container-low animate-pulse"
+                        className="h-12 rounded-sm bg-surface-container-low"
                       />
                     ))}
                   </div>

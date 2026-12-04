@@ -1,4 +1,5 @@
 import type { PublishResult } from "./publishService";
+import { mensagemDeErro } from "./copy";
 
 /**
  * Texto e acção para cada tipo de recusa de publicação.
@@ -68,7 +69,7 @@ export function publishFailureCopy(result: Pick<PublishResult, "failureKind" | "
       };
     default:
       return {
-        title: result.error ?? "Não foi possível publicar.",
+        title: mensagemDeErro(result.error, "Não foi possível publicar."),
         hint: "Podes tentar de novo daqui a pouco.",
         offersReconnect: false,
         retryIsPointless: false,

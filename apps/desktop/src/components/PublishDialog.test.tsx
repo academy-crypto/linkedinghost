@@ -306,4 +306,19 @@ describe("PublishDialog — estado ambíguo (Fase 1)", () => {
       expect(screen.getByText(/Publicado no LinkedIn com sucesso/i)).toBeTruthy();
     });
   });
+
+  it("P0 multi-tenant: exibe identidade do workspace, destino e estado NDA sem hardcodar 'no meu perfil LinkedIn'", () => {
+    renderDialog({
+      workspaceName: "Executivo Cliente X",
+      targetAccountLabel: "LinkedIn (conta ligada)",
+      activeNdaRulesCount: 2,
+    });
+
+    const identity = screen.getByTestId("publish-dialog-identity");
+    expect(identity.textContent).toContain("Workspace: Executivo Cliente X");
+    expect(identity.textContent).toContain("Destino: LinkedIn (conta ligada)");
+    expect(identity.textContent).toContain("Escudo NDA ativo (2)");
+    expect(screen.getByText(/publicar este conteúdo no LinkedIn \(Executivo Cliente X\)/i)).toBeTruthy();
+    expect(screen.queryByText(/no meu perfil LinkedIn/i)).toBeNull();
+  });
 });

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { FileDown, Shield } from "lucide-react";
 import { useAppStore } from "./lib/appState";
 import { mensagemDeErro } from "./lib/copy";
@@ -69,6 +69,8 @@ export default function EditorialVaultPage({ initialTab = "stories" }: Editorial
     }
   };
 
+  const tabRefs = useRef<Partial<Record<EditorialVaultTab, HTMLButtonElement | null>>>({});
+
   const tabs: Array<{ id: EditorialVaultTab; label: string }> = [
     { id: "stories", label: "Histórias & Casos" },
     { id: "media", label: "Media & Ficheiros" },
@@ -77,7 +79,10 @@ export default function EditorialVaultPage({ initialTab = "stories" }: Editorial
   const handleTabKeyDown = (e: React.KeyboardEvent, idx: number) => {
     if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
       e.preventDefault();
-      setTab(tabs[(idx + 1) % tabs.length]!.id);
+      const delta = e.key === "ArrowRight" ? 1 : -1;
+      const next = tabs[(idx + delta + tabs.length) % tabs.length]!.id;
+      setTab(next);
+      tabRefs.current[next]?.focus();
     }
   };
 
@@ -123,6 +128,9 @@ export default function EditorialVaultPage({ initialTab = "stories" }: Editorial
             return (
               <button
                 key={item.id}
+                ref={(el) => {
+                  tabRefs.current[item.id] = el;
+                }}
                 type="button"
                 role="tab"
                 aria-selected={active}

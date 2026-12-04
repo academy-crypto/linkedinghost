@@ -33,7 +33,7 @@ describe("WelcomeModal", () => {
 
     const dialog = screen.getByRole("dialog");
     expect(within(dialog).getByText("Modo Concierge")).toBeTruthy();
-    expect(within(dialog).getByText(/guiões e campanhas/i)).toBeTruthy();
+    expect(within(dialog).getByText(/guiões e lotes semanais/i)).toBeTruthy();
     expect(within(dialog).getByText(/menu lateral/i)).toBeTruthy();
     expect(within(dialog).getByText(/O Arquiteto Editorial usa isto/i)).toBeTruthy();
     expect(within(dialog).getByText(/para rever\./i)).toBeTruthy();

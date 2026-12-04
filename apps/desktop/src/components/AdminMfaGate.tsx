@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { KeyRound, QrCode, RefreshCw, ShieldCheck, AlertTriangle, Copy, Check } from "lucide-react";
 import { subscribeAuth } from "../lib/authService";
+import { mensagemDeErro } from "../lib/copy";
 import {
   enrollTotp,
   getMfaStatus,
@@ -67,8 +68,7 @@ export default function AdminMfaGate({ children }: AdminMfaGateProps) {
       setStatus(next);
     } catch (err) {
       if (!mountedRef.current || reqId !== requestIdRef.current) return;
-      const message =
-        err instanceof Error ? err.message : "Não foi possível verificar o estado de 2FA.";
+      const message = mensagemDeErro(err, "Não foi possível verificar o estado de 2FA.");
       setStatus(null);
       setLoadError(message);
     } finally {
@@ -99,7 +99,7 @@ export default function AdminMfaGate({ children }: AdminMfaGateProps) {
       setCopiedSecret(false);
     } catch (err) {
       if (!mountedRef.current) return;
-      setActionError(err instanceof Error ? err.message : "Falha ao iniciar o registo TOTP.");
+      setActionError(mensagemDeErro(err, "Falha ao iniciar o registo TOTP."));
     } finally {
       if (mountedRef.current) {
         setEnrolling(false);
@@ -151,7 +151,7 @@ export default function AdminMfaGate({ children }: AdminMfaGateProps) {
       await refreshStatus();
     } catch (err) {
       if (!mountedRef.current) return;
-      setActionError(err instanceof Error ? err.message : "Código TOTP inválido. Tenta novamente.");
+      setActionError(mensagemDeErro(err, "Código TOTP inválido. Tenta novamente."));
     } finally {
       if (mountedRef.current) {
         setVerifying(false);

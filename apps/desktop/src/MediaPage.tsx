@@ -316,7 +316,12 @@ export default function MediaPage({ embedded = false }: MediaPageProps) {
       if (item.remoteUrl && (cloud || isR2UploadConfigured())) {
         const delRes = await deleteMediaFile(item.remoteUrl, ws.id);
         if (!delRes.ok) {
-          toast.warning(delRes.error || "Não foi possível apagar o ficheiro no armazenamento remoto; registo removido localmente.");
+          toast.warning(
+            mensagemDeErro(
+              delRes.error,
+              "Não foi possível apagar o ficheiro no armazenamento remoto; registo removido localmente.",
+            ),
+          );
         }
       }
       store.removeMediaItem(item.id);

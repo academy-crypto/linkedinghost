@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useAppStore } from "./lib/appState";
 import { hydrateFromCloud } from "./lib/authService";
 import { mensagemDeErro } from "./lib/copy";
@@ -164,9 +164,21 @@ export default function LeadsPage({ embedded = false, initialSelectedLeadId = nu
   const [formTier, setFormTier] = useState<LeadTier>(2);
   const [formNotes, setFormNotes] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
+  const savingLeadRef = useRef(false);
 
   // Confirm Dialog — remover lead
   const [deletingLeadId, setDeletingLeadId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!selectedLead) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setSelectedLead(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [selectedLead]);
 
   const loadLeads = async (shouldApply: () => boolean = () => true) => {
     if (!ws) {
@@ -286,7 +298,7 @@ export default function LeadsPage({ embedded = false, initialSelectedLeadId = nu
   };
 
   const handleSaveLeadForm = async () => {
-    if (!ws) return;
+    if (!ws || savingLeadRef.current) return;
     const trimmedName = formName.trim();
     if (!trimmedName) {
       setFormError("Indica pelo menos o nome do lead.");
@@ -313,6 +325,7 @@ export default function LeadsPage({ embedded = false, initialSelectedLeadId = nu
     }
 
     setFormError(null);
+    savingLeadRef.current = true;
 
     try {
       if (formModalMode === "edit" && selectedLead) {
@@ -373,6 +386,8 @@ export default function LeadsPage({ embedded = false, initialSelectedLeadId = nu
       setFormModalMode(null);
     } catch (e) {
       toast.error(mensagemDeErro(e, "Não foi possível guardar os dados do lead."));
+    } finally {
+      savingLeadRef.current = false;
     }
   };
 
@@ -500,9 +515,18 @@ export default function LeadsPage({ embedded = false, initialSelectedLeadId = nu
   };
 
   const copyToClipboard = (text: string, label = "Texto") => {
-    void navigator.clipboard?.writeText(text).then(() => {
-      toast.success(`${label} copiado para a área de transferência.`);
-    });
+    if (!navigator.clipboard?.writeText) {
+      toast.error("Não foi possível copiar para a área de transferência.");
+      return;
+    }
+    void navigator.clipboard
+      .writeText(text)
+      .then(() => {
+        toast.success(`${label} copiado para a área de transferência.`);
+      })
+      .catch(() => {
+        toast.error("Não foi possível copiar para a área de transferência.");
+      });
   };
 
   const handleGenerateAiMessage = async () => {

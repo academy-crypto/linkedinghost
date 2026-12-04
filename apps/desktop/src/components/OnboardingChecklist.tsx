@@ -12,6 +12,7 @@ export interface OnboardingChecklistProps {
   linkedinConnected: boolean;
   hasRedactionRules: boolean;
   hasProfileAudit: boolean;
+  hideCompletedBanner?: boolean;
   onNavigate: (page: Page) => void;
 }
 
@@ -58,6 +59,7 @@ export default function OnboardingChecklist({
   linkedinConnected,
   hasRedactionRules,
   hasProfileAudit,
+  hideCompletedBanner = false,
   onNavigate,
 }: OnboardingChecklistProps) {
   const storeWorkspace = useAppStore((s) => s.workspace);
@@ -66,7 +68,7 @@ export default function OnboardingChecklist({
   const isConciergePersona = resolvedPersona === "P4" || resolvedPersona === "P5";
   const isVoiceConfigured =
     voiceConfigured ??
-    Boolean(activeWorkspace?.voice.tone?.trim() || activeWorkspace?.voice.audience?.trim());
+    Boolean(activeWorkspace?.voice.tone?.trim() && activeWorkspace?.voice.audience?.trim());
 
   const userId = getSessionUserId();
   const [dismissed, setDismissed] = useState<boolean>(() => readDismissed(workspaceId));
@@ -138,6 +140,7 @@ export default function OnboardingChecklist({
   };
 
   if (!hasIncomplete) {
+    if (hideCompletedBanner) return null;
     return (
       <section
         aria-label="Primeiros passos no workspace"
@@ -153,7 +156,7 @@ export default function OnboardingChecklist({
               Workspace pronto · {completedCount}/{items.length} concluídos
             </h2>
             <p className="font-sans text-xs text-on-surface-variant">
-              Excelente arranque! Mantém o ritmo com apenas 1 micro-ação leve por semana.
+              Excelente arranque! Mantém o ritmo com 3 micro-ações leves por semana.
             </p>
           </div>
         </div>

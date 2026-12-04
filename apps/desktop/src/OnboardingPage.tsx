@@ -306,7 +306,7 @@ export default function OnboardingPage({ onSignOut }: { onSignOut?: () => void }
   );
   const qualitySummary = useMemo(() => {
     if (!draft) return "";
-    if (failedChecks.length === 0) return "Validado · Sem clichês de IA";
+    if (failedChecks.length === 0) return "Validado · Sem clichés de IA";
     return failedChecks.length === 1
       ? "1 aviso editorial para rever"
       : `${failedChecks.length} avisos editoriais para rever`;

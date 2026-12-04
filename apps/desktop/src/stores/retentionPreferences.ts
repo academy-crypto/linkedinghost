@@ -128,17 +128,8 @@ export const useRetentionPreferencesStore = create<RetentionPreferencesState>((s
   },
 
   resetAll: () => {
-    try {
-      const storage = getSafeStorage();
-      const keys: string[] = [];
-      for (let i = 0; i < storage.length; i += 1) {
-        const k = storage.key(i);
-        if (k && k.startsWith(STORAGE_KEY_PREFIX)) keys.push(k);
-      }
-      for (const k of keys) storage.removeItem(k);
-    } catch {
-      // ignore
-    }
+    // Limpa apenas a memória da sessão ativa; as chaves por utilizador em localStorage
+    // (`ghost.retention-prefs.v1:${userId}`) mantêm-se isoladas e preservam marcos já celebrados.
     set({ ...EMPTY_PAYLOAD });
   },
 }));

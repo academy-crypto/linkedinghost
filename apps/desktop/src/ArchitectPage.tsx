@@ -69,10 +69,14 @@ export default function ArchitectPage() {
   const hydratedDraftIdRef = useRef<string | null>(null);
   const preservedHandoffRef = useRef<EditorialHandoffBundle | null>(null);
   const autosaveReadyRef = useRef(false);
+  const dirtyAutosaveRef = useRef(false);
   const draftTextareaRef = useRef<HTMLTextAreaElement>(null);
   const scheduledEntryIdRef = useRef<string | null>(null);
   const sessionEpochRef = useRef(0);
   const rafRef = useRef<number | null>(null);
+  const typingDebounceRef = useRef<number | null>(null);
+  const typingPendingRef = useRef<{ baseValue: string; latestValue: string } | null>(null);
+  const [hasPendingTyping, setHasPendingTyping] = useState(false);
   const [restoredFromAutosave, setRestoredFromAutosave] = useState(false);
 
   // Guards síncronos anti double-submit
@@ -165,6 +169,13 @@ export default function ArchitectPage() {
     hydratedDraftIdRef.current = null;
     preservedHandoffRef.current = null;
     autosaveReadyRef.current = false;
+    dirtyAutosaveRef.current = false;
+    if (typingDebounceRef.current !== null) {
+      window.clearTimeout(typingDebounceRef.current);
+      typingDebounceRef.current = null;
+    }
+    typingPendingRef.current = null;
+    setHasPendingTyping(false);
     scheduledEntryIdRef.current = null;
     generatingDraftRef.current = false;
     savingDraftRef.current = false;
@@ -216,13 +227,27 @@ export default function ArchitectPage() {
         setDraftBody(currentHandoff.baseText);
         if (currentHandoff.topic) setCoreIdea(currentHandoff.topic);
         if (currentHandoff.selectedStoryId) setSelectedStoryId(currentHandoff.selectedStoryId);
+        dirtyAutosaveRef.current = true;
+        saveArchitectAutosave(currentWs.id, {
+          coreIdea: currentHandoff.topic || "",
+          draftBody: currentHandoff.baseText,
+          selectedStoryId: currentHandoff.selectedStoryId ?? null,
+          niche: currentWs.profile?.niche ?? "",
+          result: "",
+          problem: "",
+          solution: "",
+          about: "",
+          hashtagTopic: "",
+          generatedHashtags: [],
+          headlines: [],
+        });
         setHandoffBundle(null);
-      } else if (!currentDraft?.item || currentDraft.item.workspaceId !== currentWs.id) {
+      } else {
         const savedLocal = loadArchitectAutosave(currentWs.id);
+        const hasActiveAppDraft = Boolean(
+          currentDraft?.item && currentDraft.item.workspaceId === currentWs.id,
+        );
         if (savedLocal) {
-          setCoreIdea(savedLocal.coreIdea);
-          setDraftBody(savedLocal.draftBody);
-          setSelectedStoryId(savedLocal.selectedStoryId);
           if (savedLocal.niche) setNiche(savedLocal.niche);
           setResult(savedLocal.result);
           setProblem(savedLocal.problem);
@@ -231,7 +256,12 @@ export default function ArchitectPage() {
           setHashtagTopic(savedLocal.hashtagTopic);
           setGeneratedHashtags(savedLocal.generatedHashtags ?? []);
           setHeadlines(savedLocal.headlines ?? []);
-          setRestoredFromAutosave(true);
+          if (!hasActiveAppDraft) {
+            setCoreIdea(savedLocal.coreIdea);
+            setDraftBody(savedLocal.draftBody);
+            setSelectedStoryId(savedLocal.selectedStoryId);
+            setRestoredFromAutosave(true);
+          }
         }
       }
       autosaveReadyRef.current = true;
@@ -296,8 +326,23 @@ export default function ArchitectPage() {
       scheduledEntryIdRef.current = null;
       setDraftBody(handoffBundle.baseText);
       if (handoffBundle.selectedStoryId) setSelectedStoryId(handoffBundle.selectedStoryId);
+      const nextIdea = coreIdea.trim() ? coreIdea : handoffBundle.topic || "";
       if (handoffBundle.topic) setCoreIdea((prev) => (prev.trim() ? prev : handoffBundle.topic));
       setRestoredFromAutosave(false);
+      dirtyAutosaveRef.current = true;
+      saveArchitectAutosave(ws.id, {
+        coreIdea: nextIdea,
+        draftBody: handoffBundle.baseText,
+        selectedStoryId: handoffBundle.selectedStoryId ?? null,
+        niche,
+        result,
+        problem,
+        solution,
+        about,
+        hashtagTopic,
+        generatedHashtags,
+        headlines,
+      });
       setHandoffBundle(null);
       return;
     }
@@ -312,23 +357,70 @@ export default function ArchitectPage() {
     if (incoming.topic) setCoreIdea((prev) => (prev.trim() ? prev : incoming.topic));
   }, [ws?.id, draft?.item?.id, draft?.item?.body, draft?.item?.workspaceId, handoffBundle, setHandoffBundle]);
 
+  const latestArchitectAutosaveRef = useRef<{
+    workspaceId: string | undefined;
+    payload: Parameters<typeof saveArchitectAutosave>[1];
+  }>({
+    workspaceId: ws?.id,
+    payload: {
+      coreIdea,
+      draftBody,
+      selectedStoryId,
+      niche,
+      result,
+      problem,
+      solution,
+      about,
+      hashtagTopic,
+      generatedHashtags,
+      headlines,
+    },
+  });
+  latestArchitectAutosaveRef.current = {
+    workspaceId: ws?.id,
+    payload: {
+      coreIdea,
+      draftBody,
+      selectedStoryId,
+      niche,
+      result,
+      problem,
+      solution,
+      about,
+      hashtagTopic,
+      generatedHashtags,
+      headlines,
+    },
+  };
+
+  const flushArchitectAutosave = useCallback(() => {
+    const cur = latestArchitectAutosaveRef.current;
+    if (!cur.workspaceId || !autosaveReadyRef.current || !dirtyAutosaveRef.current) return;
+    saveArchitectAutosave(cur.workspaceId, cur.payload);
+  }, []);
+
   // Autosave universal com debounce de 500ms
   useEffect(() => {
     if (!ws?.id || !autosaveReadyRef.current) return;
+    const p = latestArchitectAutosaveRef.current.payload;
+    const hasContent = Boolean(
+      p.coreIdea.trim() ||
+        p.draftBody.trim() ||
+        p.selectedStoryId ||
+        p.result.trim() ||
+        p.problem.trim() ||
+        p.solution.trim() ||
+        p.about.trim() ||
+        p.hashtagTopic.trim() ||
+        p.generatedHashtags.length > 0 ||
+        p.headlines.length > 0,
+    );
+    if (hasContent) {
+      dirtyAutosaveRef.current = true;
+    }
+    if (!dirtyAutosaveRef.current) return;
     const timer = window.setTimeout(() => {
-      saveArchitectAutosave(ws.id, {
-        coreIdea,
-        draftBody,
-        selectedStoryId,
-        niche,
-        result,
-        problem,
-        solution,
-        about,
-        hashtagTopic,
-        generatedHashtags,
-        headlines,
-      });
+      flushArchitectAutosave();
     }, 500);
     return () => window.clearTimeout(timer);
   }, [
@@ -344,9 +436,79 @@ export default function ArchitectPage() {
     hashtagTopic,
     generatedHashtags,
     headlines,
+    flushArchitectAutosave,
   ]);
 
+  useEffect(() => {
+    window.addEventListener("beforeunload", flushArchitectAutosave);
+    return () => {
+      window.removeEventListener("beforeunload", flushArchitectAutosave);
+      flushArchitectAutosave();
+    };
+  }, [flushArchitectAutosave]);
+
   const undoRedo = useUndoRedo(draftBody, setDraftBody);
+  const undoRedoRef = useRef(undoRedo);
+  undoRedoRef.current = undoRedo;
+
+  const flushTypingSnapshot = useCallback(() => {
+    if (typingDebounceRef.current !== null) {
+      window.clearTimeout(typingDebounceRef.current);
+      typingDebounceRef.current = null;
+    }
+    const pending = typingPendingRef.current;
+    typingPendingRef.current = null;
+    setHasPendingTyping(false);
+    if (pending && pending.baseValue !== pending.latestValue) {
+      undoRedoRef.current.recordSnapshot(pending.baseValue, pending.latestValue);
+    }
+  }, []);
+
+  useEffect(
+    () => () => {
+      if (typingDebounceRef.current !== null) {
+        window.clearTimeout(typingDebounceRef.current);
+      }
+    },
+    [],
+  );
+
+  const handleDraftBodyChange = useCallback(
+    (nextValue: string) => {
+      dirtyAutosaveRef.current = true;
+      const prevPending = typingPendingRef.current;
+      if (!prevPending) {
+        typingPendingRef.current = {
+          baseValue: draftBody,
+          latestValue: nextValue,
+        };
+      } else {
+        prevPending.latestValue = nextValue;
+      }
+      setHasPendingTyping(true);
+      setDraftBody(nextValue);
+
+      if (typingDebounceRef.current !== null) {
+        window.clearTimeout(typingDebounceRef.current);
+      }
+      typingDebounceRef.current = window.setTimeout(() => {
+        flushTypingSnapshot();
+      }, 450);
+    },
+    [draftBody, flushTypingSnapshot],
+  );
+
+  const handleUndo = useCallback(() => {
+    flushTypingSnapshot();
+    dirtyAutosaveRef.current = true;
+    return undoRedoRef.current.undo();
+  }, [flushTypingSnapshot]);
+
+  const handleRedo = useCallback(() => {
+    flushTypingSnapshot();
+    dirtyAutosaveRef.current = true;
+    return undoRedoRef.current.redo();
+  }, [flushTypingSnapshot]);
 
   // Consome gerações de IA concluídas em segundo plano quando o utilizador regressa ao Arquiteto
   useEffect(() => {
@@ -404,6 +566,7 @@ export default function ArchitectPage() {
         if (task.kind === "architect_headline") setGeneratingHeadline(false);
         if (task.kind === "architect_about") setGeneratingAbout(false);
         if (task.kind === "architect_hashtags") setGeneratingHashtags(false);
+        toast.error(errMsg(task.error, "Não foi possível concluir a geração em segundo plano."));
       }
     }
   }, [bgAiTasks, ws?.id, setDraft, toast, undoRedo]);
@@ -479,6 +642,7 @@ export default function ArchitectPage() {
   );
 
   const handleSelectTone = async (toneId: ToneStyle) => {
+    const prevTone = selectedTone;
     setSelectedTone(toneId);
     if (!ws) return;
     const opt = TONE_OPTIONS.find((t) => t.id === toneId);
@@ -496,12 +660,19 @@ export default function ArchitectPage() {
         return;
       }
       setWorkspace(updated);
-    } catch {
-      // Falha não-bloqueante ao persistir preferência de tom
+    } catch (e) {
+      if (
+        useAppStore.getState().workspace?.id === requestWsId &&
+        sessionEpochRef.current === requestEpoch
+      ) {
+        setSelectedTone(prevTone);
+        toast.error(errMsg(e, "Não foi possível guardar a preferência de tom."));
+      }
     }
   };
 
   const handleChangeAudience = async (audience: string) => {
+    const prevAudience = targetAudience;
     setTargetAudience(audience);
     if (!ws) return;
     const requestWsId = ws.id;
@@ -517,8 +688,14 @@ export default function ArchitectPage() {
         return;
       }
       setWorkspace(updated);
-    } catch {
-      // Falha não-bloqueante ao persistir público-alvo
+    } catch (e) {
+      if (
+        useAppStore.getState().workspace?.id === requestWsId &&
+        sessionEpochRef.current === requestEpoch
+      ) {
+        setTargetAudience(prevAudience);
+        toast.error(errMsg(e, "Não foi possível guardar o público-alvo."));
+      }
     }
   };
 
@@ -716,7 +893,7 @@ export default function ArchitectPage() {
         workspaceId: requestWsId,
         kind: "architect_narrative",
         targetPage: "architect",
-        label: "Gerando narrativa",
+        label: "A gerar narrativa",
         runner: () =>
           generateDraftWithAI(
             store,
@@ -756,7 +933,7 @@ export default function ArchitectPage() {
       } else {
         toast.success("Narrativa gerada e validada no Gate Editorial.");
       }
-    } catch {
+    } catch (err) {
       if (
         useAppStore.getState().workspace?.id !== requestWsId ||
         sessionEpochRef.current !== requestEpoch
@@ -793,7 +970,17 @@ export default function ArchitectPage() {
       scheduledEntryIdRef.current = null;
       undoRedo.commit(res.item.body);
       setDraft({ item: res.item, gate: res.gateResult });
-      toast.info("Ligação indisponível; rascunho estruturado localmente com proteção de evidências.");
+      const rawMsg = err instanceof Error ? err.message : String(err ?? "");
+      const isNetworkFailure =
+        (typeof navigator !== "undefined" && navigator.onLine === false) ||
+        /network|fetch|timeout|offline|failed to fetch/i.test(rawMsg);
+      if (isNetworkFailure) {
+        toast.info("Ligação indisponível; rascunho estruturado localmente com proteção de evidências.");
+      } else {
+        toast.warning(
+          `${errMsg(err, "Não foi possível contactar o motor de IA.")} Rascunho estruturado localmente com proteção de evidências.`,
+        );
+      }
     } finally {
       generatingDraftRef.current = false;
       if (
@@ -954,6 +1141,9 @@ export default function ArchitectPage() {
       }
       hydratedDraftIdRef.current = saved.item.id;
       setDraft({ item: saved.item, gate: saved.gate });
+      dirtyAutosaveRef.current = false;
+      clearArchitectAutosave(requestWsId);
+      setRestoredFromAutosave(false);
       toast.success("Rascunho guardado.");
     } catch (e) {
       if (useAppStore.getState().workspace?.id !== requestWsId) return;
@@ -1047,7 +1237,7 @@ export default function ArchitectPage() {
         workspaceId: requestWsId,
         kind: "architect_headline",
         targetPage: "architect",
-        label: "Gerando headlines",
+        label: "A gerar headlines",
         runner: async () => {
           const gen = await runArchitectGenerator(
             store,
@@ -1110,7 +1300,7 @@ export default function ArchitectPage() {
         workspaceId: requestWsId,
         kind: "architect_about",
         targetPage: "architect",
-        label: "Gerando secção Sobre",
+        label: "A gerar secção Sobre",
         runner: () =>
           runArchitectGenerator(
             store,
@@ -1168,7 +1358,7 @@ export default function ArchitectPage() {
         workspaceId: requestWsId,
         kind: "architect_hashtags",
         targetPage: "architect",
-        label: "Gerando hashtags",
+        label: "A gerar hashtags",
         runner: () =>
           runArchitectGenerator(
             store,
@@ -1250,10 +1440,22 @@ export default function ArchitectPage() {
 
   const latestSaveDraftRef = useRef(handleSaveDraft);
   const latestScheduleRef = useRef(handleScheduleInCalendar);
-  const latestUndoRedoRef = useRef(undoRedo);
+  const latestUndoRedoRef = useRef({
+    canUndo: undoRedo.canUndo,
+    canRedo: undoRedo.canRedo,
+    hasPendingTyping,
+    undo: handleUndo,
+    redo: handleRedo,
+  });
   latestSaveDraftRef.current = handleSaveDraft;
   latestScheduleRef.current = handleScheduleInCalendar;
-  latestUndoRedoRef.current = undoRedo;
+  latestUndoRedoRef.current = {
+    canUndo: undoRedo.canUndo,
+    canRedo: undoRedo.canRedo,
+    hasPendingTyping,
+    undo: handleUndo,
+    redo: handleRedo,
+  };
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -1285,12 +1487,13 @@ export default function ArchitectPage() {
       }
 
       if (document.activeElement === draftTextareaRef.current) {
-        if ((keyLower === "z" && e.shiftKey) || keyLower === "y") {
+        const curUndo = latestUndoRedoRef.current;
+        if (((keyLower === "z" && e.shiftKey) || keyLower === "y") && curUndo.canRedo) {
           e.preventDefault();
-          latestUndoRedoRef.current.redo();
-        } else if (keyLower === "z" && !e.shiftKey) {
+          curUndo.redo();
+        } else if (keyLower === "z" && !e.shiftKey && (curUndo.canUndo || curUndo.hasPendingTyping)) {
           e.preventDefault();
-          latestUndoRedoRef.current.undo();
+          curUndo.undo();
         }
       }
     };
@@ -1300,6 +1503,13 @@ export default function ArchitectPage() {
 
   const executeClearActiveTab = () => {
     setClearConfirmOpen(false);
+    if (typingDebounceRef.current !== null) {
+      window.clearTimeout(typingDebounceRef.current);
+      typingDebounceRef.current = null;
+    }
+    typingPendingRef.current = null;
+    setHasPendingTyping(false);
+    dirtyAutosaveRef.current = false;
     if (ws?.id) clearArchitectAutosave(ws.id);
     setRestoredFromAutosave(false);
     if (activeTab === "narrative") {
@@ -1491,7 +1701,7 @@ export default function ArchitectPage() {
           <EditorialDraftPanel
             draftTextareaRef={draftTextareaRef}
             draftBody={draftBody}
-            onChangeDraftBody={setDraftBody}
+            onChangeDraftBody={handleDraftBodyChange}
             hasDraftContent={hasDraftContent}
             wordCount={wordCount}
             readingTimeText={readingTimeText}
@@ -1504,10 +1714,14 @@ export default function ArchitectPage() {
             savingStory={savingStory}
             scheduling={scheduling}
             onFormatSelection={applySelectionFormat}
-            canUndo={undoRedo.canUndo}
+            canUndo={undoRedo.canUndo || hasPendingTyping}
             canRedo={undoRedo.canRedo}
-            onUndo={() => undoRedo.undo()}
-            onRedo={() => undoRedo.redo()}
+            onUndo={() => {
+              handleUndo();
+            }}
+            onRedo={() => {
+              handleRedo();
+            }}
             onRegenerateDraft={requestNarrativeGeneration}
             onCopyDraft={() => handleCopyText(draftBody, "Rascunho")}
             onSaveToStoryBank={() => void handleSaveToStoryBank()}

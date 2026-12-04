@@ -34,6 +34,8 @@ export default function EditorialEquityCard({
   const ws = useAppStore((s) => s.workspace);
   const store = useAppStore((s) => s.store);
   const setPage = useAppStore((s) => s.setPage);
+  const lastSyncAt = useAppStore((s) => s.lastSync?.at);
+  const draftUpdatedAt = useAppStore((s) => s.draft?.item?.updatedAt);
   const navigate = onNavigate ?? setPage;
 
   const [stats, setStats] = useState<EquityStats | null>(null);
@@ -95,10 +97,13 @@ export default function EditorialEquityCard({
     };
   }, [
     ws?.id,
+    ws?.updatedAt,
     ws?.voice.tone,
     ws?.voice.audience,
     ws?.profile?.niche,
     ws?.profile?.bannedFramings?.length,
+    lastSyncAt,
+    draftUpdatedAt,
     store,
   ]);
 

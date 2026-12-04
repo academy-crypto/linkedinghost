@@ -14,6 +14,20 @@ interface CrmTraceModalProps {
 
 const errMsg = (e: unknown) => mensagemDeErro(e, "algo correu mal");
 
+function getFocusableElements(container: HTMLElement): HTMLElement[] {
+  const selector = [
+    "a[href]",
+    "button:not([disabled])",
+    "textarea:not([disabled])",
+    "input:not([disabled])",
+    "select:not([disabled])",
+    "[tabindex]:not([tabindex='-1'])",
+  ].join(",");
+  return Array.from(container.querySelectorAll<HTMLElement>(selector)).filter(
+    (el) => !el.hasAttribute("disabled") && el.getAttribute("aria-hidden") !== "true",
+  );
+}
+
 export default function CrmTraceModal({
   draftHook,
   draftTitle,
@@ -29,12 +43,46 @@ export default function CrmTraceModal({
   const [linkedinUrl, setLinkedinUrl] = useState("");
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
 
-  // Fechar com Escape a nível de document enquanto o modal estiver aberto
+  useEffect(() => {
+    previousFocusRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    return () => {
+      const prev = previousFocusRef.current;
+      previousFocusRef.current = null;
+      if (prev && prev.isConnected) {
+        prev.focus();
+      }
+    };
+  }, []);
+
+  // Fechar com Escape e prender foco Tab/Shift+Tab dentro do diálogo
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !saving) {
+        e.preventDefault();
         onClose();
+        return;
+      }
+      if (e.key !== "Tab" || !panelRef.current) return;
+      const focusables = getFocusableElements(panelRef.current);
+      if (focusables.length === 0) {
+        e.preventDefault();
+        return;
+      }
+      const first = focusables[0]!;
+      const last = focusables[focusables.length - 1]!;
+      const active = document.activeElement;
+      if (e.shiftKey) {
+        if (active === first || !panelRef.current.contains(active)) {
+          e.preventDefault();
+          last.focus();
+        }
+      } else if (active === last || !panelRef.current.contains(active)) {
+        e.preventDefault();
+        first.focus();
       }
     };
     document.addEventListener("keydown", handleKeyDown);
@@ -87,14 +135,18 @@ export default function CrmTraceModal({
       aria-labelledby="crm-trace-title"
     >
       <div className="absolute inset-0 bg-black/60" onClick={onClose} aria-hidden="true" />
-      <div className="relative w-full max-w-sm rounded-2xl border border-outline-variant bg-surface-container shadow-lg overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+      <div
+        ref={panelRef}
+        tabIndex={-1}
+        className="relative w-full max-w-sm rounded-md border border-outline-variant bg-surface-container overflow-hidden focus:outline-none"
+      >
         <div className="px-5 pt-5 pb-4 border-b border-outline-variant/60 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="p-2 rounded-xl bg-primary/10 border border-primary/20">
+            <div className="p-2 rounded-md bg-primary/10 border border-primary/20">
               <Users className="h-4 w-4 text-primary" />
             </div>
             <div>
-              <h2 id="crm-trace-title" className="font-serif font-bold text-on-surface text-sm leading-tight">
+              <h2 id="crm-trace-title" className="font-serif font-medium text-on-surface text-sm leading-tight">
                 Registar no CRM
               </h2>
               <p className="font-mono text-xs text-on-surface-variant uppercase tracking-widest mt-0.5">
@@ -152,7 +204,7 @@ export default function CrmTraceModal({
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="Nome do contacto"
-              className="w-full min-h-[36px] bg-surface-container-low border border-outline-variant rounded-xl px-3.5 py-2 text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:ring-1 focus:ring-primary font-sans text-xs"
+              className="w-full min-h-[36px] bg-surface-container-low border border-outline-variant rounded-md px-3.5 py-2 text-on-surface placeholder:text-on-surface-variant focus:border-primary font-sans text-xs"
               autoFocus
             />
           </div>
@@ -169,7 +221,7 @@ export default function CrmTraceModal({
               value={company}
               onChange={(e) => setCompany(e.target.value)}
               placeholder="Empresa (opcional)"
-              className="w-full min-h-[36px] bg-surface-container-low border border-outline-variant rounded-xl px-3.5 py-2 text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:ring-1 focus:ring-primary font-sans text-xs"
+              className="w-full min-h-[36px] bg-surface-container-low border border-outline-variant rounded-md px-3.5 py-2 text-on-surface placeholder:text-on-surface-variant focus:border-primary font-sans text-xs"
             />
           </div>
           <div>
@@ -185,7 +237,7 @@ export default function CrmTraceModal({
               value={linkedinUrl}
               onChange={(e) => setLinkedinUrl(e.target.value)}
               placeholder="https://linkedin.com/in/..."
-              className="w-full min-h-[36px] bg-surface-container-low border border-outline-variant rounded-xl px-3.5 py-2 text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:ring-1 focus:ring-primary font-sans text-xs"
+              className="w-full min-h-[36px] bg-surface-container-low border border-outline-variant rounded-md px-3.5 py-2 text-on-surface placeholder:text-on-surface-variant focus:border-primary font-sans text-xs"
             />
           </div>
           <p className="font-sans text-xs text-on-surface-variant">
