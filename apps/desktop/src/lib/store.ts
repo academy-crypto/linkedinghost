@@ -377,6 +377,7 @@ export interface AppStore {
       tier?: Lead["tier"];
       notes?: string | null;
       lastContactAt?: string | null;
+      interactionHistory?: Lead["interactionHistory"];
     },
     workspaceId?: string,
   ): Promise<Lead | null>;
@@ -527,7 +528,7 @@ export interface AppStore {
   /** Calcula o nível de maturidade atual a partir dos dados da conta. */
   computeMaturity(
     workspaceId: string,
-    opts?: { selfReportedSSI?: number | null; selfNominationSubmitted?: boolean; now?: string; persistSnapshot?: boolean },
+    opts?: { selfReportedSSI?: number | null; selfNominationSubmitted?: boolean; pausedUntil?: string | null; now?: string; persistSnapshot?: boolean },
   ): Promise<MaturityResult>;
   /** Histórico de snapshots (ordenado do mais recente para o mais antigo). */
   listMaturitySnapshots(workspaceId: string): Promise<MaturitySnapshot[]>;
@@ -1663,6 +1664,7 @@ export class MemoryStore implements AppStore {
       email: full.email ?? null,
       notes: full.notes ?? null,
     };
+    delete syncPayload.interactionHistory;
     this.enqueue("upsert", "contact", full.id, syncPayload);
     return full;
   }
@@ -1744,6 +1746,7 @@ export class MemoryStore implements AppStore {
       tier?: Lead["tier"];
       notes?: string | null;
       lastContactAt?: string | null;
+      interactionHistory?: Lead["interactionHistory"];
     },
     workspaceId?: string,
   ): Promise<Lead | null> {
@@ -1785,6 +1788,7 @@ export class MemoryStore implements AppStore {
       tier: patch.tier ?? existing.tier,
       notes: cleanOpt(patch.notes, existing.notes),
       lastContactAt,
+      interactionHistory: patch.interactionHistory !== undefined ? patch.interactionHistory : existing.interactionHistory,
       updatedAt: now,
     };
     this.leads.set(id, updated);
@@ -1797,6 +1801,7 @@ export class MemoryStore implements AppStore {
       notes: updated.notes ?? null,
       contactId: updated.contactId ?? null,
     };
+    delete syncPayload.interactionHistory;
     // SYNC-02: propaga alterações de estado/tier/notas/identidade do lead.
     this.enqueue("update", "lead", id, syncPayload);
     return updated;
@@ -3615,7 +3620,7 @@ export class MemoryStore implements AppStore {
 
   async computeMaturity(
     workspaceId: string,
-    opts?: { selfReportedSSI?: number | null; selfNominationSubmitted?: boolean; now?: string; persistSnapshot?: boolean },
+    opts?: { selfReportedSSI?: number | null; selfNominationSubmitted?: boolean; pausedUntil?: string | null; now?: string; persistSnapshot?: boolean },
   ): Promise<MaturityResult> {
     const ws = this.workspaces.get(workspaceId);
     if (!ws) throw new Error(`workspace não encontrado: ${workspaceId}`);
@@ -3671,6 +3676,29 @@ export class MemoryStore implements AppStore {
     const selfReportedSSI = opts?.selfReportedSSI !== undefined ? opts.selfReportedSSI : prefs.selfReportedSSI;
     const selfNominationSubmitted = opts?.selfNominationSubmitted !== undefined ? opts.selfNominationSubmitted : prefs.selfNominationSubmitted;
 
+    const previousSnapshots = await this.listMaturitySnapshots(workspaceId);
+    const activityIsoList: string[] = [];
+    for (const c of this.contents.values()) {
+      if (c.workspaceId !== workspaceId) continue;
+      if (c.publishedAt) activityIsoList.push(c.publishedAt);
+      else if (c.updatedAt) activityIsoList.push(c.updatedAt);
+    }
+    for (const s of this.stories.values()) {
+      if (s.workspaceId !== workspaceId) continue;
+      if (s.lastUsedAt) activityIsoList.push(s.lastUsedAt);
+      else if (s.createdAt) activityIsoList.push(s.createdAt);
+    }
+    for (const ct of this.contacts.values()) {
+      if (ct.workspaceId !== workspaceId) continue;
+      if (ct.lastInteractionAt) activityIsoList.push(ct.lastInteractionAt);
+      if (ct.lastDMAt) activityIsoList.push(ct.lastDMAt);
+    }
+    for (const ld of this.leads.values()) {
+      if (ld.workspaceId !== workspaceId) continue;
+      if (ld.lastContactAt) activityIsoList.push(ld.lastContactAt);
+    }
+    activityIsoList.sort((a, b) => b.localeCompare(a));
+
     const input: MaturityInput = {
       workspace: { persona: ws.persona, voice: ws.voice },
       latestAudit: latestAudit
@@ -3682,6 +3710,9 @@ export class MemoryStore implements AppStore {
       activeHighPriorityContacts,
       selfReportedSSI,
       selfNominationSubmitted,
+      previousSnapshots: previousSnapshots.map((s) => ({ level: s.level, computedAt: s.computedAt })),
+      pausedUntil: opts?.pausedUntil ?? null,
+      lastActivityAt: activityIsoList[0] ?? null,
       now,
     };
 

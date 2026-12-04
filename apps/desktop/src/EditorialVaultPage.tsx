@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Shield } from "lucide-react";
 import { useAppStore } from "./lib/appState";
 import { PageHeader } from "./components/ui";
+import EditorialEquityCard from "./components/EditorialEquityCard";
 import StoriesPage from "./StoriesPage";
 import MediaPage from "./MediaPage";
 
@@ -92,6 +93,8 @@ export default function EditorialVaultPage({ initialTab = "stories" }: Editorial
           <MediaPage embedded />
         </div>
       )}
+
+      <EditorialEquityCard onNavigate={setPage} />
     </div>
   );
 }

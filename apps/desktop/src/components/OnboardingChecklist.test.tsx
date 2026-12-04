@@ -16,7 +16,7 @@ describe("OnboardingChecklist", () => {
     sessionStorage.clear();
   });
 
-  it("mostra os 3 itens iniciais com progresso 0/3 e navega para concierge e settings", () => {
+  it("mostra os 4 itens iniciais com progresso concedido 1/4 e navega para concierge e settings", () => {
     const onNavigate = vi.fn();
     render(
       <OnboardingChecklist
@@ -30,7 +30,8 @@ describe("OnboardingChecklist", () => {
     );
 
     expect(screen.getByText("Primeiros passos")).toBeTruthy();
-    expect(screen.getByText("0/3 concluídos")).toBeTruthy();
+    expect(screen.getByText("1/4 concluídos")).toBeTruthy();
+    expect(screen.getByText("Conta e voz configuradas")).toBeTruthy();
     expect(screen.getByText("Escrever o teu primeiro post")).toBeTruthy();
     expect(screen.getByText("Ligar a conta do LinkedIn")).toBeTruthy();
     expect(screen.getByText("Proteger termos NDA ou auditar perfil")).toBeTruthy();
@@ -45,7 +46,7 @@ describe("OnboardingChecklist", () => {
     expect(onNavigate).toHaveBeenCalledWith("settings");
   });
 
-  it("atualiza contagem quando hasRedactionRules ou hasProfileAudit está completo e oculta quando 3/3 estão concluídos", () => {
+  it("atualiza contagem quando hasRedactionRules ou hasProfileAudit está completo e celebra quando 4/4 estão concluídos", () => {
     const onNavigate = vi.fn();
     const { rerender } = render(
       <OnboardingChecklist
@@ -58,8 +59,8 @@ describe("OnboardingChecklist", () => {
       />,
     );
 
-    expect(screen.getByText("2/3 concluídos")).toBeTruthy();
-    expect(screen.getAllByText("Concluído")).toHaveLength(2);
+    expect(screen.getByText("3/4 concluídos")).toBeTruthy();
+    expect(screen.getAllByText("Concluído")).toHaveLength(3);
 
     rerender(
       <OnboardingChecklist
@@ -72,6 +73,12 @@ describe("OnboardingChecklist", () => {
       />,
     );
 
+    expect(screen.getByTestId("onboarding-checklist-completed")).toBeTruthy();
+    expect(screen.getByText("Workspace pronto · 4/4 concluídos")).toBeTruthy();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /Dispensar lista de primeiros passos/i }),
+    );
     expect(screen.queryByLabelText("Primeiros passos no workspace")).toBeNull();
   });
 

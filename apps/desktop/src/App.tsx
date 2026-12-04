@@ -20,6 +20,7 @@ import { startAutoSync } from "./lib/syncService";
 import { AlertTriangle, ArrowLeft, Menu, X as CloseIcon } from "lucide-react";
 import type { PersonaType, Workspace, WorkspaceInvitation, WorkspaceRole } from "@ghost/domain";
 import Sidebar from "./components/Sidebar";
+import BrandMark from "./components/BrandMark";
 import LandingPage, { type PublicLandingPage } from "./LandingPage";
 import LoginPage from "./LoginPage";
 import LegalCenterPage, { type LegalTabId } from "./LegalCenterPage";
@@ -1004,9 +1005,7 @@ function AppShell() {
             <Menu className="w-5 h-5 text-primary" />
           </button>
           <div className="flex items-center gap-2 min-w-0">
-            <div className="w-8 h-8 rounded-lg bg-surface-container-low border border-outline-variant flex items-center justify-center shrink-0">
-              <span className="font-serif font-bold text-primary text-sm">GP</span>
-            </div>
+            <BrandMark size="sm" compact showWordmark={false} />
             <span className="font-serif font-bold text-primary text-sm tracking-tight truncate">
               {PAGE_TITLES[page] ?? "Ghost Profile"}
             </span>

@@ -587,7 +587,7 @@ export default function SupportPage({ onGoToLogin, initialType, onOpenLegal }: S
               >
                 Mensagem
               </label>
-              <span className="font-mono text-[11px] text-on-surface-variant tabular-nums">
+              <span className="font-mono text-xs text-on-surface-variant tabular-nums">
                 {form.message.length}/{MAX_MESSAGE_LEN}
               </span>
             </div>

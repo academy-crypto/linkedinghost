@@ -17,6 +17,7 @@ html:has(.landing) { scroll-behavior: smooth; color-scheme: light; }
   --fraco: #57554f;
   --acento: #a5543a;
   --acento-2: #8c452e;
+  --acento-tag: #f3c4ae;
   --escuro: #181715;
   --escuro-2: #252320;
   --claro: #faf9f5;
@@ -253,7 +254,7 @@ html:has(.landing) { scroll-behavior: smooth; color-scheme: light; }
   border-radius: 4px;
   background: rgba(224, 161, 132, 0.16);
   border: 1px solid rgba(224, 161, 132, 0.45);
-  color: #f3c4ae;
+  color: var(--acento-tag);
   font-family: 'JetBrains Mono', monospace;
   font-size: 12.5px;
 }
@@ -429,7 +430,7 @@ html:has(.landing) { scroll-behavior: smooth; color-scheme: light; }
   min-height: 40px;
   padding: 8px 16px;
   border: 0;
-  border-radius: 7px;
+  border-radius: 6px;
   background: transparent;
   color: var(--corpo);
   font-family: inherit;

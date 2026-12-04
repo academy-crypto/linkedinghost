@@ -11,10 +11,12 @@ import {
   ListOrdered,
   PenTool,
   Quote,
+  Redo2,
   RefreshCw,
   ShieldCheck,
   Sparkles,
   TrendingUp,
+  Undo2,
   UnfoldVertical,
 } from "lucide-react";
 import { estadoGate, rotuloGate } from "../../lib/copy";
@@ -35,6 +37,10 @@ interface EditorialDraftPanelProps {
   savingStory: boolean;
   scheduling: boolean;
   onFormatSelection: (kind: "ul" | "ol" | "quote" | "paragraph_break") => void;
+  canUndo?: boolean;
+  canRedo?: boolean;
+  onUndo?: () => void;
+  onRedo?: () => void;
   onRegenerateDraft: () => void;
   onCopyDraft: () => void;
   onSaveToStoryBank: () => void;
@@ -60,6 +66,10 @@ export default function EditorialDraftPanel({
   savingStory,
   scheduling,
   onFormatSelection,
+  canUndo = false,
+  canRedo = false,
+  onUndo,
+  onRedo,
   onRegenerateDraft,
   onCopyDraft,
   onSaveToStoryBank,
@@ -146,6 +156,30 @@ export default function EditorialDraftPanel({
             >
               <UnfoldVertical className="h-4 w-4" aria-hidden="true" />
             </button>
+            {onUndo && (
+              <button
+                type="button"
+                onClick={onUndo}
+                disabled={!canUndo}
+                title="Desfazer (Ctrl+Z)"
+                aria-label="Desfazer alteração no rascunho"
+                className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                <Undo2 className="h-4 w-4" aria-hidden="true" />
+              </button>
+            )}
+            {onRedo && (
+              <button
+                type="button"
+                onClick={onRedo}
+                disabled={!canRedo}
+                title="Refazer (Ctrl+Shift+Z)"
+                aria-label="Refazer alteração no rascunho"
+                className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-container transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                <Redo2 className="h-4 w-4" aria-hidden="true" />
+              </button>
+            )}
           </div>
 
           <button

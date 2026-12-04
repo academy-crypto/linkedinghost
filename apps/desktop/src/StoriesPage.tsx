@@ -1,6 +1,11 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useAppStore } from "./lib/appState";
 import { mensagemDeErro } from "./lib/copy";
+import {
+  exportStoriesToCsv,
+  exportStoriesToMarkdown,
+  triggerFileDownload,
+} from "./lib/editorialExport";
 import { useToast } from "./components/ToastProvider";
 import { generateFirstDraft } from "@ghost/content-engine";
 import { PageHeader } from "./components/ui";
@@ -8,6 +13,8 @@ import ModalDialog from "./components/ModalDialog";
 import {
   BookOpen,
   Check,
+  Download,
+  FileText,
   GitBranch,
   Lightbulb,
   Pencil,
@@ -382,6 +389,34 @@ export default function StoriesPage({ embedded = false }: StoriesPageProps) {
 
       <button
         type="button"
+        onClick={() => {
+          const md = exportStoriesToMarkdown(stories);
+          triggerFileDownload(md, "ghost-profile-historias.md", "text/markdown;charset=utf-8");
+          toast.success("Histórias exportadas em Markdown.");
+        }}
+        disabled={stories.length === 0}
+        className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md border border-outline-variant bg-surface px-3 py-1.5 font-sans text-xs font-medium text-on-surface hover:border-primary/40 transition-colors disabled:opacity-50"
+      >
+        <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+        <span>Exportar MD</span>
+      </button>
+
+      <button
+        type="button"
+        onClick={() => {
+          const csv = exportStoriesToCsv(stories);
+          triggerFileDownload(csv, "ghost-profile-historias.csv", "text/csv;charset=utf-8");
+          toast.success("Histórias exportadas em CSV.");
+        }}
+        disabled={stories.length === 0}
+        className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md border border-outline-variant bg-surface px-3 py-1.5 font-sans text-xs font-medium text-on-surface hover:border-primary/40 transition-colors disabled:opacity-50"
+      >
+        <Download className="h-3.5 w-3.5" aria-hidden="true" />
+        <span>Exportar CSV</span>
+      </button>
+
+      <button
+        type="button"
         onClick={openCreateModal}
         className="inline-flex min-h-[36px] items-center gap-2 rounded-md bg-primary px-4 py-2 font-sans text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary-active"
       >
@@ -394,16 +429,19 @@ export default function StoriesPage({ embedded = false }: StoriesPageProps) {
   return (
     <div className="space-y-6 pb-16">
       {!embedded ? (
-        <div className="border-b border-outline-variant/40 pb-5">
+        <div className="border-b border-outline-variant/40 pb-5 space-y-2">
           <PageHeader
             title="Banco de Histórias"
             subtitle="Experiências reais, decisões difíceis e resultados concretos para fundamentar o Arquiteto Editorial e o Compositor."
             action={headerControls}
           />
+          <p className="font-mono text-xs text-on-surface-variant" data-testid="stories-equity-summary">
+            {totalStories} história(s) · {storiesUsedCount} usada(s) · média {reuseRatio}x reutilização
+          </p>
         </div>
       ) : (
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="text-xs text-on-surface-variant">
+          <p className="text-xs text-on-surface-variant" data-testid="stories-equity-summary">
             {totalStories} história(s) · {storiesUsedCount} usada(s) · média {reuseRatio}x reutilização
           </p>
           {headerControls}
@@ -597,7 +635,7 @@ export default function StoriesPage({ embedded = false }: StoriesPageProps) {
 
                   <div className="space-y-2.5 border-t border-outline-variant/40 pt-3 text-xs">
                     <div>
-                      <span className="flex items-center gap-1 font-mono text-[11px] uppercase tracking-wider text-on-surface-variant">
+                      <span className="flex items-center gap-1 font-mono text-xs uppercase tracking-wider text-on-surface-variant">
                         <Target className="h-3 w-3 text-primary" aria-hidden="true" />
                         Contexto Inicial
                       </span>
@@ -607,7 +645,7 @@ export default function StoriesPage({ embedded = false }: StoriesPageProps) {
                     </div>
 
                     <div className="border-t border-outline-variant/30 pt-2">
-                      <span className="flex items-center gap-1 font-mono text-[11px] uppercase tracking-wider text-on-surface-variant">
+                      <span className="flex items-center gap-1 font-mono text-xs uppercase tracking-wider text-on-surface-variant">
                         <Zap className="h-3 w-3 text-success" aria-hidden="true" />
                         Facto &amp; Viragem
                       </span>
@@ -725,7 +763,7 @@ export default function StoriesPage({ embedded = false }: StoriesPageProps) {
               <label htmlFor="story-title" className="font-mono text-xs uppercase tracking-wider text-on-surface">
                 Título (Tema Central) *
               </label>
-              <span className="font-mono text-[11px] text-on-surface-variant tabular-nums">
+              <span className="font-mono text-xs text-on-surface-variant tabular-nums">
                 {formTitle.length}/200
               </span>
             </div>
@@ -772,7 +810,7 @@ export default function StoriesPage({ embedded = false }: StoriesPageProps) {
               <label htmlFor="story-context" className="font-mono text-xs uppercase tracking-wider text-on-surface">
                 Contexto Inicial *
               </label>
-              <span className="font-mono text-[11px] text-on-surface-variant tabular-nums">
+              <span className="font-mono text-xs text-on-surface-variant tabular-nums">
                 {formContext.length}/3000
               </span>
             </div>
@@ -793,7 +831,7 @@ export default function StoriesPage({ embedded = false }: StoriesPageProps) {
               <label htmlFor="story-fact" className="font-mono text-xs uppercase tracking-wider text-on-surface">
                 Facto / Decisão *
               </label>
-              <span className="font-mono text-[11px] text-on-surface-variant tabular-nums">
+              <span className="font-mono text-xs text-on-surface-variant tabular-nums">
                 {formFact.length}/3000
               </span>
             </div>

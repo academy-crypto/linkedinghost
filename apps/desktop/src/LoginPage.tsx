@@ -14,6 +14,7 @@ import {
 } from "./lib/authService";
 import { resetMultichannelMemoryStore } from "./lib/multichannelService";
 import Icon from "./components/Icon";
+import BrandMark from "./components/BrandMark";
 
 /**
  * Ecrã de autenticação (RF-01): nada é mostrado antes de iniciar sessão.
@@ -207,16 +208,14 @@ export default function LoginPage({
         )}
         {/* Logo + título */}
         <div className="mb-10 flex flex-col items-center text-center">
-          <img
-            src="/logo.png"
-            alt="Ghost Profile Brand Logo"
-            className="mb-6 h-20 w-20 object-contain"
-          />
+          <div className="mb-4">
+            <BrandMark size="lg" showWordmark={false} />
+          </div>
           <h1 className="font-serif text-4xl font-bold tracking-tight text-on-surface">
             Ghost Profile
           </h1>
           <p className="mt-2 font-mono text-xs uppercase tracking-widest text-on-surface-variant">
-            Infraestrutura Editorial
+            Estúdio de Posicionamento Executivo
           </p>
         </div>
 
@@ -227,7 +226,7 @@ export default function LoginPage({
               role="status"
               className="mb-5 rounded-lg border border-warning/35 bg-warning/10 px-3.5 py-2.5 text-xs leading-relaxed text-on-surface"
             >
-              Modo demonstração local ativo — o login real com LinkedIn e a IA na cloud requerem ligação Supabase configurada.
+              Modo demonstração local ativo — o login real com LinkedIn e a IA na cloud requerem ligação à cloud configurada.
             </div>
           )}
           {/* Alternância de Modo (Entrar vs Criar Conta) */}
@@ -267,7 +266,7 @@ export default function LoginPage({
             disabled={loading}
             aria-label={mode === "signin" ? "Continuar com LinkedIn" : "Registar com LinkedIn"}
             data-testid="login-linkedin-btn"
-            className="flex w-full items-center justify-center gap-3 rounded-xl border border-outline-variant bg-surface-container-high px-4 py-3 text-sm font-medium text-on-surface shadow-sm transition-all hover:border-outline hover:bg-surface-bright focus:outline-none focus:ring-2 focus:ring-primary/40 disabled:opacity-50"
+            className="flex w-full items-center justify-center gap-3 rounded-xl border border-outline-variant bg-surface-container-high px-4 py-3 text-sm font-medium text-on-surface shadow-sm transition-all hover:border-outline hover:bg-surface-bright focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-50"
           >
             {linkedinRedirecting ? (
               <>
@@ -283,6 +282,9 @@ export default function LoginPage({
               </>
             )}
           </button>
+          <p className="mt-2 text-center text-xs text-on-surface-variant leading-relaxed">
+            Nunca publica, comenta ou notifica a tua rede sem a tua aprovação explícita.
+          </p>
 
           {/* Divisor */}
           <div className="relative my-6 flex items-center justify-center">
@@ -322,7 +324,7 @@ export default function LoginPage({
                   htmlFor="login-password"
                   className="block font-mono text-xs uppercase tracking-widest text-on-surface-variant"
                 >
-                  {mode === "signin" ? "Credencial de Acesso" : "Criar Palavra-passe"}
+                  {mode === "signin" ? "Palavra-passe" : "Criar Palavra-passe"}
                 </label>
                 {mode === "signin" && cloud && (
                   <button

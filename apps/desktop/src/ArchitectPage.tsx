@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useAppStore } from "./lib/appState";
+import { useAppStore, type EditorialHandoffBundle } from "./lib/appState";
 import { mensagemDeErro } from "./lib/copy";
+import { useUndoRedo } from "./lib/useUndoRedo";
+import { useBackgroundTasksStore } from "./stores/backgroundTasks";
+import {
+  clearArchitectAutosave,
+  loadArchitectAutosave,
+  saveArchitectAutosave,
+} from "./stores/draftAutosave";
 import { useToast } from "./components/ToastProvider";
 import { generateDraftWithAI } from "./lib/generateAi";
 import { generateFirstDraft } from "@ghost/content-engine";
@@ -49,18 +56,24 @@ export default function ArchitectPage() {
   const ws = useAppStore((s) => s.workspace);
   const audit = useAppStore((s) => s.audit);
   const draft = useAppStore((s) => s.draft);
+  const handoffBundle = useAppStore((s) => s.handoffBundle);
   const user = useAppStore((s) => s.user);
   const setAudit = useAppStore((s) => s.setAudit);
   const setDraft = useAppStore((s) => s.setDraft);
+  const setHandoffBundle = useAppStore((s) => s.setHandoffBundle);
   const setPage = useAppStore((s) => s.setPage);
   const setWorkspace = useAppStore((s) => s.setWorkspace);
+  const bgAiTasks = useBackgroundTasksStore((s) => s.aiTasks);
   const toast = useToast();
 
   const hydratedDraftIdRef = useRef<string | null>(null);
+  const preservedHandoffRef = useRef<EditorialHandoffBundle | null>(null);
+  const autosaveReadyRef = useRef(false);
   const draftTextareaRef = useRef<HTMLTextAreaElement>(null);
   const scheduledEntryIdRef = useRef<string | null>(null);
   const sessionEpochRef = useRef(0);
   const rafRef = useRef<number | null>(null);
+  const [restoredFromAutosave, setRestoredFromAutosave] = useState(false);
 
   // Guards síncronos anti double-submit
   const generatingDraftRef = useRef(false);
@@ -138,10 +151,12 @@ export default function ArchitectPage() {
   const [regenerateConfirmOpen, setRegenerateConfirmOpen] = useState(false);
   const [clearConfirmOpen, setClearConfirmOpen] = useState(false);
 
-  // P0-6: reset completo ao mudar de workspace + hidratação de tom/público da conta
+  // P0-6: reset completo ao mudar de workspace + hidratação de tom/público da conta + autosave
   useEffect(() => {
     sessionEpochRef.current += 1;
     hydratedDraftIdRef.current = null;
+    preservedHandoffRef.current = null;
+    autosaveReadyRef.current = false;
     scheduledEntryIdRef.current = null;
     generatingDraftRef.current = false;
     savingStoryRef.current = false;
@@ -178,7 +193,38 @@ export default function ArchitectPage() {
     setGeneratingAbout(false);
     setGeneratingHashtags(false);
     setError(null);
-  }, [ws?.id]);
+    setRestoredFromAutosave(false);
+
+    if (currentWs?.id) {
+      const currentHandoff = useAppStore.getState().handoffBundle;
+      const currentDraft = useAppStore.getState().draft;
+      if (currentHandoff && currentHandoff.workspaceId === currentWs.id) {
+        preservedHandoffRef.current = currentHandoff;
+        hydratedDraftIdRef.current = currentHandoff.itemId;
+        setDraftBody(currentHandoff.baseText);
+        if (currentHandoff.topic) setCoreIdea(currentHandoff.topic);
+        if (currentHandoff.selectedStoryId) setSelectedStoryId(currentHandoff.selectedStoryId);
+        setHandoffBundle(null);
+      } else if (!currentDraft?.item || currentDraft.item.workspaceId !== currentWs.id) {
+        const savedLocal = loadArchitectAutosave(currentWs.id);
+        if (savedLocal) {
+          setCoreIdea(savedLocal.coreIdea);
+          setDraftBody(savedLocal.draftBody);
+          setSelectedStoryId(savedLocal.selectedStoryId);
+          if (savedLocal.niche) setNiche(savedLocal.niche);
+          setResult(savedLocal.result);
+          setProblem(savedLocal.problem);
+          setSolution(savedLocal.solution);
+          setAbout(savedLocal.about);
+          setHashtagTopic(savedLocal.hashtagTopic);
+          setGeneratedHashtags(savedLocal.generatedHashtags ?? []);
+          setHeadlines(savedLocal.headlines ?? []);
+          setRestoredFromAutosave(true);
+        }
+      }
+      autosaveReadyRef.current = true;
+    }
+  }, [ws?.id, setHandoffBundle]);
 
   // Carrega dados do workspace e pré-preenche campos vazios de otimização a partir do perfil
   const loadWorkspaceContext = useCallback(
@@ -232,6 +278,17 @@ export default function ArchitectPage() {
 
   // Hidrata rascunho de trabalho quando pertence ao workspace ativo
   useEffect(() => {
+    if (handoffBundle && ws?.id && handoffBundle.workspaceId === ws.id) {
+      preservedHandoffRef.current = handoffBundle;
+      hydratedDraftIdRef.current = handoffBundle.itemId;
+      scheduledEntryIdRef.current = null;
+      setDraftBody(handoffBundle.baseText);
+      if (handoffBundle.selectedStoryId) setSelectedStoryId(handoffBundle.selectedStoryId);
+      if (handoffBundle.topic) setCoreIdea((prev) => (prev.trim() ? prev : handoffBundle.topic));
+      setRestoredFromAutosave(false);
+      setHandoffBundle(null);
+      return;
+    }
     const incoming = draft?.item;
     if (!ws?.id || !incoming?.body) return;
     if (incoming.workspaceId !== ws.id) return;
@@ -241,7 +298,103 @@ export default function ArchitectPage() {
     setDraftBody(incoming.body);
     if (incoming.storyBankItemId) setSelectedStoryId(incoming.storyBankItemId);
     if (incoming.topic) setCoreIdea((prev) => (prev.trim() ? prev : incoming.topic));
-  }, [ws?.id, draft?.item?.id, draft?.item?.body, draft?.item?.workspaceId]);
+  }, [ws?.id, draft?.item?.id, draft?.item?.body, draft?.item?.workspaceId, handoffBundle, setHandoffBundle]);
+
+  // Autosave universal com debounce de 500ms
+  useEffect(() => {
+    if (!ws?.id || !autosaveReadyRef.current) return;
+    const timer = window.setTimeout(() => {
+      saveArchitectAutosave(ws.id, {
+        coreIdea,
+        draftBody,
+        selectedStoryId,
+        niche,
+        result,
+        problem,
+        solution,
+        about,
+        hashtagTopic,
+        generatedHashtags,
+        headlines,
+      });
+    }, 500);
+    return () => window.clearTimeout(timer);
+  }, [
+    ws?.id,
+    coreIdea,
+    draftBody,
+    selectedStoryId,
+    niche,
+    result,
+    problem,
+    solution,
+    about,
+    hashtagTopic,
+    generatedHashtags,
+    headlines,
+  ]);
+
+  const undoRedo = useUndoRedo(draftBody, setDraftBody);
+
+  // Consome gerações de IA concluídas em segundo plano quando o utilizador regressa ao Arquiteto
+  useEffect(() => {
+    if (!ws?.id) return;
+    const tasks = Object.values(bgAiTasks).filter(
+      (t) => t.workspaceId === ws.id && t.targetPage === "architect" && !t.consumed,
+    );
+    const anyNarrativeRunning = tasks.some(
+      (t) => t.kind === "architect_narrative" && t.status === "running",
+    );
+    const anyHeadlineRunning = tasks.some(
+      (t) => t.kind === "architect_headline" && t.status === "running",
+    );
+    const anyAboutRunning = tasks.some(
+      (t) => t.kind === "architect_about" && t.status === "running",
+    );
+    const anyHashtagRunning = tasks.some(
+      (t) => t.kind === "architect_hashtags" && t.status === "running",
+    );
+    if (anyNarrativeRunning) setGeneratingDraft(true);
+    if (anyHeadlineRunning) setGeneratingHeadline(true);
+    if (anyAboutRunning) setGeneratingAbout(true);
+    if (anyHashtagRunning) setGeneratingHashtags(true);
+
+    for (const task of tasks) {
+      if (task.status === "done" && task.result !== undefined) {
+        useBackgroundTasksStore.getState().markAiTaskConsumed(task.id);
+        if (task.kind === "architect_narrative") {
+          const res = task.result as Awaited<ReturnType<typeof generateDraftWithAI>>;
+          hydratedDraftIdRef.current = res.item.id;
+          scheduledEntryIdRef.current = null;
+          undoRedo.commit(res.item.body);
+          setDraft({ item: res.item, gate: res.gateResult });
+          setGeneratingDraft(false);
+          toast.success("Narrativa gerada em segundo plano e pronta para revisão.");
+        } else if (task.kind === "architect_headline") {
+          const payload = task.result as { cleaned: string[] };
+          setHeadlines(payload.cleaned);
+          setGeneratingHeadline(false);
+          toast.success("Headlines geradas em segundo plano.");
+        } else if (task.kind === "architect_about") {
+          const out = task.result as { text: string };
+          setAbout(out.text);
+          setGeneratingAbout(false);
+          toast.success("Secção Sobre gerada em segundo plano.");
+        } else if (task.kind === "architect_hashtags") {
+          const out = task.result as { text: string };
+          setGeneratedHashtags(extractHashtags(out.text));
+          setGeneratingHashtags(false);
+          toast.success("Hashtags geradas em segundo plano.");
+        }
+      } else if (task.status === "error") {
+        useBackgroundTasksStore.getState().markAiTaskConsumed(task.id);
+        if (task.kind === "architect_narrative") setGeneratingDraft(false);
+        if (task.kind === "architect_headline") setGeneratingHeadline(false);
+        if (task.kind === "architect_about") setGeneratingAbout(false);
+        if (task.kind === "architect_hashtags") setGeneratingHashtags(false);
+      }
+    }
+  }, [bgAiTasks, ws?.id, setDraft, toast, undoRedo]);
 
   const rf51Settings = useMemo(() => {
     if (!ws) return { employerReferenceLevel: 2 as const, blockedEmployerNames: [] as string[] };
@@ -486,7 +639,7 @@ export default function ArchitectPage() {
       nextEnd = lineStart + replacement.length;
     }
 
-    setDraftBody(nextValue);
+    undoRedo.commit(nextValue);
     if (el) {
       rafRef.current = requestAnimationFrame(() => {
         el.focus();
@@ -545,20 +698,29 @@ export default function ArchitectPage() {
           categories: ["win" as const],
         };
 
-      const res = await generateDraftWithAI(
-        store,
-        ws,
-        {
-          workspaceId: requestWsId,
-          topic: coreIdea.trim(),
-          story: storyInput,
-          keywords,
-          voice: effectiveVoice,
-          redactionRules: rules,
-        },
-        undefined,
-        user?.accessToken,
-      );
+      const narrativeTaskId = `architect_narrative-${Date.now()}`;
+      const res = await useBackgroundTasksStore.getState().runAiTask({
+        id: narrativeTaskId,
+        workspaceId: requestWsId,
+        kind: "architect_narrative",
+        targetPage: "architect",
+        label: "Gerando narrativa",
+        runner: () =>
+          generateDraftWithAI(
+            store,
+            ws,
+            {
+              workspaceId: requestWsId,
+              topic: coreIdea.trim(),
+              story: storyInput,
+              keywords,
+              voice: effectiveVoice,
+              redactionRules: rules,
+            },
+            undefined,
+            user?.accessToken,
+          ),
+      });
 
       if (
         useAppStore.getState().workspace?.id !== requestWsId ||
@@ -567,9 +729,10 @@ export default function ArchitectPage() {
         return;
       }
 
+      useBackgroundTasksStore.getState().markAiTaskConsumed(narrativeTaskId);
       hydratedDraftIdRef.current = res.item.id;
       scheduledEntryIdRef.current = null;
-      setDraftBody(res.item.body);
+      undoRedo.commit(res.item.body);
       setDraft({ item: res.item, gate: res.gateResult });
 
       if (attachedStory) {
@@ -616,7 +779,7 @@ export default function ArchitectPage() {
 
       hydratedDraftIdRef.current = res.item.id;
       scheduledEntryIdRef.current = null;
-      setDraftBody(res.item.body);
+      undoRedo.commit(res.item.body);
       setDraft({ item: res.item, gate: res.gateResult });
       toast.info("Ligação indisponível; rascunho estruturado localmente com proteção de evidências.");
     } finally {
@@ -722,6 +885,18 @@ export default function ArchitectPage() {
     const { candidate, gateResult } = buildCurrentCandidate();
     hydratedDraftIdRef.current = candidate.id;
     setDraft({ item: candidate, gate: gateResult });
+    const baseBundle = preservedHandoffRef.current;
+    setHandoffBundle({
+      workspaceId: ws.id,
+      itemId: candidate.id,
+      topic: coreIdea.trim() || baseBundle?.topic || candidate.topic,
+      baseText: draftBody,
+      overrides: baseBundle?.overrides ?? {},
+      enabledPlatforms: baseBundle?.enabledPlatforms ?? ["linkedin"],
+      mediaItems: baseBundle?.mediaItems ?? [],
+      scheduleAt: baseBundle?.scheduleAt ?? "",
+      selectedStoryId: selectedStoryId ?? baseBundle?.selectedStoryId ?? null,
+    });
     toast.success("Rascunho aberto no Compositor Multi-Canal.");
     setPage("composer");
   };
@@ -731,6 +906,18 @@ export default function ArchitectPage() {
     const { candidate, gateResult } = buildCurrentCandidate();
     hydratedDraftIdRef.current = candidate.id;
     setDraft({ item: { ...candidate, status: "draft" }, gate: gateResult });
+    const baseBundle = preservedHandoffRef.current;
+    setHandoffBundle({
+      workspaceId: ws.id,
+      itemId: candidate.id,
+      topic: coreIdea.trim() || baseBundle?.topic || candidate.topic,
+      baseText: draftBody,
+      overrides: baseBundle?.overrides ?? {},
+      enabledPlatforms: baseBundle?.enabledPlatforms ?? ["linkedin"],
+      mediaItems: baseBundle?.mediaItems ?? [],
+      scheduleAt: baseBundle?.scheduleAt ?? "",
+      selectedStoryId: selectedStoryId ?? baseBundle?.selectedStoryId ?? null,
+    });
     toast.success("Rascunho enviado para o Editorial Concierge.");
     setPage("concierge");
   };
@@ -803,31 +990,43 @@ export default function ArchitectPage() {
     setGeneratingHeadline(true);
     setError(null);
     try {
-      const out = await runArchitectGenerator(
-        store,
-        ws,
-        {
-          workspaceId: requestWsId,
-          operation: "generate_headline",
-          variables: headlineVariables({
-            niche: niche.trim(),
-            result: result.trim(),
-            fullName: profileData?.fullName || user?.name || ws.name,
-            currentRole: profileData?.headline || "",
-          }),
+      const headlineTaskId = `architect_headline-${Date.now()}`;
+      const { out, cleaned } = await useBackgroundTasksStore.getState().runAiTask({
+        id: headlineTaskId,
+        workspaceId: requestWsId,
+        kind: "architect_headline",
+        targetPage: "architect",
+        label: "Gerando headlines",
+        runner: async () => {
+          const gen = await runArchitectGenerator(
+            store,
+            ws,
+            {
+              workspaceId: requestWsId,
+              operation: "generate_headline",
+              variables: headlineVariables({
+                niche: niche.trim(),
+                result: result.trim(),
+                fullName: profileData?.fullName || user?.name || ws.name,
+                currentRole: profileData?.headline || "",
+              }),
+            },
+            undefined,
+            user?.accessToken,
+          );
+          const lines = splitLines(gen.text)
+            .map((line) => cleanHeadlineVariant(line))
+            .filter(Boolean);
+          return { out: gen, cleaned: lines };
         },
-        undefined,
-        user?.accessToken,
-      );
+      });
       if (
         useAppStore.getState().workspace?.id !== requestWsId ||
         sessionEpochRef.current !== requestEpoch
       ) {
         return;
       }
-      const cleaned = splitLines(out.text)
-        .map((line) => cleanHeadlineVariant(line))
-        .filter(Boolean);
+      useBackgroundTasksStore.getState().markAiTaskConsumed(headlineTaskId);
       setHeadlines(cleaned);
       if (out.source === "deterministic") {
         toast.info(out.fallbackReason ?? "Headlines sugeridas localmente (modo demonstração).");
@@ -854,28 +1053,38 @@ export default function ArchitectPage() {
     setGeneratingAbout(true);
     setError(null);
     try {
-      const out = await runArchitectGenerator(
-        store,
-        ws,
-        {
-          workspaceId: requestWsId,
-          operation: "generate_about",
-          variables: aboutVariables({
-            problem: problem.trim(),
-            solution: solution.trim(),
-            fullName: profileData?.fullName || user?.name || ws.name,
-            currentRole: profileData?.headline || "",
-          }),
-        },
-        undefined,
-        user?.accessToken,
-      );
+      const aboutTaskId = `architect_about-${Date.now()}`;
+      const out = await useBackgroundTasksStore.getState().runAiTask({
+        id: aboutTaskId,
+        workspaceId: requestWsId,
+        kind: "architect_about",
+        targetPage: "architect",
+        label: "Gerando secção Sobre",
+        runner: () =>
+          runArchitectGenerator(
+            store,
+            ws,
+            {
+              workspaceId: requestWsId,
+              operation: "generate_about",
+              variables: aboutVariables({
+                problem: problem.trim(),
+                solution: solution.trim(),
+                fullName: profileData?.fullName || user?.name || ws.name,
+                currentRole: profileData?.headline || "",
+              }),
+            },
+            undefined,
+            user?.accessToken,
+          ),
+      });
       if (
         useAppStore.getState().workspace?.id !== requestWsId ||
         sessionEpochRef.current !== requestEpoch
       ) {
         return;
       }
+      useBackgroundTasksStore.getState().markAiTaskConsumed(aboutTaskId);
       setAbout(out.text);
       if (out.source === "deterministic") {
         toast.info(out.fallbackReason ?? "Secção Sobre estruturada localmente (modo demonstração).");
@@ -902,27 +1111,37 @@ export default function ArchitectPage() {
     setGeneratingHashtags(true);
     setError(null);
     try {
-      const out = await runArchitectGenerator(
-        store,
-        ws,
-        {
-          workspaceId: requestWsId,
-          operation: "generate_hashtags",
-          variables: hashtagsVariables({
-            topic: hashtagTopic.trim(),
-            niche: niche.trim() || ws.profile?.niche || profileData?.industry || "",
-            keywords: keywordProfile?.priorityKeywords ?? [],
-          }),
-        },
-        undefined,
-        user?.accessToken,
-      );
+      const hashtagsTaskId = `architect_hashtags-${Date.now()}`;
+      const out = await useBackgroundTasksStore.getState().runAiTask({
+        id: hashtagsTaskId,
+        workspaceId: requestWsId,
+        kind: "architect_hashtags",
+        targetPage: "architect",
+        label: "Gerando hashtags",
+        runner: () =>
+          runArchitectGenerator(
+            store,
+            ws,
+            {
+              workspaceId: requestWsId,
+              operation: "generate_hashtags",
+              variables: hashtagsVariables({
+                topic: hashtagTopic.trim(),
+                niche: niche.trim() || ws.profile?.niche || profileData?.industry || "",
+                keywords: keywordProfile?.priorityKeywords ?? [],
+              }),
+            },
+            undefined,
+            user?.accessToken,
+          ),
+      });
       if (
         useAppStore.getState().workspace?.id !== requestWsId ||
         sessionEpochRef.current !== requestEpoch
       ) {
         return;
       }
+      useBackgroundTasksStore.getState().markAiTaskConsumed(hashtagsTaskId);
       setGeneratedHashtags(extractHashtags(out.text));
       if (out.source === "deterministic") {
         toast.info(out.fallbackReason ?? "Hashtags sugeridas localmente (modo demonstração).");
@@ -972,23 +1191,25 @@ export default function ArchitectPage() {
   const handleInsertHashtagsInDraft = () => {
     if (generatedHashtags.length === 0) return;
     const tagLine = generatedHashtags.join(" ");
-    setDraftBody((prev) => {
-      const trimmed = prev.trimEnd();
-      return trimmed ? `${trimmed}\n\n${tagLine}` : tagLine;
-    });
+    const trimmed = draftBody.trimEnd();
+    undoRedo.commit(trimmed ? `${trimmed}\n\n${tagLine}` : tagLine);
     setActiveTab("narrative");
     toast.success("Hashtags inseridas no rascunho editorial.");
   };
 
   const executeClearActiveTab = () => {
     setClearConfirmOpen(false);
+    if (ws?.id) clearArchitectAutosave(ws.id);
+    setRestoredFromAutosave(false);
     if (activeTab === "narrative") {
       hydratedDraftIdRef.current = null;
       scheduledEntryIdRef.current = null;
+      preservedHandoffRef.current = null;
       setCoreIdea("");
       setSelectedStoryId(null);
       setDraftBody("");
-      useAppStore.setState({ draft: null });
+      undoRedo.reset();
+      useAppStore.setState({ draft: null, handoffBundle: null });
       toast.info("Rascunho e campos da narrativa limpos.");
       return;
     }
@@ -1063,6 +1284,23 @@ export default function ArchitectPage() {
         }
       />
 
+      {restoredFromAutosave && (
+        <div
+          role="status"
+          data-testid="architect-autosave-banner"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/30 bg-primary/5 px-4 py-2 text-xs text-on-surface"
+        >
+          <span>Rascunho e notas do Arquiteto recuperados automaticamente.</span>
+          <button
+            type="button"
+            onClick={executeClearActiveTab}
+            className="min-h-[36px] rounded-lg border border-outline-variant bg-surface px-2.5 py-1 font-medium text-on-surface hover:bg-surface-container-low"
+          >
+            Descartar
+          </button>
+        </div>
+      )}
+
       {error && (
         <div
           role="alert"
@@ -1104,7 +1342,7 @@ export default function ArchitectPage() {
             liveGate={liveGate}
             generatingDraft={generatingDraft}
             onRequestGenerate={requestNarrativeGeneration}
-            onInsertTemplate={() => setDraftBody(buildThreeActTemplate(coreIdea))}
+            onInsertTemplate={() => undoRedo.commit(buildThreeActTemplate(coreIdea))}
           />
 
           <EditorialDraftPanel
@@ -1123,6 +1361,10 @@ export default function ArchitectPage() {
             savingStory={savingStory}
             scheduling={scheduling}
             onFormatSelection={applySelectionFormat}
+            canUndo={undoRedo.canUndo}
+            canRedo={undoRedo.canRedo}
+            onUndo={() => undoRedo.undo()}
+            onRedo={() => undoRedo.redo()}
             onRegenerateDraft={requestNarrativeGeneration}
             onCopyDraft={() => handleCopyText(draftBody, "Rascunho")}
             onSaveToStoryBank={() => void handleSaveToStoryBank()}

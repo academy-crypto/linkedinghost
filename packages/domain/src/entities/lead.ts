@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { InteractionEventSchema } from "./contact.js";
 
 /**
  * Estágio do funil de captação de leads (Lead Magnet).
@@ -52,6 +53,7 @@ export const LeadSchema = z.object({
   source: LeadSourceSchema.default("manual"),
   notes: z.string().max(5000).optional(),
   lastContactAt: z.string().datetime().nullable().default(null),
+  interactionHistory: z.array(InteractionEventSchema).optional(),
   createdAt: z.string().datetime(),
   updatedAt: z.string().datetime(),
 });

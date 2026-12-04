@@ -216,7 +216,7 @@ export default function FormatPickerModal({ story, onClose, onUsed }: FormatPick
                           <Icon icon={CheckCircle2} size={14} className="text-primary shrink-0" />
                         )}
                       </div>
-                      <p className="font-mono text-[11px] text-on-surface-variant mt-0.5 truncate">
+                      <p className="font-mono text-xs text-on-surface-variant mt-0.5 truncate">
                         {fmt.hookFamily}
                       </p>
                       <p className="font-sans text-xs text-on-surface-variant mt-1 leading-relaxed line-clamp-2">

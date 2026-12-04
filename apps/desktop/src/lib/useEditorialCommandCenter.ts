@@ -412,7 +412,7 @@ export function buildActionQueue(params: {
       id: `ambiguous-target-${ambiguousTarget.id}`,
       priority: "P1",
       kind: "resolve_ambiguous_target",
-      badge: "P1 · RF-05",
+      badge: "Prioritário · Confirmação",
       title: `Confirmar entrega incerta (${ambiguousTarget.platform})`,
       summary: ambiguousTarget.contentTopic
         ? `"${ambiguousTarget.contentTopic}" precisa da tua confirmação manual antes de reenviar.`
@@ -429,7 +429,7 @@ export function buildActionQueue(params: {
       id: `ambiguous-cal-${ambiguousCal.id}`,
       priority: "P1",
       kind: "resolve_ambiguous_calendar",
-      badge: "P1 · Calendário",
+      badge: "Prioritário · Calendário",
       title: ambiguousCal.topic ? `Entrega bloqueada: "${ambiguousCal.topic}"` : "Entrada agendada com erro",
       summary: ambiguousCal.publishError ?? "Excedeu tentativas de envio no calendário e aguarda decisão.",
       primaryLabel: "Abrir Calendário",
@@ -445,7 +445,7 @@ export function buildActionQueue(params: {
       id: `failed-target-${failedTarget.id}`,
       priority: "P1",
       kind: "retry_failed_target",
-      badge: "P1 · Entrega",
+      badge: "Prioritário · Entrega",
       title: `Falha ao entregar para ${failedTarget.platform}`,
       summary: failedTarget.errorMessage ?? "O envio falhou. Podes tentar novamente ou reagendar na Fila.",
       primaryLabel: "Tentar de novo",
@@ -463,7 +463,7 @@ export function buildActionQueue(params: {
       id: "sync-issue",
       priority: "P1",
       kind: "fix_sync_or_dead_outbox",
-      badge: "P1 · Agora",
+      badge: "Prioritário",
       title:
         deadTotal > 0
           ? `${deadTotal} alteração(ões) com falha permanente de sincronização`
@@ -479,7 +479,7 @@ export function buildActionQueue(params: {
       id: "linkedin-oauth",
       priority: "P1",
       kind: "reconnect_linkedin",
-      badge: "P1 · Canal",
+      badge: "Prioritário · Canal",
       title:
         params.linkedinUiState === "expiring_soon"
           ? "Ligação ao LinkedIn expira em menos de 24 horas"
@@ -498,7 +498,7 @@ export function buildActionQueue(params: {
       id: `channel-${brokenChannel.platform}`,
       priority: "P1",
       kind: "fix_channel_connection",
-      badge: "P1 · Multicanal",
+      badge: "Prioritário · Multicanal",
       title: `Canal ${brokenChannel.platform} em estado ${brokenChannel.status}`,
       summary: "Liga novamente este canal antes de agendar variantes multicanal.",
       primaryLabel: "Gerir canais",
@@ -513,7 +513,7 @@ export function buildActionQueue(params: {
       id: `gate-draft-${params.gateFocus.item.id}`,
       priority: "P1",
       kind: "fix_blocked_gate_draft",
-      badge: "P1 · Gate",
+      badge: "Prioritário · Gate",
       title: `"${params.gateFocus.item.topic || "Rascunho atual"}" retido por ${failsCount || "alguns"} critério(s)`,
       summary:
         params.gateFocus.failedChecks[0]?.message ??
@@ -531,7 +531,7 @@ export function buildActionQueue(params: {
       id: "coverage-7d-gap",
       priority: "P2",
       kind: "fill_7d_coverage_gap",
-      badge: "P2 · Cobertura",
+      badge: "Cobertura semanal",
       title: `Próximos 7 dias com ${params.covered7Days} de ${params.weeklyGoal} publicações`,
       summary: `Falta(m) ${missing} slot(s) para cumprir a cadência semanal configurada.`,
       primaryLabel: "Agendar no Calendário",
@@ -549,7 +549,7 @@ export function buildActionQueue(params: {
       id: `ready-to-approve-${params.gateFocus.item.id}`,
       priority: "P2",
       kind: "approve_or_schedule_ready",
-      badge: "P2 · RF-05",
+      badge: "Pronto para aprovar",
       title: `"${params.gateFocus.item.topic}" passou no Gate editorial`,
       summary: "Podes aprovar para a fila ou agendar a publicação com confirmação humana.",
       primaryLabel: "Aprovar para Fila",
@@ -1207,6 +1207,11 @@ export function useEditorialCommandCenter() {
     activeDraft,
     gateFocus,
     actionQueue,
+    redactionRules,
+    contacts,
+    leads,
+    stories,
+    evidence,
     evaluateGateForItem,
     persistAndValidateDraft,
     approveDraftForScheduling,

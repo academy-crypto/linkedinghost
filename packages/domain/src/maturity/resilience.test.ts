@@ -1,0 +1,89 @@
+import { describe, expect, it } from "vitest";
+import { computeMaturity } from "./compute.js";
+import { computeWeeklyMomentum } from "./momentum.js";
+
+const NOW = "2026-12-04T12:00:00.000Z";
+
+function daysAgoIso(days: number): string {
+  return new Date(new Date(NOW).getTime() - days * 86_400_000).toISOString();
+}
+
+const BASE_WORKSPACE = {
+  persona: "P2" as const,
+  voice: {
+    tone: "direto e sóbrio",
+    audience: "líderes",
+    language: "pt-PT" as const,
+    volume: "low" as const,
+    preferredHook: null,
+    offLimitsTopics: [],
+  },
+};
+
+describe("Resiliência de maturidade e Momentum Semanal (Ponto 3)", () => {
+  it("preserva peakLevelAchieved separado de currentPaceLevel e congela nível durante Modo Pausa", () => {
+    const resNormal = computeMaturity({
+      workspace: BASE_WORKSPACE,
+      latestAudit: { completenessScore: 78, createdAt: daysAgoIso(20) },
+      recentAudits: [],
+      recentPublishedContent: [], // 0 posts nas últimas 6 semanas -> ritmo atual = solid_profile
+      recentlyUsedStories: [],
+      activeHighPriorityContacts: [],
+      selfReportedSSI: null,
+      selfNominationSubmitted: false,
+      previousSnapshots: [
+        { level: "topical_authority", computedAt: daysAgoIso(60) },
+      ],
+      lastActivityAt: daysAgoIso(21),
+      now: NOW,
+    });
+
+    expect(resNormal.currentPaceLevel).toBe("solid_profile");
+    expect(resNormal.peakLevelAchieved).toBe("topical_authority");
+    expect(resNormal.level).toBe("solid_profile");
+    expect(resNormal.isPaused).toBe(false);
+    expect(resNormal.daysSinceLastActivity).toBe(21);
+    expect(resNormal.needsWelcomeBack).toBe(true);
+
+    // Com Modo Pausa ativo, o nível efetivo mantém o pico conquistado e não pede boas-vindas
+    const resPaused = computeMaturity({
+      workspace: BASE_WORKSPACE,
+      latestAudit: { completenessScore: 78, createdAt: daysAgoIso(20) },
+      recentAudits: [],
+      recentPublishedContent: [],
+      recentlyUsedStories: [],
+      activeHighPriorityContacts: [],
+      selfReportedSSI: null,
+      selfNominationSubmitted: false,
+      previousSnapshots: [
+        { level: "topical_authority", computedAt: daysAgoIso(60) },
+      ],
+      pausedUntil: new Date(new Date(NOW).getTime() + 7 * 86_400_000).toISOString(),
+      lastActivityAt: daysAgoIso(21),
+      now: NOW,
+    });
+
+    expect(resPaused.isPaused).toBe(true);
+    expect(resPaused.level).toBe("topical_authority");
+    expect(resPaused.needsWelcomeBack).toBe(false);
+  });
+
+  it("computeWeeklyMomentum contabiliza micro-ações (<30s) dos últimos 7 dias", () => {
+    const m = computeWeeklyMomentum({
+      contacts: [
+        { lastInteractionAt: daysAgoIso(2), lastDMAt: null },
+        { lastInteractionAt: daysAgoIso(12), lastDMAt: null }, // fora da janela de 7d
+      ],
+      leads: [{ lastContactAt: daysAgoIso(1) }],
+      stories: [{ createdAt: daysAgoIso(3), lastUsedAt: null }],
+      contentItems: [{ status: "draft", createdAt: daysAgoIso(10), updatedAt: daysAgoIso(10), publishedAt: null }],
+      weeklyGoal: 3,
+      now: NOW,
+    });
+
+    expect(m.breakdown).toEqual({ networking: 2, stories: 1, editorial: 0 });
+    expect(m.actionsCount).toBe(3);
+    expect(m.progressPercent).toBe(100);
+    expect(m.goalMet).toBe(true);
+  });
+});

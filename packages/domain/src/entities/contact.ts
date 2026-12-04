@@ -34,6 +34,23 @@ export type ContactConnectionPhase = z.infer<typeof ContactConnectionPhaseSchema
  * Contacto do CRM de contactos (PRD P1).
  * Networking de alto nível: guarda contexto da relação para personalizar follow-up.
  */
+export const InteractionEventTypeSchema = z.enum([
+  "comment",
+  "dm",
+  "meeting",
+  "note",
+  "status_change",
+]);
+export type InteractionEventType = z.infer<typeof InteractionEventTypeSchema>;
+
+export const InteractionEventSchema = z.object({
+  id: z.string(),
+  type: InteractionEventTypeSchema,
+  at: z.string().datetime(),
+  note: z.string().max(1000).optional(),
+});
+export type InteractionEvent = z.infer<typeof InteractionEventSchema>;
+
 export const ContactSchema = z.object({
   id: z.string().uuid(),
   workspaceId: z.string().uuid(),
@@ -52,6 +69,7 @@ export const ContactSchema = z.object({
   linkedinSsiRelevance: z.number().min(0).max(100).optional(),
   notes: z.string().max(5000).optional(),
   lastInteractionAt: z.string().datetime().nullable().default(null),
+  interactionHistory: z.array(InteractionEventSchema).optional(),
   createdAt: z.string().datetime(),
   updatedAt: z.string().datetime(),
 });

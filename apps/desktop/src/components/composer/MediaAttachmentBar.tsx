@@ -23,17 +23,15 @@ import { useAppStore } from "../../lib/appState";
 import { signMediaPaths } from "../../lib/mediaStorage";
 import Icon from "../Icon";
 import ModalDialog from "../ModalDialog";
+import { useBackgroundTasksStore } from "../../stores/backgroundTasks";
 import {
-  abortComposerMediaUpload,
   extractR2StorageKey,
   getMediaUploadFingerprint,
   hasPendingUploadCheckpoint,
   isR2StorageKey,
   isR2UploadConfigured,
-  isUploadPausedError,
   readUploadCheckpoint,
   resolveUploadAccessToken,
-  uploadComposerMediaFile,
 } from "../../lib/r2MediaUpload";
 import { probeMp4Video, type VideoProbeResult } from "../../lib/videoProbe";
 import { PLATFORM_SPECS, formatBytes, type ComposerMediaItem } from "./types";
@@ -101,13 +99,12 @@ export function MediaAttachmentBar({
   accessToken,
 }: MediaAttachmentBarProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const filesRef = useRef<Map<string, File>>(new Map());
   const probesRef = useRef<Map<string, VideoProbeResult>>(new Map());
-  const controllersRef = useRef<Map<string, AbortController>>(new Map());
   const itemsRef = useRef<ComposerMediaItem[]>(items);
   itemsRef.current = items;
 
   const store = useAppStore((s) => s.store);
+  const bgUploads = useBackgroundTasksStore((s) => s.uploads);
   const [uploadNotice, setUploadNotice] = useState<string | null>(null);
   const [vaultOpen, setVaultOpen] = useState(false);
   const [vaultItems, setVaultItems] = useState<MediaItem[]>([]);
@@ -167,15 +164,64 @@ export function MediaAttachmentBar({
     setVaultOpen(false);
   };
 
+  // Sincroniza estado dos uploads em segundo plano com a lista do Compositor sem abortar ao sair da rota
   useEffect(() => {
-    const controllers = controllersRef.current;
-    return () => {
-      for (const controller of controllers.values()) {
-        controller.abort();
+    const wsTasks = Object.values(bgUploads).filter((t) => t.workspaceId === workspaceId);
+    if (wsTasks.length === 0) return;
+
+    const byId = new Map(wsTasks.map((t) => [t.id, t]));
+    let changed = false;
+
+    const updated = itemsRef.current.map((existing) => {
+      const task = byId.get(existing.id);
+      if (!task) return existing;
+      const ti = task.item;
+      if (
+        existing.uploadStatus !== ti.uploadStatus ||
+        existing.uploadProgress !== ti.uploadProgress ||
+        existing.uploadError !== ti.uploadError ||
+        existing.storageKey !== ti.storageKey ||
+        existing.url !== ti.url ||
+        existing.hasPendingCheckpoint !== ti.hasPendingCheckpoint
+      ) {
+        changed = true;
+        return {
+          ...existing,
+          storageProvider: ti.storageProvider,
+          storageKey: ti.storageKey,
+          url: ti.url,
+          coverStorageKey: ti.coverStorageKey,
+          width: ti.width,
+          height: ti.height,
+          durationSeconds: ti.durationSeconds,
+          codec: ti.codec,
+          hasAudio: ti.hasAudio,
+          fastStart: ti.fastStart,
+          uploadStatus: ti.uploadStatus,
+          uploadProgress: ti.uploadProgress,
+          uploadError: ti.uploadError,
+          hasPendingCheckpoint: ti.hasPendingCheckpoint,
+        };
       }
-      controllers.clear();
-    };
-  }, []);
+      return existing;
+    });
+
+    // Se o utilizador voltou ao Compositor e havia uploads ativos/concluídos que ainda não estavam na lista local
+    for (const task of wsTasks) {
+      if (
+        (task.status === "uploading" || task.status === "paused" || task.status === "error") &&
+        !updated.some((it) => it.id === task.id)
+      ) {
+        changed = true;
+        updated.push(task.item);
+      }
+    }
+
+    if (changed) {
+      itemsRef.current = updated;
+      onChange(updated);
+    }
+  }, [bgUploads, workspaceId, onChange]);
 
   const commitItems = (next: ComposerMediaItem[]) => {
     itemsRef.current = next;
@@ -195,94 +241,24 @@ export function MediaAttachmentBar({
     probe: VideoProbeResult | null,
     altText: string,
   ) => {
-    const existingController = controllersRef.current.get(id);
-    if (existingController) {
-      existingController.abort();
-    }
-    const controller = new AbortController();
-    controllersRef.current.set(id, controller);
+    const existingItem = itemsRef.current.find((it) => it.id === id) ?? {
+      id,
+      name: file.name,
+      mime: file.type || (kind === "video" ? "video/mp4" : "image/png"),
+      size: file.size,
+      altText,
+      kind,
+      storageProvider: "r2" as const,
+    };
 
-    const cp = readUploadCheckpoint(getMediaUploadFingerprint(workspaceId, file));
-    const initialPercent =
-      cp && cp.partCount > 0
-        ? Math.min(98, Math.round((cp.completedParts.length / cp.partCount) * 100))
-        : 0;
-
-    patchItem(id, {
-      uploadStatus: "uploading",
-      uploadProgress: initialPercent,
-      uploadError: undefined,
-      hasPendingCheckpoint: Boolean(cp),
+    await useBackgroundTasksStore.getState().startUploadTask({
+      id,
+      workspaceId,
+      item: existingItem,
+      file,
+      probe,
+      accessToken,
     });
-
-    try {
-      const result = await uploadComposerMediaFile({
-        workspaceId,
-        file,
-        kind,
-        altText,
-        probe,
-        accessToken,
-        signal: controller.signal,
-        onProgress: (ev) => {
-          patchItem(id, {
-            uploadStatus: "uploading",
-            uploadProgress: ev.percent,
-          });
-        },
-      });
-
-      controllersRef.current.delete(id);
-
-      if (result.mode === "local") {
-        patchItem(id, {
-          storageProvider: "local",
-          uploadStatus: "local",
-          uploadProgress: undefined,
-          hasPendingCheckpoint: false,
-        });
-        return;
-      }
-
-      patchItem(id, {
-        storageProvider: "r2",
-        storageKey: result.storageKey,
-        url: result.url,
-        coverStorageKey: result.coverStorageKey,
-        width: result.width ?? probe?.width ?? null,
-        height: result.height ?? probe?.height ?? null,
-        durationSeconds: result.durationSeconds ?? probe?.durationSeconds ?? null,
-        codec: result.codec ?? probe?.codec ?? null,
-        hasAudio: result.hasAudio ?? probe?.hasAudio,
-        fastStart: result.fastStart ?? probe?.fastStart ?? null,
-        uploadStatus: "uploaded",
-        uploadProgress: 100,
-        uploadError: undefined,
-        hasPendingCheckpoint: false,
-      });
-    } catch (err) {
-      controllersRef.current.delete(id);
-      if (isUploadPausedError(err)) {
-        const pausedCp = readUploadCheckpoint(getMediaUploadFingerprint(workspaceId, file));
-        const pausedPercent =
-          pausedCp && pausedCp.partCount > 0
-            ? Math.min(98, Math.round((pausedCp.completedParts.length / pausedCp.partCount) * 100))
-            : initialPercent;
-        patchItem(id, {
-          uploadStatus: "paused",
-          uploadProgress: pausedPercent,
-          uploadError: undefined,
-          hasPendingCheckpoint: Boolean(pausedCp),
-        });
-        return;
-      }
-
-      const message = err instanceof Error ? err.message : "Erro ao enviar media.";
-      patchItem(id, {
-        uploadStatus: "error",
-        uploadError: message,
-      });
-    }
   };
 
   const handleFilesSelected = async (fileList: FileList | null) => {
@@ -316,7 +292,6 @@ export function MediaAttachmentBar({
 
       const id = crypto.randomUUID();
       const kind = isVideo ? "video" : "image";
-      filesRef.current.set(id, file);
 
       const pendingCheckpoint =
         isVideo && workerReady && hasPendingUploadCheckpoint(workspaceId, file);
@@ -328,7 +303,7 @@ export function MediaAttachmentBar({
           ? Math.min(98, Math.round((cp.completedParts.length / cp.partCount) * 100))
           : 0;
 
-      next.push({
+      const itemEntry: ComposerMediaItem = {
         id,
         name: file.name,
         mime: check.mime,
@@ -355,7 +330,9 @@ export function MediaAttachmentBar({
             fastStart: cp.fastStart ?? null,
           }
           : {}),
-      });
+      };
+      next.push(itemEntry);
+      useBackgroundTasksStore.getState().registerPendingUpload(workspaceId, itemEntry, file);
 
       pendingTasks.push({ id, file, kind });
     }
@@ -404,49 +381,23 @@ export function MediaAttachmentBar({
 
   const handleAltChange = (id: string, altText: string) => {
     commitItems(itemsRef.current.map((item) => (item.id === id ? { ...item, altText } : item)));
+    useBackgroundTasksStore.getState().syncUploadAltText(id, altText);
   };
 
   const handlePause = (id: string) => {
-    const controller = controllersRef.current.get(id);
-    if (controller) {
-      controller.abort();
-    }
+    useBackgroundTasksStore.getState().pauseUploadTask(id);
   };
 
   const handleResume = (item: ComposerMediaItem) => {
-    const file = filesRef.current.get(item.id);
-    if (!file) {
+    const resumed = useBackgroundTasksStore.getState().resumeUploadTask(item.id, accessToken);
+    if (!resumed) {
       setUploadNotice(`Volta a selecionar "${item.name}" para retomar o upload.`);
-      return;
     }
-    const probe = probesRef.current.get(item.id) ?? null;
-    void runItemUpload(item.id, file, item.kind, probe, item.altText);
   };
 
   const handleCancelOrRemove = async (item: ComposerMediaItem) => {
     setUploadNotice(null);
-    const controller = controllersRef.current.get(item.id);
-    if (controller) {
-      controller.abort();
-      controllersRef.current.delete(item.id);
-    }
-
-    const file = filesRef.current.get(item.id);
-    const isMultipartActive =
-      item.kind === "video" &&
-      (item.uploadStatus === "uploading" ||
-        item.uploadStatus === "paused" ||
-        item.hasPendingCheckpoint);
-
-    if (isMultipartActive && file) {
-      await abortComposerMediaUpload({
-        workspaceId,
-        file,
-        accessToken,
-      });
-    }
-
-    filesRef.current.delete(item.id);
+    await useBackgroundTasksStore.getState().cancelOrRemoveUploadTask(item.id, workspaceId, accessToken);
     probesRef.current.delete(item.id);
     commitItems(itemsRef.current.filter((entry) => entry.id !== item.id));
   };
@@ -689,7 +640,7 @@ export function MediaAttachmentBar({
                     <p className="truncate text-xs font-medium text-on-surface" title={m.originalName}>
                       {m.originalName}
                     </p>
-                    <p className="font-mono text-[11px] text-on-surface-variant">
+                    <p className="font-mono text-xs text-on-surface-variant">
                       {alreadyAttached ? "Já anexado" : formatBytes(m.size)}
                     </p>
                   </button>

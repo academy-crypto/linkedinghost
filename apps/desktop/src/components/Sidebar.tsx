@@ -4,6 +4,7 @@ import NotificationBell from "./NotificationBell";
 import { CAREER_LEVEL_LABELS, type PersonaType, type Workspace } from "@ghost/domain";
 import type { LucideIcon } from "lucide-react";
 import {
+  AlertTriangle,
   BarChart3,
   CalendarDays,
   Check,
@@ -19,6 +20,7 @@ import {
   LayoutDashboard,
   Library,
   ListChecks,
+  Loader2,
   LogOut,
   Monitor,
   Moon,
@@ -32,13 +34,16 @@ import {
   Sparkles,
   Sun,
   TrendingUp,
+  UploadCloud,
   UserPlus,
   Users,
   X,
 } from "lucide-react";
 import Icon from "./Icon";
+import BrandMark from "./BrandMark";
 import { useAppStore, type Page, type UserWorkspaceOption } from "../lib/appState";
 import { getStoredTheme, setTheme, type ThemePreference } from "../lib/theme";
+import { useBackgroundTasksStore } from "../stores/backgroundTasks";
 
 interface NavItem {
   key: Page;
@@ -153,6 +158,9 @@ export default function Sidebar({
 }: SidebarProps) {
   const isPlatformAdmin = useAppStore((s) => s.isPlatformAdmin);
   const linkedInStatus = useAppStore((s) => s.linkedInStatus);
+  const lastSync = useAppStore((s) => s.lastSync);
+  const bgUploads = useBackgroundTasksStore((s) => s.uploads);
+  const bgAiTasks = useBackgroundTasksStore((s) => s.aiTasks);
   const currentUserRole = useAppStore((s) => s.currentUserRole);
   const storeAvailableWorkspaces = useAppStore((s) => s.availableWorkspaces);
   const workspaceOptions: UserWorkspaceOption[] = (() => {
@@ -277,31 +285,19 @@ export default function Sidebar({
       >
         <div className="flex flex-col flex-1 min-h-0">
           <div className="p-4 pb-3 border-b border-outline-variant flex items-center justify-between">
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-3 min-w-0">
               <button
                 type="button"
                 onClick={() => { onNavigate("dashboard"); onCloseMobile?.(); }}
                 aria-label="Ir para o Dashboard"
                 title="Dashboard"
-                className="w-9 h-9 rounded-md bg-surface-container-low border border-outline-variant flex items-center justify-center shrink-0 hover:border-primary transition-colors duration-150 cursor-pointer"
+                className="flex items-center text-left hover:opacity-90 transition-opacity cursor-pointer min-w-0"
               >
-                <span className="font-serif font-bold text-primary text-base tracking-tight">GP</span>
+                <BrandMark
+                  showWordmark={!collapsed || mobileOpen}
+                  subtitle="Sistema Editorial"
+                />
               </button>
-              {(!collapsed || mobileOpen) && (
-                <button
-                  type="button"
-                  onClick={() => { onNavigate("dashboard"); onCloseMobile?.(); }}
-                  aria-label="Ir para o Dashboard"
-                  className="flex flex-col min-w-0 text-left hover:opacity-80 transition-opacity cursor-pointer"
-                >
-                  <span className="font-serif font-bold text-primary tracking-tight text-base leading-tight truncate">
-                    Ghost Profile
-                  </span>
-                  <span className="font-mono text-outline uppercase tracking-wider text-xs">
-                    Sistema Editorial
-                  </span>
-                </button>
-              )}
             </div>
 
             <div className="flex items-center gap-1">
@@ -429,6 +425,135 @@ export default function Sidebar({
         </div>
 
         <div className="p-2.5 border-t border-outline-variant bg-surface-container-lowest space-y-2">
+          {(() => {
+            if (!workspace) return null;
+            const wsUploads = Object.values(bgUploads).filter(
+              (u) => u.workspaceId === workspace.id && u.status === "uploading",
+            );
+            const wsAiRunning = Object.values(bgAiTasks).filter(
+              (t) => t.workspaceId === workspace.id && t.status === "running",
+            );
+            const wsAiReady = Object.values(bgAiTasks).filter(
+              (t) =>
+                t.workspaceId === workspace.id &&
+                t.status === "done" &&
+                !t.consumed &&
+                t.targetPage !== page,
+            );
+            const syncFailed = Boolean(lastSync && lastSync.failed > 0);
+
+            if (wsUploads.length === 0 && wsAiRunning.length === 0 && wsAiReady.length === 0 && !syncFailed) {
+              return null;
+            }
+
+            if (wsUploads.length > 0) {
+              const avgPct = Math.round(
+                wsUploads.reduce((acc, u) => acc + u.progress, 0) / wsUploads.length,
+              );
+              return (
+                <button
+                  type="button"
+                  data-testid="sidebar-background-pill"
+                  onClick={() => {
+                    onNavigate("composer");
+                    onCloseMobile?.();
+                  }}
+                  title={`A enviar ${wsUploads.length} ficheiro(s) (${avgPct}%)`}
+                  className={`flex items-center gap-2 rounded-md border border-primary/30 bg-primary/5 px-2.5 py-1.5 text-xs text-primary transition-colors hover:bg-primary/10 min-h-[36px] ${
+                    collapsed ? "justify-center w-10 mx-auto px-0" : "w-full justify-between"
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-1.5 min-w-0">
+                    <Icon icon={UploadCloud} size={14} className="shrink-0" />
+                    {!collapsed && (
+                      <span className="truncate font-medium">
+                        Upload R2 ({wsUploads.length})
+                      </span>
+                    )}
+                  </span>
+                  {!collapsed && (
+                    <span className="font-mono text-xs tabular-nums font-semibold shrink-0">
+                      {avgPct}%
+                    </span>
+                  )}
+                </button>
+              );
+            }
+
+            if (wsAiRunning.length > 0) {
+              const active = wsAiRunning[0]!;
+              return (
+                <button
+                  type="button"
+                  data-testid="sidebar-background-pill"
+                  onClick={() => {
+                    onNavigate(active.targetPage);
+                    onCloseMobile?.();
+                  }}
+                  title={active.label}
+                  className={`flex items-center gap-2 rounded-md border border-primary/30 bg-primary/5 px-2.5 py-1.5 text-xs text-primary transition-colors hover:bg-primary/10 min-h-[36px] ${
+                    collapsed ? "justify-center w-10 mx-auto px-0" : "w-full"
+                  }`}
+                >
+                  <Icon icon={Loader2} size={14} className="shrink-0 animate-spin" />
+                  {!collapsed && (
+                    <span className="truncate font-medium">
+                      {active.label}…
+                    </span>
+                  )}
+                </button>
+              );
+            }
+
+            if (wsAiReady.length > 0) {
+              const ready = wsAiReady[0]!;
+              return (
+                <button
+                  type="button"
+                  data-testid="sidebar-background-pill"
+                  onClick={() => {
+                    onNavigate(ready.targetPage);
+                    onCloseMobile?.();
+                  }}
+                  title="Resultado de IA pronto para revisão"
+                  className={`flex items-center gap-2 rounded-md border border-success/35 bg-success/10 px-2.5 py-1.5 text-xs text-success transition-colors hover:bg-success/15 min-h-[36px] ${
+                    collapsed ? "justify-center w-10 mx-auto px-0" : "w-full justify-between"
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-1.5 min-w-0">
+                    <Icon icon={Sparkles} size={14} className="shrink-0" />
+                    {!collapsed && <span className="truncate font-medium">IA pronta · Ver</span>}
+                  </span>
+                </button>
+              );
+            }
+
+            return (
+              <button
+                type="button"
+                data-testid="sidebar-background-pill"
+                onClick={() => {
+                  onNavigate("queue");
+                  onCloseMobile?.();
+                }}
+                title={lastSync?.error || "Falha ao sincronizar alterações"}
+                className={`flex items-center gap-2 rounded-md border border-warning/40 bg-warning/10 px-2.5 py-1.5 text-xs text-on-surface transition-colors hover:bg-warning/15 min-h-[36px] ${
+                  collapsed ? "justify-center w-10 mx-auto px-0" : "w-full justify-between"
+                }`}
+              >
+                <span className="inline-flex items-center gap-1.5 min-w-0">
+                  <Icon icon={AlertTriangle} size={14} className="shrink-0 text-warning" />
+                  {!collapsed && <span className="truncate font-medium">Sync pendente</span>}
+                </span>
+                {!collapsed && (
+                  <span className="font-mono text-xs tabular-nums text-warning font-semibold shrink-0">
+                    {lastSync?.failed}
+                  </span>
+                )}
+              </button>
+            );
+          })()}
+
           <button
             type="button"
             onClick={() => {

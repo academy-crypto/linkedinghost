@@ -337,6 +337,17 @@ export default function AnalyticsPage({ embedded = false, onOpenMaturity }: Anal
         value: r.eng.impressions ?? 0,
       }));
 
+    const storyBacked = measured.filter((r) => Boolean(r.post.storyBankItemId));
+    const nonStoryBacked = measured.filter((r) => !r.post.storyBankItemId);
+    const storyAvgScore =
+      storyBacked.length > 0
+        ? storyBacked.reduce((acc, r) => acc + r.score, 0) / storyBacked.length
+        : null;
+    const nonStoryAvgScore =
+      nonStoryBacked.length > 0
+        ? nonStoryBacked.reduce((acc, r) => acc + r.score, 0) / nonStoryBacked.length
+        : null;
+
     return {
       periodPublishedPosts,
       periodAllPosts,
@@ -346,6 +357,12 @@ export default function AnalyticsPage({ embedded = false, onOpenMaturity }: Anal
       overallAvg,
       topPost,
       bars,
+      storyRoi: {
+        storyCount: storyBacked.length,
+        nonStoryCount: nonStoryBacked.length,
+        storyAvgScore,
+        nonStoryAvgScore,
+      },
     };
   }, [posts, engagementsByPost, days]);
 
@@ -706,7 +723,7 @@ export default function AnalyticsPage({ embedded = false, onOpenMaturity }: Anal
                   { label: "Guardados", v: eg.avgSaves },
                 ].map((s) => (
                   <div key={s.label}>
-                    <span className="text-[11px] font-medium text-on-surface-variant block truncate">
+                    <span className="text-xs font-medium text-on-surface-variant block truncate">
                       {s.label}
                     </span>
                     <span className="font-mono text-base font-bold text-on-surface block mt-0.5 tabular-nums">
@@ -862,7 +879,7 @@ export default function AnalyticsPage({ embedded = false, onOpenMaturity }: Anal
                           <span className={`font-mono text-base font-bold block tabular-nums ${s.cls}`}>
                             {metricOrUnavailable(s.v)}
                           </span>
-                          <span className="text-[11px] font-medium text-on-surface-variant">{s.label}</span>
+                          <span className="text-xs font-medium text-on-surface-variant">{s.label}</span>
                         </div>
                       ))}
                     </div>
@@ -913,7 +930,7 @@ export default function AnalyticsPage({ embedded = false, onOpenMaturity }: Anal
                             <span className={`h-2 w-2 rounded-full ${r.dot}`} aria-hidden="true" />
                             <span className="font-sans text-xs font-semibold text-on-surface">{r.title}</span>
                           </div>
-                          <span className="rounded bg-surface px-1.5 py-0.5 font-mono text-[11px] text-on-surface-variant border border-outline-variant">
+                          <span className="rounded bg-surface px-1.5 py-0.5 font-mono text-xs text-on-surface-variant border border-outline-variant">
                             {r.tag}
                           </span>
                         </div>
@@ -937,6 +954,48 @@ export default function AnalyticsPage({ embedded = false, onOpenMaturity }: Anal
               </div>
             </section>
           </div>
+
+          {/* Impacto de Histórias & Evidências (ROI Editorial) */}
+          <section
+            data-testid="analytics-story-roi"
+            className="rounded-md border border-outline-variant bg-surface-container p-6 space-y-3"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-outline-variant/40 pb-3">
+              <div>
+                <h3 className="font-serif text-base font-bold text-on-surface">
+                  Impacto de Histórias &amp; Evidências
+                </h3>
+                <p className="text-xs text-on-surface-variant">
+                  Compara a pontuação ponderada média entre posts ancorados no Banco de Histórias e posts livres.
+                </p>
+              </div>
+            </div>
+
+            {analysis.storyRoi.storyCount >= 2 && analysis.storyRoi.nonStoryCount >= 2 && analysis.storyRoi.storyAvgScore !== null && analysis.storyRoi.nonStoryAvgScore !== null ? (
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div className="rounded-md border border-success/30 bg-success/5 p-4">
+                  <span className="font-mono text-xs uppercase tracking-wider text-success">
+                    Posts ancorados em histórias ({analysis.storyRoi.storyCount})
+                  </span>
+                  <p className="mt-1 font-mono text-2xl font-bold text-on-surface tabular-nums">
+                    {fmt(analysis.storyRoi.storyAvgScore)} pts
+                  </p>
+                </div>
+                <div className="rounded-md border border-outline-variant bg-surface p-4">
+                  <span className="font-mono text-xs uppercase tracking-wider text-on-surface-variant">
+                    Posts sem história ligada ({analysis.storyRoi.nonStoryCount})
+                  </span>
+                  <p className="mt-1 font-mono text-2xl font-bold text-on-surface tabular-nums">
+                    {fmt(analysis.storyRoi.nonStoryAvgScore)} pts
+                  </p>
+                </div>
+              </div>
+            ) : (
+              <p className="rounded-md border border-dashed border-outline-variant p-4 text-xs text-on-surface-variant">
+                Publica e regista métricas em pelo menos 2 posts ligados a histórias ({analysis.storyRoi.storyCount}/2) e 2 posts sem história ligada ({analysis.storyRoi.nonStoryCount}/2) para desbloquear a comparação de impacto.
+              </p>
+            )}
+          </section>
         </div>
       )}
 
@@ -1041,7 +1100,7 @@ export default function AnalyticsPage({ embedded = false, onOpenMaturity }: Anal
                             {diagnoses.length > 0 ? (
                               <span
                                 title={diagnoses[0]!.recommendation}
-                                className="inline-block rounded border border-outline-variant bg-surface px-2 py-0.5 text-[11px] text-on-surface-variant"
+                                className="inline-block rounded border border-outline-variant bg-surface px-2 py-0.5 text-xs text-on-surface-variant"
                               >
                                 {diagnoses[0]!.badge}
                               </span>

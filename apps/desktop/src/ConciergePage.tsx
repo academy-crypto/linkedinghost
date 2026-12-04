@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useAppStore, type Page } from "./lib/appState";
+import { useAppStore, type EditorialHandoffBundle, type Page } from "./lib/appState";
 import { registerSessionResetHook } from "./lib/store";
+import { useBackgroundTasksStore } from "./stores/backgroundTasks";
 import ConfirmDialog from "./components/ConfirmDialog";
 import { useToast } from "./components/ToastProvider";
 import {
@@ -208,6 +209,20 @@ export function clearConciergeChatStorage(): void {
 
 registerSessionResetHook(clearConciergeChatStorage);
 
+function appendConciergeMessageToStorage(workspaceId: string, msg: ChatMessage): void {
+  if (typeof localStorage === "undefined") return;
+  const key = `${CONCIERGE_CHAT_PREFIX}${workspaceId}`;
+  try {
+    const raw = localStorage.getItem(key);
+    const list: ChatMessage[] = raw ? (JSON.parse(raw) as ChatMessage[]) : [];
+    const safeList = Array.isArray(list) ? list : [];
+    if (safeList.some((m) => m.id === msg.id)) return;
+    localStorage.setItem(key, JSON.stringify([...safeList, msg]));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
 function buildStrategyQuickActions(rawText: string, topic: string): QuickActionItem[] {
   const numbered = rawText
     .split(/\n+/)
@@ -285,10 +300,14 @@ export default function ConciergePage() {
   const ws = useAppStore((s) => s.workspace);
   const user = useAppStore((s) => s.user);
   const draft = useAppStore((s) => s.draft);
+  const handoffBundle = useAppStore((s) => s.handoffBundle);
   const setDraft = useAppStore((s) => s.setDraft);
+  const setHandoffBundle = useAppStore((s) => s.setHandoffBundle);
   const setPage = useAppStore((s) => s.setPage);
+  const bgAiTasks = useBackgroundTasksStore((s) => s.aiTasks);
   const toast = useToast();
   const isEngineConnected = isConciergeAiConnected(user);
+  const preservedHandoffRef = useRef<EditorialHandoffBundle | null>(null);
 
   // Visualização ativa: Chat Conversacional vs Pacote Semanal em Bloco
   const [activeTab, setActiveTab] = useState<"chat" | "package">("chat");
@@ -488,7 +507,75 @@ export default function ConciergePage() {
     setPausedDraft(null);
     setApproveConfirmOpen(false);
     setResetConfirmOpen(false);
+    preservedHandoffRef.current = null;
   }, [ws?.id]);
+
+  // Preserva pacote multi-canal vindo do Compositor/Arquiteto
+  useEffect(() => {
+    if (handoffBundle && ws?.id && handoffBundle.workspaceId === ws.id) {
+      preservedHandoffRef.current = handoffBundle;
+      setHandoffBundle(null);
+    }
+  }, [handoffBundle, ws?.id, setHandoffBundle]);
+
+  // Sincroniza tarefas de IA concluídas em segundo plano ao regressar ao Concierge
+  useEffect(() => {
+    if (!ws?.id) return;
+    const tasks = Object.values(bgAiTasks).filter(
+      (t) => t.workspaceId === ws.id && t.targetPage === "concierge" && !t.consumed,
+    );
+    if (tasks.some((t) => t.kind === "concierge_chat" && t.status === "running")) {
+      setIsGenerating(true);
+    }
+    if (tasks.some((t) => t.kind === "concierge_package" && t.status === "running")) {
+      setPkgLoading(true);
+    }
+
+    for (const task of tasks) {
+      if (task.status === "done") {
+        useBackgroundTasksStore.getState().markAiTaskConsumed(task.id);
+        if (task.kind === "concierge_chat") {
+          const msg = task.result as ChatMessage | undefined;
+          if (msg) {
+            setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
+          }
+          sendingRef.current = false;
+          setIsGenerating(false);
+        } else if (task.kind === "concierge_package" && task.result) {
+          const raw = task.result as
+            | { kind?: string; result?: ConciergePackage }
+            | ConciergePackage;
+          const resolvedPkg =
+            raw && typeof raw === "object" && "kind" in raw
+              ? raw.kind === "ok"
+                ? raw.result
+                : undefined
+              : (raw as ConciergePackage);
+          if (resolvedPkg && Array.isArray(resolvedPkg.drafts)) {
+            const initialSelection: Record<string, boolean> = {};
+            for (const d of resolvedPkg.drafts) {
+              initialSelection[d.item.id] = d.gateResult.status === "approved";
+            }
+            setPkg(resolvedPkg);
+            setPkgWorkspaceId(ws.id);
+            setSelectedPackageDraftIds(initialSelection);
+            setPkgApproval(null);
+            setPkgErrorReason(null);
+            setPkgStep("done");
+          }
+          setPkgLoading(false);
+        }
+      } else if (task.status === "error") {
+        useBackgroundTasksStore.getState().markAiTaskConsumed(task.id);
+        if (task.kind === "concierge_chat") {
+          sendingRef.current = false;
+          setIsGenerating(false);
+        } else if (task.kind === "concierge_package") {
+          setPkgLoading(false);
+        }
+      }
+    }
+  }, [bgAiTasks, ws?.id]);
 
   const nowLabel = () =>
     `Hoje às ${new Date().toLocaleTimeString("pt-PT", { hour: "2-digit", minute: "2-digit" })}`;
@@ -557,117 +644,170 @@ export default function ConciergePage() {
 
   const weekKey = formatWeekKey(new Date());
 
-  // Gerar pacote semanal em bloco
+  // Gerar pacote semanal em bloco (executa em segundo plano mesmo ao trocar de rota)
   const generatePackage = async () => {
     if (!ws) return;
     const targetWorkspaceId = ws.id;
+    const mountedEpoch = sessionEpochRef.current;
+    const isStillActiveView = () =>
+      useAppStore.getState().workspace?.id === targetWorkspaceId &&
+      sessionEpochRef.current === mountedEpoch;
+
     setPkgLoading(true);
     setPkgErrorReason(null);
     setPkgStep("checking");
+    const pkgTaskId = `concierge_package-${Date.now()}`;
     try {
-      const profile = await store.getProfile(targetWorkspaceId);
-      const keywordProfile = await store.getKeywordProfile(targetWorkspaceId);
-      const currentStories = await store.listStories(targetWorkspaceId);
-      if (useAppStore.getState().workspace?.id !== targetWorkspaceId) return;
-
-      if (!profile || !keywordProfile || currentStories.length === 0) {
-        setPkg(null);
-        setPkgWorkspaceId(null);
-        setPkgErrorReason("missing_setup");
-        return;
-      }
-
-      // Exigir créditos apenas pelo número real de rascunhos que o lote pode gerar (até 5)
-      const expectedDraftCount = Math.min(5, currentStories.length);
-      let balance: number;
-      try {
-        balance = await store.getCreditBalance(targetWorkspaceId);
-      } catch (balanceErr) {
-        if (useAppStore.getState().workspace?.id !== targetWorkspaceId) return;
-        setPkg(null);
-        setPkgWorkspaceId(null);
-        setPkgErrorReason("load_error");
-        toast.error(`Não foi possível consultar os créditos: ${errMsg(balanceErr)}`);
-        return;
-      }
-      if (useAppStore.getState().workspace?.id !== targetWorkspaceId) return;
-
-      if (balance < expectedDraftCount) {
-        toast.error(
-          `Não tens créditos suficientes para este pacote (precisas de ${expectedDraftCount}, tens ${balance}). Abre Planos & Subscrição para recarregar.`,
-        );
-        setPkg(null);
-        setPkgWorkspaceId(null);
-        setPkgErrorReason("insufficient_credits");
-        return;
-      }
-
-      setPkgStep("auditing");
-      // Sincroniza auditoria com Dashboard e Progresso para evitar divergência de score
-      void store.auditProfile(profile).catch(() => {});
-
-      setPkgStep("calendar");
-      const redactionRules = await store.listRedactionRules(targetWorkspaceId);
-      const evidence = await store
-        .listEvidence(targetWorkspaceId)
-        .then((rows) => rows.map((e) => ({ claim: e.claim, number: e.number, source: e.source, date: e.date })))
-        .catch((err) => {
-          console.warn("[ConciergePage] banco de evidências indisponível no pacote:", err);
-          return [];
-        });
-      if (useAppStore.getState().workspace?.id !== targetWorkspaceId) return;
-
-      setPkgStep("drafting");
-      await new Promise<void>((r) => setTimeout(r, 0));
-      if (useAppStore.getState().workspace?.id !== targetWorkspaceId) return;
-
-      const result = generateConciergePackage({
+      const outcome = await useBackgroundTasksStore.getState().runAiTask({
+        id: pkgTaskId,
         workspaceId: targetWorkspaceId,
-        profile,
-        keywordProfile,
-        stories: currentStories.map((s) => ({
-          id: s.id,
-          title: s.title,
-          context: s.context,
-          fact: s.fact,
-          number: s.number,
-          categories: s.categories,
-          reuseCount: s.reuseCount,
-        })),
-        voice: ws.voice,
-        redactionRules: redactionRules.map((r) => ({
-          forbiddenTerm: r.forbiddenTerm,
-          substituteTerm: r.substituteTerm,
-          isActive: r.isActive,
-        })),
-        weekKey,
-        evidence,
+        kind: "concierge_package",
+        targetPage: "concierge",
+        label: "Gerando pacote semanal",
+        runner: async () => {
+          const profile = await store.getProfile(targetWorkspaceId);
+          const keywordProfile = await store.getKeywordProfile(targetWorkspaceId);
+          const currentStories = await store.listStories(targetWorkspaceId);
+          if (useAppStore.getState().workspace?.id !== targetWorkspaceId) {
+            return { kind: "aborted" as const };
+          }
+
+          if (!profile || !keywordProfile || currentStories.length === 0) {
+            return { kind: "missing_setup" as const };
+          }
+
+          // Exigir créditos apenas pelo número real de rascunhos que o lote pode gerar (até 5)
+          const expectedDraftCount = Math.min(5, currentStories.length);
+          let balance: number;
+          try {
+            balance = await store.getCreditBalance(targetWorkspaceId);
+          } catch (balanceErr) {
+            return { kind: "balance_error" as const, error: balanceErr };
+          }
+          if (useAppStore.getState().workspace?.id !== targetWorkspaceId) {
+            return { kind: "aborted" as const };
+          }
+
+          if (balance < expectedDraftCount) {
+            return { kind: "insufficient_credits" as const, expectedDraftCount, balance };
+          }
+
+          if (isStillActiveView()) setPkgStep("auditing");
+          // Sincroniza auditoria com Dashboard e Progresso para evitar divergência de score
+          void store.auditProfile(profile).catch(() => {});
+
+          if (isStillActiveView()) setPkgStep("calendar");
+          const redactionRules = await store.listRedactionRules(targetWorkspaceId);
+          const evidence = await store
+            .listEvidence(targetWorkspaceId)
+            .then((rows) =>
+              rows.map((e) => ({ claim: e.claim, number: e.number, source: e.source, date: e.date })),
+            )
+            .catch((err) => {
+              console.warn("[ConciergePage] banco de evidências indisponível no pacote:", err);
+              return [];
+            });
+          if (useAppStore.getState().workspace?.id !== targetWorkspaceId) {
+            return { kind: "aborted" as const };
+          }
+
+          if (isStillActiveView()) setPkgStep("drafting");
+          await new Promise<void>((r) => setTimeout(r, 0));
+          if (useAppStore.getState().workspace?.id !== targetWorkspaceId) {
+            return { kind: "aborted" as const };
+          }
+
+          const result = generateConciergePackage({
+            workspaceId: targetWorkspaceId,
+            profile,
+            keywordProfile,
+            stories: currentStories.map((s) => ({
+              id: s.id,
+              title: s.title,
+              context: s.context,
+              fact: s.fact,
+              number: s.number,
+              categories: s.categories,
+              reuseCount: s.reuseCount,
+            })),
+            voice: ws.voice,
+            redactionRules: redactionRules.map((r) => ({
+              forbiddenTerm: r.forbiddenTerm,
+              substituteTerm: r.substituteTerm,
+              isActive: r.isActive,
+            })),
+            weekKey,
+            evidence,
+          });
+
+          if (isStillActiveView()) setPkgStep("gating");
+          await new Promise<void>((r) => setTimeout(r, 80));
+          return { kind: "ok" as const, result };
+        },
       });
 
-      setPkgStep("gating");
-      await new Promise<void>((r) => setTimeout(r, 80));
       if (useAppStore.getState().workspace?.id !== targetWorkspaceId) return;
 
+      if (outcome.kind === "aborted") return;
+      if (outcome.kind === "missing_setup") {
+        useBackgroundTasksStore.getState().markAiTaskConsumed(pkgTaskId);
+        if (isStillActiveView()) {
+          setPkg(null);
+          setPkgWorkspaceId(null);
+          setPkgErrorReason("missing_setup");
+        }
+        return;
+      }
+      if (outcome.kind === "balance_error") {
+        useBackgroundTasksStore.getState().markAiTaskConsumed(pkgTaskId);
+        if (isStillActiveView()) {
+          setPkg(null);
+          setPkgWorkspaceId(null);
+          setPkgErrorReason("load_error");
+          toast.error(`Não foi possível consultar os créditos: ${errMsg(outcome.error)}`);
+        }
+        return;
+      }
+      if (outcome.kind === "insufficient_credits") {
+        useBackgroundTasksStore.getState().markAiTaskConsumed(pkgTaskId);
+        if (isStillActiveView()) {
+          toast.error(
+            `Não tens créditos suficientes para este pacote (precisas de ${outcome.expectedDraftCount}, tens ${outcome.balance}). Abre Planos & Subscrição para recarregar.`,
+          );
+          setPkg(null);
+          setPkgWorkspaceId(null);
+          setPkgErrorReason("insufficient_credits");
+        }
+        return;
+      }
+
+      if (!isStillActiveView()) {
+        // Deixa a tarefa em segundo plano por consumir para hidratação automática ao regressar
+        return;
+      }
+
+      useBackgroundTasksStore.getState().markAiTaskConsumed(pkgTaskId);
       const initialSelection: Record<string, boolean> = {};
-      for (const d of result.drafts) {
+      for (const d of outcome.result.drafts) {
         initialSelection[d.item.id] = d.gateResult.status === "approved";
       }
 
-      setPkg(result);
+      setPkg(outcome.result);
       setPkgWorkspaceId(targetWorkspaceId);
       setSelectedPackageDraftIds(initialSelection);
       setPkgApproval(null);
       setPkgErrorReason(null);
       setPkgStep("done");
     } catch (e) {
-      if (useAppStore.getState().workspace?.id !== targetWorkspaceId) return;
+      useBackgroundTasksStore.getState().markAiTaskConsumed(pkgTaskId);
+      if (!isStillActiveView()) return;
       setPkg(null);
       setPkgWorkspaceId(null);
       setPkgStep("idle");
       setPkgErrorReason("load_error");
       toast.error(`Não foi possível gerar o pacote: ${errMsg(e)}`);
     } finally {
-      if (useAppStore.getState().workspace?.id === targetWorkspaceId) {
+      if (isStillActiveView()) {
         setPkgLoading(false);
       }
     }
@@ -783,6 +923,18 @@ export default function ConciergePage() {
     try {
       const built = await buildDraftWithGate(draftArtifact);
       setDraft({ item: built.item, gate: built.gateResult });
+      const baseBundle = preservedHandoffRef.current;
+      setHandoffBundle({
+        workspaceId: ws.id,
+        itemId: built.item.id,
+        topic: built.item.topic || baseBundle?.topic || "",
+        baseText: built.item.body,
+        overrides: baseBundle?.overrides ?? {},
+        enabledPlatforms: baseBundle?.enabledPlatforms ?? ["linkedin"],
+        mediaItems: baseBundle?.mediaItems ?? [],
+        scheduleAt: baseBundle?.scheduleAt ?? "",
+        selectedStoryId: built.item.storyBankItemId ?? baseBundle?.selectedStoryId ?? null,
+      });
       toast.success(
         destination === "composer"
           ? "Rascunho aberto no Compositor Multi-Canal."
@@ -799,6 +951,18 @@ export default function ConciergePage() {
   const handleOpenPackageDraft = (draftPkg: PackageDraft, destination: "composer" | "architect") => {
     if (!ws) return;
     setDraft({ item: draftPkg.item, gate: draftPkg.gateResult });
+    const baseBundle = preservedHandoffRef.current;
+    setHandoffBundle({
+      workspaceId: ws.id,
+      itemId: draftPkg.item.id,
+      topic: draftPkg.item.topic || baseBundle?.topic || "",
+      baseText: draftPkg.item.body,
+      overrides: baseBundle?.overrides ?? {},
+      enabledPlatforms: baseBundle?.enabledPlatforms ?? ["linkedin"],
+      mediaItems: baseBundle?.mediaItems ?? [],
+      scheduleAt: baseBundle?.scheduleAt ?? "",
+      selectedStoryId: draftPkg.item.storyBankItemId ?? baseBundle?.selectedStoryId ?? null,
+    });
     toast.success(
       destination === "composer"
         ? "Rascunho do pacote aberto no Compositor Multi-Canal."
@@ -1108,220 +1272,232 @@ export default function ConciergePage() {
     if (isEngineConnected && ws && user?.accessToken) {
       const accessToken = user.accessToken;
       const targetWs = ws;
-      void (async () => {
-        try {
-          const [kw, rules, rawEvidence] = await Promise.all([
-            store.getKeywordProfile(targetWs.id),
-            store.listRedactionRules(targetWs.id),
-            store.listEvidence(targetWs.id).catch(() => []),
-          ]);
-          if (sessionEpochRef.current !== requestEpoch) return;
+      const taskId = `concierge_chat-${Date.now()}`;
+      const deliverConciergeReply = (msg: ChatMessage) => {
+        if (useAppStore.getState().workspace?.id !== targetWs.id) return;
+        if (sessionEpochRef.current === requestEpoch) {
+          useBackgroundTasksStore.getState().markAiTaskConsumed(taskId);
+          setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
+          sendingRef.current = false;
+          setIsGenerating(false);
+        } else {
+          appendConciergeMessageToStorage(targetWs.id, msg);
+        }
+      };
 
-          const keywords = kw?.priorityKeywords?.length
-            ? kw.priorityKeywords
-            : ["liderança", "estratégia"];
-          const activeRules = rules.filter((r) => r.isActive);
+      void useBackgroundTasksStore
+        .getState()
+        .runAiTask<ChatMessage | null>({
+          id: taskId,
+          workspaceId: targetWs.id,
+          kind: "concierge_chat",
+          targetPage: "concierge",
+          label: "Resposta do Concierge",
+          runner: async () => {
+            const [kw, rules, rawEvidence] = await Promise.all([
+              store.getKeywordProfile(targetWs.id),
+              store.listRedactionRules(targetWs.id),
+              store.listEvidence(targetWs.id).catch(() => []),
+            ]);
+            if (useAppStore.getState().workspace?.id !== targetWs.id) return null;
 
-          const baseStoryText = (
-            attachedStory
-              ? `${attachedStory.title}\nContexto: ${attachedStory.context}\nFacto: ${attachedStory.fact}`
-              : text
-          ).slice(0, 11_000);
+            const keywords = kw?.priorityKeywords?.length
+              ? kw.priorityKeywords
+              : ["liderança", "estratégia"];
+            const activeRules = rules.filter((r) => r.isActive);
 
-          const contextParts = [baseStoryText];
-          if (options?.extraContext) {
-            contextParts.push(`Rascunho atual:\n${options.extraContext}`);
-          }
-          if (recentHistory) {
-            contextParts.push(`Contexto recente da conversa: ${recentHistory}`);
-          }
-          // NDA pré-envio no cliente: termos confidenciais não viajam em claro para o servidor
-          const storyText = applyRedactionRules(contextParts.join("\n\n"), activeRules).slice(0, 11_500);
-
-          const cleanInputTopic = applyRedactionRules(text, activeRules);
-          const condensedTopic =
-            !attachedStory && cleanInputTopic.length > 600
-              ? `${cleanInputTopic.slice(0, 420).trimEnd()}… [texto de referência completo incluído em História]`
-              : cleanInputTopic;
-
-          let promptTopic = condensedTopic;
-          if (effectiveMode === "audit") {
-            promptTopic = `Audita e refina este gancho/ideia editorial para máximo impacto no LinkedIn: "${condensedTopic}"`;
-          } else if (effectiveMode === "strategy") {
-            promptTopic = `Propõe 3 ângulos editoriais estratégicos e estruturados para o tema: "${condensedTopic}"`;
-          } else if (isFreeChat) {
-            promptTopic = `[Conversa livre no Concierge — responde diretamente ao utilizador em português europeu de forma natural, clara e útil, sem forçar formato de post LinkedIn nem hashtags]: "${condensedTopic}"`;
-          }
-
-          if (rawEvidence.length === 0) {
-            promptTopic +=
-              " [Nota editorial: sem evidências numéricas registadas no banco; foca o desenvolvimento em reflexão e conceitos práticos, sem citar estatísticas ou números inventados]";
-          }
-
-          promptTopic = promptTopic.slice(0, 7_800);
-
-          const bridgeRes = await generateWithAiBridge({
-            accessToken,
-            workspaceId: targetWs.id,
-            operation: "generate_content",
-            preferredModel,
-            variables: {
-              topic: promptTopic,
-              story: storyText,
-              keywords: keywords.join(", "),
-              redaction:
-                activeRules.length > 0
-                  ? `${activeRules.length} regra(s) NDA aplicadas no cliente`
-                  : "—",
-            },
-          });
-          if (sessionEpochRef.current !== requestEpoch) return;
-
-          if (bridgeRes.status === "ok") {
-            const rawText = bridgeRes.text.trim();
-            const resolvedModelName = formatFriendlyModelName(
-              bridgeRes.resolvedModel || bridgeRes.model || preferredModel,
-            );
-
-            if (isFreeChat) {
-              const thoughts: string[] = [
-                `Modelo utilizado: ${resolvedModelName}${bridgeRes.fallbackUsed ? " (alternativa automática)" : ""}.`,
-                attachedStory
-                  ? `História contextualizada: "${attachedStory.title}".`
-                  : "Conversa livre calibrada para o teu perfil editorial.",
-              ];
-
-              const conciergeMsg: ChatMessage = {
-                id: `msg-${Date.now() + 1}`,
-                role: "concierge",
-                timestamp: nowLabel(),
-                content: rawText,
-                resolvedModel: resolvedModelName,
-                thoughtItems: thoughts,
-              };
-
-              void refreshWorkspaceQuota(targetWs.id);
-              setMessages((prev) => [...prev, conciergeMsg]);
-              sendingRef.current = false;
-              setIsGenerating(false);
-              return;
-            }
-
-            if (effectiveMode === "strategy") {
-              const thoughts: string[] = [
-                `Modelo utilizado: ${resolvedModelName}${bridgeRes.fallbackUsed ? " (alternativa automática)" : ""}.`,
-                attachedStory
-                  ? `História contextualizada: "${attachedStory.title}".`
-                  : "Análise estratégica calibrada para a tua voz e posicionamento.",
-              ];
-
-              const conciergeMsg: ChatMessage = {
-                id: `msg-${Date.now() + 1}`,
-                role: "concierge",
-                timestamp: nowLabel(),
-                content: rawText,
-                resolvedModel: resolvedModelName,
-                thoughtItems: thoughts,
-                quickActions: buildStrategyQuickActions(rawText, attachedStory?.title ?? text),
-              };
-
-              void refreshWorkspaceQuota(targetWs.id);
-              setMessages((prev) => [...prev, conciergeMsg]);
-              sendingRef.current = false;
-              setIsGenerating(false);
-              return;
-            }
-
-            const paragraphs = rawText.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
-            const hook = paragraphs[0] ?? text;
-            const body = paragraphs.slice(1, -1).length > 0 ? paragraphs.slice(1, -1) : paragraphs.slice(1);
-            const lastParagraph = paragraphs.length > 1 ? paragraphs[paragraphs.length - 1] : "";
-            const isCtaOrTags = lastParagraph && (lastParagraph.includes("#") || lastParagraph.includes("?"));
-            const cta = isCtaOrTags ? lastParagraph : "Qual é a tua perspetiva sobre isto?";
-            const tags = rawText.match(/#[a-zA-Z0-9_\u00C0-\u00FF]+/g) || ["#lideranca", "#estrategia"];
-
-            const provenance: DraftProvenance = {
-              source: "ai_generated",
-              aiRunId: bridgeRes.runId,
-              keywordsUsed: keywords,
-              storyBankItemId: attachedStory?.id ?? null,
-            };
-
-            const candidateItem = artifactToContentItem(
-              {
-                title: effectiveMode === "audit" ? "Auditoria & Refinamento de Gancho" : `Rascunho Editorial #${draftNumber}`,
-                format: "Post para LinkedIn",
-                viralScore: 85,
-                hook,
-                body: body.length > 0 ? body : [hook],
-                cta,
-                tags,
-                rawText,
-                provenance,
-              },
-              targetWs.id,
-            );
-
-            const gateResult = runGate({
-              content: candidateItem,
-              keywordProfile: { priorityKeywords: keywords },
-              redactionRules: rules.filter((r) => r.isActive),
-              language: targetWs.voice.language ?? "pt-PT",
-              evidence: rawEvidence.map((e) => ({
-                claim: e.claim,
-                number: e.number,
-                source: e.source,
-                date: e.date,
-              })),
-            });
-
-            void refreshWorkspaceQuota(targetWs.id);
-
-            const passedChecks = gateResult.checks.filter((c) => c.passed).length;
-            const totalChecks = gateResult.checks.length;
-            const calculatedScore = Math.round((passedChecks / Math.max(1, totalChecks)) * 100);
-
-            const thoughts: string[] = [
-              `Modelo utilizado: ${resolvedModelName}${bridgeRes.fallbackUsed ? " (alternativa automática)" : ""}.`,
+            const baseStoryText = (
               attachedStory
-                ? `História contextualizada: "${attachedStory.title}".`
-                : "Contextualizado a partir da tese e voz da marca.",
-              `Gate editorial: ${estadoGate(gateResult.status)} (${passedChecks}/${totalChecks} critérios cumpridos).`,
-            ];
+                ? `${attachedStory.title}\nContexto: ${attachedStory.context}\nFacto: ${attachedStory.fact}`
+                : text
+            ).slice(0, 11_000);
 
-            const responseContent =
-              effectiveMode === "audit"
-                ? "Auditei a abertura proposta. Aqui está uma versão reestruturada para captar atenção logo nas primeiras linhas:"
-                : "Aqui está um rascunho alinhado com o teu perfil e audiência:";
+            const contextParts = [baseStoryText];
+            if (options?.extraContext) {
+              contextParts.push(`Rascunho atual:\n${options.extraContext}`);
+            }
+            if (recentHistory) {
+              contextParts.push(`Contexto recente da conversa: ${recentHistory}`);
+            }
+            // NDA pré-envio no cliente: termos confidenciais não viajam em claro para o servidor
+            const storyText = applyRedactionRules(contextParts.join("\n\n"), activeRules).slice(0, 11_500);
 
-            const conciergeMsg: ChatMessage = {
-              id: `msg-${Date.now() + 1}`,
-              role: "concierge",
-              timestamp: nowLabel(),
-              content: responseContent,
-              resolvedModel: resolvedModelName,
-              thoughtItems: thoughts,
-              draft: {
-                title: effectiveMode === "audit" ? "Auditoria & Refinamento de Gancho" : `Rascunho Editorial #${draftNumber}`,
-                format: "Post para LinkedIn",
-                viralScore: calculatedScore,
-                gateStatus: gateResult.status,
-                gateChecks: gateResult.checks,
-                modelLabel: resolvedModelName,
-                hook,
-                body: body.length > 0 ? body : [hook],
-                cta,
-                tags,
-                rawText,
-                provenance,
+            const cleanInputTopic = applyRedactionRules(text, activeRules);
+            const condensedTopic =
+              !attachedStory && cleanInputTopic.length > 600
+                ? `${cleanInputTopic.slice(0, 420).trimEnd()}… [texto de referência completo incluído em História]`
+                : cleanInputTopic;
+
+            let promptTopic = condensedTopic;
+            if (effectiveMode === "audit") {
+              promptTopic = `Audita e refina este gancho/ideia editorial para máximo impacto no LinkedIn: "${condensedTopic}"`;
+            } else if (effectiveMode === "strategy") {
+              promptTopic = `Propõe 3 ângulos editoriais estratégicos e estruturados para o tema: "${condensedTopic}"`;
+            } else if (isFreeChat) {
+              promptTopic = `[Conversa livre no Concierge — responde diretamente ao utilizador em português europeu de forma natural, clara e útil, sem forçar formato de post LinkedIn nem hashtags]: "${condensedTopic}"`;
+            }
+
+            if (rawEvidence.length === 0) {
+              promptTopic +=
+                " [Nota editorial: sem evidências numéricas registadas no banco; foca o desenvolvimento em reflexão e conceitos práticos, sem citar estatísticas ou números inventados]";
+            }
+
+            promptTopic = promptTopic.slice(0, 7_800);
+
+            const bridgeRes = await generateWithAiBridge({
+              accessToken,
+              workspaceId: targetWs.id,
+              operation: "generate_content",
+              preferredModel,
+              variables: {
+                topic: promptTopic,
+                story: storyText,
+                keywords: keywords.join(", "),
+                redaction:
+                  activeRules.length > 0
+                    ? `${activeRules.length} regra(s) NDA aplicadas no cliente`
+                    : "—",
               },
-            };
+            });
+            if (useAppStore.getState().workspace?.id !== targetWs.id) return null;
 
-            setMessages((prev) => [...prev, conciergeMsg]);
-            sendingRef.current = false;
-            setIsGenerating(false);
-            return;
-          } else {
+            if (bridgeRes.status === "ok") {
+              const rawText = bridgeRes.text.trim();
+              const resolvedModelName = formatFriendlyModelName(
+                bridgeRes.resolvedModel || bridgeRes.model || preferredModel,
+              );
+
+              if (isFreeChat) {
+                const thoughts: string[] = [
+                  `Modelo utilizado: ${resolvedModelName}${bridgeRes.fallbackUsed ? " (alternativa automática)" : ""}.`,
+                  attachedStory
+                    ? `História contextualizada: "${attachedStory.title}".`
+                    : "Conversa livre calibrada para o teu perfil editorial.",
+                ];
+
+                const conciergeMsg: ChatMessage = {
+                  id: `msg-${Date.now() + 1}`,
+                  role: "concierge",
+                  timestamp: nowLabel(),
+                  content: rawText,
+                  resolvedModel: resolvedModelName,
+                  thoughtItems: thoughts,
+                };
+
+                void refreshWorkspaceQuota(targetWs.id);
+                return conciergeMsg;
+              }
+
+              if (effectiveMode === "strategy") {
+                const thoughts: string[] = [
+                  `Modelo utilizado: ${resolvedModelName}${bridgeRes.fallbackUsed ? " (alternativa automática)" : ""}.`,
+                  attachedStory
+                    ? `História contextualizada: "${attachedStory.title}".`
+                    : "Análise estratégica calibrada para a tua voz e posicionamento.",
+                ];
+
+                const conciergeMsg: ChatMessage = {
+                  id: `msg-${Date.now() + 1}`,
+                  role: "concierge",
+                  timestamp: nowLabel(),
+                  content: rawText,
+                  resolvedModel: resolvedModelName,
+                  thoughtItems: thoughts,
+                  quickActions: buildStrategyQuickActions(rawText, attachedStory?.title ?? text),
+                };
+
+                void refreshWorkspaceQuota(targetWs.id);
+                return conciergeMsg;
+              }
+
+              const paragraphs = rawText.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
+              const hook = paragraphs[0] ?? text;
+              const body = paragraphs.slice(1, -1).length > 0 ? paragraphs.slice(1, -1) : paragraphs.slice(1);
+              const lastParagraph = paragraphs.length > 1 ? paragraphs[paragraphs.length - 1] : "";
+              const isCtaOrTags = lastParagraph && (lastParagraph.includes("#") || lastParagraph.includes("?"));
+              const cta = isCtaOrTags ? lastParagraph : "Qual é a tua perspetiva sobre isto?";
+              const tags = rawText.match(/#[a-zA-Z0-9_\u00C0-\u00FF]+/g) || ["#lideranca", "#estrategia"];
+
+              const provenance: DraftProvenance = {
+                source: "ai_generated",
+                aiRunId: bridgeRes.runId,
+                keywordsUsed: keywords,
+                storyBankItemId: attachedStory?.id ?? null,
+              };
+
+              const candidateItem = artifactToContentItem(
+                {
+                  title: effectiveMode === "audit" ? "Auditoria & Refinamento de Gancho" : `Rascunho Editorial #${draftNumber}`,
+                  format: "Post para LinkedIn",
+                  viralScore: 85,
+                  hook,
+                  body: body.length > 0 ? body : [hook],
+                  cta,
+                  tags,
+                  rawText,
+                  provenance,
+                },
+                targetWs.id,
+              );
+
+              const gateResult = runGate({
+                content: candidateItem,
+                keywordProfile: { priorityKeywords: keywords },
+                redactionRules: rules.filter((r) => r.isActive),
+                language: targetWs.voice.language ?? "pt-PT",
+                evidence: rawEvidence.map((e) => ({
+                  claim: e.claim,
+                  number: e.number,
+                  source: e.source,
+                  date: e.date,
+                })),
+              });
+
+              void refreshWorkspaceQuota(targetWs.id);
+
+              const passedChecks = gateResult.checks.filter((c) => c.passed).length;
+              const totalChecks = gateResult.checks.length;
+              const calculatedScore = Math.round((passedChecks / Math.max(1, totalChecks)) * 100);
+
+              const thoughts: string[] = [
+                `Modelo utilizado: ${resolvedModelName}${bridgeRes.fallbackUsed ? " (alternativa automática)" : ""}.`,
+                attachedStory
+                  ? `História contextualizada: "${attachedStory.title}".`
+                  : "Contextualizado a partir da tese e voz da marca.",
+                `Gate editorial: ${estadoGate(gateResult.status)} (${passedChecks}/${totalChecks} critérios cumpridos).`,
+              ];
+
+              const responseContent =
+                effectiveMode === "audit"
+                  ? "Auditei a abertura proposta. Aqui está uma versão reestruturada para captar atenção logo nas primeiras linhas:"
+                  : "Aqui está um rascunho alinhado com o teu perfil e audiência:";
+
+              const conciergeMsg: ChatMessage = {
+                id: `msg-${Date.now() + 1}`,
+                role: "concierge",
+                timestamp: nowLabel(),
+                content: responseContent,
+                resolvedModel: resolvedModelName,
+                thoughtItems: thoughts,
+                draft: {
+                  title: effectiveMode === "audit" ? "Auditoria & Refinamento de Gancho" : `Rascunho Editorial #${draftNumber}`,
+                  format: "Post para LinkedIn",
+                  viralScore: calculatedScore,
+                  gateStatus: gateResult.status,
+                  gateChecks: gateResult.checks,
+                  modelLabel: resolvedModelName,
+                  hook,
+                  body: body.length > 0 ? body : [hook],
+                  cta,
+                  tags,
+                  rawText,
+                  provenance,
+                },
+              };
+
+              return conciergeMsg;
+            }
+
             console.warn("[ConciergePage] falha na geração:", bridgeRes);
             let errorExplanation =
               "Não foi possível obter resposta da IA neste momento. Podes tentar novamente ou selecionar outro modelo em Avançado.";
@@ -1337,7 +1513,7 @@ export default function ConciergePage() {
               if (bridgeRes.code === "unsupported_evidence") {
                 const numbers = bridgeRes.unsupportedNumbers?.join(", ") || "métricas não verificadas";
                 errorExplanation = `A proteção editorial bloqueou esta resposta porque o modelo citou números sem evidência registada (${numbers}). Regista esses números no Banco de Evidências ou gera sem métricas.`;
-                toast.info(errorExplanation);
+                if (sessionEpochRef.current === requestEpoch) toast.info(errorExplanation);
                 errorActions = [
                   {
                     label: "Gerar sem números",
@@ -1355,31 +1531,35 @@ export default function ConciergePage() {
               } else if (bridgeRes.code === "quota") {
                 errorExplanation =
                   "Os créditos ou o limite de utilização de IA deste workspace estão esgotados. Consulta Planos & Subscrição ou tenta novamente mais tarde.";
-                toast.error(errorExplanation);
+                if (sessionEpochRef.current === requestEpoch) toast.error(errorExplanation);
               } else {
                 const cleanMsg = bridgeRes.message.replace(/^ai-gateway:\s*/i, "");
                 errorExplanation = `Não foi possível obter resposta da IA agora (${cleanMsg}). Podes tentar novamente ou escolher outro modelo em Avançado.`;
-                toast.error(`Não foi possível gerar agora: ${cleanMsg}`);
+                if (sessionEpochRef.current === requestEpoch) {
+                  toast.error(`Não foi possível gerar agora: ${cleanMsg}`);
+                }
               }
             }
-            const errReply: ChatMessage = {
+            return {
               id: `msg-${Date.now() + 1}`,
               role: "concierge",
               timestamp: nowLabel(),
               content: errorExplanation,
               quickActions: errorActions,
-            };
-            setMessages((prev) => [...prev, errReply]);
-            sendingRef.current = false;
-            setIsGenerating(false);
-            return;
-          }
-        } catch (err) {
-          if (sessionEpochRef.current !== requestEpoch) return;
+            } satisfies ChatMessage;
+          },
+        })
+        .then((msg) => {
+          if (msg) deliverConciergeReply(msg);
+        })
+        .catch((err) => {
+          if (useAppStore.getState().workspace?.id !== targetWs.id) return;
           console.warn("[ConciergePage] erro ao chamar ai-gateway:", err);
           const friendly = errMsg(err);
-          toast.error(`Não foi possível falar com a IA: ${friendly}`);
-          const errReply: ChatMessage = {
+          if (sessionEpochRef.current === requestEpoch) {
+            toast.error(`Não foi possível falar com a IA: ${friendly}`);
+          }
+          deliverConciergeReply({
             id: `msg-${Date.now() + 1}`,
             role: "concierge",
             timestamp: nowLabel(),
@@ -1392,13 +1572,8 @@ export default function ConciergePage() {
                 icon: "spark",
               },
             ],
-          };
-          setMessages((prev) => [...prev, errReply]);
-          sendingRef.current = false;
-          setIsGenerating(false);
-          return;
-        }
-      })();
+          });
+        });
       return;
     }
 
@@ -2054,7 +2229,7 @@ export default function ConciergePage() {
                         >
                           <div className="flex items-center justify-between gap-2 mb-1">
                             <span
-                              className={`text-[11px] font-mono font-medium uppercase tracking-wider px-2 py-0.5 rounded border whitespace-nowrap ${catMeta.badgeClass}`}
+                              className={`text-xs font-mono font-medium uppercase tracking-wider px-2 py-0.5 rounded border whitespace-nowrap ${catMeta.badgeClass}`}
                             >
                               {catMeta.label}
                             </span>

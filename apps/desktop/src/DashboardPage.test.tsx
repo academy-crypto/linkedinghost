@@ -221,7 +221,7 @@ describe("DashboardPage — RF-05, Gate e PublishDialog", () => {
     expect(useAppStore.getState().page).toBe("architect");
   });
 
-  it("workspace switcher é um botão acessível, sem links mortos de rodapé e inputs de métricas têm labels", async () => {
+  it("exibe pílula de workspace sem seletor duplicado, sem links mortos de rodapé e inputs de métricas têm labels", async () => {
     const pubId = crypto.randomUUID();
     const item = { ...makeDraftItem(pubId), status: "published" as const, publishedAt: new Date().toISOString() };
     await store.saveDraft({ item, gateResult: makeGate(pubId, "approved"), correctionIterations: 0 });
@@ -235,11 +235,13 @@ describe("DashboardPage — RF-05, Gate e PublishDialog", () => {
 
     expect(await screen.findByLabelText(/Likes de Alinhamento de engenharia/i)).toBeTruthy();
     expect(screen.getByLabelText(/Comentários de Alinhamento de engenharia/i)).toBeTruthy();
-    expect(screen.getByRole("button", { name: /Conta Executiva/i })).toBeTruthy();
+    expect(screen.getByTestId("dashboard-active-workspace-pill").textContent).toContain("Conta Executiva");
+    expect(screen.getByTestId("dashboard-p4-concierge-hero")).toBeTruthy();
+    expect(screen.getByTestId("dashboard-nda-shield")).toBeTruthy();
     expect(screen.queryByText("Status do Sistema")).toBeNull();
   });
 
-  it("permite cancelar edição inline sem guardar e descarta alterações com Escape", async () => {
+  it("permite cancelar edição inline sem guardar e pede confirmação com Escape quando há alterações", async () => {
     const draftId = crypto.randomUUID();
     const item = makeDraftItem(draftId);
     const saveDraftSpy = vi.spyOn(store, "saveDraft");
@@ -255,7 +257,10 @@ describe("DashboardPage — RF-05, Gate e PublishDialog", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Editar" }));
     const textarea = await screen.findByLabelText("Editar Rascunho Executivo");
     fireEvent.change(textarea, { target: { value: "Alteração temporária descartável" } });
-    fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(await screen.findByRole("dialog", { name: "Descartar alterações no rascunho?" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Descartar alterações" }));
 
     expect(saveDraftSpy).not.toHaveBeenCalled();
     expect(screen.queryByLabelText("Editar Rascunho Executivo")).toBeNull();
@@ -285,14 +290,7 @@ describe("DashboardPage — RF-05, Gate e PublishDialog", () => {
     expect(toggleBtn.getAttribute("aria-expanded")).toBe("true");
   });
 
-  it("filtra itens 'approved' na aba Aprovados e abre popover real do Workspace Switcher", async () => {
-    const secondWs: Workspace = {
-      ...BASE_WORKSPACE,
-      id: "22222222-2222-4222-8222-222222222222",
-      name: "Cliente Secundário",
-    };
-    store.hydrateWorkspace(secondWs);
-
+  it("filtra itens 'approved' na aba Aprovados e navega para Concierge no hero P4", async () => {
     const approvedId = crypto.randomUUID();
     const item = makeDraftItem(approvedId);
     await store.saveDraft({ item, gateResult: makeGate(approvedId, "approved"), correctionIterations: 0 });
@@ -307,13 +305,10 @@ describe("DashboardPage — RF-05, Gate e PublishDialog", () => {
     const approvedTab = await screen.findByRole("tab", { name: /Aprovados \(1\)/i });
     fireEvent.click(approvedTab);
     expect(approvedTab.getAttribute("aria-selected")).toBe("true");
-    expect(screen.getByText("Aprovado (RF-05)")).toBeTruthy();
+    expect(screen.getByText("Aprovado · Confirmação humana")).toBeTruthy();
 
-    // Workspace Switcher abre menu e troca workspace diretamente
-    fireEvent.click(screen.getByRole("button", { name: /Conta Executiva/i }));
-    const itemWs2 = await screen.findByRole("menuitem", { name: /Cliente Secundário/i });
-    fireEvent.click(itemWs2);
-    expect(useAppStore.getState().workspace?.id).toBe(secondWs.id);
+    fireEvent.click(screen.getByRole("button", { name: /Revisar e aprovar lote/i }));
+    expect(useAppStore.getState().page).toBe("concierge");
   });
 
   it("ProfileBusinessCard faz fallback para user.avatarUrl e mostra iniciais quando imagem falha", async () => {
@@ -358,7 +353,7 @@ describe("DashboardPage — RF-05, Gate e PublishDialog", () => {
     const checklist = await screen.findByLabelText("Primeiros passos no workspace");
     expect(checklist).toBeTruthy();
     await waitFor(() => {
-      expect(screen.getByText("1/3 concluídos")).toBeTruthy();
+      expect(screen.getByText("2/4 concluídos")).toBeTruthy();
     });
 
     fireEvent.click(screen.getByRole("button", { name: /Dispensar lista de primeiros passos/i }));

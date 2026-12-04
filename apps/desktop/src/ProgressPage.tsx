@@ -6,6 +6,8 @@ import {
   ChevronRight,
   ChevronUp,
   Circle,
+  PauseCircle,
+  PlayCircle,
   Plus,
   RefreshCw,
   Sparkles,
@@ -14,6 +16,7 @@ import {
   Zap,
 } from "lucide-react";
 import {
+  computeWeeklyMomentum,
   deriveRecommendations,
   LEVEL_ORDER,
   VOLUME_TARGET_POSTS_PER_WEEK,
@@ -22,12 +25,16 @@ import {
   type MaturityRecommendation,
   type MaturityResult,
   type MaturitySnapshot,
+  type WeeklyMomentumResult,
 } from "@ghost/domain";
 import { useAppStore } from "./lib/appState";
 import { mensagemDeErro } from "./lib/copy";
 import { coachMaturityWithAI } from "./lib/maturityCoach";
 import { parseSsi } from "./lib/ssi";
+import { useRetentionPreferencesStore } from "./stores/retentionPreferences";
 import { useToast } from "./components/ToastProvider";
+import WeeklyMomentumRing from "./components/WeeklyMomentumRing";
+import EditorialEquityCard from "./components/EditorialEquityCard";
 import { EmptyState, LoadingState, PageHeader } from "./components/ui";
 import Icon from "./components/Icon";
 
@@ -106,7 +113,10 @@ export default function ProgressPage({ embedded = false }: { embedded?: boolean 
   const ws = useAppStore((s) => s.workspace);
   const user = useAppStore((s) => s.user);
   const setPage = useAppStore((s) => s.setPage);
+  const pausedUntilMap = useRetentionPreferencesStore((s) => s.pausedUntilByWorkspace);
+  const setPauseDays = useRetentionPreferencesStore((s) => s.setPauseDays);
   const toast = useToast();
+  const [momentum, setMomentum] = useState<WeeklyMomentumResult | null>(null);
 
   const [result, setResult] = useState<MaturityResult | null>(null);
   const [loading, setLoading] = useState(false);
@@ -160,7 +170,9 @@ export default function ProgressPage({ embedded = false }: { embedded?: boolean 
     }
   };
 
-  const recalc = async (ssiValue: number | null, nominationValue: boolean) => {
+  const activePausedUntil = ws ? (pausedUntilMap[ws.id] ?? null) : null;
+
+  const recalc = async (ssiValue: number | null, nominationValue: boolean, pausedOverride?: string | null) => {
     if (!ws) return;
     setLoading(true);
     setRecalcError(null);
@@ -168,6 +180,7 @@ export default function ProgressPage({ embedded = false }: { embedded?: boolean 
       const r = await store.computeMaturity(ws.id, {
         selfReportedSSI: ssiValue,
         selfNominationSubmitted: nominationValue,
+        pausedUntil: pausedOverride !== undefined ? pausedOverride : activePausedUntil,
         persistSnapshot: true,
       });
       setResult(r);
@@ -183,6 +196,17 @@ export default function ProgressPage({ embedded = false }: { embedded?: boolean 
     }
   };
 
+  const handleTogglePause = (days: number | null) => {
+    if (!ws) return;
+    const until = setPauseDays(ws.id, days);
+    toast.success(
+      days !== null
+        ? `Modo Pausa / Férias ativado por ${days} dias. O teu patamar conquistado fica protegido.`
+        : "Modo Pausa desativado — bem-vindo de volta ao ritmo ativo.",
+    );
+    void recalc(parsedSsi.ok ? parsedSsi.value : null, nomination, until);
+  };
+
   useEffect(() => {
     if (!ws) return;
     let cancelled = false;
@@ -193,17 +217,30 @@ export default function ProgressPage({ embedded = false }: { embedded?: boolean 
     void Promise.all([
       store.getMaturityPrefs(ws.id),
       store.listMaturitySnapshots(ws.id),
+      store.listContacts(ws.id).catch(() => []),
+      store.listLeads(ws.id).catch(() => []),
+      store.listStories(ws.id).catch(() => []),
+      store.listContent(ws.id).catch(() => []),
     ])
-      .then(async ([prefs, existingSnaps]) => {
+      .then(async ([prefs, existingSnaps, cts, lds, strs, items]) => {
         if (cancelled) return;
         setSsi(prefs.selfReportedSSI === null ? "" : String(prefs.selfReportedSSI));
         setNomination(prefs.selfNominationSubmitted);
         setSnapshots(existingSnaps);
+        setMomentum(
+          computeWeeklyMomentum({
+            contacts: cts,
+            leads: lds,
+            stories: strs,
+            contentItems: items,
+          }),
+        );
         try {
           // Na abertura passiva só grava snapshot inicial se ainda não existir nenhum
           const r = await store.computeMaturity(ws.id, {
             selfReportedSSI: prefs.selfReportedSSI,
             selfNominationSubmitted: prefs.selfNominationSubmitted,
+            pausedUntil: pausedUntilMap[ws.id] ?? null,
             persistSnapshot: existingSnaps.length === 0,
           });
           if (cancelled) return;
@@ -258,13 +295,23 @@ export default function ProgressPage({ embedded = false }: { embedded?: boolean 
   const parsedSsi = parseSsi(ssi);
   const ssiError = ssi.trim() !== "" && !parsedSsi.ok ? parsedSsi.error : null;
 
-  const levelIndex = result ? LEVEL_ORDER.indexOf(result.level) : 0;
-  const journeyPct = result ? Math.round((levelIndex / (LEVEL_ORDER.length - 1)) * 100) : 0;
-  const currentConfig = result ? LEVEL_CONFIG[result.level] : LEVEL_CONFIG.foundation;
-
   const criteriaMetCount = result?.criteriaMet.length ?? 0;
   const totalChecksCount = result?.checks.length ?? 0;
   const criteriaRatio = totalChecksCount > 0 ? criteriaMetCount / totalChecksCount : 0;
+
+  const levelIndex = result ? LEVEL_ORDER.indexOf(result.level) : 0;
+  // Artificial Head Start: usa critérios cumpridos (ex: 2/10 no M1 = 20%) em vez de 0% vazio
+  const journeyPct = result
+    ? Math.max(
+        Math.round(criteriaRatio * 100),
+        Math.round((levelIndex / (LEVEL_ORDER.length - 1)) * 100),
+      )
+    : 0;
+  const currentConfig = result ? LEVEL_CONFIG[result.level] : LEVEL_CONFIG.foundation;
+  const peakLevel = result?.peakLevelAchieved ?? result?.level ?? "foundation";
+  const paceLevel = result?.currentPaceLevel ?? result?.level ?? "foundation";
+  const peakDiffersFromPace = peakLevel !== paceLevel;
+  const isPaused = Boolean(result?.isPaused);
   const calculatedScore = Math.min(
     100,
     Math.max(0, Math.round(levelIndex * 18 + criteriaRatio * 28)),
@@ -392,6 +439,56 @@ export default function ProgressPage({ embedded = false }: { embedded?: boolean 
           <Icon icon={ChevronRight} size={13} />
         </button>
       </div>
+
+      {/* Faixa de Resiliência: Modo Pausa / Férias + Recorde Conquistado */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-outline-variant bg-surface-container px-4 py-3 text-xs">
+        <div className="flex flex-wrap items-center gap-2.5">
+          {isPaused ? (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-primary/35 bg-primary/10 px-2.5 py-0.5 font-mono text-xs font-semibold text-primary">
+              <PauseCircle className="h-3.5 w-3.5" aria-hidden="true" />
+              Modo Pausa ativo até {new Date(activePausedUntil!).toLocaleDateString("pt-PT")}
+            </span>
+          ) : (
+            <span className="font-sans text-on-surface-variant">
+              <strong className="text-on-surface">Patamar conquistado:</strong>{" "}
+              {LEVEL_CONFIG[peakLevel].code} ({LEVEL_CONFIG[peakLevel].title})
+              {peakDiffersFromPace
+                ? ` · Ritmo atual: ${LEVEL_CONFIG[paceLevel].code} (retoma ao teu ritmo sem perder histórico)`
+                : ""}
+            </span>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {isPaused ? (
+            <button
+              type="button"
+              onClick={() => handleTogglePause(null)}
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-primary px-3 py-1 font-sans text-xs font-semibold text-primary-foreground hover:bg-primary-active"
+            >
+              <PlayCircle className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Retomar agora</span>
+            </button>
+          ) : (
+            <>
+              <span className="font-mono text-xs text-on-surface-variant mr-1">Modo Pausa:</span>
+              {[7, 14, 30].map((d) => (
+                <button
+                  key={d}
+                  type="button"
+                  onClick={() => handleTogglePause(d)}
+                  className="min-h-[36px] rounded-lg border border-outline-variant bg-surface-container-low px-2.5 py-1 font-mono text-xs text-on-surface hover:border-primary/40"
+                >
+                  {d}d
+                </button>
+              ))}
+            </>
+          )}
+        </div>
+      </div>
+
+      {momentum && (
+        <WeeklyMomentumRing momentum={momentum} onNavigate={setPage} />
+      )}
 
       {/* Alerta de erro */}
       {recalcError && (
@@ -1105,6 +1202,8 @@ export default function ProgressPage({ embedded = false }: { embedded?: boolean 
               </div>
             )}
           </section>
+
+          <EditorialEquityCard onNavigate={setPage} />
         </>
       )}
     </div>

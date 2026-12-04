@@ -18,6 +18,7 @@ import "@fontsource/source-serif-4/latin-500.css";
 import "@fontsource/jetbrains-mono/latin-400.css";
 import "@fontsource/jetbrains-mono/latin-500.css";
 import "./landing.css";
+import BrandMark from "./components/BrandMark";
 import { type BillingCycle, type PlanTier, PLANS, PAYMENT_METHODS, formatKz } from "@ghost/domain";
 
 const FREE_CREDITS = PLANS.free.limits.aiCredits;
@@ -213,7 +214,7 @@ export default function LandingPage({
       <header ref={headerRef}>
         <div className="wrap nav">
           <a className="marca" href="#topo">
-            <i aria-hidden="true">G</i>Ghost Profile
+            <BrandMark variant="persuade" />
           </a>
           <nav aria-label="Principal">
             {NAV_SECTIONS.map((item) => (

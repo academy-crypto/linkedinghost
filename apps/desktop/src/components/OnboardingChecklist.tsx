@@ -65,6 +65,15 @@ export default function OnboardingChecklist({
 
   const items = [
     {
+      id: "account-voice",
+      title: "Conta e voz configuradas",
+      description: "Persona e diretrizes base já ativas neste workspace.",
+      done: true,
+      icon: CheckCircle2,
+      actionLabel: "Configurado",
+      targetPage: "settings" as Page,
+    },
+    {
       id: "first-post",
       title: "Escrever o teu primeiro post",
       description: "Cria um rascunho guiado no Modo Concierge.",
@@ -96,7 +105,7 @@ export default function OnboardingChecklist({
   const completedCount = items.filter((item) => item.done).length;
   const hasIncomplete = completedCount < items.length;
 
-  if (dismissed || !hasIncomplete) {
+  if (dismissed) {
     return null;
   }
 
@@ -108,6 +117,39 @@ export default function OnboardingChecklist({
     }
     setDismissed(true);
   };
+
+  if (!hasIncomplete) {
+    return (
+      <section
+        aria-label="Primeiros passos no workspace"
+        data-testid="onboarding-checklist-completed"
+        className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-success/35 bg-success/10 p-4"
+      >
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-success/15 text-success">
+            <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
+          </div>
+          <div className="min-w-0">
+            <h2 className="font-serif text-base font-medium text-on-surface">
+              Workspace pronto · {completedCount}/{items.length} concluídos
+            </h2>
+            <p className="font-sans text-xs text-on-surface-variant">
+              Excelente arranque! Mantém o ritmo com apenas 1 micro-ação leve por semana.
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={handleDismiss}
+          aria-label="Dispensar lista de primeiros passos"
+          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-outline-variant bg-surface-container px-3 py-2 font-sans text-xs font-medium text-on-surface transition-colors hover:bg-surface-container-high"
+        >
+          <X className="h-4 w-4" aria-hidden="true" />
+          <span>Dispensar</span>
+        </button>
+      </section>
+    );
+  }
 
   return (
     <section
@@ -135,7 +177,7 @@ export default function OnboardingChecklist({
         </button>
       </div>
 
-      <ul className="grid grid-cols-1 gap-2.5 lg:grid-cols-3">
+      <ul className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
         {items.map((item) => {
           const ItemIcon = item.icon;
           return (

@@ -201,7 +201,7 @@ export default function NetworkPipelinePage({ initialTab = "today" }: NetworkPip
                 <div className="flex items-center gap-2 text-xs font-semibold text-primary">
                   <Sparkles className="h-4 w-4" aria-hidden="true" />
                   <span>Sugestão para {generatedDraft.targetName}</span>
-                  <span className="rounded border border-outline-variant bg-surface px-1.5 py-0.5 font-mono text-[11px] text-on-surface-variant">
+                  <span className="rounded border border-outline-variant bg-surface px-1.5 py-0.5 font-mono text-xs text-on-surface-variant">
                     {generatedDraft.source === "ai" ? "IA · NDA verificado" : "Modelo offline"}
                   </span>
                 </div>

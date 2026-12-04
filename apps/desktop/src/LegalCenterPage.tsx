@@ -301,7 +301,7 @@ function SubprocessorsTable() {
             <tr key={sp.name} className="align-top">
               <td className="py-2.5 px-3 font-medium text-on-surface min-w-[150px]">
                 {sp.name}
-                <div className="mt-0.5 font-mono text-[11px] text-on-surface-variant">
+                <div className="mt-0.5 font-mono text-xs text-on-surface-variant">
                   {sp.region}
                 </div>
               </td>

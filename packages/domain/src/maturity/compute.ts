@@ -54,6 +54,14 @@ export interface MaturityInput {
   activeHighPriorityContacts: Pick<Contact, "priority" | "lastInteractionAt">[];
   selfReportedSSI: MaturitySnapshot["selfReportedSSI"];
   selfNominationSubmitted: MaturitySnapshot["selfNominationSubmitted"];
+  /** Snapshots anteriores para calcular peakLevelAchieved sem regressão punitiva. */
+  previousSnapshots?: Pick<MaturitySnapshot, "level" | "computedAt">[];
+  /** Nível máximo já conquistado previamente (alternativa a previousSnapshots). */
+  previousPeakLevel?: MaturityLevel;
+  /** Data ISO até à qual a conta está em Modo Pausa / Férias (congela o nível conquistado). */
+  pausedUntil?: string | null;
+  /** Última atividade editorial ou de relacionamento conhecida (ISO). */
+  lastActivityAt?: string | null;
   /** Instante de referência (ISO) — default agora. Permite testes determinísticos. */
   now?: string;
 }
@@ -61,6 +69,16 @@ export interface MaturityInput {
 /** Resultado do cálculo: nível atingido + todos os checks + critérios met/falta + métricas contínuas. */
 export interface MaturityResult {
   level: MaturityLevel;
+  /** Nível calculado estritamente pela janela rolante atual (sem congelamento de pausa). */
+  currentPaceLevel?: MaturityLevel;
+  /** Maior nível já conquistado pelo utilizador (nunca regride em pausas). */
+  peakLevelAchieved?: MaturityLevel;
+  /** Verdadeiro se o Modo Pausa / Férias está ativo em `now`. */
+  isPaused?: boolean;
+  /** Dias desde a última atividade editorial/networking conhecida, ou null. */
+  daysSinceLastActivity?: number | null;
+  /** Verdadeiro se ausente ≥ 14 dias e fora do modo pausa (aciona boas-vindas sem culpa). */
+  needsWelcomeBack?: boolean;
   checks: MaturityCheck[];
   criteriaMet: MaturityCriterionKey[];
   criteriaMissing: MaturityCriterionKey[];
@@ -249,10 +267,60 @@ export function computeMaturity(input: MaturityInput): MaturityResult {
   );
 
   const passedKeys = new Set(checks.filter((c) => c.passed).map((c) => c.key));
-  let level: MaturityLevel = "foundation";
+  let currentPaceLevel: MaturityLevel = "foundation";
   for (const lvl of LEVEL_ORDER) {
-    if (LEVEL_CRITERIA[lvl].every((k) => passedKeys.has(k))) level = lvl;
+    if (LEVEL_CRITERIA[lvl].every((k) => passedKeys.has(k))) currentPaceLevel = lvl;
   }
+
+  let peakIdx = LEVEL_ORDER.indexOf(currentPaceLevel);
+  if (input.previousPeakLevel) {
+    const idx = LEVEL_ORDER.indexOf(input.previousPeakLevel);
+    if (idx > peakIdx) peakIdx = idx;
+  }
+  if (input.previousSnapshots) {
+    for (const snap of input.previousSnapshots) {
+      const idx = LEVEL_ORDER.indexOf(snap.level);
+      if (idx > peakIdx) peakIdx = idx;
+    }
+  }
+  const peakLevelAchieved: MaturityLevel = LEVEL_ORDER[peakIdx] ?? currentPaceLevel;
+
+  const pausedUntilMs = input.pausedUntil ? new Date(input.pausedUntil).getTime() : NaN;
+  const isPaused = Number.isFinite(pausedUntilMs) && pausedUntilMs > nowMs;
+  const level: MaturityLevel = isPaused ? peakLevelAchieved : currentPaceLevel;
+
+  // Deteta última atividade conhecida para boas-vindas sem culpa após 14+ dias
+  const activityTimestamps: number[] = [];
+  if (input.lastActivityAt) {
+    const t = new Date(input.lastActivityAt).getTime();
+    if (Number.isFinite(t)) activityTimestamps.push(t);
+  }
+  for (const c of input.recentPublishedContent) {
+    if (c.publishedAt) {
+      const t = new Date(c.publishedAt).getTime();
+      if (Number.isFinite(t)) activityTimestamps.push(t);
+    }
+  }
+  for (const s of input.recentlyUsedStories) {
+    if (s.lastUsedAt) {
+      const t = new Date(s.lastUsedAt).getTime();
+      if (Number.isFinite(t)) activityTimestamps.push(t);
+    }
+  }
+  for (const ct of input.activeHighPriorityContacts) {
+    if (ct.lastInteractionAt) {
+      const t = new Date(ct.lastInteractionAt).getTime();
+      if (Number.isFinite(t)) activityTimestamps.push(t);
+    }
+  }
+  const latestActivityMs =
+    activityTimestamps.length > 0 ? Math.max(...activityTimestamps) : null;
+  const daysSinceLastActivity =
+    latestActivityMs !== null
+      ? Math.max(0, Math.floor((nowMs - latestActivityMs) / (24 * 60 * 60 * 1000)))
+      : null;
+  const needsWelcomeBack =
+    daysSinceLastActivity !== null && daysSinceLastActivity >= 14 && !isPaused;
 
   // Métricas contínuas (KPIs não-binários, v0.3) — recolhidas dos cálculos acima.
   const bestReaudit = input.recentAudits
@@ -277,6 +345,11 @@ export function computeMaturity(input: MaturityInput): MaturityResult {
 
   return {
     level,
+    currentPaceLevel,
+    peakLevelAchieved,
+    isPaused,
+    daysSinceLastActivity,
+    needsWelcomeBack,
     checks,
     criteriaMet: checks.filter((c) => c.passed).map((c) => c.key),
     criteriaMissing: checks.filter((c) => !c.passed).map((c) => c.key),

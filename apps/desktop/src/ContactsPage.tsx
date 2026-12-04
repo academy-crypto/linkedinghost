@@ -15,9 +15,11 @@ import {
   RefreshCw,
   Send,
   Calendar,
+  Download,
 } from "lucide-react";
 import { useAppStore } from "./lib/appState";
 import { hydrateFromCloud } from "./lib/authService";
+import { exportContactsToCsv, triggerFileDownload } from "./lib/editorialExport";
 import { useToast } from "./components/ToastProvider";
 import { mensagemDeErro } from "./lib/copy";
 import { isValidEmail, sanitizeHttpUrl, LEAD_STATUS_LABELS_PT } from "./lib/urlSafety";
@@ -406,6 +408,11 @@ export default function ContactsPage({
   const handleRecordInteraction = async (contact: Contact, type: "comment" | "dm" | "meeting") => {
     try {
       const now = new Date().toISOString();
+      const prevHistory = contact.interactionHistory ?? [];
+      const nextHistory = [
+        ...prevHistory,
+        { id: crypto.randomUUID(), type, at: now },
+      ].slice(-100);
       const updated = await store.upsertContact({
         ...contact,
         lastInteractionAt: now,
@@ -418,6 +425,7 @@ export default function ContactsPage({
           type === "comment" && contact.connectionPhase === "observing"
             ? "commenting"
             : contact.connectionPhase,
+        interactionHistory: nextHistory,
       });
 
       setContacts((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
@@ -571,6 +579,19 @@ export default function ContactsPage({
     <div className="flex flex-wrap items-center gap-2.5">
       <button
         type="button"
+        onClick={() => {
+          const csv = exportContactsToCsv(contacts);
+          triggerFileDownload(csv, "ghost-profile-contactos.csv", "text/csv;charset=utf-8");
+          toast.success("Contactos exportados em CSV.");
+        }}
+        disabled={contacts.length === 0}
+        className="inline-flex min-h-[36px] items-center gap-2 rounded-md border border-outline-variant bg-surface-container px-3.5 py-2 text-xs font-medium text-on-surface hover:border-primary/40 transition-colors disabled:opacity-50"
+      >
+        <Download className="h-3.5 w-3.5 text-on-surface-variant" aria-hidden="true" />
+        <span>Exportar CSV</span>
+      </button>
+      <button
+        type="button"
         onClick={() => void handleReload()}
         disabled={refreshing}
         className="inline-flex min-h-[36px] items-center gap-2 rounded-md border border-outline-variant bg-surface-container px-3.5 py-2 text-xs font-medium text-on-surface hover:border-primary/40 transition-colors disabled:opacity-60"
@@ -631,11 +652,11 @@ export default function ContactsPage({
           <p className="text-xl font-bold font-mono text-success mt-1 tabular-nums">{stats.readyToConnect}</p>
         </div>
 
-        <div className={`p-3.5 rounded-md border ${stats.inactiveCount > 0 ? "bg-error/5 border-error/30" : "bg-surface-container border-outline-variant"}`}>
-          <span className={`text-xs font-medium ${stats.inactiveCount > 0 ? "text-error" : "text-on-surface-variant"}`}>
-            Inativos (&ge;7 dias)
+        <div className={`p-3.5 rounded-md border ${stats.inactiveCount > 0 ? "bg-warning/5 border-warning/35" : "bg-surface-container border-outline-variant"}`}>
+          <span className={`text-xs font-medium ${stats.inactiveCount > 0 ? "text-warning" : "text-on-surface-variant"}`}>
+            Prontos para retomar (&ge;7d)
           </span>
-          <p className={`text-xl font-bold font-mono mt-1 tabular-nums ${stats.inactiveCount > 0 ? "text-error" : "text-on-surface"}`}>
+          <p className={`text-xl font-bold font-mono mt-1 tabular-nums ${stats.inactiveCount > 0 ? "text-warning" : "text-on-surface"}`}>
             {stats.inactiveCount}
           </p>
         </div>
@@ -805,7 +826,7 @@ export default function ContactsPage({
                         )}
 
                         {isInactive && (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs bg-error/10 text-error border border-error/30 font-medium">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs bg-warning/10 text-warning border border-warning/35 font-medium">
                             <AlertTriangle className="h-3 w-3" aria-hidden="true" />
                             <span>
                               {daysSinceInteraction > 0
@@ -883,6 +904,33 @@ export default function ContactsPage({
                           {suggestion.action}
                         </span>
                       </div>
+
+                      {(() => {
+                        const history = c.interactionHistory ?? (c.lastInteractionAt ? [{ id: "legacy", type: "comment" as const, at: c.lastInteractionAt }] : []);
+                        if (history.length === 0) return null;
+                        const labelByType = {
+                          comment: "Comentário",
+                          dm: "Mensagem direta",
+                          meeting: "Reunião",
+                          note: "Nota",
+                          status_change: "Mudança de fase",
+                        };
+                        return (
+                          <details className="mt-2 text-xs">
+                            <summary className="cursor-pointer font-mono text-xs text-primary hover:underline">
+                              Histórico de interações ({history.length})
+                            </summary>
+                            <ul className="mt-1.5 space-y-1 border-l border-outline-variant pl-3 font-mono text-xs text-on-surface-variant">
+                              {[...history].reverse().slice(0, 10).map((ev) => (
+                                <li key={ev.id}>
+                                  {new Date(ev.at).toLocaleDateString("pt-PT")} · {labelByType[ev.type]}
+                                  {ev.note ? ` — ${ev.note}` : ""}
+                                </li>
+                              ))}
+                            </ul>
+                          </details>
+                        );
+                      })()}
                     </div>
 
                     {/* Ações Rápidas à Direita (3 grupos coesos, >= 36px) */}

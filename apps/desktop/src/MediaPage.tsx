@@ -573,7 +573,7 @@ export default function MediaPage({ embedded = false }: MediaPageProps) {
                   )}
 
                   <div className="flex items-center justify-between gap-2 pt-1 border-t border-outline-variant/40">
-                    <span className="rounded bg-surface-container px-1.5 py-0.5 font-mono text-[11px] text-on-surface-variant">
+                    <span className="rounded bg-surface-container px-1.5 py-0.5 font-mono text-xs text-on-surface-variant">
                       {m.mime.split("/")[1] ?? m.mime}
                     </span>
                     {canDelete && (

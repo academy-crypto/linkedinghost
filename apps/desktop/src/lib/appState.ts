@@ -1,5 +1,7 @@
 import { create } from "zustand";
 import type { ContentGateResult, ContentItem, ProfileAudit, Workspace, WorkspaceRole } from "@ghost/domain";
+import type { PlatformId } from "@ghost/publishers";
+import type { ComposerMediaItem } from "../components/composer/types";
 import { createAppStore, type AppStore } from "./store";
 import { getStoredWorkspace, saveStoredWorkspace } from "./workspaceStorage";
 
@@ -32,6 +34,18 @@ export interface SupportTargetContext {
   paymentRef?: string;
 }
 
+export interface EditorialHandoffBundle {
+  workspaceId: string;
+  itemId: string;
+  topic: string;
+  baseText: string;
+  overrides: Partial<Record<PlatformId, string>>;
+  enabledPlatforms: PlatformId[];
+  mediaItems: ComposerMediaItem[];
+  scheduleAt: string;
+  selectedStoryId: string | null;
+}
+
 export interface UserWorkspaceOption {
   workspace: Workspace;
   role: WorkspaceRole;
@@ -52,6 +66,7 @@ export interface AppState {
   isPlatformAdmin: boolean;
   audit: ProfileAudit | null;
   draft: { item: ContentItem; gate?: ContentGateResult } | null;
+  handoffBundle: EditorialHandoffBundle | null;
   page: Page;
   /** Sessão autenticada (RF-01: nada é mostrado sem autenticação). */
   user: SessionUser | null;
@@ -75,6 +90,7 @@ export interface AppState {
   setIsPlatformAdmin: (v: boolean) => void;
   setAudit: (audit: ProfileAudit) => void;
   setDraft: (draft: { item: ContentItem; gate?: ContentGateResult }) => void;
+  setHandoffBundle: (bundle: EditorialHandoffBundle | null) => void;
   setPage: (page: Page) => void;
   setUser: (user: SessionUser | null) => void;
   setLastSync: (result: { sent: number; failed: number; error?: string }) => void;
@@ -175,6 +191,7 @@ export const useAppStore = create<AppState>((set, get) => {
   isPlatformAdmin: false,
   audit: null,
   draft: null,
+  handoffBundle: null,
   page: loadStoredPage(Boolean(workspace)),
   user: loadSessionUser(),
   needsWelcome: false,
@@ -194,6 +211,7 @@ export const useAppStore = create<AppState>((set, get) => {
       set({
         workspace,
         draft: null,
+        handoffBundle: null,
         audit: null,
         lastSync: null,
         needsWelcome: false,
@@ -230,6 +248,7 @@ export const useAppStore = create<AppState>((set, get) => {
   },
   setAudit: (audit) => set({ audit }),
   setDraft: (draft) => set({ draft }),
+  setHandoffBundle: (handoffBundle) => set({ handoffBundle }),
   setPage: (page) => {
     try {
       localStorage.setItem(PAGE_KEY, page);
@@ -263,6 +282,7 @@ export const useAppStore = create<AppState>((set, get) => {
         currentUserRole: null,
         isPlatformAdmin: false,
         draft: null,
+        handoffBundle: null,
         audit: null,
         lastSync: null,
         needsWelcome: false,

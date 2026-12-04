@@ -23,11 +23,13 @@ import {
   Compass,
   Layers,
   Plus,
+  Redo2,
   RotateCcw,
   Scissors,
   Send,
   ShieldCheck,
   Sparkles,
+  Undo2,
   Wand2,
 } from "lucide-react";
 import ConfirmDialog from "./components/ConfirmDialog";
@@ -62,6 +64,12 @@ import {
 import { estadoGate } from "./lib/copy";
 import { formatWeekKey } from "./lib/dates";
 import { runSync } from "./lib/syncService";
+import { useUndoRedo } from "./lib/useUndoRedo";
+import {
+  clearComposerAutosave,
+  loadComposerAutosave,
+  saveComposerAutosave,
+} from "./stores/draftAutosave";
 
 type RightPanelTab = "preview" | "gate" | "stories";
 const RIGHT_TABS: RightPanelTab[] = ["preview", "gate", "stories"];
@@ -111,11 +119,15 @@ export default function ComposerPage() {
   const user = useAppStore((s) => s.user);
   const store = useAppStore((s) => s.store);
   const appDraft = useAppStore((s) => s.draft);
+  const handoffBundle = useAppStore((s) => s.handoffBundle);
   const setDraft = useAppStore((s) => s.setDraft);
+  const setHandoffBundle = useAppStore((s) => s.setHandoffBundle);
   const setPage = useAppStore((s) => s.setPage);
   const toast = useToast();
   const publishInFlightRef = useRef(false);
   const hydratedDraftKeyRef = useRef<string | null>(null);
+  const autosaveReadyRef = useRef(false);
+  const [restoredFromAutosave, setRestoredFromAutosave] = useState(false);
 
   const [activeTab, setActiveTab] = useState<ComposerTab>("base");
   const [rightTab, setRightTab] = useState<RightPanelTab>("preview");
@@ -142,9 +154,11 @@ export default function ComposerPage() {
   } | null>(null);
   const [lastSavedId, setLastSavedId] = useState<string | null>(null);
 
-  // Carrega dados de contexto do workspace
+  // Carrega dados de contexto do workspace + restaura handoffBundle ou autosave
   useEffect(() => {
     hydratedDraftKeyRef.current = null;
+    autosaveReadyRef.current = false;
+    setRestoredFromAutosave(false);
     setActiveTab("base");
     setTopic("");
     setBaseText("");
@@ -164,6 +178,39 @@ export default function ComposerPage() {
 
     if (!workspace) return;
     let cancelled = false;
+
+    const currentHandoff = useAppStore.getState().handoffBundle;
+    const currentAppDraft = useAppStore.getState().draft;
+    if (currentHandoff && currentHandoff.workspaceId === workspace.id) {
+      hydratedDraftKeyRef.current = `${workspace.id}:${currentHandoff.itemId}`;
+      setTopic(currentHandoff.topic);
+      setBaseText(currentHandoff.baseText);
+      setOverrides(currentHandoff.overrides);
+      setEnabledPlatforms(
+        currentHandoff.enabledPlatforms.length > 0 ? currentHandoff.enabledPlatforms : ["linkedin"],
+      );
+      setMediaItems(currentHandoff.mediaItems);
+      setScheduleAt(currentHandoff.scheduleAt);
+      setSelectedStoryId(currentHandoff.selectedStoryId);
+      setLastSavedId(currentHandoff.itemId);
+      setHandoffBundle(null);
+    } else if (!currentAppDraft?.item || currentAppDraft.item.workspaceId !== workspace.id) {
+      const savedLocal = loadComposerAutosave(workspace.id);
+      if (savedLocal) {
+        setTopic(savedLocal.topic);
+        setBaseText(savedLocal.baseText);
+        setOverrides(savedLocal.overrides ?? {});
+        setEnabledPlatforms(
+          savedLocal.enabledPlatforms?.length ? savedLocal.enabledPlatforms : ["linkedin"],
+        );
+        setMediaItems(savedLocal.mediaItems ?? []);
+        setScheduleAt(savedLocal.scheduleAt ?? "");
+        setSelectedStoryId(savedLocal.selectedStoryId ?? null);
+        setLastSavedId(savedLocal.lastSavedId ?? null);
+        setRestoredFromAutosave(true);
+      }
+    }
+    autosaveReadyRef.current = true;
 
     void Promise.all([
       store.listStories(workspace.id),
@@ -192,14 +239,33 @@ export default function ComposerPage() {
     };
   }, [workspace?.id, store]);
 
-  // P0: Hidrata rascunho ativo de appState.draft (vindo do Dashboard / Fila) + variantes e media
+  // P0: Hidrata rascunho ativo de appState.draft / handoffBundle (vindo do Dashboard / Fila / Concierge / Architect)
   useEffect(() => {
-    if (!workspace || !appDraft?.item) return;
+    if (!workspace) return;
+    if (handoffBundle && handoffBundle.workspaceId === workspace.id) {
+      hydratedDraftKeyRef.current = `${workspace.id}:${handoffBundle.itemId}`;
+      setTopic(handoffBundle.topic);
+      setBaseText(handoffBundle.baseText);
+      setOverrides(handoffBundle.overrides);
+      setEnabledPlatforms(
+        handoffBundle.enabledPlatforms.length > 0 ? handoffBundle.enabledPlatforms : ["linkedin"],
+      );
+      setMediaItems(handoffBundle.mediaItems);
+      setScheduleAt(handoffBundle.scheduleAt);
+      setSelectedStoryId(handoffBundle.selectedStoryId);
+      setLastSavedId(handoffBundle.itemId);
+      setRestoredFromAutosave(false);
+      setHandoffBundle(null);
+      return;
+    }
+
+    if (!appDraft?.item) return;
     if (appDraft.item.workspaceId !== workspace.id) return;
 
     const key = `${workspace.id}:${appDraft.item.id}`;
     if (hydratedDraftKeyRef.current === key) return;
     hydratedDraftKeyRef.current = key;
+    setRestoredFromAutosave(false);
 
     const item = appDraft.item;
     setTopic(item.topic || "");
@@ -237,11 +303,41 @@ export default function ComposerPage() {
     return () => {
       cancelled = true;
     };
-  }, [workspace?.id, appDraft?.item]);
+  }, [workspace?.id, appDraft?.item, handoffBundle, setHandoffBundle]);
+
+  // Autosave universal com debounce de 500ms em localStorage por utilizador/workspace
+  useEffect(() => {
+    if (!workspace?.id || !autosaveReadyRef.current) return;
+    const timer = window.setTimeout(() => {
+      saveComposerAutosave(workspace.id, {
+        topic,
+        baseText,
+        overrides,
+        enabledPlatforms,
+        mediaItems,
+        scheduleAt,
+        selectedStoryId,
+        lastSavedId,
+      });
+    }, 500);
+    return () => window.clearTimeout(timer);
+  }, [
+    workspace?.id,
+    topic,
+    baseText,
+    overrides,
+    enabledPlatforms,
+    mediaItems,
+    scheduleAt,
+    selectedStoryId,
+    lastSavedId,
+  ]);
 
   const handleResetNewDraft = () => {
     hydratedDraftKeyRef.current = null;
-    useAppStore.setState({ draft: null });
+    useAppStore.setState({ draft: null, handoffBundle: null });
+    if (workspace?.id) clearComposerAutosave(workspace.id);
+    setRestoredFromAutosave(false);
     setActiveTab("base");
     setTopic("");
     setBaseText("");
@@ -251,6 +347,7 @@ export default function ComposerPage() {
     setSelectedStoryId(null);
     setAdaptationNotice(null);
     setLastSavedId(null);
+    undoRedo.reset();
     toast.info("Novo rascunho iniciado.");
   };
 
@@ -258,13 +355,18 @@ export default function ComposerPage() {
   const previewPlatform: PlatformId =
     activeTab === "base" ? (enabledPlatforms[0] ?? "linkedin") : activeTab;
 
-  const setActiveText = (nextText: string) => {
-    if (activeTab === "base") {
-      setBaseText(nextText);
-      return;
-    }
-    setOverrides((prev) => ({ ...prev, [activeTab]: nextText }));
-  };
+  const setActiveText = useCallback(
+    (nextText: string) => {
+      if (activeTab === "base") {
+        setBaseText(nextText);
+        return;
+      }
+      setOverrides((prev) => ({ ...prev, [activeTab]: nextText }));
+    },
+    [activeTab],
+  );
+
+  const undoRedo = useUndoRedo(activeText, setActiveText);
 
   const togglePlatform = (platform: PlatformId) => {
     setEnabledPlatforms((prev) =>
@@ -286,7 +388,7 @@ export default function ComposerPage() {
       toast.info("O texto já cabe num único segmento.");
       return;
     }
-    setActiveText(segments.join(THREAD_DELIMITER));
+    undoRedo.commit(segments.join(THREAD_DELIMITER));
     toast.success(`Texto dividido em ${segments.length} segmentos para ${PLATFORM_SPECS[targetPlatform].label}.`);
   };
 
@@ -320,6 +422,12 @@ export default function ComposerPage() {
         }),
       );
 
+      if (activeTab !== "base") {
+        const adaptedText = results.find((r) => r.platform === activeTab)?.res.text;
+        if (adaptedText !== undefined) {
+          undoRedo.commit(adaptedText, overrides[activeTab] ?? baseText);
+        }
+      }
       setOverrides((prev) => {
         const next = { ...prev };
         for (const { platform, res } of results) {
@@ -373,7 +481,7 @@ export default function ComposerPage() {
     }
     const block = parts.join("\n\n");
     const next = activeText.trim() ? `${activeText.trim()}\n\n${block}` : block;
-    setActiveText(next);
+    undoRedo.commit(next);
     setSelectedStoryId(story.id);
     if (!topic.trim()) {
       setTopic(story.title);
@@ -612,6 +720,17 @@ export default function ComposerPage() {
       item: { ...evaluated.item, status: "draft" },
       gate: evaluated.gate,
     });
+    setHandoffBundle({
+      workspaceId: workspace.id,
+      itemId,
+      topic: topic.trim() || evaluated.item.topic,
+      baseText: baseText || activeText,
+      overrides,
+      enabledPlatforms,
+      mediaItems,
+      scheduleAt,
+      selectedStoryId,
+    });
     toast.success(
       destination === "concierge"
         ? "Rascunho enviado para o Editorial Concierge."
@@ -637,6 +756,8 @@ export default function ComposerPage() {
       );
       await persistPostMedia(workspace.id, saved.item.id, mediaItems);
       setDraft(saved);
+      clearComposerAutosave(workspace.id);
+      setRestoredFromAutosave(false);
       toast.success(
         variantRes.count > 0
           ? `Rascunho guardado (${variantRes.count} variante(s) · ${variantRes.persisted === "cloud" ? "cloud" : "local"}).`
@@ -649,19 +770,51 @@ export default function ComposerPage() {
     }
   };
 
-  // Atalho Ctrl/Cmd+S para guardar rascunho
+  const latestKeyActionsRef = useRef({
+    saving,
+    activeText,
+    isPublishBlocked,
+    handleSaveDraft,
+    setConfirmOpen,
+    undoRedo,
+  });
+  latestKeyActionsRef.current = {
+    saving,
+    activeText,
+    isPublishBlocked,
+    handleSaveDraft,
+    setConfirmOpen,
+    undoRedo,
+  };
+
+  // Atalhos de teclado: Ctrl/Cmd+S (guardar), Ctrl/Cmd+Enter (confirmar publicação), Ctrl/Cmd+Z / Shift+Z (desfazer/refazer)
   useEffect(() => {
     const onKeyDown = (e: globalThis.KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+      const mod = e.ctrlKey || e.metaKey;
+      if (!mod) return;
+      const key = e.key.toLowerCase();
+      const cur = latestKeyActionsRef.current;
+      if (key === "s") {
         e.preventDefault();
-        if (!saving && activeText.trim()) {
-          void handleSaveDraft();
+        if (!cur.saving && cur.activeText.trim()) {
+          void cur.handleSaveDraft();
         }
+      } else if (key === "enter") {
+        if (!cur.saving && !cur.isPublishBlocked) {
+          e.preventDefault();
+          cur.setConfirmOpen(true);
+        }
+      } else if (key === "z" && !e.shiftKey && cur.undoRedo.canUndo) {
+        e.preventDefault();
+        cur.undoRedo.undo();
+      } else if (((key === "z" && e.shiftKey) || key === "y") && cur.undoRedo.canRedo) {
+        e.preventDefault();
+        cur.undoRedo.redo();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  });
+  }, []);
 
   const handleConfirmPublish = async () => {
     if (!workspace || publishInFlightRef.current) return;
@@ -745,6 +898,8 @@ export default function ComposerPage() {
           .map((p) => PLATFORM_SPECS[p].label)
           .join(", ");
         setDraft({ item: finalItem, gate: saved.gate });
+      clearComposerAutosave(workspace.id);
+      setRestoredFromAutosave(false);
         toast.warning(
           `Nenhuma conta ligada para ${missingLabels}. O rascunho foi guardado — liga uma conta nas Definições antes de agendar.`,
         );
@@ -771,6 +926,8 @@ export default function ComposerPage() {
       }
 
       setDraft({ item: finalItem, gate: saved.gate });
+      clearComposerAutosave(workspace.id);
+      setRestoredFromAutosave(false);
       const channelNames = enabledPlatforms.map((p) => PLATFORM_SPECS[p].label).join(", ");
       const baseMsg = targetScheduleDate
         ? `Agendado com confirmação para ${channelNames} (${targetsRes.created} alvo(s) criado(s)).`
@@ -884,6 +1041,23 @@ export default function ComposerPage() {
         }
       />
 
+      {restoredFromAutosave && (
+        <div
+          role="status"
+          data-testid="composer-autosave-banner"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3.5 py-2 text-xs text-on-surface"
+        >
+          <span>Rascunho não guardado recuperado automaticamente.</span>
+          <button
+            type="button"
+            onClick={handleResetNewDraft}
+            className="min-h-[36px] rounded-md border border-outline-variant bg-surface px-2.5 py-1 font-medium text-on-surface hover:bg-surface-container-low"
+          >
+            Descartar
+          </button>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:items-start">
         <section
           aria-label="Área de edição"
@@ -953,13 +1127,15 @@ export default function ComposerPage() {
                   variant="ghost"
                   size="sm"
                   className="min-h-[36px]"
-                  onClick={() =>
+                  onClick={() => {
+                    const prevTabText = overrides[activeTab] ?? "";
+                    undoRedo.commit(baseText, prevTabText);
                     setOverrides((prev) => {
                       const next = { ...prev };
                       delete next[activeTab];
                       return next;
-                    })
-                  }
+                    });
+                  }}
                 >
                   <span className="inline-flex items-center gap-1">
                     <Icon icon={RotateCcw} size={13} />
@@ -967,6 +1143,28 @@ export default function ComposerPage() {
                   </span>
                 </Button>
               )}
+              <div className="ml-auto flex items-center gap-1">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="min-h-[36px]"
+                  onClick={() => undoRedo.undo()}
+                  disabled={!undoRedo.canUndo}
+                  aria-label="Desfazer alteração no rascunho"
+                >
+                  <Icon icon={Undo2} size={13} />
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="min-h-[36px]"
+                  onClick={() => undoRedo.redo()}
+                  disabled={!undoRedo.canRedo}
+                  aria-label="Refazer alteração no rascunho"
+                >
+                  <Icon icon={Redo2} size={13} />
+                </Button>
+              </div>
             </div>
 
             {adaptationNotice && (
@@ -1249,7 +1447,7 @@ export default function ComposerPage() {
               onClick={() => void handleSaveDraft()}
               disabled={saving || !activeText.trim()}
             >
-              Guardar rascunho
+              {saving ? "A guardar..." : "Guardar rascunho"}
             </Button>
             <Button
               variant="primary"

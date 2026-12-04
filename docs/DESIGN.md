@@ -33,6 +33,7 @@ colors:
   persuade-accent-hover: "#8C452E"
   persuade-accent-dark: "#CC785C"
   persuade-accent-soft: "#E0A184"
+  persuade-accent-tag: "#F3C4AE"
   persuade-dark-canvas: "#181715"
   persuade-dark-surface: "#252320"
   persuade-dark-border: "#33302C"
@@ -83,6 +84,39 @@ typography:
     fontWeight: 400
     lineHeight: 1.65
     letterSpacing: "0em"
+  persuade-display:
+    fontFamily: "\"Source Serif 4\", Georgia, serif"
+    fontSize: "clamp(2.125rem, 4.4vw, 3.5rem)"
+    fontWeight: 400
+    lineHeight: 1.07
+    letterSpacing: "-0.025em"
+  persuade-headline:
+    fontFamily: "\"Source Serif 4\", Georgia, serif"
+    fontSize: "clamp(1.625rem, 3vw, 2.625rem)"
+    fontWeight: 400
+    lineHeight: 1.15
+    letterSpacing: "-0.02em"
+  persuade-subhead:
+    fontFamily: "\"Source Serif 4\", Georgia, serif"
+    fontSize: "1.375rem"
+    fontWeight: 500
+    lineHeight: 1.3
+    letterSpacing: "-0.015em"
+  persuade-lead:
+    fontFamily: "\"Schibsted Grotesk\", system-ui, sans-serif"
+    fontSize: "clamp(1.125rem, 1.3vw, 1.25rem)"
+    fontWeight: 400
+    lineHeight: 1.55
+  persuade-small:
+    fontFamily: "\"Schibsted Grotesk\", system-ui, sans-serif"
+    fontSize: "0.875rem"
+    fontWeight: 400
+    lineHeight: 1.5
+  persuade-caption:
+    fontFamily: "\"JetBrains Mono\", ui-monospace, monospace"
+    fontSize: "0.75rem"
+    fontWeight: 400
+    lineHeight: 1.4
 rounded:
   xs: "4px"
   sm: "6px"

@@ -11,6 +11,7 @@ import {
   submitPrivacyErasureRequest,
 } from "../../lib/authService";
 import { mensagemDeErro } from "../../lib/copy";
+import { exportEditorialArchiveMarkdown, triggerFileDownload } from "../../lib/editorialExport";
 import { LEGAL_CONFIG } from "../../lib/legalConfig";
 import { listPublishTargets } from "../../lib/multichannelService";
 import { useOnboardingStore } from "../../stores/onboarding";
@@ -318,15 +319,49 @@ export default function WorkspacePrivacyPanel({
             auditoria (até 1 000 eventos).
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => void handleExportJson()}
-          disabled={exporting}
-          className="inline-flex min-h-[40px] items-center gap-2 rounded-md border border-outline-variant bg-surface px-4 py-2 text-xs font-medium text-on-surface hover:bg-surface-container-high transition-colors disabled:opacity-60"
-        >
-          <Icon icon={Download} size={15} />
-          <span>{exporting ? "A preparar JSON..." : "Exportar dados (JSON)"}</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={async () => {
+              try {
+                const [stories, evidences, rules, contacts] = await Promise.all([
+                  store.listStories(workspace.id).catch(() => []),
+                  store.listEvidence(workspace.id).catch(() => []),
+                  store.listRedactionRules(workspace.id).catch(() => []),
+                  store.listContacts(workspace.id).catch(() => []),
+                ]);
+                const md = exportEditorialArchiveMarkdown({
+                  workspace,
+                  stories,
+                  evidences,
+                  redactionRules: rules,
+                  contacts,
+                });
+                triggerFileDownload(
+                  md,
+                  `ghost-profile-acervo-${workspace.id.slice(0, 8)}.md`,
+                  "text/markdown;charset=utf-8",
+                );
+                toast.success("Acervo editorial exportado em Markdown.");
+              } catch (e) {
+                toast.error(mensagemDeErro(e, "Não foi possível exportar o acervo."));
+              }
+            }}
+            className="inline-flex min-h-[40px] items-center gap-2 rounded-md border border-outline-variant bg-surface px-4 py-2 text-xs font-medium text-on-surface hover:bg-surface-container-high transition-colors"
+          >
+            <Icon icon={Download} size={15} />
+            <span>Exportar Acervo (Markdown)</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleExportJson()}
+            disabled={exporting}
+            className="inline-flex min-h-[40px] items-center gap-2 rounded-md border border-outline-variant bg-surface px-4 py-2 text-xs font-medium text-on-surface hover:bg-surface-container-high transition-colors disabled:opacity-60"
+          >
+            <Icon icon={Download} size={15} />
+            <span>{exporting ? "A preparar JSON..." : "Exportar dados (JSON)"}</span>
+          </button>
+        </div>
       </div>
 
       <div className="rounded-md border border-error/30 bg-error/5 p-4 space-y-4">

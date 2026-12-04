@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useAppStore } from "./lib/appState";
 import { hydrateFromCloud } from "./lib/authService";
 import { mensagemDeErro } from "./lib/copy";
+import { exportLeadsToCsv, triggerFileDownload } from "./lib/editorialExport";
 import {
   isValidEmail,
   LEAD_SOURCE_LABELS_PT,
@@ -18,6 +19,7 @@ import {
   CheckCircle2,
   ChevronRight,
   Copy,
+  Download,
   Edit2,
   ExternalLink,
   Flame,
@@ -382,7 +384,22 @@ export default function LeadsPage({ embedded = false, initialSelectedLeadId = nu
   const handleStatusChange = async (id: string, newStatus: LeadStatus) => {
     if (!ws) return;
     try {
-      const updated = await store.updateLead(id, { status: newStatus }, ws.id);
+      const existingLead = leads.find((l) => l.id === id);
+      const prevHistory = existingLead?.interactionHistory ?? [];
+      const nextHistory = [
+        ...prevHistory,
+        {
+          id: crypto.randomUUID(),
+          type: "status_change" as const,
+          at: new Date().toISOString(),
+          note: STATUS_CONFIG[newStatus].label,
+        },
+      ].slice(-100);
+      const updated = await store.updateLead(
+        id,
+        { status: newStatus, interactionHistory: nextHistory },
+        ws.id,
+      );
       if (updated) {
         setLeads((prev) => prev.map((l) => (l.id === id ? updated : l)));
         if (selectedLead?.id === id) setSelectedLead(updated);
@@ -398,12 +415,22 @@ export default function LeadsPage({ embedded = false, initialSelectedLeadId = nu
     if (!ws) return;
     const shouldAdvanceToContacted = lead.status === "new" || lead.status === "nurturing";
     const nowIso = new Date().toISOString();
+    const prevHistory = lead.interactionHistory ?? [];
+    const nextHistory = [
+      ...prevHistory,
+      {
+        id: crypto.randomUUID(),
+        type: "dm" as const,
+        at: nowIso,
+        note: "Abordagem enviada",
+      },
+    ].slice(-100);
     try {
       const updated = await store.updateLead(
         lead.id,
         shouldAdvanceToContacted
-          ? { status: "contacted", lastContactAt: nowIso }
-          : { lastContactAt: nowIso },
+          ? { status: "contacted", lastContactAt: nowIso, interactionHistory: nextHistory }
+          : { lastContactAt: nowIso, interactionHistory: nextHistory },
         ws.id,
       );
       if (updated) {
@@ -592,6 +619,20 @@ export default function LeadsPage({ embedded = false, initialSelectedLeadId = nu
           <span>Lista</span>
         </button>
       </div>
+
+      <button
+        type="button"
+        onClick={() => {
+          const csv = exportLeadsToCsv(leads);
+          triggerFileDownload(csv, "ghost-profile-leads.csv", "text/csv;charset=utf-8");
+          toast.success("Leads exportados em CSV.");
+        }}
+        disabled={leads.length === 0}
+        className="inline-flex min-h-[36px] items-center gap-2 rounded-md border border-outline-variant bg-surface-container px-3.5 py-2 font-sans text-xs font-medium text-on-surface hover:border-primary/40 transition-colors disabled:opacity-50"
+      >
+        <Download className="h-3.5 w-3.5 text-on-surface-variant" aria-hidden="true" />
+        <span>Exportar CSV</span>
+      </button>
 
       <button
         type="button"
@@ -1124,12 +1165,35 @@ export default function LeadsPage({ embedded = false, initialSelectedLeadId = nu
                 </div>
               </div>
 
-              {/* Histórico Real */}
+              {/* Histórico Real (append-only) */}
               <div className="space-y-2 border-b border-outline-variant/40 pb-4">
-                <span className="font-sans text-xs font-semibold text-on-surface">Histórico</span>
+                <div className="flex items-center justify-between">
+                  <span className="font-sans text-xs font-semibold text-on-surface">Histórico</span>
+                  <span className="font-mono text-xs text-on-surface-variant">
+                    {selectedLead.interactionHistory?.length ?? (selectedLead.lastContactAt ? 1 : 0)}
+                  </span>
+                </div>
 
                 <div className="relative space-y-3 border-l border-outline-variant pl-3.5 ml-1 pt-1 text-xs">
-                  {selectedLead.lastContactAt && (
+                  {selectedLead.interactionHistory && selectedLead.interactionHistory.length > 0 ? (
+                    (() => {
+                      const recent = [...selectedLead.interactionHistory].reverse().slice(0, 12);
+                      const firstDmIdx = recent.findIndex((item) => item.type === "dm");
+                      return recent.map((ev, idx) => (
+                        <div key={ev.id} className="relative">
+                          <span className="absolute -left-[19px] top-1 h-2 w-2 rounded-full border-2 border-surface bg-primary" aria-hidden="true" />
+                          <span className="font-mono text-xs text-on-surface-variant uppercase">
+                            {idx === firstDmIdx
+                              ? `Última abordagem · ${new Date(ev.at).toLocaleDateString("pt-PT")}`
+                              : new Date(ev.at).toLocaleDateString("pt-PT")}
+                          </span>
+                          <p className="mt-0.5 text-on-surface font-sans">
+                            {ev.note || (ev.type === "dm" ? "Abordagem registada" : "Mudança de estado")}
+                          </p>
+                        </div>
+                      ));
+                    })()
+                  ) : selectedLead.lastContactAt ? (
                     <div className="relative">
                       <span className="absolute -left-[19px] top-1 h-2 w-2 rounded-full border-2 border-surface bg-primary" aria-hidden="true" />
                       <span className="font-mono text-xs text-on-surface-variant uppercase">
@@ -1139,7 +1203,7 @@ export default function LeadsPage({ embedded = false, initialSelectedLeadId = nu
                         {new Date(selectedLead.lastContactAt).toLocaleDateString("pt-PT")} — abordagem registada.
                       </p>
                     </div>
-                  )}
+                  ) : null}
 
                   <div className="relative">
                     <span className="absolute -left-[19px] top-1 h-2 w-2 rounded-full border-2 border-surface bg-outline" aria-hidden="true" />

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { rotuloGate, estadoGate } from "./lib/copy";
 import { useAppStore } from "./lib/appState";
 import {
@@ -6,10 +6,13 @@ import {
   useEditorialCommandCenter,
   type CommandActionDescriptor,
 } from "./lib/useEditorialCommandCenter";
+import { useRetentionPreferencesStore } from "./stores/retentionPreferences";
+import ConfirmDialog from "./components/ConfirmDialog";
 import { useToast } from "./components/ToastProvider";
 import { DraftEditor } from "./components/DraftEditor";
 import { MediaGalleryPicker } from "./components/MediaGalleryPicker";
 import OnboardingChecklist from "./components/OnboardingChecklist";
+import WeeklyMomentumRing from "./components/WeeklyMomentumRing";
 import { PublishDialog } from "./components/PublishDialog";
 import ProfileCard from "./components/ProfileCard";
 import ProfileEditModal from "./components/ProfileEditModal";
@@ -17,7 +20,6 @@ import {
   AlertTriangle,
   BookOpen,
   CalendarDays,
-  Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
@@ -26,18 +28,26 @@ import {
   Clock,
   FileText,
   History,
+  Layers,
   Link2,
+  Lock,
   Plus,
   RefreshCw,
   Send,
   ShieldCheck,
   Sparkles,
-  UnfoldVertical,
 } from "lucide-react";
-import type { ContentGateResult, ContentItem, PostEngagement } from "@ghost/domain";
+import {
+  computeWeeklyMomentum,
+  type ContentGateResult,
+  type ContentItem,
+  type PostEngagement,
+} from "@ghost/domain";
 
 type PipelineFilter = "all" | "drafts" | "approved" | "scheduled" | "published";
+const PIPELINE_TABS: readonly PipelineFilter[] = ["all", "drafts", "approved", "scheduled", "published"];
 type RadarTab = "channels" | "profile" | "stories";
+const RADAR_TABS: readonly RadarTab[] = ["channels", "profile", "stories"];
 
 function getPortugueseWeekday(): string {
   const weekday = new Date().toLocaleDateString("pt-PT", { weekday: "long" });
@@ -59,7 +69,7 @@ function statusBadge(status: ContentItem["status"]): { label: string; className:
     case "ready":
       return { label: "Validado pelo Gate", className: "border-secondary/30 bg-secondary/10 text-secondary" };
     case "approved":
-      return { label: "Aprovado (RF-05)", className: "border-success/30 bg-success/10 text-success" };
+      return { label: "Aprovado · Confirmação humana", className: "border-success/30 bg-success/10 text-success" };
     case "scheduled":
       return { label: "Agendado", className: "border-primary/30 bg-primary/10 text-primary" };
     case "published":
@@ -75,6 +85,10 @@ function statusBadge(status: ContentItem["status"]): { label: string; className:
 export default function DashboardPage() {
   const cmd = useEditorialCommandCenter();
   const store = useAppStore((s) => s.store);
+  const setSettingsTargetTab = useAppStore((s) => s.setSettingsTargetTab);
+  const pausedUntilMap = useRetentionPreferencesStore((s) => s.pausedUntilByWorkspace);
+  const dismissWelcomeBack = useRetentionPreferencesStore((s) => s.dismissWelcomeBack);
+  const isWelcomeBackDismissedRecently = useRetentionPreferencesStore((s) => s.isWelcomeBackDismissedRecently);
   const toast = useToast();
 
   const [hasRedactionRules, setHasRedactionRules] = useState(false);
@@ -85,15 +99,12 @@ export default function DashboardPage() {
   const [publishingItem, setPublishingItem] = useState<ContentItem | null>(null);
   const [editingItem, setEditingItem] = useState<ContentItem | null>(null);
   const [editBody, setEditBody] = useState("");
+  const [discardInlineConfirmOpen, setDiscardInlineConfirmOpen] = useState(false);
   const [savingDraft, setSavingDraft] = useState(false);
   const [reanalyzing, setReanalyzing] = useState(false);
   const [engagementInputs, setEngagementInputs] = useState<
     Record<string, { likes: string; comments: string }>
   >({});
-
-  // Workspace switcher popover
-  const [wsMenuOpen, setWsMenuOpen] = useState(false);
-  const wsMenuRef = useRef<HTMLDivElement>(null);
 
   // Modais de perfil integrados no Radar
   const [profileCardOpen, setProfileCardOpen] = useState(false);
@@ -102,12 +113,12 @@ export default function DashboardPage() {
   const gateSectionRef = useRef<HTMLElement>(null);
   const coverageSectionRef = useRef<HTMLElement>(null);
 
-  // Fecha editor e popover ao trocar de workspace
+  // Fecha editor ao trocar de workspace
   useEffect(() => {
     setEditingItem(null);
     setEditBody("");
+    setDiscardInlineConfirmOpen(false);
     setPublishingItem(null);
-    setWsMenuOpen(false);
     setShowPassedChecks(false);
   }, [cmd.workspace?.id]);
 
@@ -134,37 +145,22 @@ export default function DashboardPage() {
     };
   }, [cmd.workspace?.id, store]);
 
-  // Clique fora e Escape para o workspace switcher
-  useEffect(() => {
-    if (!wsMenuOpen) return;
-    const onMouseDown = (e: MouseEvent) => {
-      if (wsMenuRef.current && !wsMenuRef.current.contains(e.target as Node)) {
-        setWsMenuOpen(false);
-      }
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setWsMenuOpen(false);
-    };
-    document.addEventListener("mousedown", onMouseDown);
-    document.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.removeEventListener("mousedown", onMouseDown);
-      document.removeEventListener("keydown", onKeyDown);
-    };
-  }, [wsMenuOpen]);
-
-  // Escape para cancelar edição inline sem perder alterações inadvertidamente
+  // Escape para cancelar edição inline protegendo alterações não guardadas
   useEffect(() => {
     if (!editingItem) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        if (editBody !== editingItem.body) {
+          setDiscardInlineConfirmOpen(true);
+          return;
+        }
         setEditingItem(null);
         setEditBody("");
       }
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [editingItem]);
+  }, [editingItem, editBody]);
 
   // Pré-visualização reativa do Gate enquanto edita no buffer local
   const liveEditingGate: ContentGateResult | null = useMemo(() => {
@@ -396,330 +392,382 @@ export default function DashboardPage() {
   ).length;
 
   const syncPendingTotal = Math.max(cmd.radar.sync.pendingOutbox, cmd.radar.sync.lastFailedCount);
+  const activeNdaCount = cmd.redactionRules.filter((r) => r.isActive).length;
+  const effectiveNdaActive = hasRedactionRules || activeNdaCount > 0;
+  const isExecutiveP4 = cmd.personaKey === "P4";
+  const isPrivacySensitive = cmd.personaKey === "P1" || cmd.personaKey === "P5";
+  const readyForBatchCount = cmd.displayItems.filter(
+    (i) => i.status === "draft" || i.status === "ready" || i.status === "approved",
+  ).length;
+
+  const weeklyMomentum = useMemo(
+    () =>
+      computeWeeklyMomentum({
+        contacts: cmd.contacts,
+        leads: cmd.leads,
+        stories: cmd.stories,
+        contentItems: cmd.displayItems,
+      }),
+    [cmd.contacts, cmd.leads, cmd.stories, cmd.displayItems],
+  );
+
+  const daysSinceLastActivity = useMemo(() => {
+    const timestamps: number[] = [];
+    for (const c of cmd.displayItems) {
+      const iso = c.publishedAt ?? c.updatedAt;
+      if (iso) timestamps.push(new Date(iso).getTime());
+    }
+    for (const ct of cmd.contacts) {
+      if (ct.lastInteractionAt) timestamps.push(new Date(ct.lastInteractionAt).getTime());
+    }
+    for (const st of cmd.stories) {
+      const iso = st.lastUsedAt ?? st.createdAt;
+      if (iso) timestamps.push(new Date(iso).getTime());
+    }
+    const valid = timestamps.filter((t) => Number.isFinite(t));
+    if (valid.length === 0) return null;
+    return Math.max(0, Math.floor((Date.now() - Math.max(...valid)) / 86_400_000));
+  }, [cmd.displayItems, cmd.contacts, cmd.stories]);
+
+  const wsPaused = Boolean(
+    cmd.workspace?.id &&
+      pausedUntilMap[cmd.workspace.id] &&
+      new Date(pausedUntilMap[cmd.workspace.id]!).getTime() > Date.now(),
+  );
+  const showWelcomeBackCard =
+    Boolean(cmd.workspace?.id) &&
+    daysSinceLastActivity !== null &&
+    daysSinceLastActivity >= 14 &&
+    !wsPaused &&
+    !isWelcomeBackDismissedRecently(cmd.workspace!.id);
+
+  const handlePipelineTabKeyDown = (e: ReactKeyboardEvent<HTMLButtonElement>, current: PipelineFilter) => {
+    const idx = PIPELINE_TABS.indexOf(current);
+    if (idx === -1) return;
+    let nextIdx: number | null = null;
+    if (e.key === "ArrowRight") nextIdx = (idx + 1) % PIPELINE_TABS.length;
+    else if (e.key === "ArrowLeft") nextIdx = (idx - 1 + PIPELINE_TABS.length) % PIPELINE_TABS.length;
+    else if (e.key === "Home") nextIdx = 0;
+    else if (e.key === "End") nextIdx = PIPELINE_TABS.length - 1;
+    if (nextIdx !== null) {
+      e.preventDefault();
+      const target = PIPELINE_TABS[nextIdx]!;
+      setActiveFilter(target);
+      document.getElementById(`dashboard-pipeline-tab-${target}`)?.focus();
+    }
+  };
+
+  const handleRadarTabKeyDown = (e: ReactKeyboardEvent<HTMLButtonElement>, current: RadarTab) => {
+    const idx = RADAR_TABS.indexOf(current);
+    if (idx === -1) return;
+    let nextIdx: number | null = null;
+    if (e.key === "ArrowRight") nextIdx = (idx + 1) % RADAR_TABS.length;
+    else if (e.key === "ArrowLeft") nextIdx = (idx - 1 + RADAR_TABS.length) % RADAR_TABS.length;
+    else if (e.key === "Home") nextIdx = 0;
+    else if (e.key === "End") nextIdx = RADAR_TABS.length - 1;
+    if (nextIdx !== null) {
+      e.preventDefault();
+      const target = RADAR_TABS[nextIdx]!;
+      setRadarTab(target);
+      document.getElementById(`dashboard-radar-tab-${target}`)?.focus();
+    }
+  };
 
   return (
     <div className="mx-auto max-w-7xl space-y-6 pb-12">
-      {/* ─── Cabeçalho Situacional Temporal ──────────────────────────────── */}
-      <header className="flex flex-col justify-between gap-4 border-b border-outline-variant/40 pb-5 md:flex-row md:items-center">
-        <div>
-          <div className="flex flex-wrap items-center gap-3">
-            <h1 className="font-serif text-3xl font-normal tracking-tight text-on-surface md:text-4xl">
-              Centro de Ações Editorial
-            </h1>
-            <button
-              type="button"
-              onClick={() => void handleSyncClick()}
-              disabled={cmd.syncing}
-              title={
-                cmd.radar.sync.lastError
-                  ? `${cmd.radar.sync.lastError} Clica para tentar de novo.`
-                  : cmd.radar.sync.status !== "ok"
-                    ? `${syncPendingTotal} alteração(ões) por sincronizar. Clica para enviar.`
-                    : "Clica para sincronizar agora"
-              }
-              className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-full border px-3 py-1 font-mono text-xs transition-colors ${
-                cmd.radar.sync.status === "error"
-                  ? "border-error/40 bg-error/10 text-error hover:bg-error/15"
-                  : cmd.radar.sync.status === "pending"
-                    ? "border-warning/40 bg-warning/10 text-warning hover:bg-warning/15"
-                    : "border-secondary/30 bg-secondary/10 text-secondary hover:bg-secondary/15"
-              }`}
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${cmd.syncing ? "animate-spin" : ""}`} />
-              <span>
-                {cmd.syncing
-                  ? "A sincronizar..."
-                  : cmd.radar.sync.status === "error"
-                    ? `${Math.max(1, syncPendingTotal)} erro de sync`
+      {/* ─── Bloco 1: Cabeçalho Situacional + Faixa de Estado Enxuta ──────── */}
+      <section aria-label="Cabeçalho e resumo operacional" className="space-y-4">
+        <header className="flex flex-col justify-between gap-4 border-b border-outline-variant/40 pb-5 md:flex-row md:items-center">
+          <div>
+            <div className="flex flex-wrap items-center gap-3">
+              <h1 className="font-serif text-3xl font-normal tracking-tight text-on-surface md:text-4xl">
+                Mesa Editorial
+              </h1>
+              <button
+                type="button"
+                onClick={() => void handleSyncClick()}
+                disabled={cmd.syncing}
+                title={
+                  cmd.radar.sync.lastError
+                    ? `${cmd.radar.sync.lastError} Clica para tentar de novo.`
+                    : cmd.radar.sync.status !== "ok"
+                      ? `${syncPendingTotal} alteração(ões) por sincronizar. Clica para enviar.`
+                      : "Clica para sincronizar agora"
+                }
+                className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-full border px-3 py-1 font-mono text-xs transition-colors ${
+                  cmd.radar.sync.status === "error"
+                    ? "border-error/40 bg-error/10 text-error hover:bg-error/15"
                     : cmd.radar.sync.status === "pending"
-                      ? `${syncPendingTotal} por sincronizar`
-                      : "Tudo sincronizado"}
-              </span>
-            </button>
+                      ? "border-warning/40 bg-warning/10 text-warning hover:bg-warning/15"
+                      : "border-secondary/30 bg-secondary/10 text-secondary hover:bg-secondary/15"
+                }`}
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${cmd.syncing ? "animate-spin" : ""}`} />
+                <span>
+                  {cmd.syncing
+                    ? "A sincronizar..."
+                    : cmd.radar.sync.status === "error"
+                      ? `${Math.max(1, syncPendingTotal)} erro de sync`
+                      : cmd.radar.sync.status === "pending"
+                        ? `${syncPendingTotal} por sincronizar`
+                        : "Tudo sincronizado"}
+                </span>
+              </button>
+            </div>
+            <p className="mt-1.5 font-sans text-sm text-on-surface-variant">
+              Hoje, {getPortugueseWeekday()} ·{" "}
+              <span className="font-medium text-on-surface">
+                {cmd.coverage7Days.scheduledNext7Days} agendado{cmd.coverage7Days.scheduledNext7Days === 1 ? "" : "s"} nos próximos 7 dias
+              </span>{" "}
+              · {unapprovedDraftsCount} por validar no Gate
+            </p>
           </div>
-          <p className="mt-1.5 font-sans text-sm text-on-surface-variant">
-            Hoje, {getPortugueseWeekday()} ·{" "}
-            <span className="font-medium text-on-surface">
-              {cmd.coverage7Days.scheduledNext7Days} agendado{cmd.coverage7Days.scheduledNext7Days === 1 ? "" : "s"} nos próximos 7 dias
-            </span>{" "}
-            · {unapprovedDraftsCount} por validar no Gate
-          </p>
-        </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          {cmd.isPlatformAdmin && cmd.pendingRequests > 0 && (
-            <button
-              type="button"
-              onClick={() => cmd.navigate("admin")}
-              title={`${cmd.pendingRequests} pedido(s) de subscrição pendente(s)`}
-              className="flex min-h-[36px] items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/10 px-3 py-1.5 font-mono text-xs font-semibold text-primary transition-colors hover:bg-primary/20"
-            >
-              <ClipboardList className="h-4 w-4" />
-              <span>{cmd.pendingRequests} pendente{cmd.pendingRequests === 1 ? "" : "s"}</span>
-            </button>
-          )}
+          <div className="flex flex-wrap items-center gap-2.5">
+            {cmd.isPlatformAdmin && cmd.pendingRequests > 0 && (
+              <button
+                type="button"
+                onClick={() => cmd.navigate("admin")}
+                title={`${cmd.pendingRequests} pedido(s) de subscrição pendente(s)`}
+                className="flex min-h-[36px] items-center gap-1.5 rounded-lg border border-primary/40 bg-primary/10 px-3 py-1.5 font-mono text-xs font-semibold text-primary transition-colors hover:bg-primary/20"
+              >
+                <ClipboardList className="h-4 w-4" />
+                <span>{cmd.pendingRequests} pendente{cmd.pendingRequests === 1 ? "" : "s"}</span>
+              </button>
+            )}
 
-          {/* Seletor Real de Workspace */}
-          <div ref={wsMenuRef} className="relative">
-            <button
-              type="button"
-              onClick={() => setWsMenuOpen((o) => !o)}
-              aria-expanded={wsMenuOpen}
-              aria-haspopup="menu"
-              className="flex min-h-[36px] items-center gap-2 rounded-lg border border-outline-variant bg-surface-container px-3 py-1.5 transition-colors hover:border-outline"
-              title="Trocar workspace ou abrir definições"
+            {/* Identidade canónica do workspace ativo (troca feita na Sidebar) */}
+            <div
+              data-testid="dashboard-active-workspace-pill"
+              className="flex min-h-[36px] items-center gap-2 rounded-lg border border-outline-variant bg-surface-container px-3 py-1.5"
             >
-              <FileText className="h-4 w-4 text-outline" />
+              <FileText className="h-4 w-4 text-outline" aria-hidden="true" />
               <span className="font-sans text-xs font-semibold text-on-surface">
                 {cmd.workspace?.name
                   ? `${cmd.credits.planLabel} · ${cmd.workspace.name}`
                   : `${cmd.credits.planLabel} · Novo Workspace`}
               </span>
-              <UnfoldVertical className="h-3.5 w-3.5 text-outline" />
+              <span className="hidden sm:inline font-mono text-xs text-on-surface-variant">
+                · {cmd.personaLabel}
+              </span>
+            </div>
+
+            {/* CTA Primário adaptado à persona */}
+            <button
+              type="button"
+              onClick={() => cmd.navigate(isExecutiveP4 ? "concierge" : "architect")}
+              className="flex min-h-[40px] items-center gap-1.5 rounded-lg bg-primary px-4 py-2 font-sans text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary-active"
+            >
+              {isExecutiveP4 ? <Layers className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
+              <span>{isExecutiveP4 ? "Revisar Lote Concierge" : "Novo Rascunho"}</span>
             </button>
-
-            {wsMenuOpen && (
-              <div
-                role="menu"
-                aria-label="Selecionar workspace"
-                className="absolute right-0 z-40 mt-2 w-64 overflow-hidden rounded-xl border border-outline-variant bg-surface-container shadow-md"
-              >
-                <div className="border-b border-outline-variant/60 bg-surface-container-low px-3 py-2">
-                  <span className="font-mono text-xs uppercase tracking-wider text-on-surface-variant">
-                    Workspaces ({cmd.workspaces.length})
-                  </span>
-                </div>
-                <div className="max-h-56 overflow-y-auto divide-y divide-outline-variant/30">
-                  {cmd.workspaces.map((ws) => {
-                    const selected = ws.id === cmd.workspace?.id;
-                    return (
-                      <button
-                        key={ws.id}
-                        type="button"
-                        role="menuitem"
-                        onClick={() => {
-                          cmd.switchWorkspace(ws);
-                          setWsMenuOpen(false);
-                        }}
-                        className={`flex min-h-[40px] w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition-colors ${
-                          selected
-                            ? "bg-primary/10 font-semibold text-primary"
-                            : "text-on-surface hover:bg-surface-container-low"
-                        }`}
-                      >
-                        <div className="min-w-0">
-                          <div className="truncate font-sans">{ws.name}</div>
-                          <div className="font-mono text-xs text-on-surface-variant">{ws.persona}</div>
-                        </div>
-                        {selected && <Check className="h-4 w-4 shrink-0 text-primary" />}
-                      </button>
-                    );
-                  })}
-                </div>
-                <div className="border-t border-outline-variant/60 bg-surface-container-low p-1.5">
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setWsMenuOpen(false);
-                      cmd.navigate("settings");
-                    }}
-                    className="flex min-h-[36px] w-full items-center justify-between rounded-lg px-2.5 py-1.5 font-sans text-xs font-semibold text-on-surface-variant transition-colors hover:bg-surface-container hover:text-on-surface"
-                  >
-                    <span>Definições do Workspace</span>
-                  </button>
-                </div>
-              </div>
-            )}
           </div>
+        </header>
 
-          {/* Estado LinkedIn OAuth */}
+        {cmd.workspace && showWelcomeBackCard && (
+          <div
+            data-testid="dashboard-welcome-back-card"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/30 bg-primary/5 px-4 py-3 text-xs"
+          >
+            <div className="space-y-0.5">
+              <p className="font-serif text-base font-medium text-on-surface">
+                Bom ter você de volta após {daysSinceLastActivity} dias!
+              </p>
+              <p className="font-sans text-xs text-on-surface-variant">
+                Retoma sem culpa em 30 segundos: regista 1 comentário num contacto ou guarda 1 história rápida.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => cmd.navigate("contacts")}
+                className="min-h-[36px] rounded-lg bg-primary px-3 py-1.5 font-sans text-xs font-semibold text-primary-foreground hover:bg-primary-active"
+              >
+                Registar 1 comentário
+              </button>
+              <button
+                type="button"
+                onClick={() => dismissWelcomeBack(cmd.workspace!.id)}
+                className="min-h-[36px] rounded-lg border border-outline-variant bg-surface px-2.5 py-1 font-sans text-xs text-on-surface-variant hover:text-on-surface"
+              >
+                Dispensar
+              </button>
+            </div>
+          </div>
+        )}
+
+        {cmd.workspace && (
+          <OnboardingChecklist
+            workspaceId={cmd.workspace.id}
+            hasAnyPost={cmd.displayItems.length > 0}
+            linkedinConnected={cmd.radar.linkedin.uiState === "active"}
+            hasRedactionRules={effectiveNdaActive}
+            hasProfileAudit={Boolean(cmd.audit)}
+            onNavigate={cmd.navigate}
+          />
+        )}
+
+        {/* Faixa de Resumo Compacta */}
+        <div
+          aria-label="Resumo operacional"
+          className="grid grid-cols-2 gap-2.5 sm:grid-cols-4"
+        >
           <button
             type="button"
-            onClick={() => cmd.navigate("settings")}
-            className={`hidden sm:inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border px-3 py-1.5 font-mono text-xs transition-colors ${
-              cmd.radar.linkedin.uiState === "active"
-                ? "border-success/30 bg-success/10 text-success hover:bg-success/15"
-                : cmd.radar.linkedin.uiState === "expiring_soon"
-                  ? "border-warning/30 bg-warning/10 text-warning hover:bg-warning/15"
-                  : "border-outline-variant bg-surface-container text-on-surface-variant hover:text-on-surface"
-            }`}
-            title="Gerir ligação ao LinkedIn nas Definições"
+            onClick={() => coverageSectionRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" })}
+            className="flex items-center justify-between gap-2 rounded-xl border border-outline-variant bg-surface-container px-3.5 py-2.5 text-left transition-colors hover:border-primary/40"
           >
-            <span
-              className={`h-2 w-2 rounded-full ${
-                cmd.radar.linkedin.uiState === "active"
-                  ? "bg-success"
-                  : cmd.radar.linkedin.uiState === "expiring_soon"
-                    ? "bg-warning"
-                    : "bg-outline"
-              }`}
-            />
-            <span>
-              {cmd.radar.linkedin.uiState === "active"
-                ? "LinkedIn ativo"
-                : cmd.radar.linkedin.uiState === "expiring_soon"
-                  ? "LinkedIn a expirar"
-                  : cmd.radar.linkedin.uiState === "needs_reconnect"
-                    ? "Reconectar LinkedIn"
-                    : "Ligar LinkedIn"}
-            </span>
+            <div>
+              <span className="block font-mono text-xs uppercase tracking-wider text-on-surface-variant">
+                Cobertura 7d
+              </span>
+              <span className="font-serif text-xl font-normal tabular-nums text-on-surface">
+                {cmd.coverage7Days.coveredCount}/{cmd.weeklyGoal}
+              </span>
+            </div>
+            <CalendarDays className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
           </button>
 
-          {/* CTA Primário */}
           <button
             type="button"
-            onClick={() => cmd.navigate("architect")}
-            className="flex min-h-[36px] items-center gap-1.5 rounded-lg bg-primary px-4 py-2 font-sans text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary-active"
+            onClick={() => gateSectionRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" })}
+            className={`flex items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-left transition-colors ${
+              unapprovedDraftsCount > 0
+                ? "border-warning/40 bg-warning/5 hover:border-warning"
+                : "border-outline-variant bg-surface-container hover:border-primary/40"
+            }`}
           >
-            <Plus className="h-4 w-4" />
-            <span>Novo Rascunho</span>
+            <div>
+              <span className="block font-mono text-xs uppercase tracking-wider text-on-surface-variant">
+                No Gate
+              </span>
+              <span className="font-serif text-xl font-normal tabular-nums text-on-surface">
+                {unapprovedDraftsCount} por validar
+              </span>
+            </div>
+            <ShieldCheck className="h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              cmd.radar.deliveries.failed + cmd.radar.deliveries.ambiguous > 0
+                ? cmd.navigate("queue")
+                : void handleSyncClick()
+            }
+            className={`flex items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-left transition-colors ${
+              cmd.radar.sync.status === "error" || cmd.radar.deliveries.failed + cmd.radar.deliveries.ambiguous > 0
+                ? "border-error/40 bg-error/5 hover:border-error"
+                : "border-outline-variant bg-surface-container hover:border-primary/40"
+            }`}
+          >
+            <div className="min-w-0">
+              <span className="block font-mono text-xs uppercase tracking-wider text-on-surface-variant">
+                Fila &amp; Entregas
+              </span>
+              <span className="block truncate font-serif text-xl font-normal tabular-nums text-on-surface">
+                {cmd.radar.deliveries.ambiguous > 0
+                  ? "Confirmação humana pendente"
+                  : cmd.radar.deliveries.failed > 0
+                    ? `${cmd.radar.deliveries.failed} alerta(s)`
+                    : `${cmd.weeklySummary.publishedThisWeek} pub./sem`}
+              </span>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setRadarTab("profile")}
+            className="flex items-center justify-between gap-2 rounded-xl border border-outline-variant bg-surface-container px-3.5 py-2.5 text-left transition-colors hover:border-primary/40"
+          >
+            <div className="min-w-0">
+              <span className="block font-mono text-xs uppercase tracking-wider text-on-surface-variant">
+                Perfil &amp; Plano
+              </span>
+              <span className="block truncate font-serif text-xl font-normal tabular-nums text-on-surface">
+                {cmd.audit ? `${cmd.audit.completenessScore}/100` : "—/100"}
+                <span className="ml-1.5 font-mono text-xs text-on-surface-variant">
+                  · {cmd.credits.unlimited ? "Ilimitado" : `${cmd.credits.balance} cr.`}
+                </span>
+              </span>
+            </div>
           </button>
         </div>
-      </header>
-
-      {cmd.workspace && (
-        <OnboardingChecklist
-          workspaceId={cmd.workspace.id}
-          hasAnyPost={cmd.displayItems.length > 0}
-          linkedinConnected={cmd.radar.linkedin.uiState === "active"}
-          hasRedactionRules={hasRedactionRules}
-          hasProfileAudit={Boolean(cmd.audit)}
-          onNavigate={cmd.navigate}
-        />
-      )}
-
-      {/* ─── Faixa Compacta de 5 Indicadores Diagnósticos ────────────────── */}
-      <section aria-label="Resumo operacional" className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
-        <button
-          type="button"
-          onClick={() => coverageSectionRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" })}
-          className="flex min-h-[88px] flex-col justify-between rounded-xl border border-outline-variant bg-surface-container p-4 text-left transition-colors hover:border-primary/40"
-        >
-          <span className="font-mono text-xs uppercase tracking-wider text-on-surface-variant">
-            Cobertura 7 dias
-          </span>
-          <div className="mt-2">
-            <div className="font-serif text-2xl font-normal tabular-nums text-on-surface">
-              {cmd.coverage7Days.coveredCount} / {cmd.weeklyGoal}
-            </div>
-            <p className="mt-0.5 font-sans text-xs text-on-surface-variant">
-              Meta semanal · {Math.max(0, cmd.weeklyGoal - cmd.coverage7Days.coveredCount)} por cobrir
-            </p>
-          </div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => gateSectionRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" })}
-          className={`flex min-h-[88px] flex-col justify-between rounded-xl border p-4 text-left transition-colors ${
-            unapprovedDraftsCount > 0
-              ? "border-warning/40 bg-warning/5 hover:border-warning"
-              : "border-outline-variant bg-surface-container hover:border-primary/40"
-          }`}
-        >
-          <span className="font-mono text-xs uppercase tracking-wider text-on-surface-variant">
-            Retidos no Gate
-          </span>
-          <div className="mt-2">
-            <div className="font-serif text-2xl font-normal tabular-nums text-on-surface">
-              {unapprovedDraftsCount}
-            </div>
-            <p className="mt-0.5 truncate font-sans text-xs text-on-surface-variant">
-              {cmd.gateFocus.item && !cmd.gateFocus.isGateApproved
-                ? `${cmd.gateFocus.item.topic} · ${cmd.gateFocus.failedChecks.length} falha(s)`
-                : "Todos validados"}
-            </p>
-          </div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() =>
-            cmd.radar.deliveries.failed + cmd.radar.deliveries.ambiguous > 0
-              ? cmd.navigate("queue")
-              : void handleSyncClick()
-          }
-          className={`flex min-h-[88px] flex-col justify-between rounded-xl border p-4 text-left transition-colors ${
-            cmd.radar.sync.status === "error" || cmd.radar.deliveries.failed + cmd.radar.deliveries.ambiguous > 0
-              ? "border-error/40 bg-error/5 hover:border-error"
-              : "border-outline-variant bg-surface-container hover:border-primary/40"
-          }`}
-        >
-          <span className="font-mono text-xs uppercase tracking-wider text-on-surface-variant">
-            Fila &amp; Sync
-          </span>
-          <div className="mt-2">
-            <div className="font-serif text-2xl font-normal tabular-nums text-on-surface">
-              {cmd.radar.deliveries.failed + cmd.radar.deliveries.ambiguous > 0
-                ? `${cmd.radar.deliveries.failed + cmd.radar.deliveries.ambiguous} alerta(s)`
-                : cmd.radar.sync.status === "ok"
-                  ? "Em dia"
-                  : `${Math.max(1, syncPendingTotal)} pend.`}
-            </div>
-            <p className="mt-0.5 truncate font-sans text-xs text-on-surface-variant">
-              {cmd.radar.deliveries.ambiguous > 0
-                ? "Confirmação RF-05 pendente"
-                : cmd.radar.sync.lastError
-                  ? cmd.radar.sync.lastError
-                  : `${cmd.weeklySummary.publishedThisWeek} publicado(s) esta semana`}
-            </p>
-          </div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => cmd.navigate(cmd.personaKey === "P4" || cmd.personaKey === "P5" ? "concierge" : "billing")}
-          className="flex min-h-[88px] flex-col justify-between rounded-xl border border-outline-variant bg-surface-container p-4 text-left transition-colors hover:border-primary/40"
-        >
-          <span className="font-mono text-xs uppercase tracking-wider text-on-surface-variant">
-            {cmd.personaKey === "P4" || cmd.personaKey === "P5" ? "Concierge & Plano" : "Créditos & Plano"}
-          </span>
-          <div className="mt-2">
-            <div className="font-serif text-2xl font-normal tabular-nums text-on-surface">
-              {cmd.credits.unlimited ? "Ilimitado" : cmd.credits.balance}
-            </div>
-            <p className="mt-0.5 font-sans text-xs text-on-surface-variant">
-              {cmd.credits.unlimited
-                ? `Plano ${cmd.credits.planLabel}`
-                : `${cmd.credits.percentAvailable}% de ${cmd.credits.planLabel}`}
-            </p>
-          </div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setRadarTab("profile")}
-          className="flex min-h-[88px] flex-col justify-between rounded-xl border border-outline-variant bg-surface-container p-4 text-left transition-colors hover:border-primary/40"
-        >
-          <span className="font-mono text-xs uppercase tracking-wider text-on-surface-variant">
-            Saúde do Perfil
-          </span>
-          <div className="mt-2">
-            <div className="font-serif text-2xl font-normal tabular-nums text-on-surface">
-              {cmd.audit ? `${cmd.audit.completenessScore} / 100` : "— / 100"}
-            </div>
-            <p className="mt-0.5 truncate font-sans text-xs text-on-surface-variant">
-              {cmd.engagement30d.trackedPostsCount > 0
-                ? cmd.engagement30d.hasImpressions
-                  ? `${cmd.engagement30d.ratePercent}% engaj. 30d`
-                  : `${cmd.engagement30d.avgInteractionsPerPost} inter./post (30d)`
-                : cmd.personaLabel}
-            </p>
-          </div>
-        </button>
       </section>
 
-      {/* ─── Secção Hero: Ação Necessária ───────────────────────────────── */}
+      {/* ─── Bloco 2: Hero por Persona + Ação Necessária + Cobertura 7 Dias ─ */}
       <section
-        aria-label="Ação necessária"
-        className="overflow-hidden rounded-xl border border-outline-variant bg-surface-container"
+        aria-label="Foco editorial e ação necessária"
+        className="space-y-4 overflow-hidden rounded-xl border border-outline-variant bg-surface-container"
       >
+        {isExecutiveP4 && (
+          <div
+            data-testid="dashboard-p4-concierge-hero"
+            className="flex flex-col justify-between gap-4 border-b border-outline-variant/60 bg-primary/5 px-5 py-4 sm:flex-row sm:items-center"
+          >
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2.5 py-0.5 font-mono text-xs font-semibold text-primary">
+                  <Layers className="h-3.5 w-3.5" aria-hidden="true" />
+                  Modo Concierge · Entrega em Lote
+                </span>
+                <span className="font-mono text-xs text-on-surface-variant">
+                  {activeNdaCount > 0
+                    ? `Escudo NDA ativo (${activeNdaCount} regra(s))`
+                    : "Escudo NDA pronto a configurar"}
+                </span>
+              </div>
+              <h2 className="font-serif text-xl font-medium text-on-surface">
+                Resumo de Lote Executivo
+              </h2>
+              <p className="font-sans text-xs text-on-surface-variant">
+                {readyForBatchCount > 0
+                  ? `${readyForBatchCount} publicação(ões) pronta(s) para revisão consolidada e aprovação num único bloco.`
+                  : "Gera o teu pacote semanal completo (auditoria, calendário e rascunhos validados) numa única revisão."}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => cmd.navigate("concierge")}
+              className="min-h-[44px] shrink-0 rounded-lg bg-primary px-4 py-2 font-sans text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary-active"
+            >
+              Revisar e aprovar lote
+            </button>
+          </div>
+        )}
+
+        {isPrivacySensitive && (
+          <div
+            data-testid="dashboard-privacy-hero-banner"
+            className="flex flex-wrap items-center justify-between gap-3 border-b border-outline-variant/60 bg-surface-container-low px-5 py-3"
+          >
+            <div className="flex items-center gap-2.5 text-xs">
+              <Lock className="h-4 w-4 shrink-0 text-success" aria-hidden="true" />
+              <span className="text-on-surface">
+                <strong>Proteção de empregador e NDA:</strong>{" "}
+                {activeNdaCount > 0
+                  ? `${activeNdaCount} regra(s) de confidencialidade aplicada(s) antes de qualquer geração ou publicação.`
+                  : "Configura termos confidenciais e empregador atual para blindar todas as publicações."}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setSettingsTargetTab("nda");
+                cmd.navigate("settings");
+              }}
+              className="min-h-[36px] shrink-0 rounded-lg border border-outline-variant bg-surface-container px-3 py-1.5 font-sans text-xs font-semibold text-on-surface hover:bg-surface-container-high"
+            >
+              Gerir Escudo NDA
+            </button>
+          </div>
+        )}
+
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-outline-variant/60 bg-surface-container-low px-5 py-3.5">
           <div>
             <h2 className="font-serif text-xl font-normal text-on-surface">Ação Necessária</h2>
             <p className="font-sans text-xs text-on-surface-variant">
-              Triagem por prioridade · Nenhuma publicação sai sem confirmação humana (RF-05)
+              Triagem por prioridade · Nenhuma publicação sai sem a tua aprovação explícita
             </p>
           </div>
           {cmd.actionQueue.length > 0 && (
@@ -730,7 +778,7 @@ export default function DashboardPage() {
         </div>
 
         {cmd.actionQueue.length === 0 ? (
-          <div className="flex items-center justify-between gap-4 px-5 py-6">
+          <div className="flex items-center justify-between gap-4 px-5 py-5">
             <div className="flex items-center gap-3">
               <CheckCircle2 className="h-5 w-5 shrink-0 text-success" />
               <div>
@@ -744,10 +792,10 @@ export default function DashboardPage() {
             </div>
             <button
               type="button"
-              onClick={() => cmd.navigate("architect")}
+              onClick={() => cmd.navigate(isExecutiveP4 ? "concierge" : "architect")}
               className="min-h-[36px] shrink-0 rounded-lg border border-outline-variant bg-surface-container-low px-3.5 py-1.5 font-sans text-xs font-semibold text-on-surface transition-colors hover:bg-surface-container-high"
             >
-              Preparar próximo post
+              {isExecutiveP4 ? "Abrir Concierge" : "Preparar próximo post"}
             </button>
           </div>
         ) : (
@@ -818,76 +866,75 @@ export default function DashboardPage() {
             )}
           </>
         )}
+
+        {/* Cobertura Editorial (Próximos 7 Dias) integrada ao bloco de cadência */}
+        <div
+          ref={coverageSectionRef as React.RefObject<HTMLDivElement>}
+          aria-label="Cobertura editorial dos próximos 7 dias"
+          className="border-t border-outline-variant/60 bg-surface-container-low/40 p-5"
+        >
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <CalendarDays className="h-4 w-4 text-primary" />
+              <h3 className="font-serif text-base font-medium text-on-surface">
+                Cobertura Editorial (Próximos 7 Dias)
+              </h3>
+            </div>
+            <button
+              type="button"
+              onClick={() => cmd.navigate("calendar")}
+              className="min-h-[36px] rounded-lg px-2.5 py-1 font-sans text-xs font-semibold text-primary hover:bg-primary/5"
+            >
+              Abrir calendário
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 md:grid-cols-7">
+            {cmd.coverage7Days.slots.map((slot) => {
+              const stateLabel =
+                slot.state === "published"
+                  ? "Publicado"
+                  : slot.state === "scheduled"
+                    ? "Agendado"
+                    : slot.state === "attention"
+                      ? "Atenção"
+                      : "+ Agendar";
+              const stateClass =
+                slot.state === "published"
+                  ? "bg-success/15 text-success border-success/30"
+                  : slot.state === "scheduled"
+                    ? "bg-primary text-primary-foreground border-primary"
+                    : slot.state === "attention"
+                      ? "bg-error/10 text-error border-error/30"
+                      : "border-dashed border-outline-variant bg-surface-container-low text-on-surface-variant hover:border-primary/40 hover:text-primary";
+              return (
+                <button
+                  key={slot.dateStr}
+                  type="button"
+                  onClick={() => cmd.navigate(slot.state === "empty" ? "composer" : "calendar")}
+                  aria-label={`${slot.dayShort} ${slot.dayNum}: ${stateLabel}${slot.topic ? ` — ${slot.topic}` : ""}`}
+                  title={slot.topic ? `${slot.dayShort} ${slot.dayNum}: ${slot.topic}` : `${slot.dayShort} ${slot.dayNum}: ${stateLabel}`}
+                  className={`flex min-h-[68px] flex-col items-center justify-between rounded-lg border p-2 transition-colors ${
+                    slot.isToday ? "border-primary/60 bg-surface-container-low" : "border-outline-variant bg-surface"
+                  }`}
+                >
+                  <span className="font-mono text-xs text-on-surface-variant">
+                    {slot.dayShort} <strong className="text-on-surface">{slot.dayNum}</strong>
+                  </span>
+                  <span className={`w-full truncate rounded-md border px-1.5 py-0.5 text-center font-mono text-xs font-semibold ${stateClass}`}>
+                    {stateLabel}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
       </section>
 
-      {/* ─── Grelha 2 Colunas: Operação Editorial (8) + Radar Saúde (4) ──── */}
+      {/* ─── Blocos 3 e 4: Gate & Pipeline (8) + Radar & Escudo NDA (4) ──── */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        {/* Coluna Esquerda */}
+        {/* Bloco 3: Gate + Pipeline */}
         <div className="space-y-6 lg:col-span-8">
-          {/* Cobertura Editorial (Próximos 7 Dias) */}
-          <section
-            ref={coverageSectionRef}
-            aria-label="Cobertura editorial dos próximos 7 dias"
-            className="rounded-xl border border-outline-variant bg-surface-container p-5"
-          >
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <CalendarDays className="h-4 w-4 text-primary" />
-                <h2 className="font-serif text-lg font-medium text-on-surface">
-                  Cobertura Editorial (Próximos 7 Dias)
-                </h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => cmd.navigate("calendar")}
-                className="min-h-[36px] rounded-lg px-2.5 py-1 font-sans text-xs font-semibold text-primary hover:bg-primary/5"
-              >
-                Abrir calendário
-              </button>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 md:grid-cols-7">
-              {cmd.coverage7Days.slots.map((slot) => {
-                const stateLabel =
-                  slot.state === "published"
-                    ? "Publicado"
-                    : slot.state === "scheduled"
-                      ? "Agendado"
-                      : slot.state === "attention"
-                        ? "Atenção"
-                        : "+ Agendar";
-                const stateClass =
-                  slot.state === "published"
-                    ? "bg-success/15 text-success border-success/30"
-                    : slot.state === "scheduled"
-                      ? "bg-primary text-primary-foreground border-primary"
-                      : slot.state === "attention"
-                        ? "bg-error/10 text-error border-error/30"
-                        : "border-dashed border-outline-variant bg-surface-container-low text-on-surface-variant hover:border-primary/40 hover:text-primary";
-                return (
-                  <button
-                    key={slot.dateStr}
-                    type="button"
-                    onClick={() => cmd.navigate(slot.state === "empty" ? "composer" : "calendar")}
-                    aria-label={`${slot.dayShort} ${slot.dayNum}: ${stateLabel}${slot.topic ? ` — ${slot.topic}` : ""}`}
-                    title={slot.topic ? `${slot.dayShort} ${slot.dayNum}: ${slot.topic}` : `${slot.dayShort} ${slot.dayNum}: ${stateLabel}`}
-                    className={`flex min-h-[76px] flex-col items-center justify-between rounded-lg border p-2.5 transition-colors ${
-                      slot.isToday ? "border-primary/60 bg-surface-container-low" : "border-outline-variant bg-surface"
-                    }`}
-                  >
-                    <span className="font-mono text-xs text-on-surface-variant">
-                      {slot.dayShort} <strong className="text-on-surface">{slot.dayNum}</strong>
-                    </span>
-                    <span className={`w-full truncate rounded-md border px-1.5 py-1 text-center font-mono text-xs font-semibold ${stateClass}`}>
-                      {stateLabel}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </section>
-
-          {/* Bloco do Gate & Rascunho Ativo */}
           <section
             ref={gateSectionRef}
             aria-label="Validação pelo Gate editorial"
@@ -1097,7 +1144,7 @@ export default function DashboardPage() {
                   <div className="flex items-center gap-2">
                     <span className={`h-2 w-2 rounded-full ${isGateApproved ? "bg-success" : "bg-warning"}`} />
                     <span className="font-mono text-xs text-on-surface-variant">
-                      {isGateApproved ? "Pronto para aprovação ou publicação (RF-05)" : "Rascunho por validar pelo Gate"}
+                      {isGateApproved ? "Pronto para aprovação ou publicação" : "Rascunho por validar pelo Gate"}
                     </span>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
@@ -1186,11 +1233,14 @@ export default function DashboardPage() {
                   const selected = activeFilter === tab.key;
                   return (
                     <button
+                      id={`dashboard-pipeline-tab-${tab.key}`}
                       key={tab.key}
                       type="button"
                       role="tab"
                       aria-selected={selected}
+                      tabIndex={selected ? 0 : -1}
                       onClick={() => setActiveFilter(tab.key)}
+                      onKeyDown={(e) => handlePipelineTabKeyDown(e, tab.key)}
                       className={`min-h-[36px] rounded-lg px-3 py-1 font-sans text-xs font-semibold transition-colors ${
                         selected
                           ? "border border-outline-variant bg-surface-container text-primary"
@@ -1260,11 +1310,15 @@ export default function DashboardPage() {
                           <span className="flex items-center gap-1 font-mono text-xs text-on-surface-variant">
                             {item.status === "scheduled" ? (
                               <>
-                                <Clock className="h-3 w-3" /> Agendado
+                                <Clock className="h-3 w-3" />{" "}
+                                {item.scheduledFor
+                                  ? `Agendado · ${new Date(item.scheduledFor).toLocaleDateString("pt-PT")}`
+                                  : "Agendado"}
                               </>
                             ) : (
                               <>
-                                <History className="h-3 w-3" /> Atualizado recentemente
+                                <History className="h-3 w-3" />{" "}
+                                {new Date(item.updatedAt).toLocaleDateString("pt-PT")}
                               </>
                             )}
                           </span>
@@ -1369,8 +1423,47 @@ export default function DashboardPage() {
           </section>
         </div>
 
-        {/* Coluna Direita: Radar de Saúde & Guardrails */}
-        <aside aria-label="Radar de saúde e guardrails" className="space-y-6 lg:col-span-4">
+        {/* Bloco 4: Radar de Saúde, Momentum Semanal & Escudo NDA */}
+        <aside aria-label="Radar de saúde e guardrails" className="space-y-4 lg:col-span-4">
+          <WeeklyMomentumRing momentum={weeklyMomentum} compact onNavigate={cmd.navigate} />
+
+          <div
+            data-testid="dashboard-nda-shield"
+            className="rounded-xl border border-outline-variant bg-surface-container p-4 flex items-center justify-between gap-3"
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div
+                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border ${
+                  activeNdaCount > 0
+                    ? "border-success/30 bg-success/10 text-success"
+                    : "border-warning/30 bg-warning/10 text-warning"
+                }`}
+              >
+                <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+              </div>
+              <div className="min-w-0">
+                <p className="font-sans text-xs font-semibold text-on-surface">
+                  Escudo NDA Ativo
+                </p>
+                <p className="truncate font-mono text-xs text-on-surface-variant">
+                  {activeNdaCount > 0
+                    ? `${activeNdaCount} regra(s) de proteção ativa(s)`
+                    : "Sem regras NDA configuradas"}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setSettingsTargetTab("nda");
+                cmd.navigate("settings");
+              }}
+              className="min-h-[36px] shrink-0 rounded-lg border border-outline-variant bg-surface-container-low px-2.5 py-1 font-sans text-xs font-semibold text-on-surface hover:bg-surface-container-high"
+            >
+              Gerir
+            </button>
+          </div>
+
           <div className="overflow-hidden rounded-xl border border-outline-variant bg-surface-container">
             <div className="border-b border-outline-variant/60 bg-surface-container-low px-5 py-3.5">
               <div className="flex items-center justify-between gap-2">
@@ -1395,11 +1488,14 @@ export default function DashboardPage() {
                   const selected = radarTab === t.key;
                   return (
                     <button
+                      id={`dashboard-radar-tab-${t.key}`}
                       key={t.key}
                       type="button"
                       role="tab"
                       aria-selected={selected}
+                      tabIndex={selected ? 0 : -1}
                       onClick={() => setRadarTab(t.key)}
+                      onKeyDown={(e) => handleRadarTabKeyDown(e, t.key)}
                       className={`min-h-[36px] rounded-md px-2 py-1 font-sans text-xs font-semibold transition-colors ${
                         selected
                           ? "bg-surface-container-low text-primary"
@@ -1624,7 +1720,7 @@ export default function DashboardPage() {
         </aside>
       </div>
 
-      {/* ─── Modais: Publicação (RF-05) e Perfil ────────────────────────── */}
+      {/* ─── Modais: Publicação, Descarte de Edição e Perfil ──────────────── */}
       {publishingItem && (
         <PublishDialog
           item={publishingItem}
@@ -1633,14 +1729,31 @@ export default function DashboardPage() {
           onPublishedReal={(id) => {
             void cmd.markItemPublished(id);
             setPublishingItem(null);
+            toast.success("Publicado no LinkedIn com sucesso!");
           }}
           onConfirmedManual={(id) => {
             void cmd.markItemPublished(id);
             setPublishingItem(null);
+            toast.success("Publicação confirmada e registada.");
           }}
           onGoToSettings={() => cmd.navigate("settings")}
         />
       )}
+
+      <ConfirmDialog
+        open={discardInlineConfirmOpen}
+        title="Descartar alterações no rascunho?"
+        description="Tens alterações não guardadas neste rascunho. Se saíres agora, serão perdidas."
+        confirmLabel="Descartar alterações"
+        cancelLabel="Continuar a editar"
+        variant="warning"
+        onConfirm={() => {
+          setDiscardInlineConfirmOpen(false);
+          setEditingItem(null);
+          setEditBody("");
+        }}
+        onCancel={() => setDiscardInlineConfirmOpen(false)}
+      />
 
       <ProfileCard
         open={profileCardOpen}
