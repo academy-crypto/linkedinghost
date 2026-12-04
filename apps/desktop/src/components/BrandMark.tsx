@@ -15,9 +15,13 @@ export default function BrandMark({
 }: BrandMarkProps) {
   if (variant === "persuade") {
     return (
-      <span className="inline-flex items-center gap-2.5">
+      <span className="inline-flex items-center gap-2.5 min-w-0">
         <i aria-hidden="true">G</i>
-        {showWordmark && <span>Ghost Profile</span>}
+        {showWordmark && (
+          <span className="font-serif font-semibold tracking-tight truncate">
+            Ghost Profile
+          </span>
+        )}
       </span>
     );
   }

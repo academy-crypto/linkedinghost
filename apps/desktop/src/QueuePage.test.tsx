@@ -5,6 +5,7 @@ import type { Workspace } from "@ghost/domain";
 import QueuePage from "./QueuePage";
 import { ToastProvider } from "./components/ToastProvider";
 import { useAppStore } from "./lib/appState";
+import * as multichannelService from "./lib/multichannelService";
 import {
   resetMultichannelMemoryStore,
   seedMemoryPublishTargets,
@@ -159,7 +160,8 @@ describe("QueuePage", () => {
 
     fireEvent.click(within(scheduledCard).getByRole("button", { name: /Reagendar/i }));
     const dateInput = screen.getByLabelText("Nova data e hora") as HTMLInputElement;
-    fireEvent.change(dateInput, { target: { value: "2026-12-10T11:00" } });
+    const futureLocal = new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 16);
+    fireEvent.change(dateInput, { target: { value: futureLocal } });
     fireEvent.click(screen.getByRole("button", { name: "Guardar agendamento" }));
 
     await waitFor(() => {
@@ -211,5 +213,63 @@ describe("QueuePage", () => {
     const loadedDraft = useAppStore.getState().draft;
     expect(loadedDraft?.item.topic).toBe("Post Agendado LinkedIn");
     expect(loadedDraft?.item.body).toContain("Texto completo do post agendado");
+  });
+
+  it("rejeita data passada em handleConfirmReschedule e emite toast.error em falha de rede", async () => {
+    renderQueue();
+
+    const scheduledCard = await screen.findByTestId("queue-target-target-scheduled");
+    fireEvent.click(within(scheduledCard).getByRole("button", { name: /Reagendar/i }));
+    const dateInput = screen.getByLabelText("Nova data e hora") as HTMLInputElement;
+    fireEvent.change(dateInput, { target: { value: "2020-01-01T09:00" } });
+
+    const rescheduleSpy = vi.spyOn(multichannelService, "reschedulePublishTarget");
+    fireEvent.click(screen.getByRole("button", { name: "Guardar agendamento" }));
+
+    expect(rescheduleSpy).not.toHaveBeenCalled();
+    expect(
+      screen.getAllByRole("alert").some((a) => a.textContent?.includes("no futuro")),
+    ).toBe(true);
+
+    // Falha de API emite alerta local e toast.error
+    vi.spyOn(multichannelService, "retryPublishTarget").mockRejectedValueOnce(
+      new Error("Failed to fetch"),
+    );
+    const failedCard = screen.getByTestId("queue-target-target-failed");
+    fireEvent.click(within(failedCard).getByRole("button", { name: /Tentar novamente/i }));
+
+    await waitFor(() => {
+      const alerts = screen.getAllByRole("alert");
+      expect(alerts.some((a) => a.textContent?.includes("Sem ligação ao servidor"))).toBe(true);
+    });
+  });
+
+  it("ativa busyTargetId ao abrir no Compositor evitando cliques duplicados", async () => {
+    let resolveList!: (items: Awaited<ReturnType<typeof store.listContent>>) => void;
+    const listSpy = vi.spyOn(store, "listContent").mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveList = resolve;
+        }),
+    );
+
+    renderQueue();
+
+    const scheduledCard = await screen.findByTestId("queue-target-target-scheduled");
+    fireEvent.click(within(scheduledCard).getByRole("button", { name: /Ver post/i }));
+    const openBtn = within(screen.getByTestId("post-detail-target-scheduled")).getByRole(
+      "button",
+      { name: /Abrir no Compositor Multi-Canal/i },
+    ) as HTMLButtonElement;
+
+    fireEvent.click(openBtn);
+    expect(openBtn.disabled).toBe(true);
+    fireEvent.click(openBtn);
+    expect(listSpy).toHaveBeenCalledTimes(1);
+
+    resolveList([]);
+    await waitFor(() => {
+      expect(useAppStore.getState().page).toBe("composer");
+    });
   });
 });

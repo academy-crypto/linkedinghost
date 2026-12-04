@@ -2,11 +2,10 @@
 /**
  * ProfileEditModal — o modal "Atualizar perfil profissional".
  *
- * A regra central deste modal, e a que mais facilmente se quebra: ele só fecha
- * pelo X. Sem fundo clicável, sem Escape. Se um dia voltar um backdrop
- * clickable ou um handler de Escape, é aqui que falha — e é aqui que se quer
- * que falhe, antes de um utilizador perder o About que esteve dez minutos a
- * escrever por um toque no touchpad.
+ * Fecha pelo X ou por Escape através de `handleRequestClose()`:
+ *  - sem alterações por guardar, fecha imediatamente;
+ *  - com alterações por guardar, pede confirmação antes de descartar;
+ *  - o fundo (backdrop) continua não-clicável.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type React from "react";
@@ -73,16 +72,38 @@ describe("ProfileEditModal", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it("Escape NÃO fecha — só o X fecha", async () => {
+  it("Escape fecha quando não há alterações por guardar e pede confirmação quando dirty", async () => {
     await seedWorkspace();
     const onClose = vi.fn();
 
     renderModal({ open: true, onClose });
 
-    await screen.findByText("Atualizar perfil profissional");
+    const headlineInput = await screen.findByLabelText("Headline");
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    onClose.mockClear();
+    fireEvent.change(headlineInput, { target: { value: "Headline alterada" } });
     fireEvent.keyDown(document, { key: "Escape" });
 
     expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByText(/Tens alterações por guardar/i)).toBeTruthy();
+  });
+
+  it("não converte texto pendente em chip ao desfocar para o botão X de fechar modal", async () => {
+    await seedWorkspace();
+    const onClose = vi.fn();
+
+    renderModal({ open: true, onClose });
+
+    const skillsInput = await screen.findByLabelText("Adicionar competência");
+    const closeBtn = screen.getByRole("button", { name: "Fechar edição do perfil" });
+    fireEvent.change(skillsInput, { target: { value: "TypeScript" } });
+    fireEvent.blur(skillsInput, { relatedTarget: closeBtn });
+    fireEvent.click(closeBtn);
+
+    expect(screen.queryByText("TypeScript")).toBeNull();
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it("clicar no fundo NÃO fecha (o backdrop é presentacional)", async () => {

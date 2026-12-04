@@ -33,6 +33,8 @@ function makeWorkspace(overrides: Partial<Workspace> = {}): Workspace {
 
 describe("BillingPage — Planos & Subscrição Executiva", () => {
   beforeEach(() => {
+    sessionStorage.clear();
+    localStorage.clear();
     useAppStore.getState().setPage("billing");
   });
 
@@ -271,5 +273,61 @@ describe("BillingPage — Planos & Subscrição Executiva", () => {
     expect(screen.getByText(/Subscrição em vigor: Gold/)).toBeTruthy();
     expect(screen.queryByText(/^Plano Gratuito$/)).toBeNull();
     expect(screen.queryByText(/^Grátis$/i)).toBeNull();
+  });
+
+  it("persiste rascunho de checkout em sessionStorage por userId:workspaceId e limpa ao submeter", async () => {
+    const store = new MemoryStore();
+    const ws = makeWorkspace();
+    store.hydrateWorkspace(ws);
+
+    useAppStore.setState({
+      store,
+      workspace: ws,
+      user: { id: "owner-draft", email: "draft@luanda.ao", demo: true },
+      currentUserRole: "owner",
+    });
+
+    const first = render(
+      <ToastProvider>
+        <BillingPage />
+      </ToastProvider>,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: /Selecionar Bronze/i }));
+    const savedRef = screen.getByTestId("billing-payment-ref").textContent ?? "";
+    fireEvent.change(screen.getByLabelText(/Meio de pagamento em Angola/i), {
+      target: { value: "multicaixa_express" },
+    });
+    fireEvent.change(screen.getByLabelText(/link externo seguro/i), {
+      target: { value: "https://example.com/comprovativo.pdf" },
+    });
+    fireEvent.change(screen.getByLabelText(/Observações do pedido/i), {
+      target: { value: "NIF para fatura" },
+    });
+    first.unmount();
+
+    const second = render(
+      <ToastProvider>
+        <BillingPage />
+      </ToastProvider>,
+    );
+
+    expect(await screen.findByRole("heading", { name: /Finalizar Plano Bronze/i })).toBeTruthy();
+    expect(screen.getByTestId("billing-payment-ref").textContent).toBe(savedRef);
+    expect((screen.getByLabelText(/Meio de pagamento em Angola/i) as HTMLSelectElement).value).toBe(
+      "multicaixa_express",
+    );
+    expect((screen.getByLabelText(/link externo seguro/i) as HTMLInputElement).value).toBe(
+      "https://example.com/comprovativo.pdf",
+    );
+    expect((screen.getByLabelText(/Observações do pedido/i) as HTMLTextAreaElement).value).toBe(
+      "NIF para fatura",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Submeter Comprovativo para Validação/i }));
+    await waitFor(() => {
+      expect(sessionStorage.getItem(`ghost.billingDraft.owner-draft:${ws.id}`)).toBeNull();
+    });
+    second.unmount();
   });
 });

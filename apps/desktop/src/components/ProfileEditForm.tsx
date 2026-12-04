@@ -111,7 +111,13 @@ function ChipsEditor({
             onChange(values.slice(0, -1));
           }
         }}
-        onBlur={commit}
+        onBlur={(e) => {
+          const nextTarget = e.relatedTarget as HTMLElement | null;
+          if (nextTarget?.closest?.("[data-modal-close], [aria-label='Fechar edição do perfil']")) {
+            return;
+          }
+          commit();
+        }}
         className="w-full rounded-xl border border-outline-variant bg-surface px-3 py-2 font-sans text-xs text-on-surface focus:border-primary"
       />
     </div>
@@ -155,6 +161,8 @@ export default function ProfileEditForm({
   const [baseline, setBaseline] = useState<string | null>(null);
 
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reloadToken, setReloadToken] = useState(0);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -188,15 +196,24 @@ export default function ProfileEditForm({
   useEffect(() => {
     if (!ws) return;
     let cancelled = false;
-    void store.getProfile(ws.id).then((profile) => {
-      if (cancelled) return;
-      hydrateFrom(profile);
-      setLoading(false);
-    });
+    setLoading(true);
+    setLoadError(null);
+    void store
+      .getProfile(ws.id)
+      .then((profile) => {
+        if (cancelled) return;
+        hydrateFrom(profile);
+        setLoading(false);
+      })
+      .catch((e) => {
+        if (cancelled) return;
+        setLoadError(mensagemDeErro(e, "Não foi possível carregar o perfil. Tenta outra vez."));
+        setLoading(false);
+      });
     return () => {
       cancelled = true;
     };
-  }, [ws?.id, store]);
+  }, [ws?.id, store, reloadToken]);
 
   function hydrateFrom(profile: Profile | null) {
     const nextFullName = profile?.fullName ?? "";
@@ -291,23 +308,50 @@ export default function ProfileEditForm({
     if (next) toast.success("Perfil profissional guardado.");
   };
 
-  const handleCsvImported = async (fields: RedactableProfileFields) => {
-    const rules: RedactionRule[] = await store.listRedactionRules(ws.id);
-    const { profile: safe } = redactImportedProfile(fields, rules);
-    const next = await save(
-      {
-        headline: safe.headline ?? "",
-        summary: safe.summary ?? "",
-        industry: safe.industry || undefined,
-        location: safe.location || undefined,
-      },
-      "csv_import",
-    );
-    if (next) toast.success("Perfil importado do LinkedIn e guardado.");
+  const handleCsvImported = async (fields: RedactableProfileFields): Promise<boolean> => {
+    try {
+      const rules: RedactionRule[] = await store.listRedactionRules(ws.id);
+      const { profile: safe } = redactImportedProfile(fields, rules);
+      const next = await save(
+        {
+          headline: safe.headline ?? "",
+          summary: safe.summary ?? "",
+          industry: safe.industry || undefined,
+          location: safe.location || undefined,
+        },
+        "csv_import",
+      );
+      if (!next) return false;
+      toast.success("Perfil importado do LinkedIn e guardado.");
+      return true;
+    } catch (e) {
+      const msg = mensagemDeErro(e, "Não foi possível importar o perfil. Tenta outra vez.");
+      setError(msg);
+      toast.error(msg);
+      return false;
+    }
   };
 
   if (loading) {
     return <p className="text-sm text-outline" role="status" aria-busy="true">A carregar perfil…</p>;
+  }
+
+  if (loadError) {
+    return (
+      <div
+        role="alert"
+        className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-error/40 bg-error/10 px-4 py-3 text-xs text-error"
+      >
+        <span>{loadError}</span>
+        <button
+          type="button"
+          onClick={() => setReloadToken((n) => n + 1)}
+          className="min-h-[36px] rounded-md border border-error/40 bg-surface px-3 py-1.5 text-xs font-medium text-error hover:bg-error/5 transition-colors"
+        >
+          Tentar novamente
+        </button>
+      </div>
+    );
   }
 
   return (
@@ -329,7 +373,7 @@ export default function ProfileEditForm({
               confidencialidade são aplicadas ao importar.
             </p>
           </div>
-          <ProfileCsvImport onImported={(f) => void handleCsvImported(f)} disabled={saving} />
+          <ProfileCsvImport onImported={(f) => handleCsvImported(f)} disabled={saving} />
         </div>
       )}
 

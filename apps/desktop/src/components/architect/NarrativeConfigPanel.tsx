@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import type { ContentGateResult, PersonaType, StoryBankItem } from "@ghost/domain";
-import { Bookmark, CheckCircle2, HelpCircle, Sparkles, X } from "lucide-react";
+import { Bookmark, CheckCircle2, Sparkles, X } from "lucide-react";
 import {
   AUDIENCE_OPTIONS,
   PERSONA_SELECT_OPTIONS,
@@ -30,6 +30,16 @@ interface NarrativeConfigPanelProps {
   generatingDraft: boolean;
   onRequestGenerate: () => void;
   onInsertTemplate: () => void;
+  storyIdeaAction?: {
+    storyTitle: string;
+    storyText: string;
+    previousIdea: string;
+  } | null;
+  undoCoreIdea?: string | null;
+  onAppendStoryToIdea?: () => void;
+  onReplaceIdeaWithStory?: () => void;
+  onDismissStoryIdeaAction?: () => void;
+  onUndoCoreIdea?: () => void;
 }
 
 export default function NarrativeConfigPanel({
@@ -54,6 +64,12 @@ export default function NarrativeConfigPanel({
   generatingDraft,
   onRequestGenerate,
   onInsertTemplate,
+  storyIdeaAction,
+  undoCoreIdea,
+  onAppendStoryToIdea,
+  onReplaceIdeaWithStory,
+  onDismissStoryIdeaAction,
+  onUndoCoreIdea,
 }: NarrativeConfigPanelProps) {
   const pickerContainerRef = useRef<HTMLDivElement>(null);
 
@@ -154,7 +170,7 @@ export default function NarrativeConfigPanel({
             aria-label="Persona"
             value={persona}
             onChange={(e) => onChangePersona(e.target.value as PersonaType)}
-            className="w-full min-h-[38px] bg-surface-container-low border border-outline-variant rounded-lg px-3 py-2 text-xs font-sans text-on-surface focus:outline-none focus:border-primary"
+            className="w-full min-h-[38px] bg-surface-container-low border border-outline-variant rounded-lg px-3 py-2 text-xs font-sans text-on-surface focus:border-primary"
           >
             {PERSONA_SELECT_OPTIONS.map((opt) => (
               <option key={opt.id} value={opt.id}>
@@ -176,7 +192,7 @@ export default function NarrativeConfigPanel({
             aria-label="Público-alvo"
             value={targetAudience}
             onChange={(e) => onChangeAudience(e.target.value)}
-            className="w-full min-h-[38px] bg-surface-container-low border border-outline-variant rounded-lg px-3 py-2 text-xs font-sans text-on-surface focus:outline-none focus:border-primary"
+            className="w-full min-h-[38px] bg-surface-container-low border border-outline-variant rounded-lg px-3 py-2 text-xs font-sans text-on-surface focus:border-primary"
           >
             {audienceList.map((aud) => (
               <option key={aud} value={aud}>
@@ -271,12 +287,9 @@ export default function NarrativeConfigPanel({
         <div className="flex items-center justify-between mb-1.5 relative gap-2 flex-wrap">
           <label
             htmlFor="architect-core-idea"
-            className="text-xs font-medium text-on-surface flex items-center gap-1.5"
+            className="text-xs font-medium text-on-surface"
           >
-            <span>Ideia Central / Tópico Bruto</span>
-            <span title="O motor usa isto e o Banco de Histórias como base para gerar o rascunho." aria-hidden="true">
-              <HelpCircle className="h-3.5 w-3.5 text-on-surface-variant" />
-            </span>
+            Ideia Central / Tópico Bruto
           </label>
           <button
             type="button"
@@ -333,6 +346,62 @@ export default function NarrativeConfigPanel({
           )}
         </div>
 
+        <p id="architect-core-idea-help" className="text-xs text-on-surface-variant mb-2">
+          O motor usa esta ideia e o Banco de Histórias como base para gerar o rascunho.
+        </p>
+
+        {storyIdeaAction && (
+          <div
+            role="status"
+            data-testid="architect-story-overwrite-guard"
+            className="mb-2 rounded-lg border border-warning/40 bg-warning/10 p-2.5 text-xs space-y-2"
+          >
+            <p className="text-on-surface leading-snug">
+              História <strong>{storyIdeaAction.storyTitle}</strong> ligada. Como já tens texto na ideia
+              central, escolhe como aplicá-la:
+            </p>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={onAppendStoryToIdea}
+                className="min-h-[32px] px-2.5 py-1 rounded-md bg-surface border border-outline-variant text-xs font-medium text-on-surface hover:border-primary cursor-pointer"
+              >
+                Acrescentar ao texto
+              </button>
+              <button
+                type="button"
+                onClick={onReplaceIdeaWithStory}
+                className="min-h-[32px] px-2.5 py-1 rounded-md bg-surface border border-outline-variant text-xs font-medium text-on-surface hover:border-primary cursor-pointer"
+              >
+                Substituir texto
+              </button>
+              <button
+                type="button"
+                onClick={onDismissStoryIdeaAction}
+                className="min-h-[32px] px-2.5 py-1 rounded-md text-xs font-medium text-on-surface-variant hover:text-on-surface cursor-pointer"
+              >
+                Manter tópico atual
+              </button>
+            </div>
+          </div>
+        )}
+
+        {undoCoreIdea !== null && undoCoreIdea !== undefined && !storyIdeaAction && (
+          <div
+            role="status"
+            className="mb-2 flex items-center justify-between gap-2 rounded-lg border border-outline-variant bg-surface-container-low px-3 py-1.5 text-xs"
+          >
+            <span className="text-on-surface-variant">Ideia central atualizada com a história.</span>
+            <button
+              type="button"
+              onClick={onUndoCoreIdea}
+              className="text-primary font-medium hover:underline shrink-0 cursor-pointer"
+            >
+              Desfazer
+            </button>
+          </div>
+        )}
+
         {selectedStory && (
           <div className="mb-2 flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-primary/10 border border-primary/25 text-xs">
             <span className="text-on-surface truncate">
@@ -351,6 +420,7 @@ export default function NarrativeConfigPanel({
         <div className="flex flex-col flex-1 bg-surface-container-low border border-outline-variant rounded-xl overflow-hidden focus-within:border-primary transition-colors">
           <textarea
             id="architect-core-idea"
+            aria-describedby="architect-core-idea-help"
             value={coreIdea}
             maxLength={500}
             onChange={(e) => onChangeCoreIdea(e.target.value)}

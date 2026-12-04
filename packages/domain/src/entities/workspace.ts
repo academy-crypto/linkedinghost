@@ -97,6 +97,8 @@ export const VoiceConfigSchema = z.object({
   timezone: z.string().max(80).optional(),
   /** Janelas preferenciais de publicação editorial (Fase 2). */
   publishingWindows: z.array(PublishingWindowSchema).max(14).optional(),
+  /** Data ISO até à qual o Modo Pausa está ativo (opcional, sincronizado via `voice` JSONB). */
+  pausedUntil: z.string().datetime().nullable().optional(),
 });
 
 /**

@@ -8,7 +8,7 @@ import {
   uploadComposerMediaFile,
 } from "../lib/r2MediaUpload";
 import { registerSessionResetHook } from "../lib/store";
-import type { VideoProbeResult } from "../lib/videoProbe";
+import { probeMp4Video, type VideoProbeResult } from "../lib/videoProbe";
 
 export type BackgroundAiTaskKind =
   | "concierge_chat"
@@ -16,7 +16,8 @@ export type BackgroundAiTaskKind =
   | "architect_narrative"
   | "architect_headline"
   | "architect_about"
-  | "architect_hashtags";
+  | "architect_hashtags"
+  | "calendar_topic";
 
 export interface BackgroundUploadTask {
   id: string;
@@ -32,7 +33,7 @@ export interface BackgroundAiTask {
   id: string;
   workspaceId: string;
   kind: BackgroundAiTaskKind;
-  targetPage: "concierge" | "architect";
+  targetPage: "concierge" | "architect" | "calendar";
   label: string;
   status: "running" | "done" | "error";
   result?: unknown;
@@ -47,15 +48,17 @@ interface StartUploadParams {
   workspaceId: string;
   item: ComposerMediaItem;
   file: File;
-  probe: VideoProbeResult | null;
+  probe?: VideoProbeResult | null;
   accessToken?: string;
+  localOnly?: boolean;
+  stopAfterProbeIfCheckpoint?: boolean;
 }
 
 interface RunAiTaskParams<T> {
   id?: string;
   workspaceId: string;
   kind: BackgroundAiTaskKind;
-  targetPage: "concierge" | "architect";
+  targetPage: "concierge" | "architect" | "calendar";
   label: string;
   runner: () => Promise<T>;
 }
@@ -95,9 +98,11 @@ export const useBackgroundTasksStore = create<BackgroundTasksState>((set, get) =
   uploads: {},
   aiTasks: {},
 
-  registerPendingUpload: (workspaceId, item, file, probe = null) => {
+  registerPendingUpload: (workspaceId, item, file, probe) => {
     uploadFiles.set(item.id, file);
-    if (probe !== undefined) uploadProbes.set(item.id, probe);
+    if (probe !== undefined && probe !== null) {
+      uploadProbes.set(item.id, probe);
+    }
     set((state) => ({
       uploads: {
         ...state.uploads,
@@ -114,22 +119,41 @@ export const useBackgroundTasksStore = create<BackgroundTasksState>((set, get) =
     }));
   },
 
-  startUploadTask: async ({ id, workspaceId, item, file, probe, accessToken }) => {
+  startUploadTask: async ({
+    id,
+    workspaceId,
+    item,
+    file,
+    probe,
+    accessToken,
+    localOnly = false,
+    stopAfterProbeIfCheckpoint = false,
+  }) => {
     const prevController = activeControllers.get(id);
     if (prevController) prevController.abort();
 
     const controller = new AbortController();
     activeControllers.set(id, controller);
     uploadFiles.set(id, file);
-    uploadProbes.set(id, probe);
+
+    let resolvedProbe: VideoProbeResult | null =
+      probe !== undefined ? probe : uploadProbes.get(id) ?? null;
+    const needsProbe =
+      item.kind === "video" && probe === undefined && uploadProbes.get(id) == null;
 
     const { progress: initialPercent, hasCp } = checkpointProgress(workspaceId, file);
+    const initialStatus: BackgroundUploadTask["status"] = needsProbe
+      ? "probing"
+      : localOnly
+        ? "local"
+        : "uploading";
+
     const initialItem: ComposerMediaItem = {
       ...item,
-      uploadStatus: "uploading",
-      uploadProgress: initialPercent,
+      uploadStatus: initialStatus,
+      uploadProgress: localOnly ? undefined : initialPercent,
       uploadError: undefined,
-      hasPendingCheckpoint: hasCp,
+      hasPendingCheckpoint: hasCp || item.hasPendingCheckpoint,
     };
 
     set((state) => ({
@@ -139,12 +163,153 @@ export const useBackgroundTasksStore = create<BackgroundTasksState>((set, get) =
           id,
           workspaceId,
           item: initialItem,
-          status: "uploading",
-          progress: initialPercent,
+          status: initialStatus,
+          progress: localOnly ? 0 : initialPercent,
           updatedAt: Date.now(),
         },
       },
     }));
+
+    if (needsProbe) {
+      try {
+        resolvedProbe = await probeMp4Video(file);
+      } catch {
+        resolvedProbe = null;
+      }
+
+      if (controller.signal.aborted) {
+        activeControllers.delete(id);
+        set((state) => {
+          const existing = state.uploads[id];
+          if (!existing) return state;
+          const { progress: pausedPercent, hasCp: pausedHasCp } = checkpointProgress(workspaceId, file);
+          return {
+            uploads: {
+              ...state.uploads,
+              [id]: {
+                ...existing,
+                status: "paused",
+                progress: pausedPercent,
+                item: {
+                  ...existing.item,
+                  uploadStatus: "paused",
+                  uploadProgress: pausedPercent,
+                  hasPendingCheckpoint: pausedHasCp,
+                },
+                updatedAt: Date.now(),
+              },
+            },
+          };
+        });
+        return;
+      }
+
+      uploadProbes.set(id, resolvedProbe);
+      set((state) => {
+        const existing = state.uploads[id];
+        if (!existing) return state;
+        const metaItem: ComposerMediaItem = {
+          ...existing.item,
+          ...(resolvedProbe
+            ? {
+                width: resolvedProbe.width,
+                height: resolvedProbe.height,
+                durationSeconds: resolvedProbe.durationSeconds,
+                codec: resolvedProbe.codec,
+                hasAudio: resolvedProbe.hasAudio,
+                fastStart: resolvedProbe.fastStart,
+              }
+            : {}),
+        };
+        return {
+          uploads: {
+            ...state.uploads,
+            [id]: {
+              ...existing,
+              item: metaItem,
+              updatedAt: Date.now(),
+            },
+          },
+        };
+      });
+    } else if (probe !== undefined) {
+      uploadProbes.set(id, probe);
+    }
+
+    if (stopAfterProbeIfCheckpoint && (hasCp || item.hasPendingCheckpoint)) {
+      activeControllers.delete(id);
+      set((state) => {
+        const existing = state.uploads[id];
+        if (!existing) return state;
+        return {
+          uploads: {
+            ...state.uploads,
+            [id]: {
+              ...existing,
+              status: "paused",
+              progress: initialPercent,
+              item: {
+                ...existing.item,
+                uploadStatus: "paused",
+                uploadProgress: initialPercent,
+                hasPendingCheckpoint: true,
+              },
+              updatedAt: Date.now(),
+            },
+          },
+        };
+      });
+      return;
+    }
+
+    if (localOnly) {
+      activeControllers.delete(id);
+      set((state) => {
+        const existing = state.uploads[id];
+        if (!existing) return state;
+        return {
+          uploads: {
+            ...state.uploads,
+            [id]: {
+              ...existing,
+              status: "local",
+              progress: 0,
+              error: undefined,
+              item: {
+                ...existing.item,
+                storageProvider: "local",
+                uploadStatus: "local",
+                uploadProgress: undefined,
+                hasPendingCheckpoint: false,
+              },
+              updatedAt: Date.now(),
+            },
+          },
+        };
+      });
+      return;
+    }
+
+    set((state) => {
+      const existing = state.uploads[id];
+      if (!existing || existing.status === "uploading") return state;
+      return {
+        uploads: {
+          ...state.uploads,
+          [id]: {
+            ...existing,
+            status: "uploading",
+            progress: initialPercent,
+            item: {
+              ...existing.item,
+              uploadStatus: "uploading",
+              uploadProgress: initialPercent,
+            },
+            updatedAt: Date.now(),
+          },
+        },
+      };
+    });
 
     try {
       const result = await uploadComposerMediaFile({
@@ -152,7 +317,7 @@ export const useBackgroundTasksStore = create<BackgroundTasksState>((set, get) =
         file,
         kind: item.kind,
         altText: item.altText,
-        probe,
+        probe: resolvedProbe,
         accessToken,
         signal: controller.signal,
         onProgress: (ev) => {
@@ -221,12 +386,12 @@ export const useBackgroundTasksStore = create<BackgroundTasksState>((set, get) =
                 storageKey: result.storageKey,
                 url: result.url,
                 coverStorageKey: result.coverStorageKey,
-                width: result.width ?? probe?.width ?? null,
-                height: result.height ?? probe?.height ?? null,
-                durationSeconds: result.durationSeconds ?? probe?.durationSeconds ?? null,
-                codec: result.codec ?? probe?.codec ?? null,
-                hasAudio: result.hasAudio ?? probe?.hasAudio,
-                fastStart: result.fastStart ?? probe?.fastStart ?? null,
+                width: result.width ?? resolvedProbe?.width ?? null,
+                height: result.height ?? resolvedProbe?.height ?? null,
+                durationSeconds: result.durationSeconds ?? resolvedProbe?.durationSeconds ?? null,
+                codec: result.codec ?? resolvedProbe?.codec ?? null,
+                hasAudio: result.hasAudio ?? resolvedProbe?.hasAudio,
+                fastStart: result.fastStart ?? resolvedProbe?.fastStart ?? null,
                 uploadStatus: "uploaded",
                 uploadProgress: 100,
                 uploadError: undefined,
@@ -300,7 +465,7 @@ export const useBackgroundTasksStore = create<BackgroundTasksState>((set, get) =
     const file = uploadFiles.get(id);
     const task = get().uploads[id];
     if (!file || !task) return false;
-    const probe = uploadProbes.get(id) ?? null;
+    const probe = uploadProbes.has(id) ? (uploadProbes.get(id) ?? null) : undefined;
     void get().startUploadTask({
       id,
       workspaceId: task.workspaceId,
@@ -308,6 +473,7 @@ export const useBackgroundTasksStore = create<BackgroundTasksState>((set, get) =
       file,
       probe,
       accessToken,
+      stopAfterProbeIfCheckpoint: false,
     });
     return true;
   },

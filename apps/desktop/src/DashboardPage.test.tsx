@@ -343,6 +343,7 @@ describe("DashboardPage — RF-05, Gate e PublishDialog", () => {
       forbiddenTerm: "Projeto Secreto",
       substituteTerm: "[confidencial]",
     });
+    localStorage.setItem("ghost.session", JSON.stringify({ id: USER_ID }));
 
     render(
       <ToastProvider>
@@ -358,6 +359,37 @@ describe("DashboardPage — RF-05, Gate e PublishDialog", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /Dispensar lista de primeiros passos/i }));
     expect(screen.queryByLabelText("Primeiros passos no workspace")).toBeNull();
-    expect(localStorage.getItem(`ghost.checklist.dismissed:${WS_ID}`)).toBe("1");
+    expect(localStorage.getItem(`ghost.checklist.dismissed.v1:${USER_ID}:${WS_ID}`)).toBe("1");
+  });
+
+  it("chama setConciergeTargetTab('package') nos CTAs P4, corrige boas-vindas PT-PT e monta EditorialEquityCard compacto", async () => {
+    const oldDate = new Date(Date.now() - 20 * 86_400_000).toISOString();
+    store.hydrateLeads([
+      {
+        id: crypto.randomUUID(),
+        workspaceId: WS_ID,
+        name: "Lead Antiga",
+        status: "nurturing",
+        tier: 1,
+        source: "post_comment",
+        lastContactAt: oldDate,
+        createdAt: oldDate,
+        updatedAt: oldDate,
+      },
+    ]);
+
+    render(
+      <ToastProvider>
+        <DashboardPage />
+      </ToastProvider>,
+    );
+
+    expect(await screen.findByTestId("editorial-equity-card")).toBeTruthy();
+    const welcome = await screen.findByTestId("dashboard-welcome-back-card");
+    expect(welcome.textContent).toContain("Bom ter-te de volta");
+
+    fireEvent.click(screen.getByRole("button", { name: /Revisar e aprovar lote/i }));
+    expect(useAppStore.getState().conciergeTargetTab).toBe("package");
+    expect(useAppStore.getState().page).toBe("concierge");
   });
 });

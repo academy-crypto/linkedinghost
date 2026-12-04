@@ -17,8 +17,8 @@ import {
 } from "./lib/authService";
 import { linkedInConnectionState } from "./lib/linkedinConnect";
 import { startAutoSync } from "./lib/syncService";
-import { AlertTriangle, ArrowLeft, Menu, X as CloseIcon } from "lucide-react";
-import type { PersonaType, Workspace, WorkspaceInvitation, WorkspaceRole } from "@ghost/domain";
+import { AlertTriangle, ArrowLeft, Menu, Shield, X as CloseIcon } from "lucide-react";
+import { CAREER_LEVEL_LABELS, type PersonaType, type Workspace, type WorkspaceInvitation, type WorkspaceRole } from "@ghost/domain";
 import Sidebar from "./components/Sidebar";
 import BrandMark from "./components/BrandMark";
 import LandingPage, { type PublicLandingPage } from "./LandingPage";
@@ -29,6 +29,7 @@ import SupportPage from "./SupportPage";
 import { useOnboardingStore } from "./stores/onboarding";
 import { ToastProvider, useToast } from "./components/ToastProvider";
 import ConfirmDialog from "./components/ConfirmDialog";
+import ModalDialog from "./components/ModalDialog";
 import WelcomeModal from "./components/WelcomeModal";
 import { Button, LoadingState } from "./components/ui";
 
@@ -162,6 +163,7 @@ function AppShell() {
   const [platformAdminResolved, setPlatformAdminResolved] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [sidebarBadges, setSidebarBadges] = useState<Partial<Record<Page, number>>>({});
+  const [activeNdaRulesCount, setActiveNdaRulesCount] = useState<number>(0);
   const [mobileAvatarError, setMobileAvatarError] = useState(false);
   const [pendingNavPage, setPendingNavPage] = useState<Page | null>(null);
   const [pendingSwitchWorkspaceId, setPendingSwitchWorkspaceId] = useState<string | null>(null);
@@ -214,9 +216,14 @@ function AppShell() {
   const preAuthRef = useRef(preAuthScreen);
   const preAuthFirst = useRef(true);
   const preAuthFromPop = useRef(false);
+  const postAuthInitializedRef = useRef(false);
+  const postAuthFromPopRef = useRef(false);
+  const postAuthLastPageRef = useRef<Page | null>(null);
+
   useEffect(() => {
+    if (user) return;
     preAuthRef.current = preAuthScreen;
-    if (!user && typeof document !== "undefined") {
+    if (typeof document !== "undefined") {
       document.title = PRE_AUTH_TITLES[preAuthScreen] ?? "Ghost Profile";
     }
     const nextUrl = urlForPreAuthScreen(preAuthScreen);
@@ -236,22 +243,74 @@ function AppShell() {
     }
     window.history.pushState({ preAuth: preAuthScreen }, "", nextUrl);
   }, [preAuthScreen, user]);
+
   useEffect(() => {
-    const valid = ["landing", "login", "privacy", "terms", "data-processing", "support"];
+    if (!user || !sessaoVerificada) {
+      if (!user) {
+        postAuthInitializedRef.current = false;
+        postAuthLastPageRef.current = null;
+      }
+      return;
+    }
+    const currentUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    if (!postAuthInitializedRef.current) {
+      postAuthInitializedRef.current = true;
+      postAuthLastPageRef.current = page;
+      window.history.replaceState(
+        { ...(window.history.state as Record<string, unknown> | null), postAuthPage: page },
+        "",
+        currentUrl,
+      );
+      return;
+    }
+    if (postAuthFromPopRef.current) {
+      postAuthFromPopRef.current = false;
+      postAuthLastPageRef.current = page;
+      return;
+    }
+    if (postAuthLastPageRef.current !== page) {
+      postAuthLastPageRef.current = page;
+      window.history.pushState({ postAuthPage: page }, "", currentUrl);
+    }
+  }, [user, sessaoVerificada, page]);
+
+  useEffect(() => {
+    const validPreAuth = ["landing", "login", "privacy", "terms", "data-processing", "support"];
     const onPop = (e: PopStateEvent) => {
-      const target = (e.state as { preAuth?: string } | null)?.preAuth;
-      if (!target || !valid.includes(target) || target === preAuthRef.current) return;
+      const stateObj = (e.state as { preAuth?: string; postAuthPage?: Page } | null) ?? null;
+      const currentState = useAppStore.getState();
+      if (currentState.user) {
+        const target = stateObj?.postAuthPage;
+        if (!target || target === currentState.page) return;
+        if (currentState.page === "settings" && currentState.settingsDirty) {
+          window.history.pushState(
+            { postAuthPage: "settings" },
+            "",
+            `${window.location.pathname}${window.location.search}${window.location.hash}`,
+          );
+          setPendingNavPage(target);
+          setMobileSidebarOpen(false);
+          return;
+        }
+        postAuthFromPopRef.current = true;
+        setPage(target);
+        setMobileSidebarOpen(false);
+        return;
+      }
+      const target = stateObj?.preAuth;
+      if (!target || !validPreAuth.includes(target) || target === preAuthRef.current) return;
       preAuthFromPop.current = true;
       setPreAuthScreen(target as typeof preAuthScreen);
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
-  }, []);
+  }, [setPage]);
 
   useEffect(() => {
     if (!workspace) {
       setUserSsi(null);
       setSidebarBadges({});
+      setActiveNdaRulesCount(0);
       return;
     }
     let active = true;
@@ -262,10 +321,14 @@ function AppShell() {
       store.entriesDue(workspace.id, nowIso),
       store.listContacts(workspace.id),
       store.getLinkedInConnection(workspace.id),
-    ]).then(([prefsRes, targetsRes, dueRes, contactsRes, linkedInRes]) => {
+      store.listRedactionRules(workspace.id),
+    ]).then(([prefsRes, targetsRes, dueRes, contactsRes, linkedInRes, rulesRes]) => {
       if (!active) return;
       if (prefsRes.status === "fulfilled") {
         setUserSsi(prefsRes.value.selfReportedSSI);
+      }
+      if (rulesRes.status === "fulfilled") {
+        setActiveNdaRulesCount(rulesRes.value.filter((r) => r.isActive).length);
       }
       if (linkedInRes.status === "fulfilled") {
         const conn = linkedInRes.value;
@@ -896,61 +959,60 @@ function AppShell() {
           </button>
         </footer>
 
-        {onboardingOverlay && (
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="Centro Legal e Suporte"
-            className="fixed inset-0 z-[150] bg-surface/95 backdrop-blur-sm overflow-y-auto px-4 sm:px-6 py-6"
-          >
-            <div className="max-w-5xl mx-auto space-y-6">
-              <div className="flex items-center justify-between border-b border-outline-variant pb-3">
-                <button
-                  type="button"
-                  onClick={() => setOnboardingOverlay(null)}
-                  className="inline-flex min-h-[44px] items-center gap-1.5 px-2 -ml-2 rounded-md font-mono text-xs uppercase tracking-widest text-on-surface-variant hover:text-primary"
-                >
-                  <ArrowLeft size={14} aria-hidden="true" />
-                  Voltar à configuração
-                </button>
-              </div>
-              {onboardingOverlay === "suporte" ? (
-                <SupportPage
-                  initialType="suporte"
-                  onOpenLegal={(tab) =>
-                    setOnboardingOverlay(
-                      tab === "termos"
-                        ? "legal-termos"
-                        : tab === "tratamento"
-                          ? "legal-tratamento"
-                          : "legal-privacidade",
-                    )
-                  }
-                />
-              ) : (
-                <LegalCenterPage
-                  initialTab={
-                    onboardingOverlay === "legal-termos"
-                      ? "termos"
-                      : onboardingOverlay === "legal-tratamento"
-                        ? "tratamento"
-                        : "privacidade"
-                  }
-                  onTabChange={(tab) =>
-                    setOnboardingOverlay(
-                      tab === "termos"
-                        ? "legal-termos"
-                        : tab === "tratamento"
-                          ? "legal-tratamento"
-                          : "legal-privacidade",
-                    )
-                  }
-                  onOpenSupport={() => setOnboardingOverlay("suporte")}
-                />
-              )}
+        <ModalDialog
+          open={onboardingOverlay !== null}
+          onClose={() => setOnboardingOverlay(null)}
+          title={onboardingOverlay === "suporte" ? "Suporte" : "Centro Legal e Privacidade"}
+          subtitle="Podes voltar à configuração inicial a qualquer momento."
+          maxWidthClass="max-w-5xl"
+        >
+          <div className="space-y-6">
+            <div className="flex items-center justify-between border-b border-outline-variant pb-3">
+              <button
+                type="button"
+                onClick={() => setOnboardingOverlay(null)}
+                className="inline-flex min-h-[44px] items-center gap-1.5 px-2 -ml-2 rounded-md font-mono text-xs uppercase tracking-widest text-on-surface-variant hover:text-primary"
+              >
+                <ArrowLeft size={14} aria-hidden="true" />
+                Voltar à configuração
+              </button>
             </div>
+            {onboardingOverlay === "suporte" ? (
+              <SupportPage
+                initialType="suporte"
+                onOpenLegal={(tab) =>
+                  setOnboardingOverlay(
+                    tab === "termos"
+                      ? "legal-termos"
+                      : tab === "tratamento"
+                        ? "legal-tratamento"
+                        : "legal-privacidade",
+                  )
+                }
+              />
+            ) : (
+              <LegalCenterPage
+                initialTab={
+                  onboardingOverlay === "legal-termos"
+                    ? "termos"
+                    : onboardingOverlay === "legal-tratamento"
+                      ? "tratamento"
+                      : "privacidade"
+                }
+                onTabChange={(tab) =>
+                  setOnboardingOverlay(
+                    tab === "termos"
+                      ? "legal-termos"
+                      : tab === "tratamento"
+                        ? "legal-tratamento"
+                        : "legal-privacidade",
+                  )
+                }
+                onOpenSupport={() => setOnboardingOverlay("suporte")}
+              />
+            )}
           </div>
-        )}
+        </ModalDialog>
       </div>
     );
   }
@@ -1068,6 +1130,32 @@ function AppShell() {
       />
       <main id="main-content" tabIndex={-1} className="flex-1 overflow-y-auto w-full min-w-0">
         <div className="px-3 py-4 sm:px-6 sm:py-6 max-w-7xl mx-auto w-full">
+          {workspace && (page === "composer" || page === "architect" || page === "concierge") && (
+            <div
+              data-testid="workspace-context-strip"
+              className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-md border border-outline-variant bg-surface-container-low px-3.5 py-2 text-xs text-on-surface-variant"
+            >
+              <div className="flex flex-wrap items-center gap-2 min-w-0">
+                <span className="font-medium text-on-surface truncate">{workspace.name}</span>
+                <span className="text-outline-variant" aria-hidden="true">·</span>
+                <span className="truncate">
+                  {CAREER_LEVEL_LABELS[workspace.persona] ?? "Perfil editorial"}
+                </span>
+              </div>
+              <div className="inline-flex items-center gap-1.5 shrink-0 font-mono text-xs tabular-nums">
+                <Shield
+                  size={14}
+                  className={activeNdaRulesCount > 0 ? "text-success" : "text-primary"}
+                  aria-hidden="true"
+                />
+                <span className={activeNdaRulesCount > 0 ? "text-on-surface font-medium" : "text-on-surface-variant"}>
+                  {activeNdaRulesCount > 0
+                    ? `Escudo NDA ativo (${activeNdaRulesCount} ${activeNdaRulesCount === 1 ? "regra" : "regras"})`
+                    : "Escudo NDA pronto"}
+                </span>
+              </div>
+            </div>
+          )}
           {(() => {
             if (page === "settings" || linkedInBannerDismissed) return null;
             const daysRemaining = linkedInExpiresAt

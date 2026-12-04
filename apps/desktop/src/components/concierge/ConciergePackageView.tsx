@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { ConciergePackage, PackageCalendarSuggestion, PackageDraft } from "@ghost/concierge";
 import { AlertTriangle, ArrowLeft, CheckCircle2, Compass, FileText, PenTool, RefreshCw, ArrowRight } from "lucide-react";
 import type { Page } from "../../lib/appState";
-import { estadoGate, rotuloGate } from "../../lib/copy";
+import { estadoGate, rotuloGate, ROTULOS_ROTAS } from "../../lib/copy";
 import { formatDate } from "../../lib/dates";
 
 export type PackageErrorReason = "insufficient_credits" | "missing_setup" | "load_error" | null;
@@ -304,7 +304,7 @@ export default function ConciergePackageView({
                   Rascunhos Gerados em Bloco ({pkg.drafts.length})
                 </h3>
                 <p className="font-sans text-xs text-on-surface-variant mt-0.5">
-                  Seleciona os rascunhos que queres aprovar nesta semana ou abre qualquer um no Compositor/Architect.
+                  Seleciona os rascunhos que queres aprovar nesta semana ou abre qualquer um no Compositor/{ROTULOS_ROTAS.architect}.
                 </p>
               </div>
             </div>
@@ -413,7 +413,7 @@ export default function ConciergePackageView({
                           className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-container border border-outline-variant text-xs font-medium text-on-surface hover:border-primary transition-colors cursor-pointer"
                         >
                           <Compass className="h-3.5 w-3.5" />
-                          <span>Abrir no Architect</span>
+                          <span>Abrir no {ROTULOS_ROTAS.architect}</span>
                         </button>
                       </div>
 

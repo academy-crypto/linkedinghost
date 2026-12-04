@@ -1,4 +1,15 @@
-import type { Contact, Lead, RedactionRule, StoryBankItem, Workspace } from "@ghost/domain";
+import type {
+  Contact,
+  ContentItem,
+  KeywordProfile,
+  Lead,
+  MaturitySnapshot,
+  ProfileSnapshot,
+  RedactionRule,
+  StoryBankItem,
+  Workspace,
+} from "@ghost/domain";
+import { rotuloEstadoPost } from "./copy";
 
 function escapeCsvCell(value: unknown): string {
   const str = value === null || value === undefined ? "" : String(value);
@@ -92,14 +103,74 @@ export function exportLeadsToCsv(leads: readonly Lead[]): string {
   );
 }
 
+export function exportContentToMarkdown(
+  items: readonly ContentItem[],
+  workspaceName?: string,
+): string {
+  const header = workspaceName
+    ? `# Publicações & Rascunhos — ${workspaceName}`
+    : "# Publicações & Rascunhos — Ghost Profile";
+  const lines: string[] = [
+    header,
+    "",
+    `Exportado em: ${new Date().toISOString()}`,
+    `Total de conteúdos: ${items.length}`,
+    "",
+  ];
+
+  if (items.length === 0) {
+    lines.push("_Sem conteúdos registados._", "");
+    return lines.join("\n");
+  }
+
+  for (const item of items) {
+    const statusLabel = rotuloEstadoPost(item.status);
+    const refDate = item.publishedAt ?? item.scheduledFor ?? item.updatedAt;
+    lines.push(`## ${item.topic} [${statusLabel}]`);
+    lines.push(`- **Tipo:** ${item.type} · **Origem:** ${item.source} · **Data:** ${refDate}`);
+    if (item.keywordsUsed.length > 0) {
+      lines.push(`- **Palavras-chave:** ${item.keywordsUsed.join(", ")}`);
+    }
+    if (item.hashtags.length > 0) {
+      lines.push(`- **Hashtags:** ${item.hashtags.map((h) => (h.startsWith("#") ? h : `#${h}`)).join(" ")}`);
+    }
+    lines.push("", item.body || "_Sem corpo de texto._");
+    if (item.cta) {
+      lines.push("", `**CTA:** ${item.cta}`);
+    }
+    lines.push("", "---", "");
+  }
+
+  return lines.join("\n");
+}
+
 export function exportEditorialArchiveMarkdown(params: {
-  workspace: Pick<Workspace, "name" | "persona" | "voice">;
+  workspace: Pick<Workspace, "name" | "persona" | "voice"> & {
+    profile?: ProfileSnapshot | null;
+  };
   stories: readonly StoryBankItem[];
   evidences: ReadonlyArray<{ claim: string; number?: string | null; source: string; date: string }>;
   redactionRules: readonly RedactionRule[];
   contacts: readonly Contact[];
+  contentItems?: readonly ContentItem[];
+  keywords?: KeywordProfile | null;
+  leads?: readonly Lead[];
+  maturitySnapshots?: readonly MaturitySnapshot[];
+  profile?: ProfileSnapshot | null;
 }): string {
-  const { workspace, stories, evidences, redactionRules, contacts } = params;
+  const {
+    workspace,
+    stories,
+    evidences,
+    redactionRules,
+    contacts,
+    contentItems,
+    keywords,
+    leads,
+    maturitySnapshots,
+    profile,
+  } = params;
+  const resolvedProfile = profile ?? workspace.profile ?? null;
   const lines: string[] = [
     `# Acervo Editorial — ${workspace.name}`,
     "",
@@ -111,9 +182,30 @@ export function exportEditorialArchiveMarkdown(params: {
     "",
     "---",
     "",
-    `## Histórias (${stories.length})`,
-    "",
   ];
+
+  if (resolvedProfile || keywords) {
+    lines.push("## Topic DNA & Palavras-chave", "");
+    if (resolvedProfile?.niche) lines.push(`- **Nicho / Topic DNA:** ${resolvedProfile.niche}`);
+    if (resolvedProfile?.audiencePriority) {
+      lines.push(`- **Público prioritário:** ${resolvedProfile.audiencePriority}`);
+    }
+    if (resolvedProfile?.bannedFramings && resolvedProfile.bannedFramings.length > 0) {
+      lines.push(`- **Enquadramentos banidos:** ${resolvedProfile.bannedFramings.join("; ")}`);
+    }
+    if (resolvedProfile?.vocabulary && resolvedProfile.vocabulary.length > 0) {
+      lines.push(`- **Vocabulário a evitar:** ${resolvedProfile.vocabulary.join(", ")}`);
+    }
+    if (keywords?.priorityKeywords && keywords.priorityKeywords.length > 0) {
+      lines.push(`- **Palavras-chave prioritárias:** ${keywords.priorityKeywords.join(", ")}`);
+    }
+    if (keywords?.differentiationKeywords && keywords.differentiationKeywords.length > 0) {
+      lines.push(`- **Palavras-chave de diferenciação:** ${keywords.differentiationKeywords.join(", ")}`);
+    }
+    lines.push("");
+  }
+
+  lines.push(`## Histórias (${stories.length})`, "");
 
   if (stories.length === 0) {
     lines.push("_Sem histórias registadas._", "");
@@ -123,6 +215,20 @@ export function exportEditorialArchiveMarkdown(params: {
       lines.push(`- Categorias: ${s.categories.join(", ")} · Usos: ${s.reuseCount}`);
       if (s.number) lines.push(`- Métrica: ${s.number}`);
       lines.push("", s.context, "", s.fact, "");
+    }
+  }
+
+  if (contentItems !== undefined) {
+    lines.push(`## Conteúdos & Rascunhos (${contentItems.length})`, "");
+    if (contentItems.length === 0) {
+      lines.push("_Sem conteúdos registados._", "");
+    } else {
+      for (const item of contentItems) {
+        const refDate = item.publishedAt ?? item.scheduledFor ?? item.updatedAt;
+        lines.push(`### ${item.topic} [${rotuloEstadoPost(item.status)}]`);
+        lines.push(`- Tipo: ${item.type} · Data: ${refDate}`);
+        lines.push("", item.body || "_Sem texto._", "");
+      }
     }
   }
 
@@ -147,6 +253,32 @@ export function exportEditorialArchiveMarkdown(params: {
     lines.push(
       `- **${c.name}**${c.company ? ` (${c.company})` : ""} · Tier ${c.tier} · ${c.connectionPhase}`,
     );
+  }
+
+  if (leads !== undefined) {
+    lines.push("", `## Leads & Pipeline (${leads.length})`, "");
+    if (leads.length === 0) {
+      lines.push("_Sem leads registadas._");
+    } else {
+      for (const l of leads) {
+        lines.push(
+          `- **${l.name}**${l.company ? ` (${l.company})` : ""} · ${l.status} · Tier ${l.tier}`,
+        );
+      }
+    }
+  }
+
+  if (maturitySnapshots !== undefined) {
+    lines.push("", `## Histórico de Maturidade & SSI (${maturitySnapshots.length})`, "");
+    if (maturitySnapshots.length === 0) {
+      lines.push("_Sem medições registadas._");
+    } else {
+      for (const snap of maturitySnapshots) {
+        lines.push(
+          `- ${snap.computedAt} · Nível ${snap.level}${snap.selfReportedSSI !== null ? ` · SSI ${snap.selfReportedSSI}/100` : ""}`,
+        );
+      }
+    }
   }
 
   return lines.join("\n");

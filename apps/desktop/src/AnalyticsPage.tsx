@@ -8,6 +8,7 @@ import {
   Clock,
   FileDown,
   FileText,
+  PauseCircle,
   Plus,
   RefreshCw,
   Search,
@@ -16,6 +17,7 @@ import {
   Zap,
 } from "lucide-react";
 import { useAppStore } from "./lib/appState";
+import { useRetentionPreferencesStore } from "./stores/retentionPreferences";
 import { useToast } from "./components/ToastProvider";
 import { EmptyState, LoadingState, PageHeader, StatusBadge } from "./components/ui";
 import ModalDialog from "./components/ModalDialog";
@@ -26,6 +28,7 @@ import {
   VOLUME_TARGET_POSTS_PER_WEEK,
   weightedScore,
   type ContentItem,
+  type MaturitySnapshot,
   type PostEngagement,
 } from "@ghost/domain";
 
@@ -88,6 +91,8 @@ export default function AnalyticsPage({ embedded = false, onOpenMaturity }: Anal
   const [posts, setPosts] = useState<ContentItem[]>([]);
   const [engagements, setEngagements] = useState<PostEngagement[]>([]);
   const [officialSsi, setOfficialSsi] = useState<number | null>(null);
+  const [maturitySnapshots, setMaturitySnapshots] = useState<MaturitySnapshot[]>([]);
+  const pausedUntilMap = useRetentionPreferencesStore((s) => s.pausedUntilByWorkspace);
   const [days, setDays] = useState<number>(30);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -115,17 +120,19 @@ export default function AnalyticsPage({ embedded = false, onOpenMaturity }: Anal
     setLoading(true);
     setError(null);
     try {
-      const [analyticsData, allPosts, allEngagements, maturityPrefs] = await Promise.all([
+      const [analyticsData, allPosts, allEngagements, maturityPrefs, snaps] = await Promise.all([
         store.getAnalytics(ws.id, days),
         store.listContent(ws.id),
         store.listEngagements(ws.id),
         store.getMaturityPrefs(ws.id),
+        store.listMaturitySnapshots(ws.id).catch(() => []),
       ]);
       if (epoch !== loadEpochRef.current) return { ok: false };
       setData(analyticsData);
       setPosts(allPosts);
       setEngagements(allEngagements);
       setOfficialSsi(maturityPrefs.selfReportedSSI);
+      setMaturitySnapshots(snaps);
       return { ok: true };
     } catch (e) {
       if (epoch !== loadEpochRef.current) return { ok: false };
@@ -143,6 +150,7 @@ export default function AnalyticsPage({ embedded = false, onOpenMaturity }: Anal
     setPosts([]);
     setEngagements([]);
     setOfficialSsi(null);
+    setMaturitySnapshots([]);
     setError(null);
     setMetricsModalOpen(false);
     if (!ws) {
@@ -392,8 +400,19 @@ export default function AnalyticsPage({ embedded = false, onOpenMaturity }: Anal
     });
   }, [analysis.periodAllPosts, postSearch, postSort, engagementsByPost]);
 
+  const activePausedUntil = ws
+    ? (ws.voice.pausedUntil !== undefined ? ws.voice.pausedUntil : (pausedUntilMap[ws.id] ?? null))
+    : null;
+  const pausedUntilMs = activePausedUntil ? new Date(activePausedUntil).getTime() : NaN;
+  const isPaused = Number.isFinite(pausedUntilMs) && pausedUntilMs > Date.now();
+
+  const ssiHistory = useMemo(
+    () => maturitySnapshots.filter((s) => s.selfReportedSSI !== null).slice(0, 5).reverse(),
+    [maturitySnapshots],
+  );
+
   const cadenceAlert = useMemo(() => {
-    if (!ws) return null;
+    if (!ws || isPaused) return null;
     const weeklyTarget = VOLUME_TARGET_POSTS_PER_WEEK[ws.voice.volume] ?? 2;
     const expectedGapDays = Math.max(4, Math.ceil((7 / Math.max(1, weeklyTarget)) * 1.5));
     const published = posts
@@ -403,7 +422,7 @@ export default function AnalyticsPage({ embedded = false, onOpenMaturity }: Anal
     const lastDate = new Date(published[0]?.publishedAt ?? published[0]?.updatedAt ?? "");
     const daysSince = Math.floor((Date.now() - lastDate.getTime()) / 86400000);
     return daysSince >= expectedGapDays ? { daysSince, lastDate, expectedGapDays } : null;
-  }, [posts, ws]);
+  }, [posts, ws, isPaused]);
 
   if (!ws) return <EmptyState message="Escolhe um workspace para veres as métricas." />;
   if (loading && !data) return <LoadingState message="A calcular as tuas métricas..." />;
@@ -591,24 +610,49 @@ export default function AnalyticsPage({ embedded = false, onOpenMaturity }: Anal
       {/* ABA 1: VISÃO GERAL */}
       {activeTab === "overview" && (
         <div role="tabpanel" aria-label="Visão Geral" className="space-y-6">
-          {cadenceAlert && (
-            <div className="flex items-start gap-3 rounded-md border border-warning/40 bg-warning/10 px-4 py-3">
-              <TrendingDown className="h-4 w-4 text-warning shrink-0 mt-0.5" aria-hidden="true" />
-              <div className="flex-1 min-w-0">
-                <p className="font-sans text-xs font-semibold text-warning">Alerta de Cadência Editorial</p>
-                <p className="font-sans text-xs text-on-surface-variant mt-0.5">
-                  {cadenceAlert.daysSince} dias sem publicar (referência para o teu volume: {cadenceAlert.expectedGapDays}d). Último post em{" "}
-                  {cadenceAlert.lastDate.toLocaleDateString("pt-PT")}.
-                </p>
+          {isPaused ? (
+            <div
+              data-testid="analytics-pause-note"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-outline-variant bg-surface-container-low px-4 py-3 text-xs"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <PauseCircle className="h-4 w-4 shrink-0 text-on-surface-variant" aria-hidden="true" />
+                <span className="font-sans text-on-surface-variant">
+                  Modo Pausa ativo até{" "}
+                  <strong className="font-mono font-medium text-on-surface tabular-nums">
+                    {new Date(activePausedUntil!).toLocaleDateString("pt-PT")}
+                  </strong>{" "}
+                  — alertas de cadência suspensos sem perda de histórico.
+                </span>
               </div>
               <button
                 type="button"
-                onClick={() => setPage("calendar")}
-                className="shrink-0 min-h-[32px] font-sans text-xs font-semibold text-warning hover:underline"
+                onClick={() => (onOpenMaturity ? onOpenMaturity() : setPage("progress"))}
+                className="shrink-0 min-h-[32px] font-sans text-xs font-semibold text-primary hover:underline"
               >
-                Ver Calendário
+                Gerir pausa
               </button>
             </div>
+          ) : (
+            cadenceAlert && (
+              <div className="flex items-start gap-3 rounded-md border border-warning/40 bg-warning/10 px-4 py-3">
+                <TrendingDown className="h-4 w-4 text-warning shrink-0 mt-0.5" aria-hidden="true" />
+                <div className="flex-1 min-w-0">
+                  <p className="font-sans text-xs font-semibold text-warning">Alerta de Cadência Editorial</p>
+                  <p className="font-sans text-xs text-on-surface-variant mt-0.5">
+                    {cadenceAlert.daysSince} dias sem publicar (referência para o teu volume: {cadenceAlert.expectedGapDays}d). Último post em{" "}
+                    {cadenceAlert.lastDate.toLocaleDateString("pt-PT")}.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPage("calendar")}
+                  className="shrink-0 min-h-[32px] font-sans text-xs font-semibold text-warning hover:underline"
+                >
+                  Ver Calendário
+                </button>
+              </div>
+            )
           )}
 
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
@@ -664,6 +708,30 @@ export default function AnalyticsPage({ embedded = false, onOpenMaturity }: Anal
                       : "Ainda não registaste o teu SSI oficial."}
                   </p>
                 </div>
+
+                {ssiHistory.length > 0 && (
+                  <div
+                    data-testid="analytics-ssi-history"
+                    className="mb-3 rounded-md bg-surface-container-low px-3 py-2"
+                  >
+                    <span className="mb-1 block font-mono text-xs text-on-surface-variant">
+                      Evolução histórica do SSI
+                    </span>
+                    <ul className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                      {ssiHistory.map((snap) => (
+                        <li
+                          key={snap.id}
+                          className="inline-flex items-center gap-1 font-mono text-xs tabular-nums text-on-surface"
+                        >
+                          <span className="text-on-surface-variant">
+                            {shortDate(snap.computedAt)}
+                          </span>
+                          <span className="font-semibold">{snap.selfReportedSSI}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
               </div>
 
               <div className="border-t border-outline-variant/40 pt-3">

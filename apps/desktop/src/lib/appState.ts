@@ -78,6 +78,8 @@ export interface AppState {
   linkedInExpiresAt: string | null;
   /** Aba alvo ao navegar para Definições a partir de alertas ou notificações. */
   settingsTargetTab: SettingsTabId | null;
+  /** Aba alvo ao navegar para o Modo Concierge ("chat" ou "package"). */
+  conciergeTargetTab: "chat" | "package" | null;
   /** Contexto pré-preenchido ao navegar para Suporte (tipo, pagamento rejeitado, Platinum, Privacidade). */
   supportTargetContext: SupportTargetContext | null;
   /** Sinaliza alterações por guardar no módulo de Definições. */
@@ -98,6 +100,7 @@ export interface AppState {
   setLinkedInStatus: (status: "connected" | "expired" | "disconnected" | null) => void;
   setLinkedInExpiresAt: (expiresAt: string | null) => void;
   setSettingsTargetTab: (tab: SettingsTabId | null) => void;
+  setConciergeTargetTab: (tab: "chat" | "package" | null) => void;
   setSupportTargetContext: (ctx: SupportTargetContext | null) => void;
   setSettingsDirty: (dirty: boolean) => void;
 }
@@ -198,6 +201,7 @@ export const useAppStore = create<AppState>((set, get) => {
   linkedInStatus: null,
   linkedInExpiresAt: null,
   settingsTargetTab: null,
+  conciergeTargetTab: null,
   supportTargetContext: null,
   settingsDirty: false,
   lastSync: null,
@@ -218,6 +222,7 @@ export const useAppStore = create<AppState>((set, get) => {
         linkedInStatus: null,
         linkedInExpiresAt: null,
         settingsTargetTab: null,
+        conciergeTargetTab: null,
         supportTargetContext: null,
         settingsDirty: false,
       });
@@ -289,6 +294,7 @@ export const useAppStore = create<AppState>((set, get) => {
         linkedInStatus: null,
         linkedInExpiresAt: null,
         settingsTargetTab: null,
+        conciergeTargetTab: null,
         supportTargetContext: null,
         settingsDirty: false,
       });
@@ -300,6 +306,7 @@ export const useAppStore = create<AppState>((set, get) => {
   setLinkedInStatus: (linkedInStatus) => set({ linkedInStatus }),
   setLinkedInExpiresAt: (linkedInExpiresAt) => set({ linkedInExpiresAt }),
   setSettingsTargetTab: (settingsTargetTab) => set({ settingsTargetTab }),
+  setConciergeTargetTab: (conciergeTargetTab) => set({ conciergeTargetTab }),
   setSupportTargetContext: (supportTargetContext) => set({ supportTargetContext }),
   setSettingsDirty: (settingsDirty) => set({ settingsDirty }),
   };

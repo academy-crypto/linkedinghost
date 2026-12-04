@@ -21,7 +21,7 @@ import { isConciergeAiConnected } from "./lib/conciergeEngine";
 import { generateWithAiBridge } from "./lib/aiBridge";
 import { refreshWorkspaceQuota } from "./lib/authService";
 import { createPublishTargetsForDraft } from "./lib/composerService";
-import { estadoGate, mensagemDeErro, rotuloGate } from "./lib/copy";
+import { estadoGate, mensagemDeErro, rotuloGate, ROTULOS_ROTAS } from "./lib/copy";
 import {
   artifactToContentItem,
   hookVariationArtifacts,
@@ -68,6 +68,7 @@ import {
   Cpu,
   XCircle,
   Loader2,
+  Search,
 } from "lucide-react";
 
 type QuickActionIcon = "write" | "comment" | "audit" | "calendar" | "spark";
@@ -304,13 +305,26 @@ export default function ConciergePage() {
   const setDraft = useAppStore((s) => s.setDraft);
   const setHandoffBundle = useAppStore((s) => s.setHandoffBundle);
   const setPage = useAppStore((s) => s.setPage);
+  const conciergeTargetTab = useAppStore((s) => s.conciergeTargetTab);
+  const setConciergeTargetTab = useAppStore((s) => s.setConciergeTargetTab);
   const bgAiTasks = useBackgroundTasksStore((s) => s.aiTasks);
   const toast = useToast();
   const isEngineConnected = isConciergeAiConnected(user);
   const preservedHandoffRef = useRef<EditorialHandoffBundle | null>(null);
 
   // Visualização ativa: Chat Conversacional vs Pacote Semanal em Bloco
-  const [activeTab, setActiveTab] = useState<"chat" | "package">("chat");
+  const [activeTab, setActiveTab] = useState<"chat" | "package">(
+    () => useAppStore.getState().conciergeTargetTab ?? "chat",
+  );
+  const chatTabRef = useRef<HTMLButtonElement>(null);
+  const packageTabRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (conciergeTargetTab) {
+      setActiveTab(conciergeTargetTab);
+      setConciergeTargetTab(null);
+    }
+  }, [conciergeTargetTab, setConciergeTargetTab]);
 
   // Painel Avançado colapsável & menu secundário dos cartões
   const [advancedOpen, setAdvancedOpen] = useState(false);
@@ -331,6 +345,7 @@ export default function ConciergePage() {
   // Histórias disponíveis no banco
   const [stories, setStories] = useState<StoryBankItem[]>([]);
   const [selectedStoryId, setSelectedStoryId] = useState<string>("");
+  const [storySearch, setStorySearch] = useState<string>("");
   // Rascunho em pausa real do workspace
   const [pausedDraft, setPausedDraft] = useState<ContentItem | null>(null);
 
@@ -588,6 +603,7 @@ export default function ConciergePage() {
 
   // Carrega histórias reais do workspace
   useEffect(() => {
+    setStorySearch("");
     if (!ws) return;
     let cancelled = false;
     void (async () => {
@@ -938,7 +954,7 @@ export default function ConciergePage() {
       toast.success(
         destination === "composer"
           ? "Rascunho aberto no Compositor Multi-Canal."
-          : "Rascunho aberto no The Architect (rascunho de trabalho).",
+          : `Rascunho aberto no ${ROTULOS_ROTAS.architect} (rascunho de trabalho).`,
       );
       setPage(destination);
     } catch (e) {
@@ -966,7 +982,7 @@ export default function ConciergePage() {
     toast.success(
       destination === "composer"
         ? "Rascunho do pacote aberto no Compositor Multi-Canal."
-        : "Rascunho do pacote aberto no The Architect.",
+        : `Rascunho do pacote aberto no ${ROTULOS_ROTAS.architect}.`,
     );
     setPage(destination);
   };
@@ -1219,7 +1235,7 @@ export default function ConciergePage() {
           if (options?.extraContext) {
             thoughts.push("Contexto incluído: texto do rascunho em pausa do workspace.");
           }
-          thoughts.push("Estrutura em três atos; o gate editorial corre ao guardar ou abrir no Compositor/Architect.");
+          thoughts.push(`Estrutura em três atos; o gate editorial corre ao guardar ou abrir no Compositor/${ROTULOS_ROTAS.architect}.`);
 
           responseContent =
             attachedStory
@@ -1740,6 +1756,49 @@ export default function ConciergePage() {
     () => stories.find((s) => s.id === selectedStoryId) ?? null,
     [stories, selectedStoryId],
   );
+  const filteredStories = useMemo(() => {
+    const q = storySearch.trim().toLowerCase();
+    if (!q) return stories;
+    return stories.filter((s) => {
+      const catLabel = getStoryCategoryMeta(s.categories?.[0]).label.toLowerCase();
+      return (
+        s.title.toLowerCase().includes(q) ||
+        s.context.toLowerCase().includes(q) ||
+        s.fact.toLowerCase().includes(q) ||
+        (s.categories ?? []).some((c) => c.toLowerCase().includes(q)) ||
+        catLabel.includes(q)
+      );
+    });
+  }, [stories, storySearch]);
+  const selectStories = useMemo(() => {
+    if (!selectedStoryObj || filteredStories.some((s) => s.id === selectedStoryObj.id)) {
+      return filteredStories;
+    }
+    return [selectedStoryObj, ...filteredStories];
+  }, [filteredStories, selectedStoryObj]);
+  const hasCachedPackage = Boolean(pkg && pkgWorkspaceId === ws?.id);
+
+  const handleHeaderTabKeyDown = (
+    e: React.KeyboardEvent<HTMLButtonElement>,
+    current: "chat" | "package",
+  ) => {
+    let next: "chat" | "package" | null = null;
+    if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+      next = current === "chat" ? "package" : "chat";
+    } else if (e.key === "Home") {
+      next = "chat";
+    } else if (e.key === "End") {
+      next = "package";
+    }
+    if (!next) return;
+    e.preventDefault();
+    setActiveTab(next);
+    if (next === "chat") {
+      chatTabRef.current?.focus();
+    } else {
+      packageTabRef.current?.focus();
+    }
+  };
   const selectedModelMeta = useMemo(
     () => CONCIERGE_FREE_MODELS.find((m) => m.id === preferredModel) ?? CONCIERGE_FREE_MODELS[0],
     [preferredModel],
@@ -1974,7 +2033,7 @@ export default function ConciergePage() {
                     className="w-full min-h-[36px] px-3.5 py-2 text-left text-xs font-sans text-on-surface hover:bg-surface-container-high flex items-center gap-2 cursor-pointer"
                   >
                     <Compass className="h-3.5 w-3.5 shrink-0" />
-                    <span>Abrir no Architect</span>
+                    <span>Abrir no {ROTULOS_ROTAS.architect}</span>
                   </button>
 
                   <button
@@ -2015,42 +2074,98 @@ export default function ConciergePage() {
           </p>
         </div>
 
-        {activeTab === "chat" && (
-          <div className="flex items-center gap-2 flex-wrap">
+        <div className="flex items-center gap-2 flex-wrap">
+          <div
+            role="tablist"
+            aria-label="Vistas do Modo Concierge"
+            className="inline-flex items-center rounded-xl border border-outline-variant bg-surface-container-low p-1 gap-1"
+          >
             <button
+              ref={chatTabRef}
+              id="concierge-tab-chat"
               type="button"
-              aria-expanded={advancedOpen}
-              aria-controls="concierge-advanced-panel"
-              onClick={() => setAdvancedOpen((prev) => !prev)}
-              className={`min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-medium transition-colors cursor-pointer ${
-                advancedOpen
-                  ? "bg-surface-container-high border-primary/50 text-on-surface"
-                  : "bg-surface-container border-outline-variant text-on-surface-variant hover:text-on-surface hover:border-outline"
+              role="tab"
+              aria-selected={activeTab === "chat"}
+              aria-controls="concierge-panel-chat"
+              tabIndex={activeTab === "chat" ? 0 : -1}
+              onClick={() => setActiveTab("chat")}
+              onKeyDown={(e) => handleHeaderTabKeyDown(e, "chat")}
+              className={`min-h-[34px] px-3 py-1.5 rounded-lg text-xs font-sans font-medium transition-colors cursor-pointer ${
+                activeTab === "chat"
+                  ? "bg-surface text-on-surface border border-outline-variant/80"
+                  : "text-on-surface-variant hover:text-on-surface border border-transparent"
               }`}
             >
-              <SlidersHorizontal className="h-3.5 w-3.5 text-primary" />
-              <span>Avançado</span>
+              Conversa
             </button>
+            <button
+              ref={packageTabRef}
+              id="concierge-tab-package"
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "package"}
+              aria-controls="concierge-panel-package"
+              tabIndex={activeTab === "package" ? 0 : -1}
+              onClick={() => setActiveTab("package")}
+              onKeyDown={(e) => handleHeaderTabKeyDown(e, "package")}
+              className={`min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-sans font-medium transition-colors cursor-pointer ${
+                activeTab === "package"
+                  ? "bg-surface text-on-surface border border-outline-variant/80"
+                  : "text-on-surface-variant hover:text-on-surface border border-transparent"
+              }`}
+            >
+              <span>Pacote Semanal</span>
+              {hasCachedPackage && (
+                <span
+                  data-testid="concierge-package-cached-badge"
+                  title="Pacote semanal pronto em cache"
+                  className="font-mono text-xs tabular-nums px-1.5 py-0.5 rounded bg-surface-container-high text-on-surface-variant"
+                >
+                  {pkg?.drafts.length ?? 0}
+                </span>
+              )}
+            </button>
+          </div>
 
-            {messages.length > 0 && (
+          {activeTab === "chat" && (
+            <>
               <button
                 type="button"
-                onClick={handleRequestResetSession}
-                className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-outline-variant bg-surface-container text-on-surface-variant hover:text-on-surface hover:border-outline transition-colors text-xs font-medium cursor-pointer"
-                title="Limpar conversa e iniciar nova sessão"
-                aria-label="Limpar conversa e iniciar nova sessão"
+                aria-expanded={advancedOpen}
+                aria-controls="concierge-advanced-panel"
+                onClick={() => setAdvancedOpen((prev) => !prev)}
+                className={`min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-medium transition-colors cursor-pointer ${
+                  advancedOpen
+                    ? "bg-surface-container-high border-primary/50 text-on-surface"
+                    : "bg-surface-container border-outline-variant text-on-surface-variant hover:text-on-surface hover:border-outline"
+                }`}
               >
-                <RotateCcw className="h-3.5 w-3.5" />
-                <span>Nova conversa</span>
+                <SlidersHorizontal className="h-3.5 w-3.5 text-primary" />
+                <span>Avançado</span>
               </button>
-            )}
-          </div>
-        )}
+
+              {messages.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleRequestResetSession}
+                  className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-outline-variant bg-surface-container text-on-surface-variant hover:text-on-surface hover:border-outline transition-colors text-xs font-medium cursor-pointer"
+                  title="Limpar conversa e iniciar nova sessão"
+                  aria-label="Limpar conversa e iniciar nova sessão"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  <span>Nova conversa</span>
+                </button>
+              )}
+            </>
+          )}
+        </div>
       </header>
 
       {activeTab === "chat" ? (
         <div
           id="concierge-panel-chat"
+          role="tabpanel"
+          aria-labelledby="concierge-tab-chat"
           className="flex-1 flex flex-col justify-between gap-5 max-w-[740px] w-full mx-auto"
         >
           {advancedOpen && (
@@ -2139,16 +2254,16 @@ export default function ConciergePage() {
                   value={preferredModel}
                   onChange={(e) => setPreferredModel(e.target.value)}
                   disabled={!isEngineConnected}
-                  className="w-full min-h-[38px] px-3 py-2 rounded-xl bg-surface-container-lowest border border-outline-variant text-on-surface text-xs font-sans focus:outline-none focus:border-primary disabled:opacity-60 cursor-pointer"
+                  className="w-full min-h-[38px] px-3 py-2 rounded-xl bg-surface-container-lowest border border-outline-variant text-on-surface text-xs font-sans focus:border-primary disabled:opacity-60 cursor-pointer"
                 >
-                  <optgroup label="Token Harbor (Grátis · Rápido)" className="bg-surface-container text-on-surface">
+                  <optgroup label="Motor Editorial · Rápido" className="bg-surface-container text-on-surface">
                     {TOKENHARBOR_FREE_MODELS.map((opt) => (
                       <option key={opt.id} value={opt.id} className="bg-surface-container text-on-surface">
                         {opt.label} · {opt.tag} ({opt.contextLabel})
                       </option>
                     ))}
                   </optgroup>
-                  <optgroup label="OpenRouter (Grátis · Backup)" className="bg-surface-container text-on-surface">
+                  <optgroup label="Motor Editorial · Alternativo" className="bg-surface-container text-on-surface">
                     {OPENROUTER_FREE_MODELS.map((opt) => (
                       <option key={opt.id} value={opt.id} className="bg-surface-container text-on-surface">
                         {opt.label} · {opt.tag} ({opt.contextLabel})
@@ -2177,17 +2292,31 @@ export default function ConciergePage() {
                   </button>
                 </div>
 
+                {stories.length > 0 && (
+                  <div className="relative">
+                    <Search className="h-3.5 w-3.5 text-on-surface-variant pointer-events-none absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="search"
+                      value={storySearch}
+                      onChange={(e) => setStorySearch(e.target.value)}
+                      aria-label="Filtrar histórias do banco"
+                      placeholder="Filtrar histórias por título ou tema..."
+                      className="w-full min-h-[36px] pl-8 pr-3 py-1.5 rounded-xl bg-surface-container-lowest border border-outline-variant text-on-surface text-xs font-sans placeholder:text-on-surface-variant/80 focus:border-primary transition-colors"
+                    />
+                  </div>
+                )}
+
                 <select
                   id="concierge-story-select"
                   aria-label="História anexada ao contexto"
                   value={selectedStoryId}
                   onChange={(e) => setSelectedStoryId(e.target.value)}
-                  className="w-full min-h-[38px] px-3 py-2 rounded-xl bg-surface-container-lowest border border-outline-variant text-on-surface text-xs font-sans focus:outline-none focus:border-primary cursor-pointer"
+                  className="w-full min-h-[38px] px-3 py-2 rounded-xl bg-surface-container-lowest border border-outline-variant text-on-surface text-xs font-sans focus:border-primary cursor-pointer"
                 >
                   <option value="" className="bg-surface-container text-on-surface">
                     Sem história anexada...
                   </option>
-                  {stories.map((s) => (
+                  {selectStories.map((s) => (
                     <option key={s.id} value={s.id} className="bg-surface-container text-on-surface">
                       {formatStoryOptionLabel(s.title)}
                     </option>
@@ -2207,9 +2336,22 @@ export default function ConciergePage() {
                       Adicionar histórias ao banco
                     </button>
                   </div>
+                ) : filteredStories.length === 0 ? (
+                  <div className="flex items-center justify-between gap-3 rounded-xl border border-outline-variant/60 bg-surface-container-low px-3.5 py-2.5 text-xs">
+                    <span className="text-on-surface-variant font-sans">
+                      Nenhuma história corresponde ao filtro &ldquo;{storySearch.trim()}&rdquo;.
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setStorySearch("")}
+                      className="text-primary font-medium hover:underline shrink-0 cursor-pointer"
+                    >
+                      Limpar filtro
+                    </button>
+                  </div>
                 ) : (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    {stories.slice(0, 4).map((story) => {
+                    {filteredStories.slice(0, storySearch.trim() ? 8 : 4).map((story) => {
                       const catMeta = getStoryCategoryMeta(story.categories?.[0]);
                       return (
                         <button
@@ -2271,10 +2413,12 @@ export default function ConciergePage() {
             {!isEngineConnected && (
               <div
                 role="status"
-                className="rounded-xl border border-warning/40 bg-warning/10 px-4 py-2.5 text-xs text-on-surface font-sans"
+                className="inline-flex items-center gap-2 self-start rounded-lg border border-outline-variant/60 bg-surface-container-low px-3 py-1.5 text-xs text-on-surface-variant font-sans"
               >
-                <strong className="font-semibold">Modo demonstração:</strong> respostas de exemplo para
-                explorares o fluxo. Liga a tua conta para gerar com a IA em tempo real.
+                <span className="h-1.5 w-1.5 rounded-full bg-on-surface-variant/70 shrink-0" aria-hidden="true" />
+                <span>
+                  Modo demonstração · respostas de exemplo (liga a tua conta para IA em tempo real).
+                </span>
               </div>
             )}
 
@@ -2489,7 +2633,7 @@ export default function ConciergePage() {
 
           {/* Composer fixo e limpo */}
           <div className="sticky bottom-0 z-20 bg-surface pt-3 pb-1 border-t border-outline-variant/60">
-            <div className="bg-surface-container border border-outline-variant rounded-2xl p-3.5 shadow-sm">
+            <div className="bg-surface-container border border-outline-variant rounded-2xl p-3.5 shadow-sm focus-within:border-primary focus-within:ring-1 focus-within:ring-primary/30 transition-colors">
               {(mode !== "ghostwriting" || selectedStoryObj) && (
                 <div className="flex flex-wrap items-center gap-2 pb-2.5 mb-2 border-b border-outline-variant/50 text-xs">
                   {mode !== "ghostwriting" && (
@@ -2577,6 +2721,8 @@ export default function ConciergePage() {
       ) : (
         <div
           id="concierge-panel-package"
+          role="tabpanel"
+          aria-labelledby="concierge-tab-package"
           className="flex-1 max-w-5xl w-full mx-auto"
         >
           <ConciergePackageView

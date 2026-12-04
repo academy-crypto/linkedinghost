@@ -15,6 +15,7 @@ import Icon from "./components/Icon";
 import { useToast } from "./components/ToastProvider";
 import { EmptyState } from "./components/ui";
 import { useAppStore } from "./lib/appState";
+import { mensagemDeErro } from "./lib/copy";
 import {
   cancelPublishTarget,
   computeDeliveryInsights,
@@ -155,7 +156,9 @@ export default function QueuePage() {
       const list = await listPublishTargets(workspace.id, "all");
       setTargets(list);
     } catch (err) {
-      setError((err as Error).message);
+      const msg = mensagemDeErro(err, "Não foi possível carregar a fila de entregas.");
+      setError(msg);
+      toast.error(msg);
     } finally {
       setLoading(false);
     }
@@ -205,16 +208,24 @@ export default function QueuePage() {
 
   const handleConfirmReschedule = async (target: PublishTargetRecord) => {
     if (!rescheduleValue) return;
+    const parsed = new Date(rescheduleValue);
+    if (!Number.isFinite(parsed.getTime()) || parsed.getTime() <= Date.now()) {
+      const msg = "Escolhe uma data e hora válidas no futuro para reagendar.";
+      setError(msg);
+      toast.error(msg);
+      return;
+    }
     setBusyTargetId(target.id);
     setError(null);
     try {
-      const parsed = new Date(rescheduleValue);
       const updated = await reschedulePublishTarget(workspace.id, target.id, parsed.toISOString());
       updateTargetInList(updated);
       setRescheduleTargetId(null);
       toast.success("Entrega reagendada.");
     } catch (err) {
-      setError((err as Error).message);
+      const msg = mensagemDeErro(err, "Não foi possível reagendar a entrega.");
+      setError(msg);
+      toast.error(msg);
     } finally {
       setBusyTargetId(null);
     }
@@ -228,7 +239,9 @@ export default function QueuePage() {
       updateTargetInList(updated);
       toast.success("Entrega recolocada na fila para nova tentativa.");
     } catch (err) {
-      setError((err as Error).message);
+      const msg = mensagemDeErro(err, "Não foi possível reenviar a entrega.");
+      setError(msg);
+      toast.error(msg);
     } finally {
       setBusyTargetId(null);
     }
@@ -242,13 +255,17 @@ export default function QueuePage() {
       updateTargetInList(updated);
       toast.success("Publicação confirmada manualmente como concluída.");
     } catch (err) {
-      setError((err as Error).message);
+      const msg = mensagemDeErro(err, "Não foi possível confirmar a publicação.");
+      setError(msg);
+      toast.error(msg);
     } finally {
       setBusyTargetId(null);
     }
   };
 
   const handleOpenInComposer = async (target: PublishTargetRecord) => {
+    if (busyTargetId === target.id) return;
+    setBusyTargetId(target.id);
     try {
       const items = await store.listContent(workspace.id);
       const existing = items.find((item) => item.id === target.contentItemId);
@@ -297,6 +314,8 @@ export default function QueuePage() {
           updatedAt: target.updatedAt,
         },
       });
+    } finally {
+      setBusyTargetId(null);
     }
     setPage("composer");
   };
@@ -312,7 +331,9 @@ export default function QueuePage() {
       updateTargetInList(updated);
       toast.success("Entrega cancelada.");
     } catch (err) {
-      setError((err as Error).message);
+      const msg = mensagemDeErro(err, "Não foi possível cancelar a entrega.");
+      setError(msg);
+      toast.error(msg);
     } finally {
       setBusyTargetId(null);
     }
@@ -689,8 +710,9 @@ export default function QueuePage() {
                         </span>
                         <button
                           type="button"
+                          disabled={isBusy}
                           onClick={() => void handleOpenInComposer(target)}
-                          className="inline-flex min-h-[32px] items-center rounded px-1.5 font-medium text-primary hover:underline"
+                          className="inline-flex min-h-[32px] items-center rounded px-1.5 font-medium text-primary hover:underline disabled:opacity-50"
                         >
                           Abrir no Compositor Multi-Canal
                         </button>

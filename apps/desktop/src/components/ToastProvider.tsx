@@ -20,33 +20,105 @@ interface ToastContextValue {
 
 const ToastContext = createContext<ToastContextValue | null>(null);
 
+interface ToastTimerEntry {
+  timer: ReturnType<typeof setTimeout> | null;
+  remainingMs: number;
+  startedAt: number | null;
+  pausedByHover: boolean;
+  pausedByFocus: boolean;
+}
+
+function getToastDuration(type: ToastType): number {
+  return type === "error" || type === "warning" ? 7000 : 4000;
+}
+
 export function ToastProvider({ children }: { children: React.ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
-  const timersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
+  const timersRef = useRef<Map<string, ToastTimerEntry>>(new Map());
 
   useEffect(() => {
     const timers = timersRef.current;
     return () => {
-      for (const timer of timers) clearTimeout(timer);
+      for (const entry of timers.values()) {
+        if (entry.timer !== null) clearTimeout(entry.timer);
+      }
       timers.clear();
     };
   }, []);
 
   const removeToast = useCallback((id: string) => {
+    const entry = timersRef.current.get(id);
+    if (entry?.timer !== null && entry?.timer !== undefined) {
+      clearTimeout(entry.timer);
+    }
+    timersRef.current.delete(id);
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
-  const showToast = useCallback((message: string, type: ToastType = "info") => {
-    const id = crypto.randomUUID();
-    const newToast: Toast = { id, type, message };
-    setToasts((prev) => [...prev, newToast]);
+  const scheduleToastRemoval = useCallback(
+    (id: string, delayMs: number) => {
+      const entry = timersRef.current.get(id);
+      if (!entry) return;
+      if (entry.timer !== null) clearTimeout(entry.timer);
+      entry.startedAt = Date.now();
+      entry.remainingMs = delayMs;
+      entry.timer = setTimeout(() => {
+        removeToast(id);
+      }, delayMs);
+    },
+    [removeToast],
+  );
 
-    const timer = setTimeout(() => {
-      timersRef.current.delete(timer);
-      removeToast(id);
-    }, 4000);
-    timersRef.current.add(timer);
-  }, [removeToast]);
+  const pauseToast = useCallback((id: string, reason: "hover" | "focus") => {
+    const entry = timersRef.current.get(id);
+    if (!entry) return;
+    if (reason === "hover") entry.pausedByHover = true;
+    else entry.pausedByFocus = true;
+
+    if (entry.timer !== null) {
+      clearTimeout(entry.timer);
+      entry.timer = null;
+      if (entry.startedAt !== null) {
+        entry.remainingMs = Math.max(0, entry.remainingMs - (Date.now() - entry.startedAt));
+        entry.startedAt = null;
+      }
+    }
+  }, []);
+
+  const resumeToast = useCallback(
+    (id: string, reason: "hover" | "focus") => {
+      const entry = timersRef.current.get(id);
+      if (!entry) return;
+      if (reason === "hover") entry.pausedByHover = false;
+      else entry.pausedByFocus = false;
+
+      if (entry.pausedByHover || entry.pausedByFocus || entry.timer !== null) return;
+      if (entry.remainingMs <= 0) {
+        removeToast(id);
+        return;
+      }
+      scheduleToastRemoval(id, entry.remainingMs);
+    },
+    [removeToast, scheduleToastRemoval],
+  );
+
+  const showToast = useCallback(
+    (message: string, type: ToastType = "info") => {
+      const id = crypto.randomUUID();
+      const newToast: Toast = { id, type, message };
+      const duration = getToastDuration(type);
+      timersRef.current.set(id, {
+        timer: null,
+        remainingMs: duration,
+        startedAt: null,
+        pausedByHover: false,
+        pausedByFocus: false,
+      });
+      setToasts((prev) => [...prev, newToast]);
+      scheduleToastRemoval(id, duration);
+    },
+    [scheduleToastRemoval],
+  );
 
   const success = useCallback((msg: string) => showToast(msg, "success"), [showToast]);
   const error = useCallback((msg: string) => showToast(msg, "error"), [showToast]);
@@ -94,6 +166,14 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
             <div
               key={t.id}
               role={isError ? "alert" : "status"}
+              onMouseEnter={() => pauseToast(t.id, "hover")}
+              onMouseLeave={() => resumeToast(t.id, "hover")}
+              onFocus={() => pauseToast(t.id, "focus")}
+              onBlur={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                  resumeToast(t.id, "focus");
+                }
+              }}
               className={`flex items-start gap-2.5 p-3 rounded border text-sm pointer-events-auto transition-all transform translate-y-0 ${bgClass}`}
             >
               <Icon icon={icon} size={18} className={`shrink-0 mt-0.5 ${iconColorClass}`} />

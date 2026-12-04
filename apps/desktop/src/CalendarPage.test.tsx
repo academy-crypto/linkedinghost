@@ -8,6 +8,7 @@ import { useAppStore } from "./lib/appState";
 import { MemoryStore } from "./lib/store";
 import { buildLocalWeekDays, formatWeekKeyLocal, weekKeyFromDateStr } from "./lib/dates";
 import * as publishService from "./lib/publishService";
+import { useBackgroundTasksStore } from "./stores/backgroundTasks";
 
 const WS_ID = "11111111-1111-4111-8111-111111111111";
 const USER_ID = "aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa";
@@ -35,6 +36,7 @@ describe("CalendarPage — RF-05 e bloqueio de publicação", () => {
 
   beforeEach(async () => {
     localStorage.clear();
+    useBackgroundTasksStore.getState().resetAll();
     store = new MemoryStore();
     store.hydrateWorkspace(BASE_WORKSPACE);
     await store.updateKeywordProfile(WS_ID, {
@@ -318,5 +320,96 @@ describe("CalendarPage — RF-05 e bloqueio de publicação", () => {
     ]);
     expect(weekKeyFromDateStr("2026-09-28")).toBe("2026-09-28");
     expect(formatWeekKeyLocal(new Date(2026, 8, 28, 0, 0, 0))).toBe("2026-09-28");
+  });
+
+  it("executa handleGenerateTopic via backgroundTasksStore.runAiTask e regista toast.error em falha de retry", async () => {
+    const runAiSpy = vi.spyOn(useBackgroundTasksStore.getState(), "runAiTask");
+    const slotDate = new Date();
+    slotDate.setHours(9, 30, 0, 0);
+    const failedEntryId = crypto.randomUUID();
+    await store.upsertCalendarEntry({
+      id: failedEntryId,
+      workspaceId: WS_ID,
+      scheduledFor: slotDate.toISOString(),
+      weekKey: formatWeekKeyLocal(slotDate),
+      topic: "Entrada falhada",
+      status: "scheduled",
+      contentItemId: null,
+      publishedAt: null,
+      publishError: "Timeout do LinkedIn",
+    });
+
+    vi.spyOn(store, "reopenCalendarEntry").mockRejectedValueOnce(new Error("Failed to fetch"));
+
+    render(
+      <ToastProvider>
+        <CalendarPage />
+      </ToastProvider>,
+    );
+
+    const generateBtn = await screen.findByRole("button", { name: /Agendar próximo tema/i });
+    fireEvent.click(generateBtn);
+
+    await waitFor(() => {
+      expect(runAiSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          workspaceId: WS_ID,
+          kind: "calendar_topic",
+          targetPage: "calendar",
+        }),
+      );
+    });
+
+    // Abre entrada falhada e testa toast.error em handleRetry
+    fireEvent.click(await screen.findByRole("button", { name: "Semana" }));
+    fireEvent.click(await screen.findByText("Entrada falhada"));
+    const retryBtn = await screen.findByRole("button", { name: /Não saiu, tentar de novo/i });
+    fireEvent.click(retryBtn);
+
+    await waitFor(() => {
+      const alerts = screen.getAllByRole("alert");
+      expect(alerts.some((a) => a.textContent?.includes("Sem ligação ao servidor"))).toBe(true);
+    });
+  });
+
+  it("PostDrawer mobile tem role=dialog, aria-modal=true, fecha com Escape e repõe foco", async () => {
+    const slotDate = new Date();
+    slotDate.setHours(9, 30, 0, 0);
+    await store.upsertCalendarEntry({
+      id: crypto.randomUUID(),
+      workspaceId: WS_ID,
+      scheduledFor: slotDate.toISOString(),
+      weekKey: formatWeekKeyLocal(slotDate),
+      topic: "Post mobile drawer",
+      status: "draft",
+      contentItemId: null,
+      publishedAt: null,
+      publishError: null,
+    });
+
+    render(
+      <ToastProvider>
+        <CalendarPage />
+      </ToastProvider>,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "Semana" }));
+    const cardBtn = (await screen.findByText("Post mobile drawer")).closest("button")!;
+    cardBtn.focus();
+    fireEvent.click(cardBtn);
+
+    const drawer = await screen.findByRole("dialog", { name: "Detalhes do post" });
+    expect(drawer.getAttribute("aria-modal")).toBe("true");
+
+    const closeBtn = screen.getByRole("button", { name: "Fechar painel de detalhes" });
+    await waitFor(() => {
+      expect(document.activeElement).toBe(closeBtn);
+    });
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: "Detalhes do post" })).toBeNull();
+    });
+    expect(document.activeElement).toBe(cardBtn);
   });
 });

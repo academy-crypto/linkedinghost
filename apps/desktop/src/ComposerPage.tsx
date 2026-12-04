@@ -61,14 +61,15 @@ import {
   persistPostMedia,
   type ContentVariantDraft,
 } from "./lib/composerService";
-import { estadoGate } from "./lib/copy";
+import { estadoGate, mensagemDeErro, ROTULOS_ROTAS } from "./lib/copy";
 import { formatWeekKey } from "./lib/dates";
-import { runSync } from "./lib/syncService";
+import { runSync, type SyncSummary } from "./lib/syncService";
 import { useUndoRedo } from "./lib/useUndoRedo";
 import {
   clearComposerAutosave,
   loadComposerAutosave,
   saveComposerAutosave,
+  type ComposerAutosaveDraft,
 } from "./stores/draftAutosave";
 
 type RightPanelTab = "preview" | "gate" | "stories";
@@ -114,6 +115,32 @@ function toDateTimeLocalInput(iso: string | null | undefined): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+function shouldPreferAutosaveOverAppDraft(
+  savedLocal: ComposerAutosaveDraft | null,
+  draftItem: ContentItem,
+): boolean {
+  if (!savedLocal) return false;
+  if (savedLocal.lastSavedId !== draftItem.id) return false;
+  const localTime = Date.parse(savedLocal.updatedAt);
+  const draftTime = Date.parse(draftItem.updatedAt);
+  if (!Number.isFinite(localTime)) return false;
+  if (!Number.isFinite(draftTime) || localTime > draftTime) return true;
+  if (localTime === draftTime) {
+    return (
+      savedLocal.baseText !== (draftItem.body || "") ||
+      savedLocal.topic !== (draftItem.topic || "") ||
+      savedLocal.scheduleAt !== toDateTimeLocalInput(draftItem.scheduledFor)
+    );
+  }
+  return false;
+}
+
+function isEditableInputTarget(target: HTMLElement | null): boolean {
+  if (!target) return false;
+  const tag = target.tagName;
+  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target.isContentEditable;
+}
+
 export default function ComposerPage() {
   const workspace = useAppStore((s) => s.workspace);
   const user = useAppStore((s) => s.user);
@@ -127,6 +154,14 @@ export default function ComposerPage() {
   const publishInFlightRef = useRef(false);
   const hydratedDraftKeyRef = useRef<string | null>(null);
   const autosaveReadyRef = useRef(false);
+  const dirtySincePersistRef = useRef(false);
+  const typingDebounceRef = useRef<number | null>(null);
+  const typingPendingRef = useRef<{
+    tab: ComposerTab;
+    baseValue: string;
+    latestValue: string;
+  } | null>(null);
+  const [hasPendingTyping, setHasPendingTyping] = useState(false);
   const [restoredFromAutosave, setRestoredFromAutosave] = useState(false);
 
   const [activeTab, setActiveTab] = useState<ComposerTab>("base");
@@ -156,8 +191,15 @@ export default function ComposerPage() {
 
   // Carrega dados de contexto do workspace + restaura handoffBundle ou autosave
   useEffect(() => {
+    if (typingDebounceRef.current !== null) {
+      window.clearTimeout(typingDebounceRef.current);
+      typingDebounceRef.current = null;
+    }
+    typingPendingRef.current = null;
+    setHasPendingTyping(false);
     hydratedDraftKeyRef.current = null;
     autosaveReadyRef.current = false;
+    dirtySincePersistRef.current = false;
     setRestoredFromAutosave(false);
     setActiveTab("base");
     setTopic("");
@@ -194,9 +236,20 @@ export default function ComposerPage() {
       setSelectedStoryId(currentHandoff.selectedStoryId);
       setLastSavedId(currentHandoff.itemId);
       setHandoffBundle(null);
-    } else if (!currentAppDraft?.item || currentAppDraft.item.workspaceId !== workspace.id) {
+    } else {
       const savedLocal = loadComposerAutosave(workspace.id);
-      if (savedLocal) {
+      const hasMatchingAppDraft = Boolean(
+        currentAppDraft?.item && currentAppDraft.item.workspaceId === workspace.id,
+      );
+      const shouldRestoreAutosave =
+        Boolean(savedLocal) &&
+        (!hasMatchingAppDraft ||
+          shouldPreferAutosaveOverAppDraft(savedLocal, currentAppDraft!.item));
+
+      if (savedLocal && shouldRestoreAutosave) {
+        if (hasMatchingAppDraft && currentAppDraft?.item) {
+          hydratedDraftKeyRef.current = `${workspace.id}:${currentAppDraft.item.id}`;
+        }
         setTopic(savedLocal.topic);
         setBaseText(savedLocal.baseText);
         setOverrides(savedLocal.overrides ?? {});
@@ -208,6 +261,7 @@ export default function ComposerPage() {
         setSelectedStoryId(savedLocal.selectedStoryId ?? null);
         setLastSavedId(savedLocal.lastSavedId ?? null);
         setRestoredFromAutosave(true);
+        dirtySincePersistRef.current = true;
       }
     }
     autosaveReadyRef.current = true;
@@ -265,6 +319,7 @@ export default function ComposerPage() {
     const key = `${workspace.id}:${appDraft.item.id}`;
     if (hydratedDraftKeyRef.current === key) return;
     hydratedDraftKeyRef.current = key;
+    dirtySincePersistRef.current = false;
     setRestoredFromAutosave(false);
 
     const item = appDraft.item;
@@ -305,20 +360,47 @@ export default function ComposerPage() {
     };
   }, [workspace?.id, appDraft?.item, handoffBundle, setHandoffBundle]);
 
+  const latestAutosaveRef = useRef<{
+    workspaceId: string | undefined;
+    payload: Omit<ComposerAutosaveDraft, "updatedAt">;
+  }>({
+    workspaceId: workspace?.id,
+    payload: {
+      topic,
+      baseText,
+      overrides,
+      enabledPlatforms,
+      mediaItems,
+      scheduleAt,
+      selectedStoryId,
+      lastSavedId,
+    },
+  });
+  latestAutosaveRef.current = {
+    workspaceId: workspace?.id,
+    payload: {
+      topic,
+      baseText,
+      overrides,
+      enabledPlatforms,
+      mediaItems,
+      scheduleAt,
+      selectedStoryId,
+      lastSavedId,
+    },
+  };
+
+  const flushComposerAutosave = useCallback(() => {
+    const cur = latestAutosaveRef.current;
+    if (!cur.workspaceId || !autosaveReadyRef.current || !dirtySincePersistRef.current) return;
+    saveComposerAutosave(cur.workspaceId, cur.payload);
+  }, []);
+
   // Autosave universal com debounce de 500ms em localStorage por utilizador/workspace
   useEffect(() => {
-    if (!workspace?.id || !autosaveReadyRef.current) return;
+    if (!workspace?.id || !autosaveReadyRef.current || !dirtySincePersistRef.current) return;
     const timer = window.setTimeout(() => {
-      saveComposerAutosave(workspace.id, {
-        topic,
-        baseText,
-        overrides,
-        enabledPlatforms,
-        mediaItems,
-        scheduleAt,
-        selectedStoryId,
-        lastSavedId,
-      });
+      flushComposerAutosave();
     }, 500);
     return () => window.clearTimeout(timer);
   }, [
@@ -331,9 +413,108 @@ export default function ComposerPage() {
     scheduleAt,
     selectedStoryId,
     lastSavedId,
+    flushComposerAutosave,
   ]);
 
+  // Flush síncrono ao sair (unmount) e em beforeunload para nunca perder edições recentes
+  useEffect(() => {
+    window.addEventListener("beforeunload", flushComposerAutosave);
+    return () => {
+      window.removeEventListener("beforeunload", flushComposerAutosave);
+      flushComposerAutosave();
+    };
+  }, [flushComposerAutosave]);
+
+  const activeText = activeTab === "base" ? baseText : (overrides[activeTab] ?? baseText);
+  const previewPlatform: PlatformId =
+    activeTab === "base" ? (enabledPlatforms[0] ?? "linkedin") : activeTab;
+
+  const setActiveText = useCallback(
+    (nextText: string) => {
+      dirtySincePersistRef.current = true;
+      if (activeTab === "base") {
+        setBaseText(nextText);
+        return;
+      }
+      setOverrides((prev) => ({ ...prev, [activeTab]: nextText }));
+    },
+    [activeTab],
+  );
+
+  const undoRedo = useUndoRedo(activeText, setActiveText, 50, activeTab);
+  const undoRedoRef = useRef(undoRedo);
+  undoRedoRef.current = undoRedo;
+
+  const flushTypingSnapshot = useCallback(() => {
+    if (typingDebounceRef.current !== null) {
+      window.clearTimeout(typingDebounceRef.current);
+      typingDebounceRef.current = null;
+    }
+    const pending = typingPendingRef.current;
+    typingPendingRef.current = null;
+    setHasPendingTyping(false);
+    if (pending && pending.baseValue !== pending.latestValue) {
+      undoRedoRef.current.recordSnapshot(pending.baseValue, pending.latestValue, pending.tab);
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (typingDebounceRef.current !== null) {
+        window.clearTimeout(typingDebounceRef.current);
+      }
+    };
+  }, []);
+
+  const handleSelectTab = useCallback(
+    (nextTab: ComposerTab) => {
+      flushTypingSnapshot();
+      setActiveTab(nextTab);
+    },
+    [flushTypingSnapshot],
+  );
+
+  const handleEditorChange = (nextValue: string) => {
+    const prevPending = typingPendingRef.current;
+    if (!prevPending || prevPending.tab !== activeTab) {
+      if (prevPending) flushTypingSnapshot();
+      typingPendingRef.current = {
+        tab: activeTab,
+        baseValue: activeText,
+        latestValue: nextValue,
+      };
+    } else {
+      prevPending.latestValue = nextValue;
+    }
+    setHasPendingTyping(true);
+    setActiveText(nextValue);
+
+    if (typingDebounceRef.current !== null) {
+      window.clearTimeout(typingDebounceRef.current);
+    }
+    typingDebounceRef.current = window.setTimeout(() => {
+      flushTypingSnapshot();
+    }, 450);
+  };
+
+  const handleUndo = useCallback(() => {
+    flushTypingSnapshot();
+    return undoRedoRef.current.undo();
+  }, [flushTypingSnapshot]);
+
+  const handleRedo = useCallback(() => {
+    flushTypingSnapshot();
+    return undoRedoRef.current.redo();
+  }, [flushTypingSnapshot]);
+
   const handleResetNewDraft = () => {
+    if (typingDebounceRef.current !== null) {
+      window.clearTimeout(typingDebounceRef.current);
+      typingDebounceRef.current = null;
+    }
+    typingPendingRef.current = null;
+    setHasPendingTyping(false);
+    dirtySincePersistRef.current = false;
     hydratedDraftKeyRef.current = null;
     useAppStore.setState({ draft: null, handoffBundle: null });
     if (workspace?.id) clearComposerAutosave(workspace.id);
@@ -347,28 +528,17 @@ export default function ComposerPage() {
     setSelectedStoryId(null);
     setAdaptationNotice(null);
     setLastSavedId(null);
-    undoRedo.reset();
+    undoRedo.resetAll();
     toast.info("Novo rascunho iniciado.");
   };
 
-  const activeText = activeTab === "base" ? baseText : (overrides[activeTab] ?? baseText);
-  const previewPlatform: PlatformId =
-    activeTab === "base" ? (enabledPlatforms[0] ?? "linkedin") : activeTab;
-
-  const setActiveText = useCallback(
-    (nextText: string) => {
-      if (activeTab === "base") {
-        setBaseText(nextText);
-        return;
-      }
-      setOverrides((prev) => ({ ...prev, [activeTab]: nextText }));
-    },
-    [activeTab],
-  );
-
-  const undoRedo = useUndoRedo(activeText, setActiveText);
+  const handleMediaItemsChange = useCallback((nextMedia: ComposerMediaItem[]) => {
+    dirtySincePersistRef.current = true;
+    setMediaItems(nextMedia);
+  }, []);
 
   const togglePlatform = (platform: PlatformId) => {
+    dirtySincePersistRef.current = true;
     setEnabledPlatforms((prev) =>
       prev.includes(platform) ? prev.filter((p) => p !== platform) : [...prev, platform],
     );
@@ -376,6 +546,7 @@ export default function ComposerPage() {
 
   const handleAutoSplit = () => {
     if (!activeText.trim()) return;
+    flushTypingSnapshot();
     const targetPlatform: PlatformId =
       activeTab === "base"
         ? (enabledPlatforms.find((p) => PLATFORM_SPECS[p].supportsThreads) ?? "x")
@@ -422,6 +593,8 @@ export default function ComposerPage() {
         }),
       );
 
+      flushTypingSnapshot();
+      dirtySincePersistRef.current = true;
       if (activeTab !== "base") {
         const adaptedText = results.find((r) => r.platform === activeTab)?.res.text;
         if (adaptedText !== undefined) {
@@ -431,6 +604,9 @@ export default function ComposerPage() {
       setOverrides((prev) => {
         const next = { ...prev };
         for (const { platform, res } of results) {
+          if (platform !== activeTab) {
+            undoRedo.recordSnapshot(prev[platform] ?? baseText, res.text, platform);
+          }
           next[platform] = res.text;
         }
         return next;
@@ -466,7 +642,7 @@ export default function ComposerPage() {
         setAdaptationNotice({ kind: "offline", message });
       }
     } catch (e) {
-      const message = `Erro ao preparar adaptação: ${(e as Error).message}`;
+      const message = mensagemDeErro(e, "Não foi possível preparar a adaptação.");
       toast.error(message);
       setAdaptationNotice({ kind: "warning", message });
     } finally {
@@ -475,6 +651,7 @@ export default function ComposerPage() {
   };
 
   const handleInsertStory = (story: StoryBankItem) => {
+    flushTypingSnapshot();
     const parts = [story.context.trim(), story.fact.trim()];
     if (story.number?.trim()) {
       parts.push(`Resultado registado: ${story.number.trim()}`);
@@ -482,6 +659,7 @@ export default function ComposerPage() {
     const block = parts.join("\n\n");
     const next = activeText.trim() ? `${activeText.trim()}\n\n${block}` : block;
     undoRedo.commit(next);
+    dirtySincePersistRef.current = true;
     setSelectedStoryId(story.id);
     if (!topic.trim()) {
       setTopic(story.title);
@@ -697,21 +875,27 @@ export default function ComposerPage() {
     }));
   };
 
-  const flushCloudOutboxIfNeeded = async () => {
-    if (!user || user.demo) return;
+  const flushCloudOutboxIfNeeded = async (): Promise<SyncSummary | null> => {
+    if (!user || user.demo) return null;
     let hasClient = false;
     try {
       hasClient = Boolean(getSupabaseClient());
     } catch {
       hasClient = false;
     }
-    if (hasClient) {
-      await runSync(store, user);
-    }
+    if (!hasClient) return null;
+    const summary = await runSync(store, user);
+    useAppStore.getState().setLastSync({
+      sent: summary.sent,
+      failed: summary.failed,
+      error: summary.error,
+    });
+    return summary;
   };
 
   const handleOpenInModule = (destination: "concierge" | "architect") => {
     if (!workspace) return;
+    flushTypingSnapshot();
     const text = (baseText || activeText).trim();
     if (!text) return;
     const itemId = lastSavedId ?? crypto.randomUUID();
@@ -733,20 +917,21 @@ export default function ComposerPage() {
     });
     toast.success(
       destination === "concierge"
-        ? "Rascunho enviado para o Editorial Concierge."
-        : "Rascunho aberto no Arquiteto Editorial.",
+        ? `Rascunho enviado para o ${ROTULOS_ROTAS.concierge}.`
+        : `Rascunho aberto no ${ROTULOS_ROTAS.architect}.`,
     );
     setPage(destination);
   };
 
   const handleSaveDraft = async () => {
     if (!workspace || !activeText.trim()) return;
+    flushTypingSnapshot();
     setSaving(true);
     try {
       const saved = await store.saveDraft(buildPersistedDraft());
       hydratedDraftKeyRef.current = `${workspace.id}:${saved.item.id}`;
       setLastSavedId(saved.item.id);
-      await flushCloudOutboxIfNeeded();
+      const syncSummary = await flushCloudOutboxIfNeeded();
       const gateResultId = saved.gate.status === "approved" ? saved.gate.id : null;
       const variantRes = await persistContentVariants(
         workspace.id,
@@ -756,15 +941,24 @@ export default function ComposerPage() {
       );
       await persistPostMedia(workspace.id, saved.item.id, mediaItems);
       setDraft(saved);
+      dirtySincePersistRef.current = false;
       clearComposerAutosave(workspace.id);
       setRestoredFromAutosave(false);
-      toast.success(
-        variantRes.count > 0
-          ? `Rascunho guardado (${variantRes.count} variante(s) · ${variantRes.persisted === "cloud" ? "cloud" : "local"}).`
-          : "Rascunho guardado.",
-      );
+      if (syncSummary && syncSummary.failed > 0) {
+        toast.warning(
+          syncSummary.error
+            ? `Rascunho guardado localmente, mas a sincronização cloud falhou: ${syncSummary.error}`
+            : `Rascunho guardado localmente, mas ${syncSummary.failed} alteração(ões) falharam ao sincronizar na cloud.`,
+        );
+      } else {
+        toast.success(
+          variantRes.count > 0
+            ? `Rascunho guardado (${variantRes.count} variante(s) · ${variantRes.persisted === "cloud" ? "cloud" : "local"}).`
+            : "Rascunho guardado.",
+        );
+      }
     } catch (e) {
-      toast.error(`Erro ao guardar rascunho: ${(e as Error).message}`);
+      toast.error(mensagemDeErro(e, "Não foi possível guardar o rascunho."));
     } finally {
       setSaving(false);
     }
@@ -772,44 +966,66 @@ export default function ComposerPage() {
 
   const latestKeyActionsRef = useRef({
     saving,
+    confirmOpen,
     activeText,
     isPublishBlocked,
+    hasPendingTyping,
     handleSaveDraft,
     setConfirmOpen,
+    handleUndo,
+    handleRedo,
     undoRedo,
   });
   latestKeyActionsRef.current = {
     saving,
+    confirmOpen,
     activeText,
     isPublishBlocked,
+    hasPendingTyping,
     handleSaveDraft,
     setConfirmOpen,
+    handleUndo,
+    handleRedo,
     undoRedo,
   };
 
-  // Atalhos de teclado: Ctrl/Cmd+S (guardar), Ctrl/Cmd+Enter (confirmar publicação), Ctrl/Cmd+Z / Shift+Z (desfazer/refazer)
+  // Atalhos de teclado: Ctrl/Cmd+S (guardar), Ctrl/Cmd+Enter (confirmar publicação), Ctrl/Cmd+Z / Shift+Z (só em #composer-body)
   useEffect(() => {
     const onKeyDown = (e: globalThis.KeyboardEvent) => {
       const mod = e.ctrlKey || e.metaKey;
       if (!mod) return;
       const key = e.key.toLowerCase();
       const cur = latestKeyActionsRef.current;
+      const target = e.target instanceof HTMLElement ? e.target : null;
+      const activeEl = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      const isComposerBody =
+        target?.id === "composer-body" || activeEl?.id === "composer-body";
+
       if (key === "s") {
         e.preventDefault();
         if (!cur.saving && cur.activeText.trim()) {
           void cur.handleSaveDraft();
         }
       } else if (key === "enter") {
-        if (!cur.saving && !cur.isPublishBlocked) {
+        if (
+          !cur.confirmOpen &&
+          !cur.saving &&
+          !cur.isPublishBlocked &&
+          (isComposerBody || !isEditableInputTarget(target))
+        ) {
           e.preventDefault();
           cur.setConfirmOpen(true);
         }
-      } else if (key === "z" && !e.shiftKey && cur.undoRedo.canUndo) {
-        e.preventDefault();
-        cur.undoRedo.undo();
-      } else if (((key === "z" && e.shiftKey) || key === "y") && cur.undoRedo.canRedo) {
-        e.preventDefault();
-        cur.undoRedo.redo();
+      } else if (key === "z" && !e.shiftKey) {
+        if (isComposerBody && (cur.undoRedo.canUndo || cur.hasPendingTyping)) {
+          e.preventDefault();
+          cur.handleUndo();
+        }
+      } else if ((key === "z" && e.shiftKey) || key === "y") {
+        if (isComposerBody && cur.undoRedo.canRedo) {
+          e.preventDefault();
+          cur.handleRedo();
+        }
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -869,7 +1085,7 @@ export default function ComposerPage() {
       const calendarEntryId = targetScheduleDate ? crypto.randomUUID() : null;
       const scheduledIso = targetScheduleDate ? targetScheduleDate.toISOString() : null;
 
-      await flushCloudOutboxIfNeeded();
+      const syncSummary = await flushCloudOutboxIfNeeded();
 
       const gateResultId = saved.gate.status === "approved" ? saved.gate.id : null;
       const variantRes = await persistContentVariants(
@@ -898,8 +1114,9 @@ export default function ComposerPage() {
           .map((p) => PLATFORM_SPECS[p].label)
           .join(", ");
         setDraft({ item: finalItem, gate: saved.gate });
-      clearComposerAutosave(workspace.id);
-      setRestoredFromAutosave(false);
+        dirtySincePersistRef.current = false;
+        clearComposerAutosave(workspace.id);
+        setRestoredFromAutosave(false);
         toast.warning(
           `Nenhuma conta ligada para ${missingLabels}. O rascunho foi guardado — liga uma conta nas Definições antes de agendar.`,
         );
@@ -926,6 +1143,7 @@ export default function ComposerPage() {
       }
 
       setDraft({ item: finalItem, gate: saved.gate });
+      dirtySincePersistRef.current = false;
       clearComposerAutosave(workspace.id);
       setRestoredFromAutosave(false);
       const channelNames = enabledPlatforms.map((p) => PLATFORM_SPECS[p].label).join(", ");
@@ -933,7 +1151,13 @@ export default function ComposerPage() {
         ? `Agendado com confirmação para ${channelNames} (${targetsRes.created} alvo(s) criado(s)).`
         : `Aprovado e enviado para a Fila de Entregas (${channelNames} · ${targetsRes.created} alvo(s) criado(s)).`;
 
-      if (targetsRes.missingPlatforms.length > 0) {
+      if (syncSummary && syncSummary.failed > 0) {
+        toast.warning(
+          syncSummary.error
+            ? `${baseMsg} A sincronização cloud falhou: ${syncSummary.error}`
+            : `${baseMsg} ${syncSummary.failed} alteração(ões) pendentes na cloud.`,
+        );
+      } else if (targetsRes.missingPlatforms.length > 0) {
         const missingLabels = targetsRes.missingPlatforms
           .map((p) => PLATFORM_SPECS[p].label)
           .join(", ");
@@ -942,7 +1166,7 @@ export default function ComposerPage() {
         toast.success(baseMsg);
       }
     } catch (e) {
-      toast.error(`Falha ao confirmar publicação: ${(e as Error).message}`);
+      toast.error(mensagemDeErro(e, "Não foi possível confirmar a publicação."));
     } finally {
       publishInFlightRef.current = false;
       setSaving(false);
@@ -1024,7 +1248,7 @@ export default function ComposerPage() {
                     className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-outline-variant bg-surface-container px-3 py-1.5 font-sans text-xs font-medium text-on-surface transition-colors hover:border-primary hover:bg-surface-container-low cursor-pointer"
                   >
                     <Icon icon={Compass} size={14} />
-                    <span>Abrir no Architect</span>
+                    <span>Abrir no {ROTULOS_ROTAS.architect}</span>
                   </button>
                 </>
               )}
@@ -1065,7 +1289,7 @@ export default function ComposerPage() {
         >
           <PlatformTabs
             activeTab={activeTab}
-            onSelectTab={setActiveTab}
+            onSelectTab={handleSelectTab}
             enabledPlatforms={enabledPlatforms}
             onTogglePlatform={togglePlatform}
             baseText={baseText}
@@ -1088,7 +1312,10 @@ export default function ComposerPage() {
                 id="composer-topic"
                 type="text"
                 value={topic}
-                onChange={(e) => setTopic(e.target.value)}
+                onChange={(e) => {
+                  dirtySincePersistRef.current = true;
+                  setTopic(e.target.value);
+                }}
                 placeholder="Assunto ou tese principal do rascunho"
                 aria-label="Assunto do rascunho"
                 className="min-h-[36px] w-full rounded-lg border border-outline-variant bg-surface px-3 py-2 text-sm text-on-surface transition-colors focus:border-primary"
@@ -1128,8 +1355,10 @@ export default function ComposerPage() {
                   size="sm"
                   className="min-h-[36px]"
                   onClick={() => {
+                    flushTypingSnapshot();
                     const prevTabText = overrides[activeTab] ?? "";
-                    undoRedo.commit(baseText, prevTabText);
+                    undoRedo.recordSnapshot(prevTabText, baseText);
+                    dirtySincePersistRef.current = true;
                     setOverrides((prev) => {
                       const next = { ...prev };
                       delete next[activeTab];
@@ -1148,8 +1377,8 @@ export default function ComposerPage() {
                   variant="ghost"
                   size="sm"
                   className="min-h-[36px]"
-                  onClick={() => undoRedo.undo()}
-                  disabled={!undoRedo.canUndo}
+                  onClick={() => handleUndo()}
+                  disabled={!undoRedo.canUndo && !hasPendingTyping}
                   aria-label="Desfazer alteração no rascunho"
                 >
                   <Icon icon={Undo2} size={13} />
@@ -1158,7 +1387,7 @@ export default function ComposerPage() {
                   variant="ghost"
                   size="sm"
                   className="min-h-[36px]"
-                  onClick={() => undoRedo.redo()}
+                  onClick={() => handleRedo()}
                   disabled={!undoRedo.canRedo}
                   aria-label="Refazer alteração no rascunho"
                 >
@@ -1201,7 +1430,7 @@ export default function ComposerPage() {
                 id="composer-body"
                 rows={12}
                 value={activeText}
-                onChange={(e) => setActiveText(e.target.value)}
+                onChange={(e) => handleEditorChange(e.target.value)}
                 placeholder="Escreve a narrativa em três atos: abertura direta, caso concreto e pergunta específica no fecho. Usa --- numa linha isolada para criar segmentos."
                 aria-label="Conteúdo da publicação"
                 aria-description={
@@ -1215,7 +1444,7 @@ export default function ComposerPage() {
 
             <MediaAttachmentBar
               items={mediaItems}
-              onChange={setMediaItems}
+              onChange={handleMediaItemsChange}
               validationError={mediaError}
               workspaceId={workspace.id}
               accessToken={user?.accessToken}
@@ -1432,7 +1661,10 @@ export default function ComposerPage() {
                 id="composer-schedule-at"
                 type="datetime-local"
                 value={scheduleAt}
-                onChange={(e) => setScheduleAt(e.target.value)}
+                onChange={(e) => {
+                  dirtySincePersistRef.current = true;
+                  setScheduleAt(e.target.value);
+                }}
                 aria-label="Data e hora opcional para agendamento"
                 aria-invalid={scheduleError ? "true" : "false"}
                 aria-describedby={scheduleError ? "composer-block-reason" : undefined}
@@ -1471,9 +1703,13 @@ export default function ComposerPage() {
         title={hasScheduleInput ? "Confirmar agendamento multi-canal?" : "Confirmar envio para a Fila de Entregas?"}
         description={(() => {
           const validDate = parseValidFutureSchedule(scheduleAt);
+          const previewSource = (baseText || activeText).replace(/\s+/g, " ").trim();
+          const previewSnippet =
+            previewSource.length > 140 ? `${previewSource.slice(0, 137)}…` : previewSource;
+          const channels = selectedChannelNames || "nenhum";
           return validDate
-            ? `Vais agendar esta publicação para ${validDate.toLocaleString("pt-PT")} nos canais: ${selectedChannelNames || "nenhum"}.`
-            : `Vais aprovar e colocar esta publicação na Fila de Entregas para processamento imediato nos canais: ${selectedChannelNames || "nenhum"}.`;
+            ? `Canais: ${channels} · Agendamento: ${validDate.toLocaleString("pt-PT")}. Pré-visualização: "${previewSnippet}"`
+            : `Canais: ${channels} · Aprovação e envio imediato para a Fila de Entregas. Pré-visualização: "${previewSnippet}"`;
         })()}
         variant="warning"
         confirmLabel={hasScheduleInput ? "Confirmar agendamento" : "Confirmar envio"}

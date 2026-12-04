@@ -42,12 +42,14 @@ import {
 import Icon from "./Icon";
 import BrandMark from "./BrandMark";
 import { useAppStore, type Page, type UserWorkspaceOption } from "../lib/appState";
+import { ROTULOS_ROTAS, ROTULO_UPLOAD_MEDIA } from "../lib/copy";
 import { getStoredTheme, setTheme, type ThemePreference } from "../lib/theme";
 import { useBackgroundTasksStore } from "../stores/backgroundTasks";
 
 interface NavItem {
   key: Page;
   label: string;
+  ariaLabel?: string;
   icon: LucideIcon;
   badge?: string;
   badgeColor?: "primary" | "accent" | "outline";
@@ -72,22 +74,27 @@ export const NAV: NavCategory[] = [
     id: "overview",
     title: "Visão Geral",
     items: [
-      { key: "dashboard", label: "Centro de Ações", icon: LayoutDashboard },
-      { key: "performance", label: "Analítica & Progresso", icon: TrendingUp },
+      { key: "dashboard", label: ROTULOS_ROTAS.dashboard ?? "Mesa Editorial", icon: LayoutDashboard },
+      { key: "performance", label: ROTULOS_ROTAS.performance ?? "Analítica & Progresso", icon: TrendingUp },
     ],
   },
   {
     id: "content",
     title: "Conteúdo & Media",
     items: [
-      { key: "composer", label: "Compositor Multi-Canal", icon: PenSquare },
-      { key: "queue", label: "Fila & Entregas", icon: ListChecks },
-      { key: "calendar", label: "Calendário Editorial", icon: CalendarDays },
-      { key: "vault", label: "Acervo Editorial", icon: Library },
-      { key: "architect", label: "Arquiteto Editorial", icon: HardHat, usesAi: true },
+      {
+        key: "composer",
+        label: ROTULOS_ROTAS.composer ?? "Compositor",
+        ariaLabel: `${ROTULOS_ROTAS.composer ?? "Compositor"} Multi-Canal`,
+        icon: PenSquare,
+      },
+      { key: "queue", label: ROTULOS_ROTAS.queue ?? "Fila de Publicação", icon: ListChecks },
+      { key: "calendar", label: ROTULOS_ROTAS.calendar ?? "Calendário", icon: CalendarDays },
+      { key: "vault", label: ROTULOS_ROTAS.vault ?? "Acervo Editorial", icon: Library },
+      { key: "architect", label: ROTULOS_ROTAS.architect ?? "Arquiteto Editorial", icon: HardHat, usesAi: true },
       {
         key: "concierge",
-        label: "Modo Concierge",
+        label: ROTULOS_ROTAS.concierge ?? "Modo Concierge",
         icon: Sparkles,
       },
     ],
@@ -96,7 +103,7 @@ export const NAV: NavCategory[] = [
     id: "network",
     title: "Rede & Crescimento",
     items: [
-      { key: "network", label: "Rede & Pipeline", icon: Users },
+      { key: "network", label: ROTULOS_ROTAS.network ?? "Rede & Pipeline", icon: Users },
     ],
   },
 ];
@@ -108,10 +115,10 @@ interface ProfileMenuItem {
 }
 
 const PROFILE_MENU: ProfileMenuItem[] = [
-  { key: "billing", label: "Planos & Subscrição", icon: CreditCard },
-  { key: "admin", label: "Administração", icon: ShieldCheck },
-  { key: "suporte", label: "Suporte", icon: HelpCircle },
-  { key: "privacidade", label: "Legal & Privacidade", icon: Shield },
+  { key: "billing", label: ROTULOS_ROTAS.billing ?? "Planos & Subscrição", icon: CreditCard },
+  { key: "admin", label: ROTULOS_ROTAS.admin ?? "Administração", icon: ShieldCheck },
+  { key: "suporte", label: ROTULOS_ROTAS.suporte ?? "Suporte", icon: HelpCircle },
+  { key: "privacidade", label: ROTULOS_ROTAS.privacidade ?? "Privacidade", icon: Shield },
 ];
 
 interface SidebarProps {
@@ -224,8 +231,79 @@ export default function Sidebar({
 
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const profileMenuRef = useRef<HTMLDivElement>(null);
+  const [bgTasksOpen, setBgTasksOpen] = useState(false);
+  const bgTasksRef = useRef<HTMLDivElement>(null);
+  const asideRef = useRef<HTMLElement>(null);
+  const mobilePrevFocusRef = useRef<HTMLElement | null>(null);
 
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
+
+  useEffect(() => {
+    if (!mobileOpen) return;
+    mobilePrevFocusRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const asideEl = asideRef.current;
+    const focusTimer = window.setTimeout(() => {
+      if (!asideEl) return;
+      const focusables = Array.from(
+        asideEl.querySelectorAll<HTMLElement>(
+          "a[href], button:not([disabled]), select:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex='-1'])",
+        ),
+      );
+      (focusables[0] ?? asideEl).focus();
+    }, 0);
+
+    const handleDrawerKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onCloseMobile?.();
+        return;
+      }
+      if (e.key !== "Tab" || !asideEl) return;
+      const focusables = Array.from(
+        asideEl.querySelectorAll<HTMLElement>(
+          "a[href], button:not([disabled]), select:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex='-1'])",
+        ),
+      );
+      if (focusables.length === 0) return;
+      const first = focusables[0]!;
+      const last = focusables[focusables.length - 1]!;
+      if (e.shiftKey && (document.activeElement === first || !asideEl.contains(document.activeElement))) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && (document.activeElement === last || !asideEl.contains(document.activeElement))) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+
+    document.addEventListener("keydown", handleDrawerKeyDown);
+    return () => {
+      window.clearTimeout(focusTimer);
+      document.removeEventListener("keydown", handleDrawerKeyDown);
+      const prev = mobilePrevFocusRef.current;
+      mobilePrevFocusRef.current = null;
+      if (prev && prev.isConnected) prev.focus();
+    };
+  }, [mobileOpen, onCloseMobile]);
+
+  useEffect(() => {
+    if (!bgTasksOpen) return;
+    const handleClickOutside = (e: MouseEvent) => {
+      if (bgTasksRef.current && !bgTasksRef.current.contains(e.target as Node)) {
+        setBgTasksOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setBgTasksOpen(false);
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [bgTasksOpen]);
 
   useEffect(() => {
     if (!profileMenuOpen) return;
@@ -279,6 +357,8 @@ export default function Sidebar({
         onCancel={() => setLogoutConfirmOpen(false)}
       />
       <aside
+        ref={asideRef}
+        tabIndex={-1}
         aria-label="Navegação Global Ghost Profile"
         className={`fixed inset-y-0 left-0 z-50 lg:static h-dvh flex flex-col justify-between shrink-0 bg-surface-container-lowest border-r border-outline-variant select-none transition-transform lg:transition-all duration-300 ${mobileOpen ? "translate-x-0 shadow-2xl" : "-translate-x-full lg:translate-x-0"
           } ${collapsed ? "lg:w-[68px] w-64" : "w-64"}`}
@@ -334,7 +414,7 @@ export default function Sidebar({
                       onClick={() => toggleCategory(cat.id)}
                       aria-expanded={isOpen}
                       aria-controls={`sidebar-group-${cat.id}`}
-                      className="flex min-h-[36px] w-full items-center justify-between px-2 py-1 text-outline cursor-pointer hover:text-on-surface transition-colors"
+                      className="flex min-h-[44px] sm:min-h-[36px] w-full items-center justify-between px-2 py-1 text-outline cursor-pointer hover:text-on-surface transition-colors"
                     >
                       <span className="font-mono text-xs uppercase tracking-wider text-outline">
                         {cat.title}
@@ -355,9 +435,10 @@ export default function Sidebar({
                               onNavigate(item.key);
                               onCloseMobile?.();
                             }}
+                            aria-label={item.ariaLabel}
                             aria-current={isActive ? "page" : undefined}
-                            title={item.label}
-                            className={`flex items-center gap-3 px-3 py-2 rounded-md transition-colors duration-150 cursor-pointer min-h-[40px] ${collapsed ? "justify-center px-0 w-10 mx-auto" : "w-full"
+                            title={item.ariaLabel ?? item.label}
+                            className={`flex items-center gap-3 px-3 py-2 rounded-md transition-colors duration-150 cursor-pointer min-h-[44px] sm:min-h-[40px] ${collapsed ? "justify-center px-0 w-10 mx-auto" : "w-full"
                               } ${isActive
                                 ? "bg-surface-container text-primary font-medium border border-primary/25"
                                 : "text-on-surface-variant font-normal hover:bg-surface-container-high hover:text-on-surface"
@@ -428,8 +509,18 @@ export default function Sidebar({
           {(() => {
             if (!workspace) return null;
             const wsUploads = Object.values(bgUploads).filter(
-              (u) => u.workspaceId === workspace.id && u.status === "uploading",
+              (u) =>
+                u.workspaceId === workspace.id &&
+                (u.status === "uploading" ||
+                  u.status === "probing" ||
+                  u.status === "paused" ||
+                  u.status === "error"),
             );
+            const wsUploadsActive = wsUploads.filter(
+              (u) => u.status === "uploading" || u.status === "probing",
+            );
+            const wsUploadsPaused = wsUploads.filter((u) => u.status === "paused");
+            const wsUploadsError = wsUploads.filter((u) => u.status === "error");
             const wsAiRunning = Object.values(bgAiTasks).filter(
               (t) => t.workspaceId === workspace.id && t.status === "running",
             );
@@ -442,115 +533,209 @@ export default function Sidebar({
             );
             const syncFailed = Boolean(lastSync && lastSync.failed > 0);
 
-            if (wsUploads.length === 0 && wsAiRunning.length === 0 && wsAiReady.length === 0 && !syncFailed) {
+            const hasUploads = wsUploads.length > 0;
+            const hasAi = wsAiRunning.length > 0 || wsAiReady.length > 0;
+            const activeCategories = [hasUploads, hasAi, syncFailed].filter(Boolean).length;
+
+            if (activeCategories === 0) {
               return null;
             }
 
-            if (wsUploads.length > 0) {
-              const avgPct = Math.round(
-                wsUploads.reduce((acc, u) => acc + u.progress, 0) / wsUploads.length,
-              );
-              return (
-                <button
-                  type="button"
-                  data-testid="sidebar-background-pill"
-                  onClick={() => {
-                    onNavigate("composer");
-                    onCloseMobile?.();
-                  }}
-                  title={`A enviar ${wsUploads.length} ficheiro(s) (${avgPct}%)`}
-                  className={`flex items-center gap-2 rounded-md border border-primary/30 bg-primary/5 px-2.5 py-1.5 text-xs text-primary transition-colors hover:bg-primary/10 min-h-[36px] ${
-                    collapsed ? "justify-center w-10 mx-auto px-0" : "w-full justify-between"
-                  }`}
-                >
-                  <span className="inline-flex items-center gap-1.5 min-w-0">
-                    <Icon icon={UploadCloud} size={14} className="shrink-0" />
-                    {!collapsed && (
-                      <span className="truncate font-medium">
-                        Upload R2 ({wsUploads.length})
-                      </span>
-                    )}
-                  </span>
-                  {!collapsed && (
-                    <span className="font-mono text-xs tabular-nums font-semibold shrink-0">
-                      {avgPct}%
-                    </span>
-                  )}
-                </button>
-              );
-            }
+            const avgPct =
+              wsUploadsActive.length > 0
+                ? Math.round(
+                    wsUploadsActive.reduce((acc, u) => acc + u.progress, 0) / wsUploadsActive.length,
+                  )
+                : 0;
+            const hasAttention = wsUploadsError.length > 0 || syncFailed;
+            const hasWarning = wsUploadsPaused.length > 0;
 
-            if (wsAiRunning.length > 0) {
-              const active = wsAiRunning[0]!;
-              return (
-                <button
-                  type="button"
-                  data-testid="sidebar-background-pill"
-                  onClick={() => {
-                    onNavigate(active.targetPage);
-                    onCloseMobile?.();
-                  }}
-                  title={active.label}
-                  className={`flex items-center gap-2 rounded-md border border-primary/30 bg-primary/5 px-2.5 py-1.5 text-xs text-primary transition-colors hover:bg-primary/10 min-h-[36px] ${
-                    collapsed ? "justify-center w-10 mx-auto px-0" : "w-full"
-                  }`}
-                >
-                  <Icon icon={Loader2} size={14} className="shrink-0 animate-spin" />
-                  {!collapsed && (
-                    <span className="truncate font-medium">
-                      {active.label}…
-                    </span>
-                  )}
-                </button>
-              );
-            }
+            const pillToneClass = hasAttention
+              ? "border-warning/40 bg-warning/10 text-on-surface hover:bg-warning/15"
+              : hasWarning
+                ? "border-outline-variant bg-surface-container text-on-surface hover:bg-surface-container-high"
+                : wsAiReady.length > 0 && !hasUploads && wsAiRunning.length === 0
+                  ? "border-success/35 bg-success/10 text-success hover:bg-success/15"
+                  : "border-primary/30 bg-primary/5 text-primary hover:bg-primary/10";
 
-            if (wsAiReady.length > 0) {
-              const ready = wsAiReady[0]!;
-              return (
-                <button
-                  type="button"
-                  data-testid="sidebar-background-pill"
-                  onClick={() => {
-                    onNavigate(ready.targetPage);
-                    onCloseMobile?.();
-                  }}
-                  title="Resultado de IA pronto para revisão"
-                  className={`flex items-center gap-2 rounded-md border border-success/35 bg-success/10 px-2.5 py-1.5 text-xs text-success transition-colors hover:bg-success/15 min-h-[36px] ${
-                    collapsed ? "justify-center w-10 mx-auto px-0" : "w-full justify-between"
-                  }`}
-                >
-                  <span className="inline-flex items-center gap-1.5 min-w-0">
-                    <Icon icon={Sparkles} size={14} className="shrink-0" />
-                    {!collapsed && <span className="truncate font-medium">IA pronta · Ver</span>}
-                  </span>
-                </button>
-              );
-            }
+            const summaryLabel = (() => {
+              if (activeCategories > 1) {
+                const parts: string[] = [];
+                if (hasUploads) parts.push(`${wsUploads.length} media`);
+                if (hasAi) parts.push(`${wsAiRunning.length + wsAiReady.length} IA`);
+                if (syncFailed) parts.push(`Sync (${lastSync?.failed})`);
+                return parts.join(" · ");
+              }
+              if (hasUploads) {
+                if (wsUploadsError.length > 0 && wsUploadsActive.length === 0) {
+                  return `Erro ao enviar media (${wsUploadsError.length})`;
+                }
+                if (wsUploadsPaused.length > 0 && wsUploadsActive.length === 0) {
+                  return `Envio em pausa (${wsUploadsPaused.length})`;
+                }
+                return `${ROTULO_UPLOAD_MEDIA} (${wsUploads.length})`;
+              }
+              if (wsAiRunning.length > 0) return `${wsAiRunning[0]!.label}…`;
+              if (wsAiReady.length > 0) return "IA pronta · Ver";
+              return "Sync pendente";
+            })();
+
+            const summaryTrailing = (() => {
+              if (activeCategories > 1) return `${activeCategories}`;
+              if (wsUploadsActive.length > 0) return `${avgPct}%`;
+              if (syncFailed) return `${lastSync?.failed}`;
+              return null;
+            })();
+
+            const PillIcon =
+              hasAttention
+                ? AlertTriangle
+                : hasUploads
+                  ? UploadCloud
+                  : wsAiRunning.length > 0
+                    ? Loader2
+                    : Sparkles;
 
             return (
-              <button
-                type="button"
-                data-testid="sidebar-background-pill"
-                onClick={() => {
-                  onNavigate("queue");
-                  onCloseMobile?.();
-                }}
-                title={lastSync?.error || "Falha ao sincronizar alterações"}
-                className={`flex items-center gap-2 rounded-md border border-warning/40 bg-warning/10 px-2.5 py-1.5 text-xs text-on-surface transition-colors hover:bg-warning/15 min-h-[36px] ${
-                  collapsed ? "justify-center w-10 mx-auto px-0" : "w-full justify-between"
-                }`}
-              >
-                <span className="inline-flex items-center gap-1.5 min-w-0">
-                  <Icon icon={AlertTriangle} size={14} className="shrink-0 text-warning" />
-                  {!collapsed && <span className="truncate font-medium">Sync pendente</span>}
-                </span>
-                {!collapsed && (
-                  <span className="font-mono text-xs tabular-nums text-warning font-semibold shrink-0">
-                    {lastSync?.failed}
-                  </span>
+              <div ref={bgTasksRef} className="relative">
+                {bgTasksOpen && (
+                  <div
+                    role="region"
+                    aria-label="Tarefas em segundo plano"
+                    data-testid="sidebar-background-popover"
+                    className={`absolute z-50 rounded-md border border-outline-variant bg-surface-container shadow-md p-2 space-y-1.5 ${
+                      collapsed
+                        ? "left-full bottom-0 ml-2 w-64"
+                        : "bottom-full left-0 right-0 mb-2"
+                    }`}
+                  >
+                    <p className="px-1.5 pt-0.5 font-mono text-xs uppercase tracking-wider text-outline">
+                      Estado em segundo plano
+                    </p>
+
+                    {hasUploads && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setBgTasksOpen(false);
+                          onNavigate("composer");
+                          onCloseMobile?.();
+                        }}
+                        className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-sm text-left text-xs hover:bg-surface-container-high transition-colors min-h-[44px] sm:min-h-[36px]"
+                      >
+                        <div className="min-w-0">
+                          <p className="font-medium text-on-surface truncate">
+                            {ROTULO_UPLOAD_MEDIA} ({wsUploads.length})
+                          </p>
+                          <p className="text-xs text-on-surface-variant truncate">
+                            {[
+                              wsUploadsActive.length > 0
+                                ? `${wsUploadsActive.length} em curso (${avgPct}%)`
+                                : null,
+                              wsUploadsPaused.length > 0
+                                ? `${wsUploadsPaused.length} em pausa`
+                                : null,
+                              wsUploadsError.length > 0
+                                ? `${wsUploadsError.length} com erro`
+                                : null,
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </p>
+                        </div>
+                        <Icon icon={UploadCloud} size={14} className="shrink-0 text-primary" />
+                      </button>
+                    )}
+
+                    {hasAi && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const target =
+                            wsAiRunning[0]?.targetPage ?? wsAiReady[0]?.targetPage ?? "architect";
+                          setBgTasksOpen(false);
+                          onNavigate(target);
+                          onCloseMobile?.();
+                        }}
+                        className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-sm text-left text-xs hover:bg-surface-container-high transition-colors min-h-[44px] sm:min-h-[36px]"
+                      >
+                        <div className="min-w-0">
+                          <p className="font-medium text-on-surface truncate">
+                            IA ({wsAiRunning.length + wsAiReady.length})
+                          </p>
+                          <p className="text-xs text-on-surface-variant truncate">
+                            {[
+                              wsAiRunning.length > 0
+                                ? `${wsAiRunning.length} a correr`
+                                : null,
+                              wsAiReady.length > 0
+                                ? `${wsAiReady.length} pronta para rever`
+                                : null,
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </p>
+                        </div>
+                        <Icon
+                          icon={wsAiRunning.length > 0 ? Loader2 : Sparkles}
+                          size={14}
+                          className={`shrink-0 text-primary ${wsAiRunning.length > 0 ? "animate-spin" : ""}`}
+                        />
+                      </button>
+                    )}
+
+                    {syncFailed && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setBgTasksOpen(false);
+                          onNavigate("queue");
+                          onCloseMobile?.();
+                        }}
+                        className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-sm text-left text-xs hover:bg-surface-container-high transition-colors min-h-[44px] sm:min-h-[36px]"
+                      >
+                        <div className="min-w-0">
+                          <p className="font-medium text-on-surface truncate">
+                            Sync pendente ({lastSync?.failed})
+                          </p>
+                          <p className="text-xs text-on-surface-variant truncate">
+                            {lastSync?.error || "Alterações por sincronizar na fila"}
+                          </p>
+                        </div>
+                        <Icon icon={AlertTriangle} size={14} className="shrink-0 text-warning" />
+                      </button>
+                    )}
+                  </div>
                 )}
-              </button>
+
+                <button
+                  type="button"
+                  data-testid="sidebar-background-pill"
+                  aria-expanded={bgTasksOpen}
+                  aria-haspopup="true"
+                  onClick={() => setBgTasksOpen((v) => !v)}
+                  title={summaryLabel}
+                  className={`flex items-center gap-2 rounded-md border px-2.5 py-1.5 text-xs transition-colors min-h-[44px] sm:min-h-[36px] ${pillToneClass} ${
+                    collapsed ? "justify-center w-10 mx-auto px-0" : "w-full justify-between"
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-1.5 min-w-0">
+                    <Icon
+                      icon={PillIcon}
+                      size={14}
+                      className={`shrink-0 ${
+                        hasAttention ? "text-warning" : ""
+                      } ${!hasAttention && wsAiRunning.length > 0 && !hasUploads ? "animate-spin" : ""}`}
+                    />
+                    {!collapsed && <span className="truncate font-medium">{summaryLabel}</span>}
+                  </span>
+                  {!collapsed && summaryTrailing && (
+                    <span className="font-mono text-xs tabular-nums font-semibold shrink-0">
+                      {summaryTrailing}
+                    </span>
+                  )}
+                </button>
+              </div>
             );
           })()}
 
@@ -561,8 +746,8 @@ export default function Sidebar({
               onCloseMobile?.();
             }}
             aria-current={page === "settings" ? "page" : undefined}
-            title="Definições"
-            className={`flex items-center gap-3 px-3 py-1.5 rounded-md transition-colors duration-150 cursor-pointer min-h-[36px] ${
+            title={ROTULOS_ROTAS.settings ?? "Definições"}
+            className={`flex items-center gap-3 px-3 py-1.5 rounded-md transition-colors duration-150 cursor-pointer min-h-[44px] sm:min-h-[36px] ${
               collapsed ? "justify-center px-0 w-10 mx-auto" : "w-full"
             } ${
               page === "settings"
@@ -577,7 +762,7 @@ export default function Sidebar({
             />
             {!collapsed && (
               <span className="truncate text-xs font-sans text-left font-medium">
-                Definições
+                {ROTULOS_ROTAS.settings ?? "Definições"}
               </span>
             )}
           </button>
@@ -612,7 +797,7 @@ export default function Sidebar({
                         type="button"
                         role="menuitem"
                         onClick={() => handleProfileNavigate(menuItem.key)}
-                        className={`w-full flex items-center gap-2.5 px-3 py-2.5 text-xs font-sans transition-colors duration-100 ${isActiveItem
+                        className={`w-full min-h-[44px] sm:min-h-[36px] flex items-center gap-2.5 px-3 py-2 text-xs font-sans transition-colors duration-100 ${isActiveItem
                           ? "bg-surface-container-high text-primary font-medium"
                           : "text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface"
                           }`}
@@ -629,7 +814,7 @@ export default function Sidebar({
                     type="button"
                     role="menuitem"
                     onClick={handleSignOutFromMenu}
-                    className="w-full flex items-center gap-2.5 px-3 py-2.5 text-xs font-sans text-outline hover:text-error hover:bg-error/5 transition-colors duration-100"
+                    className="w-full min-h-[44px] sm:min-h-[36px] flex items-center gap-2.5 px-3 py-2 text-xs font-sans text-outline hover:text-error hover:bg-error/5 transition-colors duration-100"
                   >
                     <Icon icon={LogOut} size={15} className="shrink-0" />
                     <span>Terminar sessão</span>
@@ -668,12 +853,16 @@ export default function Sidebar({
                       <span
                         className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 bg-success border-2 border-surface-container-low rounded-full"
                         title="LinkedIn ligado"
-                      />
+                      >
+                        <span className="sr-only">LinkedIn ligado</span>
+                      </span>
                     ) : linkedInStatus === "expired" ? (
                       <span
                         className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 bg-warning border-2 border-surface-container-low rounded-full"
                         title="Ligação LinkedIn expirada — clica em Definições para reconectar"
-                      />
+                      >
+                        <span className="sr-only">Ligação LinkedIn expirada</span>
+                      </span>
                     ) : null}
                   </div>
 
@@ -775,7 +964,7 @@ export default function Sidebar({
                                 void onSwitchWorkspace?.(item.workspace.id);
                               }
                             }}
-                            className={`w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-sm text-left text-xs transition-colors ${
+                            className={`w-full min-h-[44px] sm:min-h-[36px] flex items-center justify-between gap-2 px-2 py-1.5 rounded-sm text-left text-xs transition-colors ${
                               isActiveWs
                                 ? "bg-primary/10 text-primary font-medium"
                                 : "text-on-surface hover:bg-surface-container-high"
@@ -876,12 +1065,10 @@ export default function Sidebar({
                     aria-expanded={wsMenuOpen}
                     aria-haspopup="menu"
                     title="Alternar ou criar workspace"
-                    className="px-1.5 py-1 -mx-1 rounded flex items-center gap-1.5 font-sans text-xs min-w-0 hover:bg-surface-container-high transition-colors text-left"
+                    className="min-h-[44px] sm:min-h-[36px] px-1.5 py-1 -mx-1 rounded flex items-center gap-1.5 font-sans text-xs min-w-0 hover:bg-surface-container-high transition-colors text-left"
                   >
                     <span className="text-on-surface-variant truncate">
-                      {workspace.name.trim().toLowerCase() === (userName || "").trim().toLowerCase()
-                        ? "Espaço"
-                        : workspace.name}
+                      {workspace.name}
                     </span>
                     <span className="text-outline-variant shrink-0">·</span>
                     <span className="text-primary font-medium truncate">
@@ -917,7 +1104,7 @@ export default function Sidebar({
                       onClick={() => handleSelectTheme(opt.value)}
                       aria-pressed={selected}
                       title={`Tema ${opt.label}`}
-                      className={`flex min-h-[32px] items-center justify-center gap-1 min-w-0 px-1 py-1 rounded-xs text-xs font-medium transition-colors truncate ${selected
+                      className={`flex min-h-[44px] sm:min-h-[32px] items-center justify-center gap-1 min-w-0 px-1 py-1 rounded-xs text-xs font-medium transition-colors truncate ${selected
                         ? "bg-surface-container text-on-surface border border-outline-variant"
                         : "text-on-surface-variant hover:text-on-surface border border-transparent"
                         }`}

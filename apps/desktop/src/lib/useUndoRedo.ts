@@ -56,58 +56,108 @@ export function stepRedo(
   };
 }
 
+export type UndoRedoHistoryMap<K extends string = string> = Partial<Record<K, UndoRedoHistory>>;
+
+export function createTabbedUndoRedoHistories<K extends string>(
+  keys: readonly K[],
+): Record<K, UndoRedoHistory> {
+  const map = {} as Record<K, UndoRedoHistory>;
+  for (const key of keys) {
+    map[key] = createUndoRedoHistory();
+  }
+  return map;
+}
+
 export function useUndoRedo(
   currentValue: string,
   onApplyValue: (nextValue: string) => void,
   maxHistory = 50,
+  stackKey = "default",
 ) {
-  const [history, setHistory] = useState<UndoRedoHistory>(createUndoRedoHistory);
+  const [histories, setHistories] = useState<Record<string, UndoRedoHistory>>({});
+  const historiesRef = useRef<Record<string, UndoRedoHistory>>(histories);
   const currentRef = useRef(currentValue);
   currentRef.current = currentValue;
+  const activeKeyRef = useRef(stackKey);
+  activeKeyRef.current = stackKey;
+
+  const recordSnapshot = useCallback(
+    (previousValue: string, nextValue: string, targetKey?: string) => {
+      const key = targetKey ?? activeKeyRef.current;
+      const prevHistory = historiesRef.current[key] ?? createUndoRedoHistory();
+      const nextHistory = pushHistorySnapshot(prevHistory, previousValue, nextValue, maxHistory);
+      if (nextHistory === prevHistory) return;
+      const nextAll = { ...historiesRef.current, [key]: nextHistory };
+      historiesRef.current = nextAll;
+      setHistories(nextAll);
+    },
+    [maxHistory],
+  );
 
   const commit = useCallback(
-    (nextValue: string, baseOverride?: string) => {
+    (nextValue: string, baseOverride?: string, targetKey?: string) => {
+      const key = targetKey ?? activeKeyRef.current;
       const prev = baseOverride ?? currentRef.current;
-      setHistory((h) => pushHistorySnapshot(h, prev, nextValue, maxHistory));
-      onApplyValue(nextValue);
+      recordSnapshot(prev, nextValue, key);
+      if (key === activeKeyRef.current) {
+        currentRef.current = nextValue;
+        onApplyValue(nextValue);
+      }
     },
-    [onApplyValue, maxHistory],
+    [onApplyValue, recordSnapshot],
   );
 
   const undo = useCallback((): boolean => {
-    let applied = false;
-    setHistory((h) => {
-      const stepped = stepUndo(h, currentRef.current, maxHistory);
-      if (!stepped) return h;
-      applied = true;
-      onApplyValue(stepped.value);
-      return stepped.history;
-    });
-    return applied;
+    const key = activeKeyRef.current;
+    const currentHistory = historiesRef.current[key] ?? createUndoRedoHistory();
+    const stepped = stepUndo(currentHistory, currentRef.current, maxHistory);
+    if (!stepped) return false;
+    const nextAll = { ...historiesRef.current, [key]: stepped.history };
+    historiesRef.current = nextAll;
+    setHistories(nextAll);
+    currentRef.current = stepped.value;
+    onApplyValue(stepped.value);
+    return true;
   }, [onApplyValue, maxHistory]);
 
   const redo = useCallback((): boolean => {
-    let applied = false;
-    setHistory((h) => {
-      const stepped = stepRedo(h, currentRef.current, maxHistory);
-      if (!stepped) return h;
-      applied = true;
-      onApplyValue(stepped.value);
-      return stepped.history;
-    });
-    return applied;
+    const key = activeKeyRef.current;
+    const currentHistory = historiesRef.current[key] ?? createUndoRedoHistory();
+    const stepped = stepRedo(currentHistory, currentRef.current, maxHistory);
+    if (!stepped) return false;
+    const nextAll = { ...historiesRef.current, [key]: stepped.history };
+    historiesRef.current = nextAll;
+    setHistories(nextAll);
+    currentRef.current = stepped.value;
+    onApplyValue(stepped.value);
+    return true;
   }, [onApplyValue, maxHistory]);
 
-  const reset = useCallback(() => {
-    setHistory(createUndoRedoHistory());
+  const reset = useCallback((targetKey?: string) => {
+    const key = targetKey ?? activeKeyRef.current;
+    if (!historiesRef.current[key]) return;
+    const nextAll = { ...historiesRef.current };
+    delete nextAll[key];
+    historiesRef.current = nextAll;
+    setHistories(nextAll);
   }, []);
 
+  const resetAll = useCallback(() => {
+    historiesRef.current = {};
+    setHistories({});
+  }, []);
+
+  const activeHistory = histories[stackKey] ?? createUndoRedoHistory();
+
   return {
-    canUndo: history.past.length > 0,
-    canRedo: history.future.length > 0,
+    canUndo: activeHistory.past.length > 0,
+    canRedo: activeHistory.future.length > 0,
+    histories,
     commit,
+    recordSnapshot,
     undo,
     redo,
     reset,
+    resetAll,
   };
 }

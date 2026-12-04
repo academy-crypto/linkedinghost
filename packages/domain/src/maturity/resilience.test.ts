@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { computeMaturity } from "./compute.js";
-import { computeWeeklyMomentum } from "./momentum.js";
+import { computeDaysSinceLastActivity, computeWeeklyMomentum } from "./momentum.js";
 
 const NOW = "2026-12-04T12:00:00.000Z";
 
@@ -85,5 +85,40 @@ describe("Resiliência de maturidade e Momentum Semanal (Ponto 3)", () => {
     expect(m.actionsCount).toBe(3);
     expect(m.progressPercent).toBe(100);
     expect(m.goalMet).toBe(true);
+  });
+
+  it("computeDaysSinceLastActivity devolve null sem timestamps válidos e usa o mais recente", () => {
+    expect(computeDaysSinceLastActivity({ now: NOW })).toBeNull();
+    expect(
+      computeDaysSinceLastActivity({
+        contentItems: [{ publishedAt: null, updatedAt: null, createdAt: "invalid" }],
+        stories: [{ lastUsedAt: null, createdAt: null }],
+        contacts: [{ lastInteractionAt: null, lastDMAt: null }],
+        leads: [{ lastContactAt: null }],
+        now: NOW,
+      }),
+    ).toBeNull();
+
+    // Contacto via lastDMAt mais recente (2 dias e 12h -> floor = 2)
+    expect(
+      computeDaysSinceLastActivity({
+        contentItems: [
+          { publishedAt: null, updatedAt: daysAgoIso(10), createdAt: daysAgoIso(20) },
+          { publishedAt: daysAgoIso(5), updatedAt: daysAgoIso(3), createdAt: daysAgoIso(12) },
+        ],
+        stories: [{ lastUsedAt: null, createdAt: daysAgoIso(8) }],
+        contacts: [{ lastInteractionAt: daysAgoIso(14), lastDMAt: daysAgoIso(2.5) }],
+        leads: [{ lastContactAt: daysAgoIso(4) }],
+        now: new Date(NOW),
+      }),
+    ).toBe(2);
+
+    // Conteúdo usa publishedAt ?? updatedAt ?? createdAt
+    expect(
+      computeDaysSinceLastActivity({
+        contentItems: [{ publishedAt: null, updatedAt: daysAgoIso(3), createdAt: daysAgoIso(9) }],
+        now: NOW,
+      }),
+    ).toBe(3);
   });
 });

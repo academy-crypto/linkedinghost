@@ -92,4 +92,15 @@ describe("WelcomeModal", () => {
     expect(document.activeElement).toBe(trigger);
     trigger.remove();
   });
+
+  it("em modo demonstração não promete central de notificações no passo 2", () => {
+    useAppStore.setState({
+      user: { id: "demo-1", email: "demo@teste.pt", name: "Demo", demo: true },
+    });
+    render(<WelcomeModal workspaceId="ws-demo" onClose={vi.fn()} />);
+
+    fireEvent.click(screen.getByRole("button", { name: /Continuar/i }));
+    expect(screen.queryByText(/central de notificações/i)).toBeNull();
+    expect(screen.getByText(/modo demonstração/i)).toBeTruthy();
+  });
 });

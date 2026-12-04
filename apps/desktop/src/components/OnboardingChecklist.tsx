@@ -1,9 +1,13 @@
 import { useEffect, useState } from "react";
+import type { PersonaType } from "@ghost/domain";
 import { CheckCircle2, CreditCard, Link2, PenLine, ShieldCheck, X } from "lucide-react";
-import type { Page } from "../lib/appState";
+import { useAppStore, type Page } from "../lib/appState";
+import { getSafeStorage, getSessionUserId } from "../stores/onboarding";
 
 export interface OnboardingChecklistProps {
   workspaceId: string;
+  persona?: PersonaType;
+  voiceConfigured?: boolean;
   hasAnyPost: boolean;
   linkedinConnected: boolean;
   hasRedactionRules: boolean;
@@ -25,12 +29,12 @@ function isPaidPlanTier(value: string | null): value is PaidPlanTier {
 }
 
 function dismissalKey(workspaceId: string): string {
-  return `ghost.checklist.dismissed:${workspaceId}`;
+  return `ghost.checklist.dismissed.v1:${getSessionUserId()}:${workspaceId}`;
 }
 
 function readDismissed(workspaceId: string): boolean {
   try {
-    return localStorage.getItem(dismissalKey(workspaceId)) === "1";
+    return getSafeStorage().getItem(dismissalKey(workspaceId)) === "1";
   } catch {
     return false;
   }
@@ -39,7 +43,7 @@ function readDismissed(workspaceId: string): boolean {
 function readSelectedPlan(): PaidPlanTier | null {
   try {
     const raw =
-      localStorage.getItem("gp:selected-plan") ?? sessionStorage.getItem("gp:selected-plan");
+      getSafeStorage().getItem("gp:selected-plan") ?? sessionStorage.getItem("gp:selected-plan");
     return isPaidPlanTier(raw) ? raw : null;
   } catch {
     return null;
@@ -48,18 +52,29 @@ function readSelectedPlan(): PaidPlanTier | null {
 
 export default function OnboardingChecklist({
   workspaceId,
+  persona,
+  voiceConfigured,
   hasAnyPost,
   linkedinConnected,
   hasRedactionRules,
   hasProfileAudit,
   onNavigate,
 }: OnboardingChecklistProps) {
+  const storeWorkspace = useAppStore((s) => s.workspace);
+  const activeWorkspace = storeWorkspace?.id === workspaceId ? storeWorkspace : null;
+  const resolvedPersona = persona ?? activeWorkspace?.persona ?? "P2";
+  const isConciergePersona = resolvedPersona === "P4" || resolvedPersona === "P5";
+  const isVoiceConfigured =
+    voiceConfigured ??
+    Boolean(activeWorkspace?.voice.tone?.trim() || activeWorkspace?.voice.audience?.trim());
+
+  const userId = getSessionUserId();
   const [dismissed, setDismissed] = useState<boolean>(() => readDismissed(workspaceId));
   const [selectedPlan] = useState<PaidPlanTier | null>(() => readSelectedPlan());
 
   useEffect(() => {
     setDismissed(readDismissed(workspaceId));
-  }, [workspaceId]);
+  }, [workspaceId, userId]);
 
   const protectionOrAuditDone = hasRedactionRules || hasProfileAudit;
 
@@ -67,20 +82,24 @@ export default function OnboardingChecklist({
     {
       id: "account-voice",
       title: "Conta e voz configuradas",
-      description: "Persona e diretrizes base já ativas neste workspace.",
-      done: true,
+      description: isVoiceConfigured
+        ? "Persona e diretrizes base já ativas neste workspace."
+        : "Define o tom de voz e a audiência alvo nas definições.",
+      done: isVoiceConfigured,
       icon: CheckCircle2,
-      actionLabel: "Configurado",
+      actionLabel: "Configurar voz",
       targetPage: "settings" as Page,
     },
     {
       id: "first-post",
       title: "Escrever o teu primeiro post",
-      description: "Cria um rascunho guiado no Modo Concierge.",
+      description: isConciergePersona
+        ? "Cria um rascunho guiado no Modo Concierge."
+        : "Cria um rascunho guiado no Arquiteto Editorial.",
       done: hasAnyPost,
       icon: PenLine,
-      actionLabel: "Criar no Concierge",
-      targetPage: "concierge" as Page,
+      actionLabel: isConciergePersona ? "Criar no Concierge" : "Criar no Arquiteto",
+      targetPage: (isConciergePersona ? "concierge" : "architect") as Page,
     },
     {
       id: "linkedin-connect",
@@ -111,7 +130,7 @@ export default function OnboardingChecklist({
 
   const handleDismiss = () => {
     try {
-      localStorage.setItem(dismissalKey(workspaceId), "1");
+      getSafeStorage().setItem(dismissalKey(workspaceId), "1");
     } catch {
       // ignora ambientes sem storage
     }

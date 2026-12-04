@@ -13,6 +13,9 @@ import { listPublishTargets, resetMultichannelMemoryStore } from "./lib/multicha
 import { CHECKPOINT_KEY_PREFIX, getMediaUploadFingerprint } from "./lib/r2MediaUpload";
 import * as videoProbe from "./lib/videoProbe";
 import { MemoryStore } from "./lib/store";
+import * as syncService from "./lib/syncService";
+import { useBackgroundTasksStore } from "./stores/backgroundTasks";
+import { loadComposerAutosave, saveComposerAutosave } from "./stores/draftAutosave";
 
 const WS_ID = "11111111-1111-4111-8111-111111111111";
 const USER_ID = "aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa";
@@ -56,11 +59,41 @@ async function renderComposer() {
   return utils;
 }
 
+function openChannelsPopover() {
+  const trigger = screen.getByRole("button", { name: /^Canais$/i });
+  if (trigger.getAttribute("aria-expanded") !== "true") {
+    fireEvent.click(trigger);
+  }
+}
+
+function openSecondaryTab(label: string) {
+  const existing = screen.queryByRole("tab", { name: new RegExp(`^${label}\\b`, "i") });
+  if (existing) {
+    fireEvent.click(existing);
+    return;
+  }
+  openChannelsPopover();
+  fireEvent.click(screen.getByRole("button", { name: new RegExp(`Abrir separador ${label}$`, "i") }));
+}
+
+function toggleSecondaryChannel(label: string) {
+  const existing = screen.queryByRole("switch", { name: new RegExp(`^${label}$`, "i") });
+  if (existing) {
+    fireEvent.click(existing);
+    return;
+  }
+  openChannelsPopover();
+  fireEvent.click(screen.getByRole("switch", { name: new RegExp(`^${label}$`, "i") }));
+  // Fecha o popover clicando no trigger
+  fireEvent.click(screen.getByRole("button", { name: /^Canais$/i }));
+}
+
 describe("ComposerPage", () => {
   let store: MemoryStore;
 
   beforeEach(async () => {
     localStorage.clear();
+    useBackgroundTasksStore.getState().resetAll();
     resetComposerMemoryStore();
     resetMultichannelMemoryStore();
     document.documentElement.classList.remove("dark");
@@ -107,15 +140,13 @@ describe("ComposerPage", () => {
     expect(counter.textContent).toContain("/ 3000");
     expect(counter.textContent).toContain("LinkedIn");
 
-    const xTab = screen.getByRole("tab", { name: /^X\b/i });
-    fireEvent.click(xTab);
+    openSecondaryTab("X");
 
     expect(counter.textContent).toContain("/ 280");
     expect(counter.textContent).toContain("X");
     expect(screen.getByTestId("thread-preview-x")).toBeTruthy();
 
-    const threadsTab = screen.getByRole("tab", { name: /^Threads\b/i });
-    fireEvent.click(threadsTab);
+    openSecondaryTab("Threads");
     expect(counter.textContent).toContain("/ 500");
     expect(screen.getByTestId("thread-preview-threads")).toBeTruthy();
   });
@@ -129,8 +160,7 @@ describe("ComposerPage", () => {
       "Terceiro bloco de fecho com pergunta prática dirigida aos leitores sobre como organizam revisões técnicas sem bloquear entregas.",
     ].join("\n\n");
 
-    const xTab = screen.getByRole("tab", { name: /^X\b/i });
-    fireEvent.click(xTab);
+    openSecondaryTab("X");
 
     const editor = screen.getByLabelText("Conteúdo da publicação") as HTMLTextAreaElement;
     fireEvent.change(editor, { target: { value: longParagraphs } });
@@ -277,7 +307,7 @@ describe("ComposerPage", () => {
     fireEvent.change(editor, { target: { value: VALID_POST_BODY } });
 
     // Seleciona separador X e adapta via IA
-    fireEvent.click(screen.getByRole("tab", { name: /^X\b/i }));
+    openSecondaryTab("X");
     fireEvent.click(screen.getByRole("button", { name: /Preparar adaptação/i }));
 
     await waitFor(() => {
@@ -299,7 +329,7 @@ describe("ComposerPage", () => {
     expect(xEditor.value).toContain("Versão adaptada via IA para X.");
 
     // Muda para Threads e testa fallback offline
-    fireEvent.click(screen.getByRole("tab", { name: /^Threads\b/i }));
+    openSecondaryTab("Threads");
     fireEvent.click(screen.getByRole("button", { name: /Preparar adaptação/i }));
 
     await waitFor(() => {
@@ -309,7 +339,7 @@ describe("ComposerPage", () => {
     });
 
     // Muda para Bluesky e testa recusa por unsupported_evidence sem inventar números
-    fireEvent.click(screen.getByRole("tab", { name: /^Bluesky\b/i }));
+    openSecondaryTab("Bluesky");
     fireEvent.click(screen.getByRole("button", { name: /Preparar adaptação/i }));
 
     await waitFor(() => {
@@ -352,7 +382,7 @@ describe("ComposerPage", () => {
     await renderComposer();
 
     // Ativa também X além de LinkedIn
-    fireEvent.click(screen.getByRole("switch", { name: /^X$/i }));
+    toggleSecondaryChannel("X");
     fireEvent.change(screen.getByLabelText("Conteúdo da publicação"), {
       target: { value: VALID_POST_BODY },
     });
@@ -429,11 +459,11 @@ describe("ComposerPage", () => {
     await renderComposer();
 
     // Ativa X (sem conta ligada) além de LinkedIn (ligado) e adapta X para caber em thread <= 280
-    fireEvent.click(screen.getByRole("switch", { name: /^X$/i }));
+    toggleSecondaryChannel("X");
     fireEvent.change(screen.getByLabelText("Conteúdo da publicação"), {
       target: { value: VALID_POST_BODY },
     });
-    fireEvent.click(screen.getByRole("tab", { name: /^X\b/i }));
+    openSecondaryTab("X");
     fireEvent.click(screen.getByRole("button", { name: /Auto-dividir em thread/i }));
     fireEvent.click(screen.getByRole("tab", { name: "Base" }));
     fireEvent.change(screen.getByLabelText("Data e hora opcional para agendamento"), {
@@ -667,13 +697,12 @@ describe("ComposerPage", () => {
     await renderComposer();
 
     // Ativa X além de LinkedIn
-    fireEvent.click(screen.getByRole("switch", { name: /^X$/i }));
+    toggleSecondaryChannel("X");
     const editor = screen.getByLabelText("Conteúdo da publicação") as HTMLTextAreaElement;
     fireEvent.change(editor, { target: { value: VALID_POST_BODY } });
 
     // Adapta X para caber no limite, mas com termo confidencial + número sem evidência + palavra banida
-    const xTab = screen.getByRole("tab", { name: /^X\b/i });
-    fireEvent.click(xTab);
+    openSecondaryTab("X");
     fireEvent.change(screen.getByLabelText("Conteúdo da publicação"), {
       target: {
         value: [
@@ -817,8 +846,8 @@ describe("ComposerPage", () => {
     });
 
     // Ativa X e escreve micro-post limpo sem 3 atos: deve aprovar no X sem bloqueio long-form
-    fireEvent.click(screen.getByRole("switch", { name: /^X$/i }));
-    fireEvent.click(screen.getByRole("tab", { name: /^X\b/i }));
+    toggleSecondaryChannel("X");
+    openSecondaryTab("X");
     fireEvent.change(screen.getByLabelText("Conteúdo da publicação"), {
       target: { value: "Menos reuniões e mais decisões escritas reduzem ruído em engenharia." },
     });
@@ -845,6 +874,188 @@ describe("ComposerPage", () => {
       expect(targets.length).toBe(1);
       expect(targets[0]?.platform).toBe("linkedin");
       expect(targets[0]?.status).toBe("scheduled");
+    });
+  });
+
+  it("PlatformTabs mostra <=4 escolhas por defeito, navega com setas e revela canais no popover + Canais", async () => {
+    await renderComposer();
+
+    const platformTablist = screen.getByRole("tablist", {
+      name: "Separadores de edição por plataforma",
+    });
+    const defaultTabs = Array.from(platformTablist.querySelectorAll('[role="tab"]'));
+    expect(defaultTabs.map((el) => el.textContent)).toHaveLength(2); // Base + LinkedIn
+    expect(screen.queryByRole("tab", { name: /^X\b/i })).toBeNull();
+    expect(screen.queryByRole("switch", { name: /^X$/i })).toBeNull();
+
+    // Navegação por setas entre os separadores visíveis
+    const baseTab = screen.getByRole("tab", { name: "Base" });
+    baseTab.focus();
+    fireEvent.keyDown(baseTab, { key: "ArrowRight" });
+    expect(screen.getByRole("tab", { name: /^LinkedIn\b/i }).getAttribute("aria-selected")).toBe(
+      "true",
+    );
+
+    // Popover + Canais abre e fecha com Escape
+    const channelsBtn = screen.getByRole("button", { name: /^Canais$/i });
+    fireEvent.click(channelsBtn);
+    expect(screen.getByRole("dialog", { name: "Canais secundários" })).toBeTruthy();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: "Canais secundários" })).toBeNull();
+  });
+
+  it("isola pilhas de Undo/Redo por aba, restringe Ctrl+Z a #composer-body e ignora Ctrl+Enter em inputs alheios", async () => {
+    await renderComposer();
+
+    const editor = screen.getByLabelText("Conteúdo da publicação") as HTMLTextAreaElement;
+    const topicInput = screen.getByLabelText("Assunto do rascunho") as HTMLInputElement;
+
+    fireEvent.change(editor, { target: { value: VALID_POST_BODY } });
+
+    // Foco em #composer-topic: Ctrl+Z e Ctrl+Enter NÃO devem ser intercetados
+    topicInput.focus();
+    fireEvent.change(topicInput, { target: { value: "Tópico editorial" } });
+    fireEvent.keyDown(topicInput, { key: "z", ctrlKey: true });
+    expect(editor.value).toBe(VALID_POST_BODY);
+
+    fireEvent.keyDown(topicInput, { key: "Enter", ctrlKey: true });
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    // Aguarda commit debounced (~450ms) na aba Base
+    await waitFor(
+      () => {
+        const undoBtn = screen.getByRole("button", {
+          name: "Desfazer alteração no rascunho",
+        }) as HTMLButtonElement;
+        expect(undoBtn.disabled).toBe(false);
+      },
+      { timeout: 1500 },
+    );
+
+    // Troca para aba X: pilha de X está vazia (isolada da aba Base)
+    openSecondaryTab("X");
+    expect(
+      (screen.getByRole("button", { name: "Desfazer alteração no rascunho" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+
+    // Volta à aba Base, foca #composer-body e desfaz com Ctrl+Z
+    fireEvent.click(screen.getByRole("tab", { name: "Base" }));
+    const baseEditor = screen.getByLabelText("Conteúdo da publicação") as HTMLTextAreaElement;
+    baseEditor.focus();
+    fireEvent.keyDown(baseEditor, { key: "z", ctrlKey: true });
+    expect(baseEditor.value).toBe("");
+
+    // Ctrl+Shift+Z refaz em #composer-body
+    fireEvent.keyDown(baseEditor, { key: "z", ctrlKey: true, shiftKey: true });
+    expect(baseEditor.value).toBe(VALID_POST_BODY);
+
+    // Ctrl+Enter em #composer-body abre ConfirmDialog com pré-visualização e canais
+    fireEvent.keyDown(baseEditor, { key: "Enter", ctrlKey: true });
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.textContent).toContain("Canais: LinkedIn");
+    expect(dialog.textContent).toContain("Pré-visualização:");
+  });
+
+  it("preserva edições locais recentes sobre appDraft.item e faz flush síncrono no unmount/beforeunload", async () => {
+    const draftId = crypto.randomUUID();
+    const olderIso = "2026-01-01T10:00:00.000Z";
+    const activeItem = {
+      id: draftId,
+      workspaceId: WS_ID,
+      type: "post" as const,
+      status: "draft" as const,
+      topic: "Tópico antigo na store",
+      body: "Texto antigo da store",
+      hashtags: [],
+      keywordsUsed: [],
+      storyBankItemId: null,
+      source: "user_written" as const,
+      aiRunId: null,
+      lastGateResultId: null,
+      scheduledFor: null,
+      publishedAt: null,
+      createdAt: olderIso,
+      updatedAt: olderIso,
+    };
+
+    useAppStore.setState({ draft: { item: activeItem } });
+    const { unmount } = await renderComposer();
+
+    const editor = screen.getByLabelText("Conteúdo da publicação") as HTMLTextAreaElement;
+    expect(editor.value).toBe("Texto antigo da store");
+
+    // Edita imediatamente e desmonta antes dos 500ms (flush síncrono no cleanup)
+    fireEvent.change(editor, { target: { value: "Edição local mais recente não guardada" } });
+    unmount();
+
+    const flushed = loadComposerAutosave(WS_ID);
+    expect(flushed?.lastSavedId).toBe(draftId);
+    expect(flushed?.baseText).toBe("Edição local mais recente não guardada");
+
+    // Remonta com o mesmo appDraft.item ainda ativo: deve preservar o autosave mais recente
+    await renderComposer();
+    expect((screen.getByLabelText("Conteúdo da publicação") as HTMLTextAreaElement).value).toBe(
+      "Edição local mais recente não guardada",
+    );
+    expect(screen.getByTestId("composer-autosave-banner")).toBeTruthy();
+
+    // Testa também flush em beforeunload
+    saveComposerAutosave(WS_ID, {
+      topic: "T",
+      baseText: "Antes",
+      overrides: {},
+      enabledPlatforms: ["linkedin"],
+      mediaItems: [],
+      scheduleAt: "",
+      selectedStoryId: null,
+      lastSavedId: draftId,
+    });
+    fireEvent.change(screen.getByLabelText("Conteúdo da publicação"), {
+      target: { value: "Edição beforeunload" },
+    });
+    fireEvent(window, new Event("beforeunload"));
+    expect(loadComposerAutosave(WS_ID)?.baseText).toBe("Edição beforeunload");
+  });
+
+  it("emite toast.warning e atualiza lastSync quando runSync devolve failed > 0 e usa rótulo Arquiteto Editorial", async () => {
+    useAppStore.setState({
+      user: {
+        id: USER_ID,
+        email: "editor@teste.pt",
+        name: "Ana Silva",
+        demo: false,
+        accessToken: "jwt-real",
+      },
+    });
+    vi.spyOn(authService, "getSupabaseClient").mockReturnValue({
+      from: vi.fn(() => ({
+        upsert: vi.fn().mockReturnValue({
+          select: vi.fn().mockResolvedValue({ data: [], error: null }),
+        }),
+      })),
+    } as unknown as ReturnType<typeof authService.getSupabaseClient>);
+    vi.spyOn(syncService, "runSync").mockResolvedValue({
+      sent: 0,
+      failed: 2,
+      demo: false,
+      error: "Sem ligação",
+    });
+
+    await renderComposer();
+    fireEvent.change(screen.getByLabelText("Conteúdo da publicação"), {
+      target: { value: VALID_POST_BODY },
+    });
+
+    // Rótulo canónico do botão
+    expect(screen.getByRole("button", { name: /Abrir no Arquiteto Editorial/i })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: /Guardar rascunho/i }));
+
+    await waitFor(() => {
+      expect(useAppStore.getState().lastSync?.failed).toBe(2);
+      const statuses = screen.getAllByRole("status").map((el) => el.textContent ?? "");
+      expect(statuses.some((t) => t.includes("sincronização cloud falhou"))).toBe(true);
     });
   });
 });

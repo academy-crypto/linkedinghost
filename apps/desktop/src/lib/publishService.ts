@@ -243,8 +243,65 @@ export async function publishToLinkedIn(
     });
 
     if (!res.ok) {
-      const body = await res.text().catch(() => "sem corpo");
-      return { success: false, error: `linkedin-publish ${res.status}: ${body}` };
+      const rawBody = await res.text().catch(() => "");
+      interface ParsedErrorBody {
+        error?: unknown;
+        message?: unknown;
+        ambiguous?: unknown;
+        inProgress?: unknown;
+        failureKind?: unknown;
+        retryAfterSeconds?: unknown;
+      }
+      const parsed: ParsedErrorBody | null = (() => {
+        if (!rawBody) return null;
+        try {
+          const candidate = JSON.parse(rawBody) as unknown;
+          return candidate && typeof candidate === "object"
+            ? (candidate as ParsedErrorBody)
+            : null;
+        } catch {
+          return null;
+        }
+      })();
+
+      const validFailureKinds = new Set<NonNullable<PublishResult["failureKind"]>>([
+        "reauth",
+        "scope",
+        "rate_limit",
+        "rejected",
+      ]);
+      const failureKind =
+        typeof parsed?.failureKind === "string" &&
+        validFailureKinds.has(parsed.failureKind as NonNullable<PublishResult["failureKind"]>)
+          ? (parsed.failureKind as PublishResult["failureKind"])
+          : undefined;
+
+      const headerRetryAfter = Number(res.headers?.get?.("Retry-After") ?? "");
+      const retryAfterSeconds =
+        typeof parsed?.retryAfterSeconds === "number" && Number.isFinite(parsed.retryAfterSeconds)
+          ? parsed.retryAfterSeconds
+          : Number.isFinite(headerRetryAfter) && headerRetryAfter > 0
+            ? headerRetryAfter
+            : undefined;
+
+      const parsedDetail =
+        typeof parsed?.error === "string" && parsed.error.trim()
+          ? parsed.error.trim()
+          : typeof parsed?.message === "string" && parsed.message.trim()
+            ? parsed.message.trim()
+            : null;
+      const readableError = parsedDetail
+        ? `${parsedDetail} (${res.status})`
+        : `linkedin-publish ${res.status}: ${rawBody || "sem corpo"}`;
+
+      return {
+        success: false,
+        error: readableError,
+        ...(parsed?.ambiguous === true ? { ambiguous: true } : {}),
+        ...(parsed?.inProgress === true ? { inProgress: true } : {}),
+        ...(failureKind ? { failureKind } : {}),
+        ...(typeof retryAfterSeconds === "number" ? { retryAfterSeconds } : {}),
+      };
     }
 
     const data = (await res.json()) as {

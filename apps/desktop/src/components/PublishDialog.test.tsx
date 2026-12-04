@@ -238,4 +238,72 @@ describe("PublishDialog — estado ambíguo (Fase 1)", () => {
       expect(screen.getByText(/Publicado no LinkedIn com sucesso/i)).toBeTruthy();
     });
   });
+
+  it("mantém focus trap (Tab/Shift+Tab), fecha por botão X ou backdrop só quando não publica e repõe foco ao desmontar", async () => {
+    const trigger = document.createElement("button");
+    trigger.textContent = "Abrir diálogo";
+    document.body.appendChild(trigger);
+    trigger.focus();
+    expect(document.activeElement).toBe(trigger);
+
+    const onClose = vi.fn();
+    const { unmount } = render(
+      <PublishDialog
+        item={item}
+        accessToken="fake-session-jwt"
+        onClose={onClose}
+        onPublishedReal={vi.fn()}
+      />,
+    );
+
+    const closeX = screen.getByRole("button", { name: "Fechar janela" });
+    await waitFor(() => {
+      expect(document.activeElement).toBe(closeX);
+    });
+
+    // Shift+Tab no primeiro elemento focável volta ao último elemento focável dentro do diálogo
+    fireEvent.keyDown(document, { key: "Tab", shiftKey: true });
+    const footerClose = screen.getByRole("button", { name: "Fechar" });
+    expect(document.activeElement).toBe(footerClose);
+
+    // Tab no último elemento focável volta ao primeiro elemento focável dentro do diálogo
+    fireEvent.keyDown(document, { key: "Tab" });
+    expect(document.activeElement).toBe(closeX);
+
+    // Backdrop fecha quando não está a publicar
+    fireEvent.click(screen.getByTestId("publish-dialog-backdrop"));
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    // Botão X também fecha quando não está a publicar
+    fireEvent.click(closeX);
+    expect(onClose).toHaveBeenCalledTimes(2);
+
+    unmount();
+    expect(document.activeElement).toBe(trigger);
+    trigger.remove();
+  });
+
+  it("bloqueia backdrop e botão X enquanto a publicação está em curso", async () => {
+    let resolvePublish: ((value: Awaited<ReturnType<typeof publishToLinkedIn>>) => void) | null = null;
+    publishMock.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolvePublish = resolve;
+        }),
+    );
+
+    const { onClose } = renderRealDialog();
+    confirmAndSubmit();
+
+    fireEvent.click(screen.getByTestId("publish-dialog-backdrop"));
+    const closeX = screen.getByRole("button", { name: "Fechar janela" }) as HTMLButtonElement;
+    expect(closeX.disabled).toBe(true);
+    fireEvent.click(closeX);
+    expect(onClose).not.toHaveBeenCalled();
+
+    resolvePublish!({ success: true, id: "urn:li:share:999" });
+    await waitFor(() => {
+      expect(screen.getByText(/Publicado no LinkedIn com sucesso/i)).toBeTruthy();
+    });
+  });
 });

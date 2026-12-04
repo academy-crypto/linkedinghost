@@ -1,10 +1,25 @@
-import { useEffect, useState } from "react";
-import { Button, Card } from "./ui";
+import { useEffect, useRef, useState } from "react";
+import { Button } from "./ui";
 import { publishToLinkedIn } from "../lib/publishService";
 import type { ContentItem } from "@ghost/domain";
 import Icon from "./Icon";
-import { AlertTriangle, CheckCircle2, Send } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Send, X } from "lucide-react";
 import { publishFailureCopy, type PublishFailureCopy } from "../lib/publishFailureCopy";
+import { mensagemDeErro } from "../lib/copy";
+
+function getFocusableElements(container: HTMLElement): HTMLElement[] {
+  const selector = [
+    "a[href]",
+    "button:not([disabled])",
+    "textarea:not([disabled])",
+    "input:not([disabled])",
+    "select:not([disabled])",
+    "[tabindex]:not([tabindex='-1'])",
+  ].join(",");
+  return Array.from(container.querySelectorAll<HTMLElement>(selector)).filter(
+    (el) => !el.hasAttribute("disabled") && el.getAttribute("aria-hidden") !== "true",
+  );
+}
 
 /**
  * Diálogo de confirmação de publicação (RF-05 / T6.4.2).
@@ -73,17 +88,70 @@ export function PublishDialog({
   const [attempt, setAttempt] = useState(0);
 
   const demo = !accessToken;
+  const panelRef = useRef<HTMLDivElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
-  // Fechar com Escape a nível de document enquanto o diálogo estiver aberto (e não estiver a publicar)
+  // Captura foco anterior ao abrir, aplica foco inicial seguro e restaura ao fechar
+  useEffect(() => {
+    previousFocusRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+
+    const timer = window.setTimeout(() => {
+      if (closeButtonRef.current && !closeButtonRef.current.disabled) {
+        closeButtonRef.current.focus();
+      } else {
+        panelRef.current?.focus();
+      }
+    }, 0);
+
+    return () => {
+      window.clearTimeout(timer);
+      const prev = previousFocusRef.current;
+      previousFocusRef.current = null;
+      if (prev && prev.isConnected) {
+        prev.focus();
+      }
+    };
+  }, []);
+
+  // Escape (quando não está a publicar) e focus trap Tab/Shift+Tab
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !publishing) {
-        onClose();
+      if (e.key === "Escape") {
+        if (!publishing) {
+          e.preventDefault();
+          onCloseRef.current();
+        }
+        return;
+      }
+      if (e.key !== "Tab" || !panelRef.current) return;
+
+      const focusables = getFocusableElements(panelRef.current);
+      if (focusables.length === 0) {
+        e.preventDefault();
+        return;
+      }
+
+      const first = focusables[0]!;
+      const last = focusables[focusables.length - 1]!;
+      const active = document.activeElement;
+
+      if (e.shiftKey) {
+        if (active === first || !panelRef.current.contains(active)) {
+          e.preventDefault();
+          last.focus();
+        }
+      } else if (active === last || !panelRef.current.contains(active)) {
+        e.preventDefault();
+        first.focus();
       }
     };
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [onClose, publishing]);
+  }, [publishing]);
 
   const runPublish = async (attemptNumber: number) => {
     setPublishing(true);
@@ -118,7 +186,7 @@ export function PublishDialog({
         setError(res.error ?? "Erro ao publicar");
       }
     } catch (e) {
-      setError((e as Error).message);
+      setError(mensagemDeErro(e, "Não foi possível publicar no LinkedIn."));
     } finally {
       setPublishing(false);
     }
@@ -151,13 +219,37 @@ export function PublishDialog({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4"
       role="dialog"
       aria-modal="true"
       aria-label="Confirmar publicação"
     >
-      <Card className="mx-4 w-full max-w-lg max-h-[90vh] overflow-y-auto">
-        <h2 className="mb-2 font-serif text-lg font-semibold text-on-surface">Publicar no LinkedIn</h2>
+      <div
+        className="absolute inset-0 bg-black/60"
+        data-testid="publish-dialog-backdrop"
+        onClick={!publishing ? onClose : undefined}
+        aria-hidden="true"
+      />
+      <div
+        ref={panelRef}
+        tabIndex={-1}
+        className="relative w-full max-w-lg max-h-[90dvh] overflow-y-auto rounded-md border border-outline-variant bg-surface-container p-6 shadow-md focus:outline-none"
+      >
+        <div className="mb-4 flex items-start justify-between gap-3 border-b border-outline-variant/60 pb-3">
+          <h2 className="font-serif text-lg font-semibold text-on-surface leading-snug">
+            Publicar no LinkedIn
+          </h2>
+          <button
+            ref={closeButtonRef}
+            type="button"
+            onClick={onClose}
+            disabled={publishing}
+            aria-label="Fechar janela"
+            className="shrink-0 inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-sm text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface transition-colors disabled:opacity-40"
+          >
+            <Icon icon={X} size={16} />
+          </button>
+        </div>
 
         {/* Pré-visualização do conteúdo */}
         <div className="mb-3 border border-outline-variant bg-surface p-3 text-sm text-on-surface whitespace-pre-wrap">
@@ -278,7 +370,7 @@ export function PublishDialog({
             </Button>
           )}
         </div>
-      </Card>
+      </div>
     </div>
   );
 }

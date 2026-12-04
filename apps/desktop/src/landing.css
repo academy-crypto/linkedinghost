@@ -14,7 +14,7 @@ html:has(.landing) { scroll-behavior: smooth; color-scheme: light; }
   --fio-forte: #cfc5b8;
   --tinta: #141413;
   --corpo: #3d3d3a;
-  --fraco: #57554f;
+  --fraco: #6c6a64;
   --acento: #a5543a;
   --acento-2: #8c452e;
   --acento-tag: #f3c4ae;
@@ -86,22 +86,28 @@ html:has(.landing) { scroll-behavior: smooth; color-scheme: light; }
   gap: 10px;
   min-height: 44px;
   text-decoration: none;
-  font-size: 19px;
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
   color: var(--tinta);
-  font-family: 'Source Serif 4', serif;
+  font-family: 'Source Serif 4', Georgia, serif;
   white-space: nowrap;
 }
 .landing .marca i {
-  width: 27px;
-  height: 27px;
-  display: grid;
+  width: 32px;
+  height: 32px;
+  display: inline-grid;
   place-items: center;
-  font-size: 12px;
-  font-style: normal;
-  border: 1px solid var(--fio-forte);
-  border-radius: 999px;
-  font-family: 'JetBrains Mono', monospace;
-  color: var(--fraco);
+  flex-shrink: 0;
+  font-size: 15px;
+  font-style: italic;
+  font-weight: 600;
+  font-family: 'Source Serif 4', Georgia, serif;
+  background: var(--acento);
+  color: #fff;
+  border: 1px solid rgba(165, 84, 58, 0.28);
+  border-radius: 8px;
+  user-select: none;
 }
 .landing .nav nav { display: none; align-items: center; gap: clamp(16px, 2vw, 24px); font-size: 15px; }
 .landing .nav nav a {
@@ -247,7 +253,7 @@ html:has(.landing) { scroll-behavior: smooth; color-scheme: light; }
 }
 .landing .painel-corpo .rot:first-child { margin-top: 0; }
 .landing .forte { margin-top: 6px; color: var(--claro); font-weight: 500; }
-.landing .painel-texto { margin-top: 8px; color: #dcd8cf; font-size: 15px; line-height: 1.6; max-width: 58ch; }
+.landing .painel-texto { margin-top: 8px; color: #d6d2ca; font-size: 15px; line-height: 1.6; max-width: 58ch; }
 .landing .tag-nda {
   display: inline-block;
   padding: 1px 6px;
@@ -470,8 +476,8 @@ html:has(.landing) { scroll-behavior: smooth; color-scheme: light; }
 .landing .plano-desc { font-size: 15px; color: var(--fraco); max-width: 45ch; }
 .landing .preco {
   font-family: 'Source Serif 4', serif;
-  font-size: 28px;
-  line-height: 1.2;
+  font-size: 2rem;
+  line-height: 1.15;
   color: var(--tinta);
   margin-top: 6px;
   font-variant-numeric: tabular-nums;
@@ -561,7 +567,11 @@ html:has(.landing) { scroll-behavior: smooth; color-scheme: light; }
   color: var(--claro);
 }
 .landing footer .marca { color: var(--claro); min-height: auto; }
-.landing footer .marca i { border-color: rgba(250, 249, 245, .3); color: var(--claro-2); }
+.landing footer .marca i {
+  background: var(--acento);
+  color: var(--claro);
+  border-color: rgba(250, 249, 245, .2);
+}
 .landing footer ul { list-style: none; margin: 12px 0 0; padding: 0; }
 .landing footer li { font-size: 15px; }
 .landing footer nav a {

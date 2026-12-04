@@ -200,7 +200,7 @@ export default function LoginPage({
             type="button"
             onClick={onBackToLanding}
             data-testid="login-back"
-            className="mb-6 inline-flex min-h-[36px] items-center gap-1.5 rounded-md px-2 -ml-2 font-mono text-xs uppercase tracking-widest text-on-surface-variant transition-colors hover:text-primary"
+            className="mb-6 inline-flex min-h-[44px] sm:min-h-[36px] items-center gap-1.5 rounded-md px-2 -ml-2 font-mono text-xs uppercase tracking-widest text-on-surface-variant transition-colors hover:text-primary"
           >
             <Icon icon={ArrowLeft} size={14} />
             Voltar ao site
@@ -224,7 +224,7 @@ export default function LoginPage({
           {!cloud && (
             <div
               role="status"
-              className="mb-5 rounded-lg border border-warning/35 bg-warning/10 px-3.5 py-2.5 text-xs leading-relaxed text-on-surface"
+              className="mb-5 rounded-md border border-outline-variant bg-surface-container-low px-3.5 py-2.5 text-xs leading-relaxed text-on-surface-variant"
             >
               Modo demonstração local ativo — o login real com LinkedIn e a IA na cloud requerem ligação à cloud configurada.
             </div>
@@ -331,7 +331,7 @@ export default function LoginPage({
                     type="button"
                     onClick={() => void handleRecoverPassword()}
                     disabled={loading || recovering}
-                    className="inline-flex min-h-[32px] items-center rounded-md px-2 -mr-2 font-mono text-xs uppercase tracking-widest text-on-surface-variant hover:text-primary transition-colors disabled:opacity-50"
+                    className="inline-flex min-h-[44px] sm:min-h-[36px] items-center rounded-md px-2 -mr-2 font-mono text-xs uppercase tracking-widest text-on-surface-variant hover:text-primary transition-colors disabled:opacity-50"
                   >
                     {recovering ? "A enviar..." : "Recuperar"}
                   </button>
@@ -422,7 +422,7 @@ export default function LoginPage({
                 <button
                   type="button"
                   onClick={() => { setMode("signup"); setError(null); setSuccessMessage(null); }}
-                  className="inline-flex min-h-[32px] items-center rounded-md px-1.5 font-medium text-primary hover:text-primary-active transition-colors"
+                  className="inline-flex min-h-[44px] sm:min-h-[36px] items-center rounded-md px-1.5 font-medium text-primary hover:text-primary-active transition-colors"
                   data-testid="toggle-signup"
                 >
                   Criar conta agora
@@ -434,7 +434,7 @@ export default function LoginPage({
                 <button
                   type="button"
                   onClick={() => { setMode("signin"); setError(null); setSuccessMessage(null); }}
-                  className="inline-flex min-h-[32px] items-center rounded-md px-1.5 font-medium text-primary hover:text-primary-active transition-colors"
+                  className="inline-flex min-h-[44px] sm:min-h-[36px] items-center rounded-md px-1.5 font-medium text-primary hover:text-primary-active transition-colors"
                   data-testid="toggle-signin"
                 >
                   Entrar agora

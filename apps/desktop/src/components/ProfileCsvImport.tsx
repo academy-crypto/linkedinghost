@@ -10,7 +10,7 @@ interface ProfileCsvImportProps {
    * ao cargo do caller — o onboarding aplica-a ao gravar, a Definições ao
    * guardar; este componente só faz parse.
    */
-  onImported: (fields: RedactableProfileFields, discarded: string[]) => void;
+  onImported: (fields: RedactableProfileFields, discarded: string[]) => Promise<boolean | void>;
   disabled?: boolean;
   label?: string;
   className?: string;
@@ -53,7 +53,14 @@ export default function ProfileCsvImport({
         industry: result.industry,
         location: result.location,
       };
-      onImported(fields, result.discardedFields);
+      const importedResult = await onImported(fields, result.discardedFields);
+      if (importedResult === false) {
+        setFeedback({
+          ok: false,
+          message: "Os dados foram lidos, mas não foi possível guardar o perfil importado.",
+        });
+        return;
+      }
       const discardMsg =
         result.discardedFields.length > 0
           ? ` Campos descartados por privacidade: ${result.discardedFields.join(", ")}.`

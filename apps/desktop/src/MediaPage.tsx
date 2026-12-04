@@ -148,7 +148,7 @@ export default function MediaPage({ embedded = false }: MediaPageProps) {
         if (!cancelled) setItems(list);
       })
       .catch((e) => {
-        if (!cancelled) setError(`Falha ao listar ficheiros: ${(e as Error).message}`);
+        if (!cancelled) setError(mensagemDeErro(e, "Não foi possível listar os ficheiros."));
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -221,6 +221,7 @@ export default function MediaPage({ embedded = false }: MediaPageProps) {
       const isImg = file.type.startsWith("image/");
       const canUseR2 = isImg && isR2UploadConfigured() && !user?.demo;
       let uploadedToRemote = false;
+      let remoteFailed = false;
 
       if (canUseR2) {
         const token = await resolveUploadAccessToken(user?.accessToken);
@@ -240,7 +241,8 @@ export default function MediaPage({ embedded = false }: MediaPageProps) {
             }
           } catch (r2Err) {
             if (!cloud) {
-              setError(`Registado localmente, mas o envio falhou: ${(r2Err as Error).message}`);
+              remoteFailed = true;
+              setError(mensagemDeErro(r2Err, "Registado localmente, mas o envio remoto falhou."));
             }
           }
         }
@@ -251,8 +253,10 @@ export default function MediaPage({ embedded = false }: MediaPageProps) {
           const path = await uploadMediaFile(item, file);
           store.setMediaRemoteUrl(item.id, path);
           record = { ...item, remoteUrl: path };
+          uploadedToRemote = true;
         } catch (e) {
-          setError(`Registado localmente, mas o envio falhou: ${(e as Error).message}`);
+          remoteFailed = true;
+          setError(mensagemDeErro(e, "Registado localmente, mas o envio remoto falhou."));
         }
       }
 
@@ -265,7 +269,13 @@ export default function MediaPage({ embedded = false }: MediaPageProps) {
       if (fileInputRef.current) {
         fileInputRef.current.value = "";
       }
-      toast.success("Ficheiro adicionado à biblioteca.");
+      if (uploadedToRemote || Boolean(record.remoteUrl)) {
+        toast.success("Ficheiro adicionado à biblioteca.");
+      } else if (remoteFailed) {
+        toast.warning("Ficheiro registado localmente, mas o envio para a cloud falhou.");
+      } else {
+        toast.info("Ficheiro registado apenas localmente neste dispositivo (sem armazenamento remoto).");
+      }
     } catch (e) {
       setError(mensagemDeErro(e, "Não foi possível carregar o ficheiro."));
     } finally {

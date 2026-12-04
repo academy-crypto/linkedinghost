@@ -16,11 +16,13 @@ describe("OnboardingChecklist", () => {
     sessionStorage.clear();
   });
 
-  it("mostra os 4 itens iniciais com progresso concedido 1/4 e navega para concierge e settings", () => {
+  it("deriva account-voice da voz real (0/4 quando vazia) e navega para architect em P1-P3 vs concierge em P4/P5", () => {
     const onNavigate = vi.fn();
-    render(
+    const { rerender } = render(
       <OnboardingChecklist
         workspaceId="ws-1"
+        persona="P2"
+        voiceConfigured={false}
         hasAnyPost={false}
         linkedinConnected={false}
         hasRedactionRules={false}
@@ -29,7 +31,26 @@ describe("OnboardingChecklist", () => {
       />,
     );
 
-    expect(screen.getByText("Primeiros passos")).toBeTruthy();
+    expect(screen.getByText("0/4 concluídos")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Configurar voz" }));
+    expect(onNavigate).toHaveBeenCalledWith("settings");
+
+    fireEvent.click(screen.getByRole("button", { name: "Criar no Arquiteto" }));
+    expect(onNavigate).toHaveBeenCalledWith("architect");
+
+    rerender(
+      <OnboardingChecklist
+        workspaceId="ws-1"
+        persona="P4"
+        voiceConfigured={true}
+        hasAnyPost={false}
+        linkedinConnected={false}
+        hasRedactionRules={false}
+        hasProfileAudit={false}
+        onNavigate={onNavigate}
+      />,
+    );
+
     expect(screen.getByText("1/4 concluídos")).toBeTruthy();
     expect(screen.getByText("Conta e voz configuradas")).toBeTruthy();
     expect(screen.getByText("Escrever o teu primeiro post")).toBeTruthy();
@@ -51,6 +72,8 @@ describe("OnboardingChecklist", () => {
     const { rerender } = render(
       <OnboardingChecklist
         workspaceId="ws-1"
+        persona="P4"
+        voiceConfigured={true}
         hasAnyPost={true}
         linkedinConnected={false}
         hasRedactionRules={true}
@@ -65,6 +88,8 @@ describe("OnboardingChecklist", () => {
     rerender(
       <OnboardingChecklist
         workspaceId="ws-1"
+        persona="P4"
+        voiceConfigured={true}
         hasAnyPost={true}
         linkedinConnected={true}
         hasRedactionRules={true}
@@ -82,11 +107,13 @@ describe("OnboardingChecklist", () => {
     expect(screen.queryByLabelText("Primeiros passos no workspace")).toBeNull();
   });
 
-  it("persiste dispensa em localStorage por workspaceId", () => {
+  it("persiste dispensa com escopo de utilizador e workspaceId", () => {
+    localStorage.setItem("ghost.session", JSON.stringify({ id: "user-a" }));
     const onNavigate = vi.fn();
     const { rerender } = render(
       <OnboardingChecklist
         workspaceId="ws-alpha"
+        voiceConfigured={true}
         hasAnyPost={false}
         linkedinConnected={false}
         hasRedactionRules={false}
@@ -98,13 +125,29 @@ describe("OnboardingChecklist", () => {
     fireEvent.click(
       screen.getByRole("button", { name: /Dispensar lista de primeiros passos/i }),
     );
-    expect(localStorage.getItem("ghost.checklist.dismissed:ws-alpha")).toBe("1");
+    expect(localStorage.getItem("ghost.checklist.dismissed.v1:user-a:ws-alpha")).toBe("1");
     expect(screen.queryByLabelText("Primeiros passos no workspace")).toBeNull();
 
-    // Outro workspace continua visível
+    // Outro utilizador no mesmo workspace volta a ver a lista
+    localStorage.setItem("ghost.session", JSON.stringify({ id: "user-b" }));
+    rerender(
+      <OnboardingChecklist
+        workspaceId="ws-alpha"
+        voiceConfigured={true}
+        hasAnyPost={false}
+        linkedinConnected={false}
+        hasRedactionRules={false}
+        hasProfileAudit={false}
+        onNavigate={onNavigate}
+      />,
+    );
+    expect(screen.getByLabelText("Primeiros passos no workspace")).toBeTruthy();
+
+    // Outro workspace também continua visível
     rerender(
       <OnboardingChecklist
         workspaceId="ws-beta"
+        voiceConfigured={true}
         hasAnyPost={false}
         linkedinConnected={false}
         hasRedactionRules={false}
@@ -121,6 +164,7 @@ describe("OnboardingChecklist", () => {
     render(
       <OnboardingChecklist
         workspaceId="ws-1"
+        voiceConfigured={true}
         hasAnyPost={false}
         linkedinConnected={false}
         hasRedactionRules={false}

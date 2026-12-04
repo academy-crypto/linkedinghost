@@ -284,7 +284,7 @@ describe("Handoff Concierge → The Architect", () => {
     await screen.findByText(/comprar tempo, não capacidade/);
 
     fireEvent.click(await screen.findByRole("button", { name: /Mais ações/i }));
-    fireEvent.click(screen.getByRole("menuitem", { name: /Abrir no Architect/i }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Abrir no Arquiteto Editorial/i }));
 
     await waitFor(() => expect(useAppStore.getState().draft?.item.body).toContain("comprar tempo"));
     expect(useAppStore.getState().page).toBe("architect");

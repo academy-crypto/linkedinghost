@@ -195,6 +195,68 @@ describe("publishToLinkedIn — fronteira server-side (PUB-01 / Fase 0.2)", () =
     const res = await publishToLinkedIn(item, true, SESSION_JWT);
     expect(res.success).toBe(false);
     expect(res.error).toContain("401");
+    expect(res.error).toContain("token inválido");
+  });
+
+  it("HTTP não-OK com JSON propaga failureKind, retryAfterSeconds e ambiguous para publishFailureCopy", async () => {
+    vi.stubEnv("VITE_SUPABASE_URL", SUPABASE_URL);
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(
+          errorResponse(401, { failureKind: "reauth", error: "Sessão LinkedIn expirada" }),
+        )
+        .mockResolvedValueOnce(
+          errorResponse(403, { failureKind: "scope", error: "Falta permissão de publicação" }),
+        )
+        .mockResolvedValueOnce(
+          errorResponse(429, {
+            failureKind: "rate_limit",
+            retryAfterSeconds: 3600,
+            error: "Limite diário atingido",
+          }),
+        )
+        .mockResolvedValueOnce(
+          errorResponse(504, {
+            ambiguous: true,
+            error: "Timeout após envio ao LinkedIn",
+          }),
+        ),
+    );
+
+    const reauthRes = await publishToLinkedIn(item, true, SESSION_JWT);
+    expect(reauthRes.failureKind).toBe("reauth");
+    expect(reauthRes.error).toContain("Sessão LinkedIn expirada");
+
+    const scopeRes = await publishToLinkedIn(item, true, SESSION_JWT);
+    expect(scopeRes.failureKind).toBe("scope");
+
+    const rateRes = await publishToLinkedIn(item, true, SESSION_JWT);
+    expect(rateRes.failureKind).toBe("rate_limit");
+    expect(rateRes.retryAfterSeconds).toBe(3600);
+
+    const ambiguousRes = await publishToLinkedIn(item, true, SESSION_JWT);
+    expect(ambiguousRes.ambiguous).toBe(true);
+    expect(ambiguousRes.error).toContain("Timeout após envio");
+  });
+
+  it("HTTP não-OK com corpo não-JSON faz fallback seguro sem quebrar", async () => {
+    vi.stubEnv("VITE_SUPABASE_URL", SUPABASE_URL);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: false,
+        status: 502,
+        text: async () => "Bad Gateway",
+      } as unknown as Response),
+    );
+
+    const res = await publishToLinkedIn(item, true, SESSION_JWT);
+    expect(res.success).toBe(false);
+    expect(res.failureKind).toBeUndefined();
+    expect(res.error).toContain("502");
+    expect(res.error).toContain("Bad Gateway");
   });
 
   it("Fase 1: a chave da primeira tentativa é exactamente a de sempre (sem sufixo)", () => {

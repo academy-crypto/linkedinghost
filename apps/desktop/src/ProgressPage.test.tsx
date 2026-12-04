@@ -149,4 +149,51 @@ describe("ProgressPage — P0 persistência F5, CTAs, copy e a11y", () => {
     expect(checklistItems.length).toBeGreaterThan(0);
     expect(screen.queryAllByRole("status")).toHaveLength(0);
   });
+
+  it("persiste Modo Pausa em workspace.voice.pausedUntil e celebra patamar >= M2", async () => {
+    const now = new Date().toISOString();
+    const snap: MaturitySnapshot = {
+      id: crypto.randomUUID(),
+      workspaceId: WS_ID,
+      level: "solid_profile",
+      checks: [],
+      maturityVersion: "0.3.0",
+      selfReportedSSI: 72,
+      selfNominationSubmitted: false,
+      computedAt: now,
+      createdAt: now,
+      updatedAt: now,
+    };
+    store.hydrateMaturitySnapshots([snap]);
+    store.hydrateProfileAudits([
+      {
+        id: crypto.randomUUID(),
+        workspaceId: WS_ID,
+        profileId: crypto.randomUUID(),
+        status: "completed",
+        completenessScore: 85,
+        strengths: ["Headline clara"],
+        weaknesses: [],
+        opportunities: [],
+        recommendations: [],
+        aiRunId: null,
+        createdAt: now,
+        updatedAt: now,
+      },
+    ]);
+
+    render(
+      <ToastProvider>
+        <ProgressPage />
+      </ToastProvider>,
+    );
+
+    expect(await screen.findByTestId("milestone-celebration-maturity:solid_profile")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "7d" }));
+    await waitFor(() => {
+      expect(useAppStore.getState().workspace?.voice.pausedUntil).toBeTruthy();
+    });
+    expect(await screen.findByText(/Modo Pausa ativo até/i)).toBeTruthy();
+  });
 });

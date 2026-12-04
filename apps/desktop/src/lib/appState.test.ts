@@ -90,6 +90,7 @@ describe("useAppStore — isolamento de estado por workspace e sessão (P0-6 / P
     useAppStore.getState().setAudit(makeAudit(ws1.id));
     useAppStore.getState().setLastSync({ sent: 2, failed: 0 });
     useAppStore.getState().setNeedsWelcome(true);
+    useAppStore.getState().setConciergeTargetTab("package");
 
     // Atualização do MESMO workspace (ws?.id === state.workspace?.id) preserva o estado ativo
     useAppStore.getState().setWorkspace(ws1Updated);
@@ -98,6 +99,7 @@ describe("useAppStore — isolamento de estado por workspace e sessão (P0-6 / P
     expect(useAppStore.getState().audit?.id).toBe("audit-1");
     expect(useAppStore.getState().lastSync).not.toBeNull();
     expect(useAppStore.getState().needsWelcome).toBe(true);
+    expect(useAppStore.getState().conciergeTargetTab).toBe("package");
 
     // Troca para OUTRO workspace (ws?.id !== state.workspace?.id) limpa tudo
     useAppStore.getState().setWorkspace(ws2);
@@ -106,12 +108,14 @@ describe("useAppStore — isolamento de estado por workspace e sessão (P0-6 / P
     expect(useAppStore.getState().audit).toBeNull();
     expect(useAppStore.getState().lastSync).toBeNull();
     expect(useAppStore.getState().needsWelcome).toBe(false);
+    expect(useAppStore.getState().conciergeTargetTab).toBeNull();
 
     // Volta a popular e testa setWorkspace(null)
     useAppStore.getState().setDraft(makeDraft(ws2.id));
     useAppStore.getState().setAudit(makeAudit(ws2.id));
     useAppStore.getState().setLastSync({ sent: 1, failed: 1, error: "erro" });
     useAppStore.getState().setNeedsWelcome(true);
+    useAppStore.getState().setConciergeTargetTab("chat");
 
     useAppStore.getState().setWorkspace(null);
     expect(useAppStore.getState().workspace).toBeNull();
@@ -119,11 +123,14 @@ describe("useAppStore — isolamento de estado por workspace e sessão (P0-6 / P
     expect(useAppStore.getState().audit).toBeNull();
     expect(useAppStore.getState().lastSync).toBeNull();
     expect(useAppStore.getState().needsWelcome).toBe(false);
+    expect(useAppStore.getState().conciergeTargetTab).toBeNull();
   });
 
   it("setUser(null) limpa user, role, isPlatformAdmin, draft, audit, lastSync e needsWelcome", async () => {
     const { useAppStore } = await import("./appState");
     const ws1 = makeWorkspace("ws-1");
+
+    expect(useAppStore.getState().conciergeTargetTab).toBeNull();
 
     useAppStore.getState().setUser({ id: "u-1", email: "u1@teste.pt", demo: true });
     useAppStore.getState().setWorkspace(ws1);
@@ -133,6 +140,7 @@ describe("useAppStore — isolamento de estado por workspace e sessão (P0-6 / P
     useAppStore.getState().setAudit(makeAudit(ws1.id));
     useAppStore.getState().setLastSync({ sent: 1, failed: 0 });
     useAppStore.getState().setNeedsWelcome(true);
+    useAppStore.getState().setConciergeTargetTab("package");
 
     useAppStore.getState().setUser(null);
 
@@ -144,6 +152,7 @@ describe("useAppStore — isolamento de estado por workspace e sessão (P0-6 / P
     expect(s.audit).toBeNull();
     expect(s.lastSync).toBeNull();
     expect(s.needsWelcome).toBe(false);
+    expect(s.conciergeTargetTab).toBeNull();
     expect(localStorage.getItem("ghost.session")).toBeNull();
     expect(localStorage.getItem("ghost.role")).toBeNull();
     expect(localStorage.getItem("ghost.platformAdmin")).toBeNull();

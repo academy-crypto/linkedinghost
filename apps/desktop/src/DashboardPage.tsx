@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
-import { rotuloGate, estadoGate } from "./lib/copy";
+import { rotuloGate, estadoGate, mensagemDeErro } from "./lib/copy";
 import { useAppStore } from "./lib/appState";
+import { formatDateLocal, weekKeyFromDateStr } from "./lib/dates";
 import {
   buildUpdatedDraftItem,
   useEditorialCommandCenter,
@@ -13,6 +14,8 @@ import { DraftEditor } from "./components/DraftEditor";
 import { MediaGalleryPicker } from "./components/MediaGalleryPicker";
 import OnboardingChecklist from "./components/OnboardingChecklist";
 import WeeklyMomentumRing from "./components/WeeklyMomentumRing";
+import EditorialEquityCard from "./components/EditorialEquityCard";
+import MilestoneCelebration from "./components/MilestoneCelebration";
 import { PublishDialog } from "./components/PublishDialog";
 import ProfileCard from "./components/ProfileCard";
 import ProfileEditModal from "./components/ProfileEditModal";
@@ -38,6 +41,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import {
+  computeDaysSinceLastActivity,
   computeWeeklyMomentum,
   type ContentGateResult,
   type ContentItem,
@@ -87,6 +91,9 @@ export default function DashboardPage() {
   const store = useAppStore((s) => s.store);
   const setSettingsTargetTab = useAppStore((s) => s.setSettingsTargetTab);
   const pausedUntilMap = useRetentionPreferencesStore((s) => s.pausedUntilByWorkspace);
+  const celebratedMilestonesMap = useRetentionPreferencesStore(
+    (s) => s.celebratedMilestonesByWorkspace,
+  );
   const dismissWelcomeBack = useRetentionPreferencesStore((s) => s.dismissWelcomeBack);
   const isWelcomeBackDismissedRecently = useRetentionPreferencesStore((s) => s.isWelcomeBackDismissedRecently);
   const toast = useToast();
@@ -205,7 +212,7 @@ export default function DashboardPage() {
       }
       return saved;
     } catch (e) {
-      toast.error(`Erro ao guardar rascunho: ${(e as Error).message}`);
+      toast.error(mensagemDeErro(e, "Não foi possível guardar o rascunho."));
       return null;
     } finally {
       setSavingDraft(false);
@@ -246,7 +253,7 @@ export default function DashboardPage() {
       await cmd.approveDraftForScheduling(item.id);
       toast.success("Rascunho aprovado para a fila e pronto para agendar.");
     } catch (e) {
-      toast.error(`Não foi possível aprovar: ${(e as Error).message}`);
+      toast.error(mensagemDeErro(e, "Não foi possível aprovar o rascunho."));
     }
   };
 
@@ -273,7 +280,7 @@ export default function DashboardPage() {
         toast.success(`Perfil reavaliado: ${audited.completenessScore}/100.`);
       }
     } catch (e) {
-      toast.error(`Erro ao reavaliar perfil: ${(e as Error).message}`);
+      toast.error(mensagemDeErro(e, "Não foi possível reavaliar o perfil."));
     } finally {
       setReanalyzing(false);
     }
@@ -300,7 +307,7 @@ export default function DashboardPage() {
             await cmd.retryTarget(action.targetId);
             toast.success("Entrega reagendada para nova tentativa.");
           } catch (e) {
-            toast.error((e as Error).message);
+            toast.error(mensagemDeErro(e, "Não foi possível reagendar a entrega."));
           }
         } else {
           cmd.navigate("queue");
@@ -318,6 +325,10 @@ export default function DashboardPage() {
         return;
       case "complete_profile_audit":
         setProfileEditOpen(true);
+        return;
+      case "review_concierge_batch":
+        useAppStore.getState().setConciergeTargetTab("package");
+        cmd.navigate("concierge");
         return;
       default:
         if (action.targetPage) {
@@ -411,28 +422,24 @@ export default function DashboardPage() {
     [cmd.contacts, cmd.leads, cmd.stories, cmd.displayItems],
   );
 
-  const daysSinceLastActivity = useMemo(() => {
-    const timestamps: number[] = [];
-    for (const c of cmd.displayItems) {
-      const iso = c.publishedAt ?? c.updatedAt;
-      if (iso) timestamps.push(new Date(iso).getTime());
-    }
-    for (const ct of cmd.contacts) {
-      if (ct.lastInteractionAt) timestamps.push(new Date(ct.lastInteractionAt).getTime());
-    }
-    for (const st of cmd.stories) {
-      const iso = st.lastUsedAt ?? st.createdAt;
-      if (iso) timestamps.push(new Date(iso).getTime());
-    }
-    const valid = timestamps.filter((t) => Number.isFinite(t));
-    if (valid.length === 0) return null;
-    return Math.max(0, Math.floor((Date.now() - Math.max(...valid)) / 86_400_000));
-  }, [cmd.displayItems, cmd.contacts, cmd.stories]);
+  const daysSinceLastActivity = useMemo(
+    () =>
+      computeDaysSinceLastActivity({
+        contentItems: cmd.displayItems,
+        stories: cmd.stories,
+        contacts: cmd.contacts,
+        leads: cmd.leads,
+      }),
+    [cmd.displayItems, cmd.stories, cmd.contacts, cmd.leads],
+  );
 
+  const effectivePausedUntil = cmd.workspace?.id
+    ? cmd.workspace.voice.pausedUntil !== undefined
+      ? cmd.workspace.voice.pausedUntil
+      : (pausedUntilMap[cmd.workspace.id] ?? null)
+    : null;
   const wsPaused = Boolean(
-    cmd.workspace?.id &&
-      pausedUntilMap[cmd.workspace.id] &&
-      new Date(pausedUntilMap[cmd.workspace.id]!).getTime() > Date.now(),
+    effectivePausedUntil && new Date(effectivePausedUntil).getTime() > Date.now(),
   );
   const showWelcomeBackCard =
     Boolean(cmd.workspace?.id) &&
@@ -440,6 +447,29 @@ export default function DashboardPage() {
     daysSinceLastActivity >= 14 &&
     !wsPaused &&
     !isWelcomeBackDismissedRecently(cmd.workspace!.id);
+
+  const voiceConfiguredForChecklist = Boolean(
+    cmd.workspace?.voice.tone?.trim() || cmd.workspace?.voice.audience?.trim(),
+  );
+  const onboardingAllDone = Boolean(
+    cmd.workspace &&
+      voiceConfiguredForChecklist &&
+      cmd.displayItems.length > 0 &&
+      cmd.radar.linkedin.uiState === "active" &&
+      (effectiveNdaActive || Boolean(cmd.audit)),
+  );
+  const currentWeekKey = weekKeyFromDateStr(formatDateLocal(new Date()));
+  const weeklyGoalMetKey = `weekly-momentum:${currentWeekKey}`;
+  const celebratedList = cmd.workspace?.id
+    ? (celebratedMilestonesMap[cmd.workspace.id] ?? [])
+    : [];
+  const showOnboardingMilestone =
+    onboardingAllDone && !celebratedList.includes("onboarding-4-of-4");
+
+  const openConciergePackage = () => {
+    useAppStore.getState().setConciergeTargetTab("package");
+    cmd.navigate("concierge");
+  };
 
   const handlePipelineTabKeyDown = (e: ReactKeyboardEvent<HTMLButtonElement>, current: PipelineFilter) => {
     const idx = PIPELINE_TABS.indexOf(current);
@@ -552,13 +582,17 @@ export default function DashboardPage() {
               </span>
             </div>
 
-            {/* CTA Primário adaptado à persona */}
+            {/* CTA Primário adaptado à persona (One-Ink Accent: P4 destaca o herói abaixo) */}
             <button
               type="button"
-              onClick={() => cmd.navigate(isExecutiveP4 ? "concierge" : "architect")}
-              className="flex min-h-[40px] items-center gap-1.5 rounded-lg bg-primary px-4 py-2 font-sans text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary-active"
+              onClick={() => (isExecutiveP4 ? openConciergePackage() : cmd.navigate("architect"))}
+              className={`flex min-h-[36px] items-center gap-1.5 rounded-md px-4 py-2 font-sans text-xs font-semibold transition-colors ${
+                isExecutiveP4
+                  ? "border border-outline-variant bg-surface-container text-on-surface hover:border-primary/40"
+                  : "bg-primary text-primary-foreground hover:bg-primary-active"
+              }`}
             >
-              {isExecutiveP4 ? <Layers className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
+              {isExecutiveP4 ? <Layers className="h-4 w-4 text-primary" /> : <Plus className="h-4 w-4" />}
               <span>{isExecutiveP4 ? "Revisar Lote Concierge" : "Novo Rascunho"}</span>
             </button>
           </div>
@@ -567,11 +601,11 @@ export default function DashboardPage() {
         {cmd.workspace && showWelcomeBackCard && (
           <div
             data-testid="dashboard-welcome-back-card"
-            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/30 bg-primary/5 px-4 py-3 text-xs"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-outline-variant bg-surface-container-low px-4 py-3 text-xs"
           >
             <div className="space-y-0.5">
               <p className="font-serif text-base font-medium text-on-surface">
-                Bom ter você de volta após {daysSinceLastActivity} dias!
+                Bom ter-te de volta após {daysSinceLastActivity} dias!
               </p>
               <p className="font-sans text-xs text-on-surface-variant">
                 Retoma sem culpa em 30 segundos: regista 1 comentário num contacto ou guarda 1 história rápida.
@@ -581,14 +615,14 @@ export default function DashboardPage() {
               <button
                 type="button"
                 onClick={() => cmd.navigate("contacts")}
-                className="min-h-[36px] rounded-lg bg-primary px-3 py-1.5 font-sans text-xs font-semibold text-primary-foreground hover:bg-primary-active"
+                className="min-h-[36px] rounded-md bg-primary px-3 py-1.5 font-sans text-xs font-semibold text-primary-foreground hover:bg-primary-active"
               >
                 Registar 1 comentário
               </button>
               <button
                 type="button"
                 onClick={() => dismissWelcomeBack(cmd.workspace!.id)}
-                className="min-h-[36px] rounded-lg border border-outline-variant bg-surface px-2.5 py-1 font-sans text-xs text-on-surface-variant hover:text-on-surface"
+                className="min-h-[36px] rounded-md border border-outline-variant bg-surface px-2.5 py-1 font-sans text-xs text-on-surface-variant hover:text-on-surface"
               >
                 Dispensar
               </button>
@@ -596,9 +630,32 @@ export default function DashboardPage() {
           </div>
         )}
 
+        {cmd.workspace &&
+          (showOnboardingMilestone ? (
+            <MilestoneCelebration
+              workspaceId={cmd.workspace.id}
+              milestoneKey="onboarding-4-of-4"
+              title="Workspace pronto: 4/4 passos concluídos"
+              description="Voz configurada, primeiro conteúdo criado, LinkedIn ligado e proteção editorial ativa."
+              icon="check"
+            />
+          ) : (
+            weeklyMomentum.goalMet && (
+              <MilestoneCelebration
+                workspaceId={cmd.workspace.id}
+                milestoneKey={weeklyGoalMetKey}
+                title="Meta semanal de ritmo cumprida"
+                description="Mantiveste a cadência editorial desta semana com ações rápidas."
+                icon="check"
+              />
+            )
+          ))}
+
         {cmd.workspace && (
           <OnboardingChecklist
             workspaceId={cmd.workspace.id}
+            persona={cmd.personaKey}
+            voiceConfigured={voiceConfiguredForChecklist}
             hasAnyPost={cmd.displayItems.length > 0}
             linkedinConnected={cmd.radar.linkedin.uiState === "active"}
             hasRedactionRules={effectiveNdaActive}
@@ -607,15 +664,15 @@ export default function DashboardPage() {
           />
         )}
 
-        {/* Faixa de Resumo Compacta */}
+        {/* Faixa Unificada de Telemetria Operacional */}
         <div
           aria-label="Resumo operacional"
-          className="grid grid-cols-2 gap-2.5 sm:grid-cols-4"
+          className="grid grid-cols-2 divide-y divide-outline-variant overflow-hidden rounded-md border border-outline-variant bg-surface-container sm:grid-cols-4 sm:divide-x sm:divide-y-0"
         >
           <button
             type="button"
             onClick={() => coverageSectionRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" })}
-            className="flex items-center justify-between gap-2 rounded-xl border border-outline-variant bg-surface-container px-3.5 py-2.5 text-left transition-colors hover:border-primary/40"
+            className="flex items-center justify-between gap-2 px-4 py-3 text-left transition-colors hover:bg-surface-container-low"
           >
             <div>
               <span className="block font-mono text-xs uppercase tracking-wider text-on-surface-variant">
@@ -631,10 +688,10 @@ export default function DashboardPage() {
           <button
             type="button"
             onClick={() => gateSectionRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" })}
-            className={`flex items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-left transition-colors ${
+            className={`flex items-center justify-between gap-2 px-4 py-3 text-left transition-colors ${
               unapprovedDraftsCount > 0
-                ? "border-warning/40 bg-warning/5 hover:border-warning"
-                : "border-outline-variant bg-surface-container hover:border-primary/40"
+                ? "bg-warning/5 hover:bg-warning/10"
+                : "hover:bg-surface-container-low"
             }`}
           >
             <div>
@@ -655,10 +712,10 @@ export default function DashboardPage() {
                 ? cmd.navigate("queue")
                 : void handleSyncClick()
             }
-            className={`flex items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-left transition-colors ${
+            className={`flex items-center justify-between gap-2 px-4 py-3 text-left transition-colors ${
               cmd.radar.sync.status === "error" || cmd.radar.deliveries.failed + cmd.radar.deliveries.ambiguous > 0
-                ? "border-error/40 bg-error/5 hover:border-error"
-                : "border-outline-variant bg-surface-container hover:border-primary/40"
+                ? "bg-error/5 hover:bg-error/10"
+                : "hover:bg-surface-container-low"
             }`}
           >
             <div className="min-w-0">
@@ -678,7 +735,7 @@ export default function DashboardPage() {
           <button
             type="button"
             onClick={() => setRadarTab("profile")}
-            className="flex items-center justify-between gap-2 rounded-xl border border-outline-variant bg-surface-container px-3.5 py-2.5 text-left transition-colors hover:border-primary/40"
+            className="flex items-center justify-between gap-2 px-4 py-3 text-left transition-colors hover:bg-surface-container-low"
           >
             <div className="min-w-0">
               <span className="block font-mono text-xs uppercase tracking-wider text-on-surface-variant">
@@ -698,16 +755,16 @@ export default function DashboardPage() {
       {/* ─── Bloco 2: Hero por Persona + Ação Necessária + Cobertura 7 Dias ─ */}
       <section
         aria-label="Foco editorial e ação necessária"
-        className="space-y-4 overflow-hidden rounded-xl border border-outline-variant bg-surface-container"
+        className="space-y-4 overflow-hidden rounded-md border border-outline-variant bg-surface-container"
       >
         {isExecutiveP4 && (
           <div
             data-testid="dashboard-p4-concierge-hero"
-            className="flex flex-col justify-between gap-4 border-b border-outline-variant/60 bg-primary/5 px-5 py-4 sm:flex-row sm:items-center"
+            className="flex flex-col justify-between gap-4 border-b border-outline-variant bg-surface-container-low px-5 py-4 sm:flex-row sm:items-center"
           >
             <div className="space-y-1">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2.5 py-0.5 font-mono text-xs font-semibold text-primary">
+                <span className="inline-flex items-center gap-1 rounded border border-outline-variant bg-surface-container px-2 py-0.5 font-mono text-xs font-medium text-primary">
                   <Layers className="h-3.5 w-3.5" aria-hidden="true" />
                   Modo Concierge · Entrega em Lote
                 </span>
@@ -728,8 +785,8 @@ export default function DashboardPage() {
             </div>
             <button
               type="button"
-              onClick={() => cmd.navigate("concierge")}
-              className="min-h-[44px] shrink-0 rounded-lg bg-primary px-4 py-2 font-sans text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary-active"
+              onClick={openConciergePackage}
+              className="min-h-[44px] shrink-0 rounded-md bg-primary px-4 py-2 font-sans text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary-active"
             >
               Revisar e aprovar lote
             </button>
@@ -792,7 +849,7 @@ export default function DashboardPage() {
             </div>
             <button
               type="button"
-              onClick={() => cmd.navigate(isExecutiveP4 ? "concierge" : "architect")}
+              onClick={() => (isExecutiveP4 ? openConciergePackage() : cmd.navigate("architect"))}
               className="min-h-[36px] shrink-0 rounded-lg border border-outline-variant bg-surface-container-low px-3.5 py-1.5 font-sans text-xs font-semibold text-on-surface transition-colors hover:bg-surface-container-high"
             >
               {isExecutiveP4 ? "Abrir Concierge" : "Preparar próximo post"}
@@ -1425,7 +1482,14 @@ export default function DashboardPage() {
 
         {/* Bloco 4: Radar de Saúde, Momentum Semanal & Escudo NDA */}
         <aside aria-label="Radar de saúde e guardrails" className="space-y-4 lg:col-span-4">
-          <WeeklyMomentumRing momentum={weeklyMomentum} compact onNavigate={cmd.navigate} />
+          <WeeklyMomentumRing
+            momentum={weeklyMomentum}
+            compact
+            persona={cmd.personaKey}
+            onNavigate={cmd.navigate}
+          />
+
+          <EditorialEquityCard compact onNavigate={cmd.navigate} />
 
           <div
             data-testid="dashboard-nda-shield"

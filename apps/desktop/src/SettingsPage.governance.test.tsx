@@ -311,4 +311,57 @@ describe("SettingsPage — Correções P0 + P1 (NDA, Voice DNA, LinkedIn, Equipa
     expect(body.variables.redaction).not.toContain("XP");
     expect(body.variables.redaction).toContain("uma corretora");
   });
+
+  it("amplia anyUnsavedChanges para formulários de Evidências, Referência, NDA, Convites e Chave API", async () => {
+    renderSettings();
+    expect(useAppStore.getState().settingsDirty).toBe(false);
+
+    // Evidência em curso
+    fireEvent.change(screen.getByLabelText("Facto ou resultado"), { target: { value: "Novo facto" } });
+    expect(useAppStore.getState().settingsDirty).toBe(true);
+    fireEvent.change(screen.getByLabelText("Facto ou resultado"), { target: { value: "" } });
+    expect(useAppStore.getState().settingsDirty).toBe(false);
+
+    // Documento de referência em curso
+    fireEvent.change(screen.getByLabelText("Título do guia"), { target: { value: "Guia Marca" } });
+    expect(useAppStore.getState().settingsDirty).toBe(true);
+    fireEvent.change(screen.getByLabelText("Título do guia"), { target: { value: "" } });
+    expect(useAppStore.getState().settingsDirty).toBe(false);
+
+    // Regra NDA em curso
+    fireEvent.click(screen.getByRole("tab", { name: /Proteção NDA/i }));
+    fireEvent.change(await screen.findByLabelText(/Termo confidencial/i), { target: { value: "Cliente X" } });
+    expect(useAppStore.getState().settingsDirty).toBe(true);
+    fireEvent.change(screen.getByLabelText(/Termo confidencial/i), { target: { value: "" } });
+    expect(useAppStore.getState().settingsDirty).toBe(false);
+
+    // Convite em curso
+    fireEvent.click(screen.getByRole("tab", { name: /Equipa & Governança/i }));
+    fireEvent.change(await screen.findByLabelText(/E-mail do novo membro/i), {
+      target: { value: "novo@empresa.pt" },
+    });
+    expect(useAppStore.getState().settingsDirty).toBe(true);
+    fireEvent.change(screen.getByLabelText(/E-mail do novo membro/i), { target: { value: "" } });
+    expect(useAppStore.getState().settingsDirty).toBe(false);
+
+    // Chave API em curso
+    fireEvent.click(screen.getByRole("tab", { name: /Avançado/i }));
+    fireEvent.change(await screen.findByLabelText(/Nome da chave/i), {
+      target: { value: "Claude Desktop" },
+    });
+    expect(useAppStore.getState().settingsDirty).toBe(true);
+  });
+
+  it("avisa antes do redirect OAuth do LinkedIn quando há alterações por guardar", async () => {
+    renderSettings();
+    fireEvent.change(screen.getByLabelText("Facto ou resultado"), { target: { value: "Draft" } });
+    expect(useAppStore.getState().settingsDirty).toBe(true);
+
+    fireEvent.click(screen.getByRole("tab", { name: /Canais de Publicação/i }));
+    fireEvent.click(await screen.findByTestId("connect-linkedin-btn"));
+
+    expect(
+      await screen.findByText(/Sair para ligar o LinkedIn sem guardar alterações\?/i),
+    ).toBeTruthy();
+  });
 });

@@ -31,6 +31,44 @@ interface FormData {
   message: string;
 }
 
+interface SupportDraft {
+  name?: string;
+  email?: string;
+  type?: SupportRequestType;
+  message?: string;
+}
+
+function getSupportDraftKey(userId?: string | null, workspaceId?: string | null): string {
+  return `ghost.supportDraft.${userId ?? "anon"}:${workspaceId ?? "none"}`;
+}
+
+function readSupportDraft(key: string): SupportDraft | null {
+  try {
+    const raw = sessionStorage.getItem(key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as SupportDraft;
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeSupportDraft(key: string, draft: SupportDraft): void {
+  try {
+    sessionStorage.setItem(key, JSON.stringify(draft));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function clearSupportDraft(key: string): void {
+  try {
+    sessionStorage.removeItem(key);
+  } catch {
+    // ignore storage errors
+  }
+}
+
 const MAX_NAME_LEN = 120;
 const MAX_MESSAGE_LEN = 4000;
 
@@ -76,13 +114,18 @@ export default function SupportPage({ onGoToLogin, initialType, onOpenLegal }: S
 
   const defaultType: SupportRequestType =
     supportTargetContext?.type ?? initialType ?? (user ? "suporte" : "demo");
+  const draftKey = getSupportDraftKey(user?.id, workspace?.id);
+  const hydratedDraftKeyRef = useRef<string | null>(null);
 
-  const [form, setForm] = useState<FormData>(() => ({
-    name: user?.name ?? "",
-    email: user?.email ?? "",
-    type: defaultType,
-    message: supportTargetContext?.prefillMessage ?? "",
-  }));
+  const [form, setForm] = useState<FormData>(() => {
+    const saved = supportTargetContext ? null : readSupportDraft(draftKey);
+    return {
+      name: saved?.name ?? user?.name ?? "",
+      email: saved?.email ?? user?.email ?? "",
+      type: supportTargetContext?.type ?? saved?.type ?? defaultType,
+      message: supportTargetContext?.prefillMessage ?? saved?.message ?? "",
+    };
+  });
 
   const [submittedInfo, setSubmittedInfo] = useState<{
     requestId: string;
@@ -97,6 +140,48 @@ export default function SupportPage({ onGoToLogin, initialType, onOpenLegal }: S
   const [myRequests, setMyRequests] = useState<SupportRequestItem[]>([]);
 
   const headingFocusRef = useRef<HTMLHeadingElement | null>(null);
+
+  // Hidrata rascunho ao mudar de utilizador/workspace
+  useEffect(() => {
+    if (hydratedDraftKeyRef.current === draftKey) return;
+    hydratedDraftKeyRef.current = draftKey;
+    if (supportTargetContext) return;
+    const saved = readSupportDraft(draftKey);
+    if (saved) {
+      setForm({
+        name: saved.name ?? user?.name ?? "",
+        email: saved.email ?? user?.email ?? "",
+        type: saved.type ?? initialType ?? (user ? "suporte" : "demo"),
+        message: saved.message ?? "",
+      });
+    } else {
+      setForm({
+        name: user?.name ?? "",
+        email: user?.email ?? "",
+        type: initialType ?? (user ? "suporte" : "demo"),
+        message: "",
+      });
+    }
+  }, [draftKey, initialType, supportTargetContext, user]);
+
+  // Persiste rascunho em sessionStorage enquanto não foi submetido
+  useEffect(() => {
+    if (hydratedDraftKeyRef.current !== draftKey || submittedInfo) return;
+    const hasDraftContent =
+      Boolean(form.message.trim()) ||
+      (!user && Boolean(form.email.trim())) ||
+      form.type !== (initialType ?? (user ? "suporte" : "demo"));
+    if (hasDraftContent) {
+      writeSupportDraft(draftKey, {
+        name: form.name,
+        email: form.email,
+        type: form.type,
+        message: form.message,
+      });
+    } else {
+      clearSupportDraft(draftKey);
+    }
+  }, [draftKey, form, initialType, submittedInfo, user]);
 
   // Consome contexto pré-preenchido (Billing/Platinum/Privacidade) ao montar ou atualizar
   useEffect(() => {
@@ -196,6 +281,7 @@ export default function SupportPage({ onGoToLogin, initialType, onOpenLegal }: S
           confirmationSent: true,
           type: form.type,
         });
+        clearSupportDraft(draftKey);
         return;
       }
 
@@ -260,6 +346,7 @@ export default function SupportPage({ onGoToLogin, initialType, onOpenLegal }: S
         confirmationSent: data.confirmationSent !== false,
         type: form.type,
       });
+      clearSupportDraft(draftKey);
     } catch (err) {
       setError(
         mensagemDeErro(
@@ -418,6 +505,7 @@ export default function SupportPage({ onGoToLogin, initialType, onOpenLegal }: S
               variant={workspace ? "outline" : "primary"}
               size="md"
               onClick={() => {
+                clearSupportDraft(draftKey);
                 setSubmittedInfo(null);
                 setForm({
                   name: user?.name ?? "",

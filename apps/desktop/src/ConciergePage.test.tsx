@@ -989,4 +989,82 @@ describe("ConciergePage — interface simplificada e modelos OpenRouter gratuito
     fireEvent.click(bankBtn);
     expect(useAppStore.getState().page).toBe("settings");
   });
+
+  it("tablist permanente no cabeçalho navega por setas, consome conciergeTargetTab e mostra badge quando há pacote em cache", async () => {
+    await seedWorkspace();
+    act(() => {
+      useAppStore.getState().setConciergeTargetTab("package");
+    });
+
+    renderPage();
+
+    const tablist = screen.getByRole("tablist", { name: /Vistas do Modo Concierge/i });
+    expect(tablist).toBeTruthy();
+
+    const chatTab = screen.getByRole("tab", { name: "Conversa" });
+    const packageTab = screen.getByRole("tab", { name: /Pacote Semanal/i });
+
+    expect(packageTab.getAttribute("aria-selected")).toBe("true");
+    expect(chatTab.getAttribute("aria-selected")).toBe("false");
+    expect(useAppStore.getState().conciergeTargetTab).toBeNull();
+
+    expect(await screen.findByText("Pacote Editorial Semanal")).toBeTruthy();
+    expect(await screen.findByTestId("concierge-package-cached-badge")).toBeTruthy();
+
+    // Navegação por setas volta para Conversa
+    fireEvent.keyDown(packageTab, { key: "ArrowLeft" });
+    expect(chatTab.getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByLabelText("Mensagem para o Concierge")).toBeTruthy();
+
+    // Seta direita volta para Pacote Semanal
+    fireEvent.keyDown(chatTab, { key: "ArrowRight" });
+    expect(packageTab.getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("usa rótulos editoriais neutros nos optgroups de modelos e filtra histórias além das 4 iniciais", async () => {
+    const { store, ws } = await seedWorkspace();
+    for (let i = 1; i <= 4; i += 1) {
+      await store.createStory({
+        workspaceId: ws.id,
+        title: `História Operacional Inicial #${i}`,
+        context: "Operação diária",
+        fact: "Decisão com evidência",
+        categories: ["decision"],
+      });
+    }
+    await store.createStory({
+      workspaceId: ws.id,
+      title: "História Rara de Auditoria FinOps",
+      context: "Controlo de custos cloud",
+      fact: "Reduzimos custos em 28% com governação",
+      categories: ["win"],
+    });
+    for (let i = 1; i <= 4; i += 1) {
+      await store.createStory({
+        workspaceId: ws.id,
+        title: `História Operacional Recente #${i}`,
+        context: "Operação diária",
+        fact: "Decisão com evidência",
+        categories: ["learning"],
+      });
+    }
+
+    renderPage();
+    openAdvancedPanel();
+
+    const modelSelect = document.getElementById("concierge-model-select") as HTMLSelectElement;
+    const optgroupLabels = Array.from(modelSelect.querySelectorAll("optgroup")).map((g) => g.label);
+    expect(optgroupLabels).toEqual([
+      "Motor Editorial · Rápido",
+      "Motor Editorial · Alternativo",
+    ]);
+    expect(document.body.textContent ?? "").not.toContain("Token Harbor (Grátis");
+    expect(document.body.textContent ?? "").not.toContain("OpenRouter (Grátis");
+
+    const filterInput = await screen.findByLabelText("Filtrar histórias do banco");
+    expect(screen.queryByRole("button", { name: /História Rara de Auditoria FinOps/i })).toBeNull();
+
+    fireEvent.change(filterInput, { target: { value: "FinOps" } });
+    expect(await screen.findByRole("button", { name: /História Rara de Auditoria FinOps/i })).toBeTruthy();
+  });
 });

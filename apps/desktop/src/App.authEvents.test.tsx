@@ -270,4 +270,36 @@ describe("Sintoma reportado: a app salta sozinha para o dashboard durante ediç�
     expect(localStorage.getItem("ghost.session")).toBeNull();
     utils.unmount();
   });
+
+  it("exibe faixa Workspace Ativo + Escudo NDA em composer/architect/concierge e sincroniza history.back pós-login com guarda settingsDirty", async () => {
+    const { utils, useAppStore } = await bootFreshApp();
+    await waitFor(() => expect(useAppStore.getState().workspace).not.toBeNull());
+
+    // Dashboard não mostra a faixa de criação
+    expect(screen.queryByTestId("workspace-context-strip")).toBeNull();
+
+    // Composer mostra a faixa com nome do workspace e estado NDA
+    act(() => useAppStore.getState().setPage("composer"));
+    const strip = await screen.findByTestId("workspace-context-strip");
+    expect(strip.textContent).toContain("Workspace de Teste");
+    expect(strip.textContent).toMatch(/Escudo NDA (pronto|ativo)/);
+
+    // Navega para settings, marca dirty e tenta Voltar no browser: abre confirmação sem perder settings
+    act(() => useAppStore.getState().setPage("settings"));
+    await waitFor(() => expect(useAppStore.getState().page).toBe("settings"));
+    act(() => useAppStore.getState().setSettingsDirty(true));
+
+    await act(async () => {
+      window.history.back();
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    expect(await screen.findByText(/Sair sem guardar alterações\?/i)).toBeTruthy();
+    expect(useAppStore.getState().page).toBe("settings");
+
+    // Confirma saída e volta para composer
+    fireEvent.click(screen.getByRole("button", { name: "Sair e descartar" }));
+    await waitFor(() => expect(useAppStore.getState().page).toBe("composer"));
+
+    utils.unmount();
+  });
 });

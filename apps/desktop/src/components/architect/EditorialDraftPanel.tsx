@@ -46,6 +46,8 @@ interface EditorialDraftPanelProps {
   onSaveToStoryBank: () => void;
   onOpenInComposer: () => void;
   onOpenInConcierge?: () => void;
+  scheduleTime: string;
+  onChangeScheduleTime: (time: string) => void;
   onScheduleInCalendar: () => void;
   onGoToProfileTab: () => void;
 }
@@ -75,6 +77,8 @@ export default function EditorialDraftPanel({
   onSaveToStoryBank,
   onOpenInComposer,
   onOpenInConcierge,
+  scheduleTime,
+  onChangeScheduleTime,
   onScheduleInCalendar,
   onGoToProfileTab,
 }: EditorialDraftPanelProps) {
@@ -250,16 +254,34 @@ export default function EditorialDraftPanel({
               <PenTool className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
               <span>Abrir no Compositor</span>
             </button>
+            <div className="inline-flex items-center gap-1.5">
+              <label htmlFor="architect-schedule-time" className="text-xs font-sans text-on-surface-variant">
+                Hora
+              </label>
+              <input
+                id="architect-schedule-time"
+                type="time"
+                aria-label="Hora do agendamento"
+                value={scheduleTime}
+                onChange={(e) => onChangeScheduleTime(e.target.value)}
+                disabled={!hasDraftContent || scheduling}
+                className="min-h-[36px] px-2.5 py-1 rounded-lg bg-surface-container-low border border-outline-variant text-xs font-mono tabular-nums text-on-surface focus:border-primary disabled:opacity-45"
+              />
+            </div>
             <button
               type="button"
               onClick={onScheduleInCalendar}
               disabled={!hasDraftContent || scheduling}
+              title="Agendar no Calendário (Ctrl+Enter)"
               className="min-h-[36px] inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-primary hover:bg-primary-active text-primary-foreground text-xs font-semibold transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed shadow-sm"
             >
               <span>{scheduling ? "A agendar..." : "Agendar no Calendário"}</span>
               <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
           </div>
+        </div>
+        <div className="flex items-center justify-between text-xs font-mono text-on-surface-variant">
+          <span>Atalhos: Ctrl+S guardar rascunho · Ctrl+Enter agendar</span>
         </div>
       </section>
 
@@ -268,33 +290,44 @@ export default function EditorialDraftPanel({
         <section
           data-testid="architect-guardrails-card"
           aria-live="polite"
-          className="rounded-xl bg-surface-container border border-outline-variant p-5 flex flex-wrap items-center justify-between gap-4 shadow-sm"
+          className="rounded-xl bg-surface-container border border-outline-variant p-5 flex flex-col gap-3 shadow-sm"
         >
-          <div className="space-y-1 min-w-0">
-            <div className="flex items-center gap-2">
-              <ShieldCheck className="h-4 w-4 text-primary shrink-0" aria-hidden="true" />
-              <h3 className="text-xs font-semibold text-on-surface">
-                Guardrails &amp; Sinais Editoriais (Gate {GATE_VERSION})
-              </h3>
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="space-y-1 min-w-0">
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="h-4 w-4 text-primary shrink-0" aria-hidden="true" />
+                <h3 className="text-xs font-semibold text-on-surface">
+                  Guardrails &amp; Sinais Editoriais (Gate {GATE_VERSION})
+                </h3>
+              </div>
+              <p className="text-xs text-on-surface-variant leading-relaxed">
+                Escreve ou gera um rascunho para validar em tempo real antes de agendar.
+              </p>
             </div>
-            <p className="text-xs text-on-surface-variant leading-relaxed">
-              Escreve ou gera um rascunho para validar em tempo real a estrutura em 3 atos, regras de redação e
-              evidências numéricas.
-            </p>
+
+            {audit && (
+              <button
+                type="button"
+                onClick={onGoToProfileTab}
+                className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-outline-variant bg-surface-container-low text-xs font-medium text-on-surface hover:border-primary transition-colors cursor-pointer shrink-0"
+              >
+                <TrendingUp className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+                <span>
+                  Perfil a {audit.completenessScore}/100 ({audit.weaknesses.length} lacuna(s)) →
+                </span>
+              </button>
+            )}
           </div>
 
-          {audit && (
-            <button
-              type="button"
-              onClick={onGoToProfileTab}
-              className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-outline-variant bg-surface-container-low text-xs font-medium text-on-surface hover:border-primary transition-colors cursor-pointer shrink-0"
-            >
-              <TrendingUp className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
-              <span>
-                Perfil a {audit.completenessScore}/100 ({audit.weaknesses.length} lacuna(s)) →
-              </span>
-            </button>
-          )}
+          <ul
+            data-testid="architect-gate-criteria-guide"
+            className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-2 border-t border-outline-variant/60 text-xs text-on-surface-variant"
+          >
+            <li>• Gancho claro nas primeiras 2 linhas</li>
+            <li>• Estrutura em 3 atos e pergunta específica no fecho</li>
+            <li>• Números e métricas apoiados no Banco de Evidências</li>
+            <li>• Zero termos confidenciais do Escudo NDA ou clichês</li>
+          </ul>
         </section>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -320,6 +353,10 @@ export default function EditorialDraftPanel({
                   {liveApproved ? estadoGate("approved") : estadoGate("failed")}
                 </span>
               </div>
+
+              <p className="text-xs text-on-surface-variant mb-3">
+                Critérios avaliados: gancho inicial, 3 atos, pergunta final, Banco de Evidências para números e Escudo NDA.
+              </p>
 
               {liveApproved ? (
                 <div className="space-y-1.5 text-xs text-on-surface-variant">

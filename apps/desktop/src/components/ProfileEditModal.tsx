@@ -21,14 +21,25 @@ function getFocusable(root: HTMLElement): HTMLElement[] {
  * Modal "Atualizar perfil profissional" — o `ProfileEditForm` dentro de um
  * modal, em vez de uma secção permanente nas Definições.
  *
- * FECHA SÓ PELO X do canto superior: o fundo não é clicável e o Escape não
- * fecha. Se houver alterações por guardar, pede confirmação explícita antes de
- * descartar. O foco continua preso dentro do modal e é devolvido a quem o abriu.
+ * Fecha pelo X ou por Escape através de `handleRequestClose()` (se houver
+ * alterações por guardar, pede confirmação explícita antes de descartar).
+ * O fundo não é clicável. O foco fica preso dentro do modal e é devolvido a quem o abriu.
  */
 export default function ProfileEditModal({ open, onClose, onSaved }: ProfileEditModalProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const [isDirty, setIsDirty] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
+
+  const handleRequestClose = useCallback(() => {
+    if (isDirty) {
+      setConfirmDiscard(true);
+      return;
+    }
+    onClose();
+  }, [isDirty, onClose]);
+
+  const handleRequestCloseRef = useRef(handleRequestClose);
+  handleRequestCloseRef.current = handleRequestClose;
 
   useEffect(() => {
     if (!open) {
@@ -44,15 +55,20 @@ export default function ProfileEditModal({ open, onClose, onSaved }: ProfileEdit
 
     const opener = document.activeElement as HTMLElement | null;
 
-    // Entra pelo primeiro campo de escrita (se houver) em vez do X: o X é a
-    // única forma de sair, mas quem abre este modal quer é escrever.
+    // Entra pelo primeiro campo de escrita (se houver) em vez do X:
+    // quem abre este modal quer é escrever.
     const items = getFocusable(dialog);
     const firstField =
       items.find((el) => el.tagName === "INPUT" || el.tagName === "TEXTAREA") ?? items[0];
     firstField?.focus();
 
-    // Tab fica preso dentro do modal. Escape NÃO fecha — é propositado.
+    // Tab fica preso dentro do modal; Escape aciona handleRequestClose() com guarda de dirty state.
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        handleRequestCloseRef.current();
+        return;
+      }
       if (e.key !== "Tab") return;
       const focusables = getFocusable(dialog);
       if (focusables.length === 0) return;
@@ -72,15 +88,7 @@ export default function ProfileEditModal({ open, onClose, onSaved }: ProfileEdit
       document.removeEventListener("keydown", onKeyDown);
       opener?.focus?.();
     };
-  }, [open, onClose]);
-
-  const handleRequestClose = useCallback(() => {
-    if (isDirty) {
-      setConfirmDiscard(true);
-      return;
-    }
-    onClose();
-  }, [isDirty, onClose]);
+  }, [open]);
 
   const handleSaved = useCallback(
     (profile: Profile) => {
@@ -120,6 +128,8 @@ export default function ProfileEditModal({ open, onClose, onSaved }: ProfileEdit
           </div>
           <button
             type="button"
+            data-modal-close="true"
+            onMouseDown={(e) => e.preventDefault()}
             onClick={handleRequestClose}
             aria-label="Fechar edição do perfil"
             className="shrink-0 inline-flex min-h-[32px] min-w-[32px] items-center justify-center rounded-md p-1.5 text-outline transition-colors hover:bg-surface-container-high hover:text-on-surface"

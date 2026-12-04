@@ -1,29 +1,40 @@
-import type { WeeklyMomentumResult } from "@ghost/domain";
-import { BookOpen, CheckCircle2, Flame, MessageSquare, PenLine } from "lucide-react";
-import type { Page } from "../lib/appState";
+import type { PersonaType, WeeklyMomentumResult } from "@ghost/domain";
+import { BookOpen, CheckCircle2, Flame, Layers, MessageSquare, PenLine } from "lucide-react";
+import { useAppStore, type Page } from "../lib/appState";
 
 interface WeeklyMomentumRingProps {
   momentum: WeeklyMomentumResult;
   compact?: boolean;
+  persona?: PersonaType;
   onNavigate?: (page: Page) => void;
 }
 
 export default function WeeklyMomentumRing({
   momentum,
   compact = false,
+  persona,
   onNavigate,
 }: WeeklyMomentumRingProps) {
+  const storePersona = useAppStore((s) => s.workspace?.persona);
+  const resolvedPersona = persona ?? storePersona ?? "P2";
+  const isBulkPersona = resolvedPersona === "P4" || resolvedPersona === "P5";
+
   const size = compact ? 64 : 84;
   const radius = compact ? 25 : 34;
   const center = size / 2;
   const circumference = 2 * Math.PI * radius;
   const dashOffset = circumference - (circumference * momentum.progressPercent) / 100;
 
+  const openConciergePackage = () => {
+    useAppStore.getState().setConciergeTargetTab("package");
+    onNavigate?.("concierge");
+  };
+
   return (
     <div
       data-testid="weekly-momentum-ring"
-      className={`rounded-xl border bg-surface-container p-4 ${
-        momentum.goalMet ? "border-success/40 bg-success/5" : "border-outline-variant"
+      className={`rounded-md border bg-surface-container p-4 ${
+        momentum.goalMet ? "border-success/35 bg-success/10" : "border-outline-variant"
       }`}
     >
       <div className="flex items-center gap-4">
@@ -94,7 +105,7 @@ export default function WeeklyMomentumRing({
               : "Qualquer micro-ação de 30s conta: 1 comentário registado, 1 história ou 1 rascunho."}
           </p>
 
-          <div className="flex flex-wrap items-center gap-2 pt-0.5 font-mono text-xs text-on-surface-variant">
+          <div className="flex flex-wrap items-center gap-2 pt-0.5 font-mono text-xs tabular-nums text-on-surface-variant">
             <span>Rede: {momentum.breakdown.networking}</span>
             <span>·</span>
             <span>Histórias: {momentum.breakdown.stories}</span>
@@ -102,12 +113,36 @@ export default function WeeklyMomentumRing({
             <span>Editorial: {momentum.breakdown.editorial}</span>
           </div>
 
+          {onNavigate && compact && (
+            <div className="pt-1.5">
+              {isBulkPersona ? (
+                <button
+                  type="button"
+                  onClick={openConciergePackage}
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md border border-outline-variant bg-surface px-2.5 py-1 text-xs font-medium text-on-surface transition-colors hover:border-primary/40"
+                >
+                  <Layers className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+                  <span>Rever lote Concierge</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => onNavigate("contacts")}
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md border border-outline-variant bg-surface px-2.5 py-1 text-xs font-medium text-on-surface transition-colors hover:border-primary/40"
+                >
+                  <MessageSquare className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+                  <span>Registar comentário</span>
+                </button>
+              )}
+            </div>
+          )}
+
           {onNavigate && !compact && (
             <div className="flex flex-wrap gap-2 pt-1.5">
               <button
                 type="button"
                 onClick={() => onNavigate("contacts")}
-                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-outline-variant bg-surface px-2.5 py-1 text-xs font-medium text-on-surface hover:border-primary/40"
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md border border-outline-variant bg-surface px-2.5 py-1 text-xs font-medium text-on-surface transition-colors hover:border-primary/40"
               >
                 <MessageSquare className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
                 <span>Registar comentário</span>
@@ -115,19 +150,30 @@ export default function WeeklyMomentumRing({
               <button
                 type="button"
                 onClick={() => onNavigate("stories")}
-                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-outline-variant bg-surface px-2.5 py-1 text-xs font-medium text-on-surface hover:border-primary/40"
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md border border-outline-variant bg-surface px-2.5 py-1 text-xs font-medium text-on-surface transition-colors hover:border-primary/40"
               >
                 <BookOpen className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
                 <span>Guardar história</span>
               </button>
-              <button
-                type="button"
-                onClick={() => onNavigate("concierge")}
-                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-outline-variant bg-surface px-2.5 py-1 text-xs font-medium text-on-surface hover:border-primary/40"
-              >
-                <PenLine className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
-                <span>Aprovar no Concierge</span>
-              </button>
+              {isBulkPersona ? (
+                <button
+                  type="button"
+                  onClick={openConciergePackage}
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md border border-outline-variant bg-surface px-2.5 py-1 text-xs font-medium text-on-surface transition-colors hover:border-primary/40"
+                >
+                  <Layers className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+                  <span>Rever lote no Concierge</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => onNavigate("architect")}
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md border border-outline-variant bg-surface px-2.5 py-1 text-xs font-medium text-on-surface transition-colors hover:border-primary/40"
+                >
+                  <PenLine className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+                  <span>Escrever no Arquiteto</span>
+                </button>
+              )}
             </div>
           )}
         </div>

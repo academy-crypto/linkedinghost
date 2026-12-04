@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useBackgroundTasksStore } from "./backgroundTasks";
+import * as videoProbe from "../lib/videoProbe";
+import * as r2MediaUpload from "../lib/r2MediaUpload";
 import {
   clearComposerAutosave,
   loadComposerAutosave,
@@ -94,5 +96,64 @@ describe("backgroundTasks & draftAutosave (Ponto 1)", () => {
     expect(loadComposerAutosave("ws-b")).not.toBeNull();
     purgeAllDraftAutosaves();
     expect(loadComposerAutosave("ws-b")).toBeNull();
+  });
+
+  it("executa probeMp4Video na fase 'probing' dentro do backgroundTasks antes do upload R2", async () => {
+    let resolveProbe!: (v: videoProbe.VideoProbeResult) => void;
+    const probePromise = new Promise<videoProbe.VideoProbeResult>((resolve) => {
+      resolveProbe = resolve;
+    });
+    vi.spyOn(videoProbe, "probeMp4Video").mockReturnValue(probePromise);
+    const uploadSpy = vi.spyOn(r2MediaUpload, "uploadComposerMediaFile").mockResolvedValue({
+      mode: "r2",
+      storageProvider: "r2",
+      storageKey: "workspaces/ws-1/media/clip.mp4",
+      url: "https://cdn.example/clip.mp4",
+      coverStorageKey: null,
+      mime: "video/mp4",
+      sizeBytes: 120,
+      width: 1920,
+      height: 1080,
+      durationSeconds: 30,
+    });
+
+    const videoFile = new File([new Uint8Array(120)], "clip.mp4", { type: "video/mp4" });
+    const runPromise = useBackgroundTasksStore.getState().startUploadTask({
+      id: "vid-1",
+      workspaceId: "ws-1",
+      item: {
+        id: "vid-1",
+        name: "clip.mp4",
+        mime: "video/mp4",
+        size: 120,
+        altText: "",
+        kind: "video",
+        storageProvider: "r2",
+        uploadStatus: "probing",
+      },
+      file: videoFile,
+      accessToken: "jwt-1",
+    });
+
+    // Durante a análise, o estado é 'probing' e o upload R2 ainda não começou
+    expect(useBackgroundTasksStore.getState().uploads["vid-1"]?.status).toBe("probing");
+    expect(uploadSpy).not.toHaveBeenCalled();
+
+    resolveProbe({
+      width: 1920,
+      height: 1080,
+      durationSeconds: 30,
+      codec: "avc",
+      hasAudio: true,
+      fastStart: true,
+    });
+
+    await runPromise;
+
+    const finalTask = useBackgroundTasksStore.getState().uploads["vid-1"];
+    expect(finalTask?.status).toBe("uploaded");
+    expect(finalTask?.item.width).toBe(1920);
+    expect(finalTask?.item.codec).toBe("avc");
+    expect(uploadSpy).toHaveBeenCalledTimes(1);
   });
 });

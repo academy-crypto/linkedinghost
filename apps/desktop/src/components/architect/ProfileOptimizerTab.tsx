@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import type { Profile, ProfileAudit } from "@ghost/domain";
 import { ArrowRight, CheckCircle2, Copy, RefreshCw, ShieldAlert, UserCheck } from "lucide-react";
 import ProfileSourceBadge from "../ProfileSourceBadge";
@@ -68,8 +68,48 @@ export default function ProfileOptimizerTab({
   onRunAudit,
   runningAudit,
 }: ProfileOptimizerTabProps) {
+  const [activeGenerator, setActiveGenerator] = useState<"headlines" | "about" | "hashtags">(
+    "headlines",
+  );
+  const headlinesTabRef = useRef<HTMLButtonElement>(null);
+  const aboutTabRef = useRef<HTMLButtonElement>(null);
+  const hashtagsTabRef = useRef<HTMLButtonElement>(null);
   const nicheInputRef = useRef<HTMLInputElement>(null);
   const problemInputRef = useRef<HTMLInputElement>(null);
+
+  const generatorTabs: Array<{
+    id: "headlines" | "about" | "hashtags";
+    label: string;
+    hasContent: boolean;
+  }> = [
+    { id: "headlines", label: "Headlines", hasContent: headlines.length > 0 },
+    { id: "about", label: "Sobre", hasContent: Boolean(about.trim()) },
+    { id: "hashtags", label: "Hashtags", hasContent: generatedHashtags.length > 0 },
+  ];
+
+  const handleGeneratorTabKeyDown = (
+    e: React.KeyboardEvent<HTMLButtonElement>,
+    idx: number,
+  ) => {
+    let nextIdx: number | null = null;
+    if (e.key === "ArrowRight") {
+      nextIdx = (idx + 1) % generatorTabs.length;
+    } else if (e.key === "ArrowLeft") {
+      nextIdx = (idx - 1 + generatorTabs.length) % generatorTabs.length;
+    } else if (e.key === "Home") {
+      nextIdx = 0;
+    } else if (e.key === "End") {
+      nextIdx = generatorTabs.length - 1;
+    }
+    if (nextIdx === null) return;
+    e.preventDefault();
+    const target = generatorTabs[nextIdx];
+    if (!target) return;
+    setActiveGenerator(target.id);
+    if (target.id === "headlines") headlinesTabRef.current?.focus();
+    else if (target.id === "about") aboutTabRef.current?.focus();
+    else hashtagsTabRef.current?.focus();
+  };
 
   return (
     <div className="space-y-6">
@@ -150,7 +190,10 @@ export default function ProfileOptimizerTab({
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
-                      onClick={() => nicheInputRef.current?.focus()}
+                      onClick={() => {
+                        setActiveGenerator("headlines");
+                        requestAnimationFrame(() => nicheInputRef.current?.focus());
+                      }}
                       className="text-xs font-medium text-primary hover:underline cursor-pointer"
                     >
                       Corrigir Headline
@@ -158,7 +201,10 @@ export default function ProfileOptimizerTab({
                     <span className="text-outline-variant">·</span>
                     <button
                       type="button"
-                      onClick={() => problemInputRef.current?.focus()}
+                      onClick={() => {
+                        setActiveGenerator("about");
+                        requestAnimationFrame(() => problemInputRef.current?.focus());
+                      }}
                       className="text-xs font-medium text-primary hover:underline cursor-pointer"
                     >
                       Reescrever Sobre
@@ -176,13 +222,58 @@ export default function ProfileOptimizerTab({
         )}
       </section>
 
-      {/* 3 Cartões de Geradores alinhados em altura */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 items-stretch">
-        {/* Card 1: Headlines Estratégicas */}
-        <section
-          aria-labelledby="opt-headline-heading"
-          className="rounded-xl bg-surface-container border border-outline-variant p-5 flex flex-col justify-between gap-4 shadow-sm h-full"
+      {/* Seletor em abas para reduzir carga cognitiva: 1 gerador de cada vez */}
+      <div className="space-y-4">
+        <div
+          role="tablist"
+          aria-label="Geradores de Otimização de Perfil"
+          className="inline-flex flex-wrap items-center rounded-xl border border-outline-variant bg-surface-container-low p-1 gap-1"
         >
+          {generatorTabs.map((tab, idx) => {
+            const selected = activeGenerator === tab.id;
+            const ref =
+              tab.id === "headlines"
+                ? headlinesTabRef
+                : tab.id === "about"
+                  ? aboutTabRef
+                  : hashtagsTabRef;
+            return (
+              <button
+                key={tab.id}
+                ref={ref}
+                id={`opt-tab-${tab.id}`}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                aria-controls={`opt-panel-${tab.id}`}
+                tabIndex={selected ? 0 : -1}
+                onClick={() => setActiveGenerator(tab.id)}
+                onKeyDown={(e) => handleGeneratorTabKeyDown(e, idx)}
+                className={`min-h-[36px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-sans font-medium transition-colors cursor-pointer ${
+                  selected
+                    ? "bg-surface text-on-surface border border-outline-variant/80"
+                    : "text-on-surface-variant hover:text-on-surface border border-transparent"
+                }`}
+              >
+                <span>{tab.label}</span>
+                {tab.hasContent && (
+                  <span
+                    className="h-1.5 w-1.5 rounded-full bg-primary shrink-0"
+                    aria-hidden="true"
+                  />
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        {activeGenerator === "headlines" && (
+          <section
+            id="opt-panel-headlines"
+            role="tabpanel"
+            aria-labelledby="opt-tab-headlines"
+            className="rounded-xl bg-surface-container border border-outline-variant p-5 flex flex-col justify-between gap-4 shadow-sm max-w-2xl"
+          >
           <div className="space-y-4">
             <div className="border-b border-outline-variant/60 pb-3">
               <h3 id="opt-headline-heading" className="font-serif text-lg font-semibold text-on-surface">
@@ -280,12 +371,15 @@ export default function ProfileOptimizerTab({
             {generatingHeadline ? "A gerar headlines..." : "Gerar Headlines"}
           </button>
         </section>
+        )}
 
-        {/* Card 2: Secção Sobre / Resumo */}
-        <section
-          aria-labelledby="opt-about-heading"
-          className="rounded-xl bg-surface-container border border-outline-variant p-5 flex flex-col justify-between gap-4 shadow-sm h-full"
-        >
+        {activeGenerator === "about" && (
+          <section
+            id="opt-panel-about"
+            role="tabpanel"
+            aria-labelledby="opt-tab-about"
+            className="rounded-xl bg-surface-container border border-outline-variant p-5 flex flex-col justify-between gap-4 shadow-sm max-w-2xl"
+          >
           <div className="space-y-4">
             <div className="border-b border-outline-variant/60 pb-3">
               <h3 id="opt-about-heading" className="font-serif text-lg font-semibold text-on-surface">
@@ -390,12 +484,15 @@ export default function ProfileOptimizerTab({
             {generatingAbout ? "A estruturar secção Sobre..." : "Gerar Secção Sobre"}
           </button>
         </section>
+        )}
 
-        {/* Card 3: Hashtags Estratégicas */}
-        <section
-          aria-labelledby="opt-hashtags-heading"
-          className="rounded-xl bg-surface-container border border-outline-variant p-5 flex flex-col justify-between gap-4 shadow-sm h-full"
-        >
+        {activeGenerator === "hashtags" && (
+          <section
+            id="opt-panel-hashtags"
+            role="tabpanel"
+            aria-labelledby="opt-tab-hashtags"
+            className="rounded-xl bg-surface-container border border-outline-variant p-5 flex flex-col justify-between gap-4 shadow-sm max-w-2xl"
+          >
           <div className="space-y-4">
             <div className="border-b border-outline-variant/60 pb-3">
               <h3 id="opt-hashtags-heading" className="font-serif text-lg font-semibold text-on-surface">
@@ -476,6 +573,7 @@ export default function ProfileOptimizerTab({
             {generatingHashtags ? "A analisar tags..." : "Gerar Hashtags"}
           </button>
         </section>
+        )}
       </div>
     </div>
   );

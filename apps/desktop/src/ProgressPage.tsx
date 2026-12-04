@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
   Check,
@@ -35,6 +35,7 @@ import { useRetentionPreferencesStore } from "./stores/retentionPreferences";
 import { useToast } from "./components/ToastProvider";
 import WeeklyMomentumRing from "./components/WeeklyMomentumRing";
 import EditorialEquityCard from "./components/EditorialEquityCard";
+import MilestoneCelebration from "./components/MilestoneCelebration";
 import { EmptyState, LoadingState, PageHeader } from "./components/ui";
 import Icon from "./components/Icon";
 
@@ -113,8 +114,10 @@ export default function ProgressPage({ embedded = false }: { embedded?: boolean 
   const ws = useAppStore((s) => s.workspace);
   const user = useAppStore((s) => s.user);
   const setPage = useAppStore((s) => s.setPage);
+  const setWorkspace = useAppStore((s) => s.setWorkspace);
   const pausedUntilMap = useRetentionPreferencesStore((s) => s.pausedUntilByWorkspace);
   const setPauseDays = useRetentionPreferencesStore((s) => s.setPauseDays);
+  const syncPauseFromWorkspace = useRetentionPreferencesStore((s) => s.syncPauseFromWorkspace);
   const toast = useToast();
   const [momentum, setMomentum] = useState<WeeklyMomentumResult | null>(null);
 
@@ -170,7 +173,44 @@ export default function ProgressPage({ embedded = false }: { embedded?: boolean 
     }
   };
 
-  const activePausedUntil = ws ? (pausedUntilMap[ws.id] ?? null) : null;
+  const activePausedUntil = ws
+    ? (ws.voice.pausedUntil !== undefined ? ws.voice.pausedUntil : (pausedUntilMap[ws.id] ?? null))
+    : null;
+
+  const refreshMomentum = useCallback(async () => {
+    if (!ws) return;
+    try {
+      const [cts, lds, strs, items] = await Promise.all([
+        store.listContacts(ws.id).catch(() => []),
+        store.listLeads(ws.id).catch(() => []),
+        store.listStories(ws.id).catch(() => []),
+        store.listContent(ws.id).catch(() => []),
+      ]);
+      setMomentum(
+        computeWeeklyMomentum({
+          contacts: cts,
+          leads: lds,
+          stories: strs,
+          contentItems: items,
+        }),
+      );
+    } catch {
+      // ignora erro secundário ao atualizar momentum
+    }
+  }, [ws?.id, store]);
+
+  useEffect(() => {
+    if (!ws?.id) return;
+    syncPauseFromWorkspace(ws.id, ws.voice.pausedUntil);
+  }, [ws?.id, ws?.voice.pausedUntil, syncPauseFromWorkspace]);
+
+  useEffect(() => {
+    if (!ws?.id) {
+      setMomentum(null);
+      return;
+    }
+    void refreshMomentum();
+  }, [ws?.id, ws?.updatedAt, refreshMomentum]);
 
   const recalc = async (ssiValue: number | null, nominationValue: boolean, pausedOverride?: string | null) => {
     if (!ws) return;
@@ -186,6 +226,7 @@ export default function ProgressPage({ embedded = false }: { embedded?: boolean 
       setResult(r);
       const snaps = await store.listMaturitySnapshots(ws.id);
       setSnapshots(snaps);
+      void refreshMomentum();
       toast.success("Maturidade recalculada e guardada.");
     } catch (e) {
       const msg = mensagemDeErro(e, "Não foi possível calcular a tua maturidade agora. Tenta outra vez.");
@@ -196,9 +237,17 @@ export default function ProgressPage({ embedded = false }: { embedded?: boolean 
     }
   };
 
-  const handleTogglePause = (days: number | null) => {
+  const handleTogglePause = async (days: number | null) => {
     if (!ws) return;
     const until = setPauseDays(ws.id, days);
+    try {
+      const updated = await store.updateWorkspace(ws.id, {
+        voice: { ...ws.voice, pausedUntil: until },
+      });
+      setWorkspace(updated);
+    } catch (e) {
+      toast.error(mensagemDeErro(e, "Não foi possível sincronizar o Modo Pausa na conta."));
+    }
     toast.success(
       days !== null
         ? `Modo Pausa / Férias ativado por ${days} dias. O teu patamar conquistado fica protegido.`
@@ -214,33 +263,26 @@ export default function ProgressPage({ embedded = false }: { embedded?: boolean 
     setRecalcError(null);
     setCoaching(null);
 
+    const initialPausedUntil =
+      ws.voice.pausedUntil !== undefined
+        ? ws.voice.pausedUntil
+        : (useRetentionPreferencesStore.getState().pausedUntilByWorkspace[ws.id] ?? null);
+
     void Promise.all([
       store.getMaturityPrefs(ws.id),
       store.listMaturitySnapshots(ws.id),
-      store.listContacts(ws.id).catch(() => []),
-      store.listLeads(ws.id).catch(() => []),
-      store.listStories(ws.id).catch(() => []),
-      store.listContent(ws.id).catch(() => []),
     ])
-      .then(async ([prefs, existingSnaps, cts, lds, strs, items]) => {
+      .then(async ([prefs, existingSnaps]) => {
         if (cancelled) return;
         setSsi(prefs.selfReportedSSI === null ? "" : String(prefs.selfReportedSSI));
         setNomination(prefs.selfNominationSubmitted);
         setSnapshots(existingSnaps);
-        setMomentum(
-          computeWeeklyMomentum({
-            contacts: cts,
-            leads: lds,
-            stories: strs,
-            contentItems: items,
-          }),
-        );
         try {
           // Na abertura passiva só grava snapshot inicial se ainda não existir nenhum
           const r = await store.computeMaturity(ws.id, {
             selfReportedSSI: prefs.selfReportedSSI,
             selfNominationSubmitted: prefs.selfNominationSubmitted,
-            pausedUntil: pausedUntilMap[ws.id] ?? null,
+            pausedUntil: initialPausedUntil,
             persistSnapshot: existingSnaps.length === 0,
           });
           if (cancelled) return;
@@ -462,7 +504,7 @@ export default function ProgressPage({ embedded = false }: { embedded?: boolean 
           {isPaused ? (
             <button
               type="button"
-              onClick={() => handleTogglePause(null)}
+              onClick={() => void handleTogglePause(null)}
               className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-primary px-3 py-1 font-sans text-xs font-semibold text-primary-foreground hover:bg-primary-active"
             >
               <PlayCircle className="h-3.5 w-3.5" aria-hidden="true" />
@@ -475,7 +517,7 @@ export default function ProgressPage({ embedded = false }: { embedded?: boolean 
                 <button
                   key={d}
                   type="button"
-                  onClick={() => handleTogglePause(d)}
+                  onClick={() => void handleTogglePause(d)}
                   className="min-h-[36px] rounded-lg border border-outline-variant bg-surface-container-low px-2.5 py-1 font-mono text-xs text-on-surface hover:border-primary/40"
                 >
                   {d}d
@@ -486,8 +528,18 @@ export default function ProgressPage({ embedded = false }: { embedded?: boolean 
         </div>
       </div>
 
+      {result && levelIndex >= 1 && (
+        <MilestoneCelebration
+          workspaceId={ws.id}
+          milestoneKey={`maturity:${result.level}`}
+          title={`Patamar ${currentConfig.code} atingido — ${currentConfig.title}`}
+          description="A tua consistência editorial consolidou um novo nível na Escala Ghost."
+          icon="award"
+        />
+      )}
+
       {momentum && (
-        <WeeklyMomentumRing momentum={momentum} onNavigate={setPage} />
+        <WeeklyMomentumRing momentum={momentum} persona={ws.persona} onNavigate={setPage} />
       )}
 
       {/* Alerta de erro */}

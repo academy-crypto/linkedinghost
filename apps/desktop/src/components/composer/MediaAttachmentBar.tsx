@@ -33,7 +33,6 @@ import {
   readUploadCheckpoint,
   resolveUploadAccessToken,
 } from "../../lib/r2MediaUpload";
-import { probeMp4Video, type VideoProbeResult } from "../../lib/videoProbe";
 import { PLATFORM_SPECS, formatBytes, type ComposerMediaItem } from "./types";
 
 interface MediaAttachmentBarProps {
@@ -99,7 +98,6 @@ export function MediaAttachmentBar({
   accessToken,
 }: MediaAttachmentBarProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const probesRef = useRef<Map<string, VideoProbeResult>>(new Map());
   const itemsRef = useRef<ComposerMediaItem[]>(items);
   itemsRef.current = items;
 
@@ -182,7 +180,13 @@ export function MediaAttachmentBar({
         existing.uploadError !== ti.uploadError ||
         existing.storageKey !== ti.storageKey ||
         existing.url !== ti.url ||
-        existing.hasPendingCheckpoint !== ti.hasPendingCheckpoint
+        existing.hasPendingCheckpoint !== ti.hasPendingCheckpoint ||
+        existing.width !== ti.width ||
+        existing.height !== ti.height ||
+        existing.durationSeconds !== ti.durationSeconds ||
+        existing.codec !== ti.codec ||
+        existing.hasAudio !== ti.hasAudio ||
+        existing.fastStart !== ti.fastStart
       ) {
         changed = true;
         return {
@@ -209,7 +213,11 @@ export function MediaAttachmentBar({
     // Se o utilizador voltou ao Compositor e havia uploads ativos/concluídos que ainda não estavam na lista local
     for (const task of wsTasks) {
       if (
-        (task.status === "uploading" || task.status === "paused" || task.status === "error") &&
+        (task.status === "probing" ||
+          task.status === "uploading" ||
+          task.status === "paused" ||
+          task.status === "uploaded" ||
+          task.status === "error") &&
         !updated.some((it) => it.id === task.id)
       ) {
         changed = true;
@@ -228,46 +236,17 @@ export function MediaAttachmentBar({
     onChange(next);
   };
 
-  const patchItem = (id: string, patch: Partial<ComposerMediaItem>) => {
-    if (!itemsRef.current.some((item) => item.id === id)) return;
-    const next = itemsRef.current.map((item) => (item.id === id ? { ...item, ...patch } : item));
-    commitItems(next);
-  };
-
-  const runItemUpload = async (
-    id: string,
-    file: File,
-    kind: "image" | "video",
-    probe: VideoProbeResult | null,
-    altText: string,
-  ) => {
-    const existingItem = itemsRef.current.find((it) => it.id === id) ?? {
-      id,
-      name: file.name,
-      mime: file.type || (kind === "video" ? "video/mp4" : "image/png"),
-      size: file.size,
-      altText,
-      kind,
-      storageProvider: "r2" as const,
-    };
-
-    await useBackgroundTasksStore.getState().startUploadTask({
-      id,
-      workspaceId,
-      item: existingItem,
-      file,
-      probe,
-      accessToken,
-    });
-  };
-
   const handleFilesSelected = async (fileList: FileList | null) => {
     if (!fileList || fileList.length === 0) return;
     setUploadNotice(null);
 
     const workerReady = isR2UploadConfigured() && Boolean(await resolveUploadAccessToken(accessToken));
     const next = [...itemsRef.current];
-    const pendingTasks: Array<{ id: string; file: File; kind: "image" | "video" }> = [];
+    const pendingTasks: Array<{
+      item: ComposerMediaItem;
+      file: File;
+      stopAfterProbeIfCheckpoint: boolean;
+    }> = [];
 
     for (const file of Array.from(fileList)) {
       const isVideo = file.type.startsWith("video/");
@@ -334,7 +313,11 @@ export function MediaAttachmentBar({
       next.push(itemEntry);
       useBackgroundTasksStore.getState().registerPendingUpload(workspaceId, itemEntry, file);
 
-      pendingTasks.push({ id, file, kind });
+      pendingTasks.push({
+        item: itemEntry,
+        file,
+        stopAfterProbeIfCheckpoint: pendingCheckpoint,
+      });
     }
 
     commitItems(next);
@@ -343,39 +326,15 @@ export function MediaAttachmentBar({
     }
 
     for (const task of pendingTasks) {
-      let probe: VideoProbeResult | null = null;
-      if (task.kind === "video") {
-        probe = await probeMp4Video(task.file);
-        probesRef.current.set(task.id, probe);
-        patchItem(task.id, {
-          width: probe.width,
-          height: probe.height,
-          durationSeconds: probe.durationSeconds,
-          codec: probe.codec,
-          hasAudio: probe.hasAudio,
-          fastStart: probe.fastStart,
-        });
-      }
-
-      const currentItem = itemsRef.current.find((it) => it.id === task.id);
-      if (!currentItem) continue;
-
-      if (currentItem.hasPendingCheckpoint) {
-        // Park & resume: keep paused so user explicitly clicks Retomar
-        patchItem(task.id, { uploadStatus: "paused" });
-        continue;
-      }
-
-      if (!workerReady) {
-        patchItem(task.id, {
-          storageProvider: "local",
-          uploadStatus: "local",
-          uploadProgress: undefined,
-        });
-        continue;
-      }
-
-      void runItemUpload(task.id, task.file, task.kind, probe, currentItem.altText);
+      void useBackgroundTasksStore.getState().startUploadTask({
+        id: task.item.id,
+        workspaceId,
+        item: task.item,
+        file: task.file,
+        accessToken,
+        localOnly: !workerReady,
+        stopAfterProbeIfCheckpoint: task.stopAfterProbeIfCheckpoint,
+      });
     }
   };
 
@@ -398,7 +357,6 @@ export function MediaAttachmentBar({
   const handleCancelOrRemove = async (item: ComposerMediaItem) => {
     setUploadNotice(null);
     await useBackgroundTasksStore.getState().cancelOrRemoveUploadTask(item.id, workspaceId, accessToken);
-    probesRef.current.delete(item.id);
     commitItems(itemsRef.current.filter((entry) => entry.id !== item.id));
   };
 
@@ -649,6 +607,15 @@ export function MediaAttachmentBar({
             })}
           </ul>
         )}
+        <div className="mt-4 flex justify-end border-t border-outline-variant/60 pt-3">
+          <button
+            type="button"
+            onClick={() => setVaultOpen(false)}
+            className="inline-flex min-h-[36px] items-center rounded-sm border border-outline-variant bg-surface px-4 py-1.5 text-xs font-medium text-on-surface hover:bg-surface-container-low transition-colors"
+          >
+            Fechar
+          </button>
+        </div>
       </ModalDialog>
     </div>
   );

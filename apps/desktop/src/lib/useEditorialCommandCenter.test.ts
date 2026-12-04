@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, renderHook, waitFor } from "@testing-library/react";
 import {
   VOLUME_TARGET_POSTS_PER_WEEK,
@@ -329,5 +329,76 @@ describe("useEditorialCommandCenter — cálculos, isolamento multi-tenant e tri
     expect(queue[0]?.priority).toBe("P1");
     expect(queue.some((a) => a.kind === "refill_credits_or_quota")).toBe(false);
     expect(queue.some((a) => a.kind === "review_concierge_batch")).toBe(true);
+  });
+
+  it("suprime coverage-7d-gap quando pausedUntil está ativo no futuro e passa pausedUntil a computeMaturity", async () => {
+    const futurePause = new Date(Date.now() + 7 * 86_400_000).toISOString();
+    const gateFocus = selectGateFocus({
+      activeDraft: null,
+      items: [],
+      evaluateGate: () => {
+        throw new Error("unused");
+      },
+    });
+
+    const pausedQueue = buildActionQueue({
+      persona: "P2",
+      weeklyGoal: 2,
+      covered7Days: 0,
+      gateFocus,
+      publishTargets: [],
+      dueEntries: [],
+      sync: {
+        pendingOutbox: 0,
+        deadOutboxCount: 0,
+        unrecoverableCount: 0,
+        lastFailedCount: 0,
+        lastError: null,
+        status: "ok",
+      },
+      linkedinUiState: "active",
+      channels: [],
+      auditScore: 90,
+      profile: {
+        id: "prof-1",
+        workspaceId: WS_A,
+        fullName: "Ana",
+        headline: "Engenharia",
+        summary: "Resumo",
+        experience: [],
+        skills: ["Arquitetura"],
+        languages: ["pt-PT"],
+        createdAt: "2026-01-01T00:00:00Z",
+        updatedAt: "2026-01-01T00:00:00Z",
+      },
+      credits: { unlimited: true, balance: 0 },
+      contacts: [],
+      leads: [],
+      stories: [],
+      pausedUntil: futurePause,
+    });
+    expect(pausedQueue.some((a) => a.id === "coverage-7d-gap")).toBe(false);
+
+    const wsPaused = makeWorkspace(WS_A, "Pausada");
+    wsPaused.voice.pausedUntil = futurePause;
+    store.hydrateWorkspace(wsPaused);
+    const computeSpy = vi.spyOn(store, "computeMaturity");
+
+    useAppStore.setState({
+      store,
+      workspace: wsPaused,
+      user: { id: USER_ID, email: "p@teste.pt", demo: true },
+      draft: null,
+      audit: null,
+      lastSync: null,
+    });
+
+    const { result } = renderHook(() => useEditorialCommandCenter());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(computeSpy).toHaveBeenCalledWith(
+      WS_A,
+      expect.objectContaining({ pausedUntil: futurePause }),
+    );
+    expect(result.current.actionQueue.some((a) => a.id === "coverage-7d-gap")).toBe(false);
   });
 });

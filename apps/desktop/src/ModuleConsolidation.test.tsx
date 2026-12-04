@@ -240,7 +240,8 @@ describe("Consolidação de Módulos + Regressões P0/P1", () => {
     );
 
     // Exibe o SSI oficial vindo da store (74) e nunca cria chaves ghost_ssi_* no localStorage
-    await screen.findByText("74");
+    const ssiMatches = await screen.findAllByText("74");
+    expect(ssiMatches.length).toBeGreaterThanOrEqual(1);
     expect(localStorage.getItem(`ghost_ssi_history_${WS_ID}`)).toBeNull();
     expect(localStorage.getItem(`ghost_ssi_pillars_${WS_ID}`)).toBeNull();
 

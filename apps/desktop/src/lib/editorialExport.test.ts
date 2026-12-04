@@ -1,7 +1,15 @@
 import { describe, expect, it } from "vitest";
-import type { Contact, Lead, StoryBankItem } from "@ghost/domain";
+import type {
+  Contact,
+  ContentItem,
+  KeywordProfile,
+  Lead,
+  MaturitySnapshot,
+  StoryBankItem,
+} from "@ghost/domain";
 import {
   exportContactsToCsv,
+  exportContentToMarkdown,
   exportEditorialArchiveMarkdown,
   exportLeadsToCsv,
   exportStoriesToCsv,
@@ -102,5 +110,110 @@ describe("editorialExport (Ponto 4)", () => {
     expect(archive).toContain("# Acervo Editorial — Estúdio");
     expect(archive).toContain("-40%");
     expect(archive).toContain("**Ana Costa** (Acme)");
+  });
+
+  it("exporta conteúdos em Markdown e inclui Topic DNA, conteúdos, leads e snapshots no acervo completo", () => {
+    const contentItems: ContentItem[] = [
+      {
+        id: "p1",
+        workspaceId: WS_ID,
+        type: "post",
+        status: "published",
+        topic: "Observabilidade sem ruído",
+        body: "Reduzimos alertas falsos em 60%.\n\nO que mudou na vossa equipa?",
+        hashtags: ["engenharia"],
+        cta: "O que mudou na vossa equipa?",
+        keywordsUsed: ["observabilidade", "fiabilidade"],
+        storyBankItemId: null,
+        source: "user_written",
+        aiRunId: null,
+        lastGateResultId: null,
+        scheduledFor: null,
+        publishedAt: NOW,
+        createdAt: NOW,
+        updatedAt: NOW,
+      },
+    ];
+    const keywords: KeywordProfile = {
+      id: "kw1",
+      workspaceId: WS_ID,
+      priorityKeywords: ["observabilidade", "fiabilidade"],
+      differentiationKeywords: ["resiliência"],
+      preset: null,
+      isActive: true,
+      createdAt: NOW,
+      updatedAt: NOW,
+    };
+    const leads: Lead[] = [
+      {
+        id: "l1",
+        workspaceId: WS_ID,
+        name: "Bruno Silva",
+        company: "Beta",
+        status: "qualified",
+        tier: 1,
+        source: "post_comment",
+        lastContactAt: NOW,
+        createdAt: NOW,
+        updatedAt: NOW,
+      },
+    ];
+    const maturitySnapshots: MaturitySnapshot[] = [
+      {
+        id: "m1",
+        workspaceId: WS_ID,
+        level: "solid_profile",
+        checks: [],
+        maturityVersion: "0.3.0",
+        selfReportedSSI: 74,
+        selfNominationSubmitted: false,
+        computedAt: NOW,
+        createdAt: NOW,
+        updatedAt: NOW,
+      },
+    ];
+
+    const contentMd = exportContentToMarkdown(contentItems, "Estúdio");
+    expect(contentMd).toContain("# Publicações & Rascunhos — Estúdio");
+    expect(contentMd).toContain("## Observabilidade sem ruído [Publicado]");
+    expect(contentMd).toContain("#engenharia");
+
+    const archive = exportEditorialArchiveMarkdown({
+      workspace: {
+        name: "Estúdio",
+        persona: "P3",
+        voice: {
+          tone: "direto",
+          audience: "CTOs",
+          language: "pt-PT",
+          volume: "medium",
+          preferredHook: null,
+          offLimitsTopics: [],
+        },
+      },
+      stories: [],
+      evidences: [],
+      redactionRules: [],
+      contacts: [],
+      contentItems,
+      keywords,
+      leads,
+      maturitySnapshots,
+      profile: {
+        niche: "Arquitetura de sistemas críticos",
+        audiencePriority: "VPs de Engenharia",
+        bannedFramings: ["humble brag"],
+        vocabulary: ["disruptivo"],
+        evidence: [],
+      },
+    });
+
+    expect(archive).toContain("## Topic DNA & Palavras-chave");
+    expect(archive).toContain("Arquitetura de sistemas críticos");
+    expect(archive).toContain("observabilidade, fiabilidade");
+    expect(archive).toContain("## Conteúdos & Rascunhos (1)");
+    expect(archive).toContain("## Leads & Pipeline (1)");
+    expect(archive).toContain("## Histórico de Maturidade & SSI (1)");
+    expect(archive).toContain("SSI 74/100");
   });
 });

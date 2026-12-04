@@ -10,7 +10,7 @@
  *  - experience/skills/languages chegam à store (antes destes três campos
  *    não tinham UI nenhuma em lado nenhum).
  */
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type React from "react";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { ToastProvider } from "./ToastProvider";
@@ -211,5 +211,48 @@ describe("ProfileEditForm", () => {
 
     expect(await screen.findByText("Importar do LinkedIn")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Importar Profile.csv" })).toBeTruthy();
+  });
+
+  it("exibe erro e botão Tentar novamente quando getProfile falha e recupera ao tentar de novo", async () => {
+    const { store, ws } = await seedWorkspace();
+    const origGetProfile = store.getProfile.bind(store);
+    const spy = vi
+      .spyOn(store, "getProfile")
+      .mockRejectedValueOnce(new Error("timeout"))
+      .mockImplementation((id) => origGetProfile(id));
+
+    renderForm();
+
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    const retryBtn = screen.getByRole("button", { name: "Tentar novamente" });
+    fireEvent.click(retryBtn);
+
+    expect(await screen.findByRole("button", { name: "Guardar Alterações" })).toBeTruthy();
+    expect(spy).toHaveBeenCalledTimes(2);
+    expect(ws.id).toBeDefined();
+  });
+
+  it("aguarda onImported assíncrono e mostra erro quando gravação pós-CSV falha", async () => {
+    const { store } = await seedWorkspace();
+    vi.spyOn(store, "listRedactionRules").mockRejectedValueOnce(new Error("500 internal server error"));
+
+    renderForm();
+    await screen.findByRole("button", { name: "Guardar Alterações" });
+
+    const fileInput = screen.getByLabelText("Importar Profile.csv do LinkedIn") as HTMLInputElement;
+    const csv = new File(
+      ["First Name,Last Name,Headline,Summary,Industry,Geo Location\nTeresa,Costa,CEO,Resumo,Tech,Lisboa\n"],
+      "Profile.csv",
+      { type: "text/csv" },
+    );
+    fireEvent.change(fileInput, { target: { files: [csv] } });
+
+    await waitFor(
+      () => {
+        expect(screen.queryByText(/Perfil importado: Headline/i)).toBeNull();
+        expect(screen.getByText(/não foi possível guardar o perfil importado/i)).toBeTruthy();
+      },
+      { timeout: 5000 },
+    );
   });
 });

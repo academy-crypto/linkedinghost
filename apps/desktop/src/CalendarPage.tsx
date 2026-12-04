@@ -1,11 +1,13 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useAppStore } from "./lib/appState";
 import { useToast } from "./components/ToastProvider";
 import { suggestCalendarTopics } from "@ghost/content-engine";
 import { buildLocalWeekDays, formatDateLocal, formatWeekKeyLocal, weekKeyFromDateStr } from "./lib/dates";
 import { generateDraftWithAI } from "./lib/generateAi";
+import { mensagemDeErro, ROTULOS_ROTAS } from "./lib/copy";
 import { PublishDialog } from "./components/PublishDialog";
 import { AmbiguousPublishNotice } from "./components/AmbiguousPublishNotice";
+import { useBackgroundTasksStore } from "./stores/backgroundTasks";
 import {
   AlertTriangle,
   ChevronLeft,
@@ -149,8 +151,37 @@ function PostCard({
 
 // ─── Painel lateral de detalhes ───────────────────────────────────────────────
 
+function getDrawerFocusableElements(container: HTMLElement): HTMLElement[] {
+  const selector = [
+    "a[href]",
+    "button:not([disabled])",
+    "textarea:not([disabled])",
+    "input:not([disabled])",
+    "select:not([disabled])",
+    "[tabindex]:not([tabindex='-1'])",
+  ].join(",");
+  return Array.from(container.querySelectorAll<HTMLElement>(selector)).filter(
+    (el) => !el.hasAttribute("disabled") && el.getAttribute("aria-hidden") !== "true",
+  );
+}
+
+function useIsMobileDrawer(): boolean {
+  const [isMobile, setIsMobile] = useState(() =>
+    typeof window !== "undefined" ? window.innerWidth < 1280 : false,
+  );
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onResize = () => setIsMobile(window.innerWidth < 1280);
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+  return isMobile;
+}
+
 function PostDrawer({
   post,
+  busy = false,
+  paused = false,
   onClose,
   onPublish,
   onRetry,
@@ -159,6 +190,8 @@ function PostDrawer({
   onAnalytics,
 }: {
   post: CalendarDayItem;
+  busy?: boolean;
+  paused?: boolean;
   onClose: () => void;
   onPublish: (p: CalendarDayItem) => void;
   onRetry: (entry: CalendarEntry) => void;
@@ -172,6 +205,68 @@ function PostDrawer({
   const toast = useToast();
   const [media, setMedia] = useState<MediaItem[]>([]);
   const contentId = post.contentItem?.id;
+
+  const isMobileDrawer = useIsMobileDrawer();
+  const drawerRef = useRef<HTMLElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  // Foco inicial e reposição de foco quando em modo drawer mobile (< xl)
+  useEffect(() => {
+    if (!isMobileDrawer) return;
+    previousFocusRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+
+    const timer = window.setTimeout(() => {
+      (closeButtonRef.current ?? drawerRef.current)?.focus();
+    }, 0);
+
+    return () => {
+      window.clearTimeout(timer);
+      const prev = previousFocusRef.current;
+      previousFocusRef.current = null;
+      if (prev && prev.isConnected) {
+        prev.focus();
+      }
+    };
+  }, [isMobileDrawer, post.id]);
+
+  // Escape e focus trap Tab/Shift+Tab no drawer mobile (pausado quando PublishDialog está aberto)
+  useEffect(() => {
+    if (!isMobileDrawer || paused) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onCloseRef.current();
+        return;
+      }
+      if (e.key !== "Tab" || !drawerRef.current) return;
+
+      const focusables = getDrawerFocusableElements(drawerRef.current);
+      if (focusables.length === 0) {
+        e.preventDefault();
+        return;
+      }
+
+      const first = focusables[0]!;
+      const last = focusables[focusables.length - 1]!;
+      const active = document.activeElement;
+
+      if (e.shiftKey) {
+        if (active === first || !drawerRef.current.contains(active)) {
+          e.preventDefault();
+          last.focus();
+        }
+      } else if (active === last || !drawerRef.current.contains(active)) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [isMobileDrawer, paused]);
 
   // Galeria real do post (junção post_media).
   useEffect(() => {
@@ -240,7 +335,14 @@ function PostDrawer({
         onClick={onClose}
         aria-hidden="true"
       />
-      <aside className="fixed inset-y-0 right-0 z-50 flex h-full w-full max-w-full shrink-0 flex-col justify-between border-l border-outline-variant/60 bg-surface-container-lowest shadow-lg sm:w-[380px] xl:sticky xl:top-6 xl:z-10 xl:h-[calc(100vh-3rem)] xl:overflow-hidden xl:rounded-2xl xl:border xl:border-outline-variant xl:shadow-none">
+      <aside
+        ref={drawerRef}
+        tabIndex={isMobileDrawer ? -1 : undefined}
+        role={isMobileDrawer ? "dialog" : undefined}
+        aria-modal={isMobileDrawer ? "true" : undefined}
+        aria-label="Detalhes do post"
+        className="fixed inset-y-0 right-0 z-50 flex h-full w-full max-w-full shrink-0 flex-col justify-between border-l border-outline-variant/60 bg-surface-container-lowest shadow-lg sm:w-[380px] xl:sticky xl:top-6 xl:z-10 xl:h-[calc(100vh-3rem)] xl:overflow-hidden xl:rounded-2xl xl:border xl:border-outline-variant xl:shadow-none focus:outline-none"
+      >
         <div className="flex items-start justify-between border-b border-outline-variant/40 p-5 pb-4">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
@@ -257,6 +359,8 @@ function PostDrawer({
             </p>
           </div>
           <button
+            ref={closeButtonRef}
+            type="button"
             onClick={onClose}
             className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg p-2 text-on-surface-variant transition-colors hover:bg-surface-container-high hover:text-on-surface"
             title="Fechar painel (Esc)"
@@ -355,7 +459,7 @@ function PostDrawer({
             <button
               type="button"
               onClick={() => void copyText()}
-              className="flex min-h-[36px] items-center justify-center gap-1.5 self-start rounded-lg border border-outline-variant/60 px-3 py-1.5 font-sans text-xs text-on-surface-variant transition-colors hover:border-primary/40 hover:text-on-surface"
+              className="flex min-h-[44px] sm:min-h-[36px] items-center justify-center gap-1.5 self-start rounded-lg border border-outline-variant/60 px-3 py-1.5 font-sans text-xs text-on-surface-variant transition-colors hover:border-primary/40 hover:text-on-surface"
             >
               <Copy className="h-3.5 w-3.5" /> Copiar texto
             </button>
@@ -374,8 +478,9 @@ function PostDrawer({
           <div className="flex items-center gap-2">
             <button
               type="button"
+              disabled={busy}
               onClick={onEdit}
-              className="flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-outline-variant bg-surface-container-high px-3 py-2.5 font-sans text-xs font-semibold text-on-surface transition-colors hover:border-primary/40 md:min-h-[38px]"
+              className="flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-outline-variant bg-surface-container-high px-3 py-2.5 font-sans text-xs font-semibold text-on-surface transition-colors hover:border-primary/40 disabled:opacity-50 md:min-h-[38px]"
             >
               <Edit3 className="h-4 w-4" />
               <span>Editar conteúdo</span>
@@ -384,7 +489,7 @@ function PostDrawer({
               <button
                 type="button"
                 onClick={() => onPublish(post)}
-                disabled={!canPublish}
+                disabled={!canPublish || busy}
                 title={
                   !post.contentItem
                     ? "Este agendamento não tem conteúdo associado."
@@ -395,7 +500,7 @@ function PostDrawer({
                 className="flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-primary px-3 py-2.5 font-sans text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary-active disabled:cursor-not-allowed disabled:opacity-50 md:min-h-[38px]"
               >
                 <Send className="h-4 w-4" />
-                <span>Publicar agora</span>
+                <span>{busy ? "A processar..." : "Publicar agora"}</span>
               </button>
             )}
           </div>
@@ -415,7 +520,7 @@ function PostDrawer({
           <button
             type="button"
             onClick={onAnalytics}
-            className="min-h-[36px] w-full text-center font-sans text-xs text-on-surface-variant underline-offset-2 transition-colors hover:text-on-surface hover:underline"
+            className="min-h-[44px] sm:min-h-[36px] w-full text-center font-sans text-xs text-on-surface-variant underline-offset-2 transition-colors hover:text-on-surface hover:underline"
           >
             Ver o desempenho das publicações já feitas
           </button>
@@ -445,7 +550,9 @@ export default function CalendarPage() {
   const [suggestions, setSuggestions] = useState<{ topic: string; storyId: string | null }[]>([]);
   const [loadingSuggestions, setLoadingSuggestions] = useState(false);
   const [generating, setGenerating] = useState(false);
+  const [busyEntryId, setBusyEntryId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const bgAiTasks = useBackgroundTasksStore((s) => s.aiTasks);
 
   // Guardamos só o id: o post aberto é sempre derivado do estado atual,
   // por isso não há cópias a manter sincronizadas depois de publicar/repor.
@@ -533,7 +640,7 @@ export default function CalendarPage() {
         setEntries(weeks.flat());
         setContentIndex(Object.fromEntries(items.map((i) => [i.id, i])));
       } catch (e) {
-        if (!cancelled) setError(e instanceof Error ? e.message : "Erro ao carregar o calendário.");
+        if (!cancelled) setError(mensagemDeErro(e, "Erro ao carregar o calendário."));
       } finally {
         if (!cancelled) setLoadingEntries(false);
       }
@@ -640,6 +747,31 @@ export default function CalendarPage() {
     return () => window.removeEventListener("keydown", onKey);
   }, [selectedId, publishing]);
 
+  // Consome resultado de tarefa calendar_topic concluída enquanto o utilizador navegou noutra página
+  useEffect(() => {
+    if (!ws) return;
+    const finished = Object.values(bgAiTasks).filter(
+      (t) =>
+        t.workspaceId === ws.id &&
+        t.targetPage === "calendar" &&
+        t.kind === "calendar_topic" &&
+        !t.consumed &&
+        t.status === "done",
+    );
+    for (const task of finished) {
+      useBackgroundTasksStore.getState().markAiTaskConsumed(task.id);
+      const res = task.result as
+        | { entry: CalendarEntry; savedItem: ContentItem }
+        | undefined;
+      if (res?.entry && res?.savedItem) {
+        setEntries((prev) =>
+          prev.some((e) => e.id === res.entry.id) ? prev : [...prev, res.entry],
+        );
+        setContentIndex((prev) => ({ ...prev, [res.savedItem.id]: res.savedItem }));
+      }
+    }
+  }, [bgAiTasks, ws?.id]);
+
   // ─── Ações ────────────────────────────────────────────────────────────────
 
   const openPost = (p: CalendarDayItem) => setSelectedId(p.id);
@@ -648,33 +780,58 @@ export default function CalendarPage() {
     setEntries((prev) => prev.map((e) => (e.id === updated.id ? updated : e)));
 
   const handleRetry = async (entry: CalendarEntry) => {
-    const updated = await store.reopenCalendarEntry(entry.id);
-    if (!updated) return;
-    replaceEntry(updated);
-    toast.info("Entrada reaberta: tentativas repostas a zero e pronta para novo ciclo de publicação.");
+    if (busyEntryId === entry.id) return;
+    setBusyEntryId(entry.id);
+    try {
+      const updated = await store.reopenCalendarEntry(entry.id);
+      if (!updated) return;
+      replaceEntry(updated);
+      toast.info("Entrada reaberta: tentativas repostas a zero e pronta para novo ciclo de publicação.");
+    } catch (e) {
+      toast.error(mensagemDeErro(e, "Não foi possível reabrir a entrada para nova tentativa."));
+    } finally {
+      setBusyEntryId(null);
+    }
   };
 
   // O utilizador viu o post no LinkedIn: mesma operação que uma resposta
   // confirmada da API, com outra origem de confiança.
   const handleConfirmPublished = async (entry: CalendarEntry) => {
-    const updated = await store.markCalendarPublished(entry.id, new Date().toISOString(), null);
-    if (!updated) return;
-    replaceEntry(updated);
-    toast.success("Marcado como publicado por confirmação tua.");
+    if (busyEntryId === entry.id) return;
+    setBusyEntryId(entry.id);
+    try {
+      const updated = await store.markCalendarPublished(entry.id, new Date().toISOString(), null);
+      if (!updated) return;
+      replaceEntry(updated);
+      toast.success("Marcado como publicado por confirmação tua.");
+    } catch (e) {
+      toast.error(mensagemDeErro(e, "Não foi possível confirmar a publicação."));
+    } finally {
+      setBusyEntryId(null);
+    }
   };
 
   // Usado tanto pela publicação real como pela confirmação manual do diálogo.
   const handlePublished = async (contentId: string) => {
-    await store.updateContentStatus(contentId, "published");
-    if (publishing?.entryId) {
-      const updated = await store.markCalendarPublished(publishing.entryId, new Date().toISOString(), null);
-      if (updated) replaceEntry(updated);
+    const targetId = publishing?.entryId ?? contentId;
+    if (busyEntryId === targetId) return;
+    setBusyEntryId(targetId);
+    try {
+      await store.updateContentStatus(contentId, "published");
+      if (publishing?.entryId) {
+        const updated = await store.markCalendarPublished(publishing.entryId, new Date().toISOString(), null);
+        if (updated) replaceEntry(updated);
+      }
+      setContentIndex((prev) => {
+        const curr = prev[contentId];
+        return curr ? { ...prev, [contentId]: { ...curr, status: "published" } } : prev;
+      });
+      setPublishing(null);
+    } catch (e) {
+      toast.error(mensagemDeErro(e, "Não foi possível atualizar o estado da publicação."));
+    } finally {
+      setBusyEntryId(null);
     }
-    setContentIndex((prev) => {
-      const curr = prev[contentId];
-      return curr ? { ...prev, [contentId]: { ...curr, status: "published" } } : prev;
-    });
-    setPublishing(null);
   };
 
   const requestPublish = (p: CalendarDayItem) => {
@@ -690,45 +847,64 @@ export default function CalendarPage() {
     if (!ws || generating) return;
     setGenerating(true);
     setError(null);
+    const taskId = `calendar-topic-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     try {
-      let story: StoryBankItem | null = null;
-      if (storyId) story = (await store.listStories(ws.id)).find((s) => s.id === storyId) ?? null;
-      const rules = await store.listRedactionRules(ws.id);
-      const kw = await store.getKeywordProfile(ws.id);
-      const gen = await generateDraftWithAI(
-        store,
-        ws,
-        {
-          workspaceId: ws.id,
-          story: story ?? { title: topic, context: "", fact: "", categories: ["learning"], number: undefined },
-          keywords: kw?.priorityKeywords ?? [],
-          voice: ws.voice,
-          redactionRules: rules,
-          topic,
-        },
-        undefined,
-        user?.accessToken,
-      );
-
-      if ("source" in gen && gen.source === "ai") toast.success("Rascunho gerado com IA.");
-      else toast.info("Gerado com o motor de reserva, sem IA.");
-
-      // RF-05: grava conteúdo e entrada do calendário SEMPRE com status "draft"
-      // para revisão humana obrigatória antes de qualquer aprovação/agendamento.
-      const saved = await store.saveDraft(gen);
-      const entry = await store.upsertCalendarEntry({
-        id: crypto.randomUUID(),
+      const outcome = await useBackgroundTasksStore.getState().runAiTask({
+        id: taskId,
         workspaceId: ws.id,
-        scheduledFor: slot.toISOString(),
-        weekKey: formatWeekKeyLocal(slot),
-        topic,
-        status: "draft",
-        contentItemId: saved.item.id,
-        publishedAt: null,
-        publishError: null,
+        kind: "calendar_topic",
+        targetPage: "calendar",
+        label: `Gerar rascunho: ${topic}`,
+        runner: async () => {
+          let story: StoryBankItem | null = null;
+          if (storyId) story = (await store.listStories(ws.id)).find((s) => s.id === storyId) ?? null;
+          const rules = await store.listRedactionRules(ws.id);
+          const kw = await store.getKeywordProfile(ws.id);
+          const gen = await generateDraftWithAI(
+            store,
+            ws,
+            {
+              workspaceId: ws.id,
+              story: story ?? { title: topic, context: "", fact: "", categories: ["learning"], number: undefined },
+              keywords: kw?.priorityKeywords ?? [],
+              voice: ws.voice,
+              redactionRules: rules,
+              topic,
+            },
+            undefined,
+            user?.accessToken,
+          );
+
+          // RF-05: grava conteúdo e entrada do calendário SEMPRE com status "draft"
+          // para revisão humana obrigatória antes de qualquer aprovação/agendamento.
+          const saved = await store.saveDraft(gen);
+          const entry = await store.upsertCalendarEntry({
+            id: crypto.randomUUID(),
+            workspaceId: ws.id,
+            scheduledFor: slot.toISOString(),
+            weekKey: formatWeekKeyLocal(slot),
+            topic,
+            status: "draft",
+            contentItemId: saved.item.id,
+            publishedAt: null,
+            publishError: null,
+          });
+          return {
+            source: "source" in gen ? gen.source : "fallback",
+            saved,
+            savedItem: saved.item,
+            entry,
+          };
+        },
       });
 
-      setEntries((prev) => [...prev, entry]);
+      useBackgroundTasksStore.getState().markAiTaskConsumed(taskId);
+      const { saved, entry, source } = outcome;
+
+      if (source === "ai") toast.success("Rascunho gerado com IA.");
+      else toast.info("Gerado com o motor de reserva, sem IA.");
+
+      setEntries((prev) => (prev.some((e) => e.id === entry.id) ? prev : [...prev, entry]));
       setContentIndex((prev) => ({ ...prev, [saved.item.id]: saved.item }));
       setDraft({ item: saved.item, gate: saved.gate });
       // Se o dia alvo está fora do período visível, leva o utilizador até lá e abre o rascunho para revisão.
@@ -745,7 +921,9 @@ export default function CalendarPage() {
         );
       }
     } catch (e) {
-      setError((e as Error).message);
+      const msg = mensagemDeErro(e, "Não foi possível gerar o rascunho para o calendário.");
+      setError(msg);
+      toast.error(msg);
     } finally {
       setGenerating(false);
     }
@@ -774,8 +952,8 @@ export default function CalendarPage() {
         aria-label={`Agendar tema sugerido para ${formatSlot(slot)}`}
         className={
           label === "icon"
-            ? "flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md text-on-surface-variant opacity-0 transition-opacity hover:bg-surface-container-high hover:text-primary focus:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100 md:min-h-[28px] md:min-w-[28px] disabled:cursor-not-allowed"
-            : "flex min-h-[44px] items-center justify-center gap-1 rounded-lg border border-dashed border-outline-variant/60 px-3 py-2 font-sans text-xs text-on-surface-variant transition-colors hover:border-primary/50 hover:text-primary md:min-h-[32px] disabled:cursor-not-allowed"
+            ? "flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md text-on-surface-variant opacity-0 transition-opacity hover:bg-surface-container-high hover:text-primary focus:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100 sm:min-h-[32px] sm:min-w-[32px] disabled:cursor-not-allowed"
+            : "flex min-h-[44px] items-center justify-center gap-1 rounded-lg border border-dashed border-outline-variant/60 px-3 py-2 font-sans text-xs text-on-surface-variant transition-colors hover:border-primary/50 hover:text-primary sm:min-h-[32px] disabled:cursor-not-allowed"
         }
       >
         <Plus className="h-3.5 w-3.5" />
@@ -799,7 +977,7 @@ export default function CalendarPage() {
   };
 
   const todayStr = formatDateLocal(new Date());
-  const primaryLabel = generating ? "A gerar rascunho…" : suggestions[0] ? "Agendar próximo tema" : "Criar no The Architect";
+  const primaryLabel = generating ? "A gerar rascunho…" : suggestions[0] ? "Agendar próximo tema" : `Criar no ${ROTULOS_ROTAS.architect}`;
 
   const emptyNotice =
     !loadingEntries && filteredItems.length === 0 ? (
@@ -822,7 +1000,7 @@ export default function CalendarPage() {
             disabled={generating}
             className="rounded-lg border border-outline-variant px-3 py-1.5 font-sans text-xs font-semibold text-primary hover:bg-surface-container-high disabled:opacity-50"
           >
-            {suggestions[0] ? "Agendar o primeiro tema" : "Criar no The Architect"}
+            {suggestions[0] ? "Agendar o primeiro tema" : `Criar no ${ROTULOS_ROTAS.architect}`}
           </button>
         )}
       </div>
@@ -878,7 +1056,7 @@ export default function CalendarPage() {
                 <button
                   type="button"
                   onClick={handlePrev}
-                  className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg p-1.5 text-on-surface-variant transition-colors hover:bg-surface-container-high hover:text-on-surface md:min-h-[28px] md:min-w-[28px]"
+                  className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg p-1.5 text-on-surface-variant transition-colors hover:bg-surface-container-high hover:text-on-surface sm:min-h-[32px] sm:min-w-[32px]"
                   title="Período anterior"
                   aria-label="Período anterior"
                 >
@@ -887,14 +1065,14 @@ export default function CalendarPage() {
                 <button
                   type="button"
                   onClick={() => setCurrentDate(new Date())}
-                  className="min-h-[44px] whitespace-nowrap rounded-lg px-2.5 py-1 font-sans text-xs font-medium text-on-surface transition-colors hover:bg-surface-container-high md:min-h-[28px]"
+                  className="min-h-[44px] whitespace-nowrap rounded-lg px-2.5 py-1 font-sans text-xs font-medium text-on-surface transition-colors hover:bg-surface-container-high sm:min-h-[32px]"
                 >
                   Hoje
                 </button>
                 <button
                   type="button"
                   onClick={handleNext}
-                  className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg p-1.5 text-on-surface-variant transition-colors hover:bg-surface-container-high hover:text-on-surface md:min-h-[28px] md:min-w-[28px]"
+                  className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg p-1.5 text-on-surface-variant transition-colors hover:bg-surface-container-high hover:text-on-surface sm:min-h-[32px] sm:min-w-[32px]"
                   title="Próximo período"
                   aria-label="Próximo período"
                 >
@@ -950,7 +1128,7 @@ export default function CalendarPage() {
                       disabled={generating}
                       onClick={() => void handleGenerateTopic(s.topic, s.storyId, slot)}
                       title={`Gerar rascunho e agendar para ${formatSlot(slot)}`}
-                      className="min-h-[32px] max-w-[260px] truncate rounded-full border border-primary/25 bg-primary/10 px-3 py-1 font-sans text-xs text-primary transition-colors hover:bg-primary/20 disabled:cursor-not-allowed disabled:opacity-50"
+                      className="min-h-[44px] sm:min-h-[32px] max-w-[260px] truncate rounded-full border border-primary/25 bg-primary/10 px-3 py-1 font-sans text-xs text-primary transition-colors hover:bg-primary/20 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       {s.topic}
                     </button>
@@ -971,7 +1149,7 @@ export default function CalendarPage() {
               type="button"
               onClick={() => setError(null)}
               aria-label="Fechar aviso"
-              className="flex min-h-[28px] min-w-[28px] shrink-0 items-center justify-center rounded hover:opacity-70"
+              className="flex min-h-[44px] min-w-[44px] sm:min-h-[32px] sm:min-w-[32px] shrink-0 items-center justify-center rounded hover:opacity-70"
             >
               <X className="h-4 w-4" />
             </button>
@@ -1066,7 +1244,7 @@ export default function CalendarPage() {
                             setCurrentDate(cell.date);
                             setViewMode("week");
                           }}
-                          className="min-h-[28px] rounded-md px-1 py-0.5 text-left font-mono text-xs text-on-surface-variant hover:text-primary"
+                          className="min-h-[44px] sm:min-h-[32px] rounded-md px-1 py-0.5 text-left font-mono text-xs text-on-surface-variant hover:text-primary"
                         >
                           +{hidden} {hidden === 1 ? "publicação" : "publicações"} · ver semana
                         </button>
@@ -1172,6 +1350,8 @@ export default function CalendarPage() {
       {selectedPost && (
         <PostDrawer
           post={selectedPost}
+          busy={busyEntryId === selectedPost.entry.id}
+          paused={Boolean(publishing)}
           onClose={() => setSelectedId(null)}
           onPublish={requestPublish}
           onRetry={(entry) => void handleRetry(entry)}

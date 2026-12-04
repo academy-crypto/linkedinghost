@@ -1,6 +1,6 @@
-import type { KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { PlatformId } from "@ghost/publishers";
-import { AlertTriangle, Check } from "lucide-react";
+import { AlertTriangle, Check, Plus } from "lucide-react";
 import Icon from "../Icon";
 import {
   COMPOSER_PLATFORMS,
@@ -20,7 +20,7 @@ interface PlatformTabsProps {
   platformGateBlocked: Partial<Record<PlatformId, boolean>>;
 }
 
-const ALL_TABS: ComposerTab[] = ["base", ...COMPOSER_PLATFORMS];
+const SECONDARY_PLATFORMS: PlatformId[] = COMPOSER_PLATFORMS.filter((p) => p !== "linkedin");
 
 export function PlatformTabs({
   activeTab,
@@ -32,19 +32,57 @@ export function PlatformTabs({
   baseGateBlocked,
   platformGateBlocked,
 }: PlatformTabsProps) {
+  const [channelsOpen, setChannelsOpen] = useState(false);
+  const popoverContainerRef = useRef<HTMLDivElement>(null);
+  const triggerBtnRef = useRef<HTMLButtonElement>(null);
+
+  const visiblePlatforms = COMPOSER_PLATFORMS.filter(
+    (platform) =>
+      platform === "linkedin" ||
+      enabledPlatforms.includes(platform) ||
+      overrides[platform] !== undefined ||
+      activeTab === platform,
+  );
+  const visibleTabs: ComposerTab[] = ["base", ...visiblePlatforms];
+
+  useEffect(() => {
+    if (!channelsOpen) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      if (
+        popoverContainerRef.current &&
+        !popoverContainerRef.current.contains(e.target as Node)
+      ) {
+        setChannelsOpen(false);
+      }
+    };
+    const handleKeyDown = (e: globalThis.KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setChannelsOpen(false);
+        triggerBtnRef.current?.focus();
+      }
+    };
+    document.addEventListener("mousedown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [channelsOpen]);
+
   const handleTabKeyDown = (e: KeyboardEvent<HTMLButtonElement>, currentTab: ComposerTab) => {
-    const idx = ALL_TABS.indexOf(currentTab);
+    const idx = visibleTabs.indexOf(currentTab);
     if (idx === -1) return;
 
     let nextIdx: number | null = null;
-    if (e.key === "ArrowRight") nextIdx = (idx + 1) % ALL_TABS.length;
-    else if (e.key === "ArrowLeft") nextIdx = (idx - 1 + ALL_TABS.length) % ALL_TABS.length;
+    if (e.key === "ArrowRight") nextIdx = (idx + 1) % visibleTabs.length;
+    else if (e.key === "ArrowLeft") nextIdx = (idx - 1 + visibleTabs.length) % visibleTabs.length;
     else if (e.key === "Home") nextIdx = 0;
-    else if (e.key === "End") nextIdx = ALL_TABS.length - 1;
+    else if (e.key === "End") nextIdx = visibleTabs.length - 1;
 
     if (nextIdx !== null) {
       e.preventDefault();
-      const targetTab = ALL_TABS[nextIdx]!;
+      const targetTab = visibleTabs[nextIdx]!;
       onSelectTab(targetTab);
       document.getElementById(`composer-tab-${targetTab}`)?.focus();
     }
@@ -60,7 +98,7 @@ export function PlatformTabs({
         <span id="composer-destinations-label" className="text-xs font-medium text-on-surface-variant">
           Destinos ativos:
         </span>
-        {COMPOSER_PLATFORMS.map((platform) => {
+        {visiblePlatforms.map((platform) => {
           const checked = enabledPlatforms.includes(platform);
           const spec = PLATFORM_SPECS[platform];
           return (
@@ -88,6 +126,77 @@ export function PlatformTabs({
             </button>
           );
         })}
+
+        <div ref={popoverContainerRef} className="relative">
+          <button
+            ref={triggerBtnRef}
+            type="button"
+            aria-expanded={channelsOpen}
+            aria-haspopup="dialog"
+            aria-controls="composer-channels-popover"
+            onClick={() => setChannelsOpen((open) => !open)}
+            className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-outline-variant bg-surface px-3 py-1.5 text-xs font-medium text-on-surface-variant transition-colors hover:border-primary hover:text-on-surface"
+          >
+            <Icon icon={Plus} size={12} />
+            <span>Canais</span>
+          </button>
+
+          {channelsOpen && (
+            <div
+              id="composer-channels-popover"
+              role="dialog"
+              aria-label="Canais secundários"
+              className="absolute left-0 top-full z-30 mt-1.5 w-64 rounded-md border border-outline-variant bg-surface p-2 shadow-md"
+            >
+              <p className="px-2 py-1 text-xs font-medium text-on-surface-variant">
+                Redes secundárias
+              </p>
+              <ul className="divide-y divide-outline-variant/50">
+                {SECONDARY_PLATFORMS.map((platform) => {
+                  const checked = enabledPlatforms.includes(platform);
+                  const spec = PLATFORM_SPECS[platform];
+                  return (
+                    <li
+                      key={platform}
+                      className="flex items-center justify-between gap-2 px-1.5 py-1.5"
+                    >
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={checked}
+                        aria-label={spec.label}
+                        onClick={() => onTogglePlatform(platform)}
+                        className="flex min-h-[36px] flex-1 items-center gap-2 rounded px-1.5 text-left text-xs font-medium text-on-surface hover:bg-surface-container-low"
+                      >
+                        <span
+                          className={`flex h-3.5 w-3.5 items-center justify-center rounded border ${checked
+                              ? "border-primary bg-primary text-primary-foreground"
+                              : "border-outline-variant bg-surface"
+                            }`}
+                          aria-hidden="true"
+                        >
+                          {checked && <Icon icon={Check} size={10} />}
+                        </span>
+                        <span>{spec.label}</span>
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Abrir separador ${spec.label}`}
+                        onClick={() => {
+                          onSelectTab(platform);
+                          setChannelsOpen(false);
+                        }}
+                        className="min-h-[32px] rounded px-2 text-xs text-primary hover:bg-primary/10"
+                      >
+                        Editar
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          )}
+        </div>
       </div>
 
       <div
@@ -125,7 +234,7 @@ export function PlatformTabs({
           )}
         </button>
 
-        {COMPOSER_PLATFORMS.map((platform) => {
+        {visiblePlatforms.map((platform) => {
           const spec = PLATFORM_SPECS[platform];
           const text = overrides[platform] ?? baseText;
           const hasOverride = overrides[platform] !== undefined;

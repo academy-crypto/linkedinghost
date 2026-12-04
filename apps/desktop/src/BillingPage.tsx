@@ -108,6 +108,53 @@ function csvCell(value: string | number | null | undefined): string {
   return `"${raw}"`;
 }
 
+interface BillingDraft {
+  activeTab?: BillingTabId;
+  cycle?: "monthly" | "annual";
+  selectedPlan?: PlanTier | null;
+  selectedBoosterId?: BoosterId | null;
+  paymentMethod?: PaymentMethod;
+  draftRequestId?: string;
+  paymentRef?: string;
+  receiptUrl?: string;
+  notes?: string;
+}
+
+function getBillingDraftKey(userId?: string | null, workspaceId?: string | null): string | null {
+  if (!workspaceId) return null;
+  return `ghost.billingDraft.${userId ?? "anon"}:${workspaceId}`;
+}
+
+function readBillingDraft(key: string | null): BillingDraft | null {
+  if (!key) return null;
+  try {
+    const raw = sessionStorage.getItem(key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as BillingDraft;
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeBillingDraft(key: string | null, draft: BillingDraft): void {
+  if (!key) return;
+  try {
+    sessionStorage.setItem(key, JSON.stringify(draft));
+  } catch {
+    // ignora erro de armazenamento
+  }
+}
+
+function clearBillingDraft(key: string | null): void {
+  if (!key) return;
+  try {
+    sessionStorage.removeItem(key);
+  } catch {
+    // ignora erro de armazenamento
+  }
+}
+
 export default function BillingPage() {
   const store = useAppStore((s) => s.store);
   const ws = useAppStore((s) => s.workspace);
@@ -158,20 +205,40 @@ export default function BillingPage() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const checkoutSectionRef = useRef<HTMLDivElement | null>(null);
   const loadEpochRef = useRef(0);
+  const draftKey = getBillingDraftKey(user?.id, ws?.id);
+  const hydratedDraftKeyRef = useRef<string | null>(null);
 
-  // Isolamento ao trocar de workspace
+  // Isolamento e hidratação de rascunho por utilizador/workspace
   useEffect(() => {
-    setActiveTab("plans");
-    setSelectedPlan(null);
-    setSelectedBoosterId(null);
+    const saved = readBillingDraft(draftKey);
+    hydratedDraftKeyRef.current = draftKey;
     setReceiptFile(null);
-    setReceiptUrl("");
-    setNotes("");
     setFormError(null);
     setSubmittedConfirmation(null);
     setCancelingRequest(null);
-    setDraftRequestId(crypto.randomUUID());
-    setPaymentRef(generatePaymentRef());
+
+    if (saved) {
+      setActiveTab(saved.activeTab ?? "plans");
+      setCycle(saved.cycle ?? "monthly");
+      setSelectedPlan(saved.selectedPlan ?? null);
+      setSelectedBoosterId(saved.selectedBoosterId ?? null);
+      setPaymentMethod(saved.paymentMethod ?? "transferencia");
+      setDraftRequestId(saved.draftRequestId ?? crypto.randomUUID());
+      setPaymentRef(saved.paymentRef ?? generatePaymentRef());
+      setReceiptUrl(saved.receiptUrl ?? "");
+      setNotes(saved.notes ?? "");
+    } else {
+      setActiveTab("plans");
+      setCycle("monthly");
+      setSelectedPlan(null);
+      setSelectedBoosterId(null);
+      setPaymentMethod("transferencia");
+      setDraftRequestId(crypto.randomUUID());
+      setPaymentRef(generatePaymentRef());
+      setReceiptUrl("");
+      setNotes("");
+    }
+
     if (ws?.id) {
       try {
         setCorporateNif(localStorage.getItem(`ghost.billingNif.${ws.id}`) ?? "");
@@ -181,7 +248,42 @@ export default function BillingPage() {
     } else {
       setCorporateNif("");
     }
-  }, [ws?.id]);
+  }, [draftKey, ws?.id]);
+
+  useEffect(() => {
+    if (!draftKey || hydratedDraftKeyRef.current !== draftKey) return;
+    const hasDraft =
+      selectedPlan !== null ||
+      selectedBoosterId !== null ||
+      Boolean(receiptUrl.trim()) ||
+      Boolean(notes.trim());
+    if (hasDraft) {
+      writeBillingDraft(draftKey, {
+        activeTab,
+        cycle,
+        selectedPlan,
+        selectedBoosterId,
+        paymentMethod,
+        draftRequestId,
+        paymentRef,
+        receiptUrl,
+        notes,
+      });
+    } else {
+      clearBillingDraft(draftKey);
+    }
+  }, [
+    draftKey,
+    activeTab,
+    cycle,
+    selectedPlan,
+    selectedBoosterId,
+    paymentMethod,
+    draftRequestId,
+    paymentRef,
+    receiptUrl,
+    notes,
+  ]);
 
   const loadBillingData = useCallback(
     async (isManualRefresh = false) => {
@@ -472,6 +574,7 @@ export default function BillingPage() {
       setSelectedPlan(null);
       setSelectedBoosterId(null);
       setNotes("");
+      clearBillingDraft(draftKey);
       resetCheckoutDraft();
       toast.success(
         `Comprovativo submetido para validação (${created.paymentRef}). A análise ocorre em até 24h úteis.`,

@@ -44,6 +44,7 @@ import { suggestNextAction } from "./networkingSuggestions";
 import { listUnrecoverableOutboxEntries, type AppStore } from "./store";
 import { friendlySyncError } from "./syncErrors";
 import { runSync } from "./syncService";
+import { useRetentionPreferencesStore } from "../stores/retentionPreferences";
 
 export type ActionPriority = "P1" | "P2" | "P3";
 
@@ -400,10 +401,15 @@ export function buildActionQueue(params: {
   contacts: Contact[];
   leads: Lead[];
   stories: StoryBankItem[];
+  pausedUntil?: string | null;
   nowIso?: string;
 }): CommandActionDescriptor[] {
   const queue: CommandActionDescriptor[] = [];
   const nowIso = params.nowIso ?? new Date().toISOString();
+  const pausedUntilMs = params.pausedUntil ? new Date(params.pausedUntil).getTime() : NaN;
+  const nowMs = new Date(nowIso).getTime();
+  const isPaused =
+    Number.isFinite(pausedUntilMs) && Number.isFinite(nowMs) && pausedUntilMs > nowMs;
 
   // P1: Entregas ambíguas (RF-05 confirmação humana obrigatória)
   const ambiguousTarget = params.publishTargets.find((t) => t.status === "ambiguous");
@@ -524,8 +530,8 @@ export function buildActionQueue(params: {
     });
   }
 
-  // P2: Cobertura de 7 dias abaixo da meta semanal
-  if (params.covered7Days < params.weeklyGoal) {
+  // P2: Cobertura de 7 dias abaixo da meta semanal (suprimido em Modo Pausa ativo)
+  if (!isPaused && params.covered7Days < params.weeklyGoal) {
     const missing = params.weeklyGoal - params.covered7Days;
     queue.push({
       id: "coverage-7d-gap",
@@ -740,6 +746,16 @@ export function useEditorialCommandCenter() {
     );
     const nowIso = now.toISOString();
 
+    if (workspace.voice.pausedUntil !== undefined) {
+      useRetentionPreferencesStore
+        .getState()
+        .syncPauseFromWorkspace(wsId, workspace.voice.pausedUntil);
+    }
+    const pausedUntil =
+      workspace.voice.pausedUntil ??
+      useRetentionPreferencesStore.getState().pausedUntilByWorkspace[wsId] ??
+      null;
+
     const useLiveWorker = isDeliveryWorkerConfigured() && !user?.demo;
 
     const settled = await Promise.allSettled([
@@ -766,7 +782,7 @@ export function useEditorialCommandCenter() {
       store.listLeads(wsId),
       store.listStories(wsId),
       store.getMaturityPrefs(wsId),
-      store.computeMaturity(wsId, { now: nowIso }),
+      store.computeMaturity(wsId, { now: nowIso, pausedUntil }),
     ]);
 
     if (epochRef.current !== epoch) return;
@@ -1017,6 +1033,11 @@ export function useEditorialCommandCenter() {
     stories,
   ]);
 
+  const pausedUntilInStore = useRetentionPreferencesStore((s) =>
+    workspace?.id ? (s.pausedUntilByWorkspace[workspace.id] ?? null) : null,
+  );
+  const activePausedUntil = workspace?.voice.pausedUntil ?? pausedUntilInStore ?? null;
+
   const actionQueue = useMemo(
     () =>
       buildActionQueue({
@@ -1035,6 +1056,7 @@ export function useEditorialCommandCenter() {
         contacts,
         leads,
         stories,
+        pausedUntil: activePausedUntil,
       }),
     [
       personaKey,
@@ -1050,6 +1072,7 @@ export function useEditorialCommandCenter() {
       contacts,
       leads,
       stories,
+      activePausedUntil,
     ],
   );
 

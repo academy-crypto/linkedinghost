@@ -265,6 +265,7 @@ export default function SettingsPage() {
   const [evSource, setEvSource] = useState("");
   const [evDate, setEvDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [savingEvidence, setSavingEvidence] = useState(false);
+  const [removingEvidenceId, setRemovingEvidenceId] = useState<string | null>(null);
 
   // Biblioteca de Referência — Grounding IA (Aba 1, Fase 2 P2)
   const [refDocs, setRefDocs] = useState<ReferenceDocument[]>([]);
@@ -274,6 +275,7 @@ export default function SettingsPage() {
   const [refDescription, setRefDescription] = useState("");
   const [refFormError, setRefFormError] = useState<string | null>(null);
   const [savingRef, setSavingRef] = useState(false);
+  const [removingRefDocId, setRemovingRefDocId] = useState<string | null>(null);
 
   // Regras de Redação / NDA (Aba 3)
   const [rules, setRules] = useState<RedactionRule[]>([]);
@@ -284,6 +286,10 @@ export default function SettingsPage() {
   const [editingForbidden, setEditingForbidden] = useState("");
   const [editingSubstitute, setEditingSubstitute] = useState("");
   const [togglingRuleId, setTogglingRuleId] = useState<string | null>(null);
+  const [savingRule, setSavingRule] = useState(false);
+  const [savingEditRuleId, setSavingEditRuleId] = useState<string | null>(null);
+  const [importingBulkRules, setImportingBulkRules] = useState(false);
+  const [removingRuleId, setRemovingRuleId] = useState<string | null>(null);
   const [bulkOpen, setBulkOpen] = useState(false);
   const [bulkInput, setBulkInput] = useState("");
   const [ndaSimulatorInput, setNdaSimulatorInput] = useState("");
@@ -313,6 +319,41 @@ export default function SettingsPage() {
   const [invitingMember, setInvitingMember] = useState(false);
   const [updatingRoleId, setUpdatingRoleId] = useState<string | null>(null);
   const [resendingInviteId, setResendingInviteId] = useState<string | null>(null);
+  const [revokingInviteId, setRevokingInviteId] = useState<string | null>(null);
+  const [removingMemberId, setRemovingMemberId] = useState<string | null>(null);
+  const [pendingLinkedInConnect, setPendingLinkedInConnect] = useState(false);
+
+  const [hasSecurityDraft, setHasSecurityDraft] = useState(false);
+  const [hasApiKeyDraft, setHasApiKeyDraft] = useState(false);
+  const securityPanelRef = useRef<HTMLDivElement | null>(null);
+  const apiKeysPanelRef = useRef<HTMLDivElement | null>(null);
+
+  const syncSecurityDraft = useCallback(() => {
+    const root = securityPanelRef.current;
+    if (!root) {
+      setHasSecurityDraft(false);
+      return;
+    }
+    const newPwd = root.querySelector<HTMLInputElement>("#account-new-password")?.value ?? "";
+    const confirmPwd = root.querySelector<HTMLInputElement>("#account-confirm-password")?.value ?? "";
+    const mfaCode = root.querySelector<HTMLInputElement>("#mfa-verify-code")?.value ?? "";
+    setHasSecurityDraft(Boolean(newPwd || confirmPwd || mfaCode));
+  }, []);
+
+  const syncApiKeyDraft = useCallback(() => {
+    const root = apiKeysPanelRef.current;
+    if (!root) {
+      setHasApiKeyDraft(false);
+      return;
+    }
+    const keyName = root.querySelector<HTMLInputElement>("#new-api-key-name")?.value ?? "";
+    setHasApiKeyDraft(Boolean(keyName.trim()));
+  }, []);
+
+  useEffect(() => {
+    if (activeTab !== "team") setHasSecurityDraft(false);
+    if (activeTab !== "api") setHasApiKeyDraft(false);
+  }, [activeTab]);
 
   // Confirm Dialog — ações destrutivas
   const [pendingDestruct, setPendingDestruct] = useState<{
@@ -573,7 +614,25 @@ export default function SettingsPage() {
     [parsedPriorityKw, savedPriorityList, parsedDiffKw, savedDiffList],
   );
 
-  const anyUnsavedChanges = hasAccountChanges || hasKeywordsChanges;
+  const hasEvidenceDraft = Boolean(evClaim.trim() || evNumber.trim() || evSource.trim());
+  const hasRefDocDraft = Boolean(refTitle.trim() || refUrl.trim() || refDescription.trim());
+  const hasRuleDraft = Boolean(
+    ruleForbidden.trim() ||
+      ruleSubstitute.trim() ||
+      editingRuleId !== null ||
+      (bulkOpen && bulkInput.trim()),
+  );
+  const hasInviteDraft = Boolean(newMemberEmail.trim());
+
+  const anyUnsavedChanges =
+    hasAccountChanges ||
+    hasKeywordsChanges ||
+    hasEvidenceDraft ||
+    hasRefDocDraft ||
+    hasRuleDraft ||
+    hasInviteDraft ||
+    hasSecurityDraft ||
+    hasApiKeyDraft;
 
   useEffect(() => {
     setSettingsDirty(anyUnsavedChanges);
@@ -712,12 +771,16 @@ export default function SettingsPage() {
 
   const handleAddPublishingWindow = () => {
     if (!canManageSettings) return;
-    if (!/^\d{2}:\d{2}$/.test(newWindowTime)) return;
+    if (!/^\d{2}:\d{2}$/.test(newWindowTime)) {
+      toast.warning("Indica uma hora válida no formato HH:MM.");
+      return;
+    }
     if (publishingWindows.length >= 14) {
       toast.error("Limite de 14 janelas editoriais atingido.");
       return;
     }
     if (publishingWindows.some((w) => w.day === newWindowDay && w.time === newWindowTime)) {
+      toast.warning("Esta janela editorial já está adicionada.");
       return;
     }
     setPublishingWindows((prev) => [...prev, { day: newWindowDay, time: newWindowTime }]);
@@ -772,12 +835,19 @@ export default function SettingsPage() {
     }
   };
 
-  const handleRemoveEvidence = (id: string) =>
-    guard(async () => {
-      await store.removeEvidence(id);
-      setEvidenceList((prev) => prev.filter((item) => item.id !== id));
-      toast.success("Evidência removida.");
-    }, "Não foi possível remover esta evidência.");
+  const handleRemoveEvidence = async (id: string) => {
+    if (!canManageSettings || removingEvidenceId === id) return;
+    setRemovingEvidenceId(id);
+    try {
+      await guard(async () => {
+        await store.removeEvidence(id);
+        setEvidenceList((prev) => prev.filter((item) => item.id !== id));
+        toast.success("Evidência removida.");
+      }, "Não foi possível remover esta evidência.");
+    } finally {
+      setRemovingEvidenceId((prev) => (prev === id ? null : prev));
+    }
+  };
 
   const handleAddReferenceDoc = async () => {
     if (!canManageSettings || savingRef) return;
@@ -814,12 +884,19 @@ export default function SettingsPage() {
     }
   };
 
-  const handleRemoveReferenceDoc = (id: string) =>
-    guard(async () => {
-      await store.removeReferenceDocument(id);
-      setRefDocs((prev) => prev.filter((item) => item.id !== id));
-      toast.success("Documento de referência removido.");
-    }, "Não foi possível remover este documento.");
+  const handleRemoveReferenceDoc = async (id: string) => {
+    if (!canManageSettings || removingRefDocId === id) return;
+    setRemovingRefDocId(id);
+    try {
+      await guard(async () => {
+        await store.removeReferenceDocument(id);
+        setRefDocs((prev) => prev.filter((item) => item.id !== id));
+        toast.success("Documento de referência removido.");
+      }, "Não foi possível remover este documento.");
+    } finally {
+      setRemovingRefDocId((prev) => (prev === id ? null : prev));
+    }
+  };
 
   const handleSendLinkedInExpiryReminder = async () => {
     if (sendingExpiryReminder || !linkedInConn?.expiresAt) return;
@@ -871,76 +948,88 @@ export default function SettingsPage() {
     return null;
   };
 
-  const addRule = () =>
-    guard(async () => {
-      if (!canManageSettings) return;
-      const err = validateRedactionPair(ruleForbidden, ruleSubstitute);
-      if (err) {
-        setRuleFormError(err);
-        return;
-      }
-      setRuleFormError(null);
-      const r = await store.createRedactionRule({
-        workspaceId: ws.id,
-        forbiddenTerm: ruleForbidden.trim(),
-        substituteTerm: ruleSubstitute.trim(),
-      });
-      setRules((prev) => [...prev, r]);
-      setRuleForbidden("");
-      setRuleSubstitute("");
-      toast.success("Regra de confidencialidade adicionada.");
-    }, "Não foi possível adicionar a regra de confidencialidade.");
-
-  const handleAddBulkRules = () =>
-    guard(async () => {
-      if (!canManageSettings) return;
-      const lines = bulkInput
-        .split("\n")
-        .map((line) => line.trim())
-        .filter(Boolean);
-      if (lines.length === 0) return;
-
-      const created: RedactionRule[] = [];
-      let skipped = 0;
-
-      for (const line of lines) {
-        const sepIdx = line.indexOf("=>");
-        if (sepIdx <= 0) {
-          skipped += 1;
-          continue;
-        }
-        const f = line.slice(0, sepIdx).trim();
-        const s = line.slice(sepIdx + 2).trim();
-        const already = [...rules, ...created].some(
-          (r) => r.forbiddenTerm.trim().toLowerCase() === f.toLowerCase(),
-        );
-        if (!f || !s || f.length > 200 || s.length > 200 || hasSelfReferentialRedaction(f, s) || already) {
-          skipped += 1;
-          continue;
-        }
+  const addRule = async () => {
+    if (!canManageSettings || savingRule) return;
+    const err = validateRedactionPair(ruleForbidden, ruleSubstitute);
+    if (err) {
+      setRuleFormError(err);
+      return;
+    }
+    setSavingRule(true);
+    try {
+      await guard(async () => {
+        setRuleFormError(null);
         const r = await store.createRedactionRule({
           workspaceId: ws.id,
-          forbiddenTerm: f,
-          substituteTerm: s,
+          forbiddenTerm: ruleForbidden.trim(),
+          substituteTerm: ruleSubstitute.trim(),
         });
-        created.push(r);
-      }
+        setRules((prev) => [...prev, r]);
+        setRuleForbidden("");
+        setRuleSubstitute("");
+        toast.success("Regra de confidencialidade adicionada.");
+      }, "Não foi possível adicionar a regra de confidencialidade.");
+    } finally {
+      setSavingRule(false);
+    }
+  };
 
-      if (created.length > 0) {
-        setRules((prev) => [...prev, ...created]);
-        setBulkInput("");
-        setBulkOpen(false);
-        toast.success(
-          skipped > 0
-            ? `${created.length} regra(s) adicionada(s); ${skipped} linha(s) ignorada(s) por formato inválido ou duplicado.`
-            : `${created.length} regra(s) de confidencialidade adicionada(s).`,
-        );
-      } else {
-        setRuleFormError(
-          'Nenhuma linha válida encontrada. Usa o formato "Termo proibido => Substituto seguro", uma por linha.',
-        );
-      }
-    }, "Não foi possível importar as regras.");
+  const handleAddBulkRules = async () => {
+    if (!canManageSettings || importingBulkRules) return;
+    const lines = bulkInput
+      .split("\n")
+      .map((line) => line.trim())
+      .filter(Boolean);
+    if (lines.length === 0) return;
+
+    setImportingBulkRules(true);
+    try {
+      await guard(async () => {
+        const created: RedactionRule[] = [];
+        let skipped = 0;
+
+        for (const line of lines) {
+          const sepIdx = line.indexOf("=>");
+          if (sepIdx <= 0) {
+            skipped += 1;
+            continue;
+          }
+          const f = line.slice(0, sepIdx).trim();
+          const s = line.slice(sepIdx + 2).trim();
+          const already = [...rules, ...created].some(
+            (r) => r.forbiddenTerm.trim().toLowerCase() === f.toLowerCase(),
+          );
+          if (!f || !s || f.length > 200 || s.length > 200 || hasSelfReferentialRedaction(f, s) || already) {
+            skipped += 1;
+            continue;
+          }
+          const r = await store.createRedactionRule({
+            workspaceId: ws.id,
+            forbiddenTerm: f,
+            substituteTerm: s,
+          });
+          created.push(r);
+        }
+
+        if (created.length > 0) {
+          setRules((prev) => [...prev, ...created]);
+          setBulkInput("");
+          setBulkOpen(false);
+          toast.success(
+            skipped > 0
+              ? `${created.length} regra(s) adicionada(s); ${skipped} linha(s) ignorada(s) por formato inválido ou duplicado.`
+              : `${created.length} regra(s) de confidencialidade adicionada(s).`,
+          );
+        } else {
+          setRuleFormError(
+            'Nenhuma linha válida encontrada. Usa o formato "Termo proibido => Substituto seguro", uma por linha.',
+          );
+        }
+      }, "Não foi possível importar as regras.");
+    } finally {
+      setImportingBulkRules(false);
+    }
+  };
 
   const startEditRule = (rule: RedactionRule) => {
     setRuleFormError(null);
@@ -949,23 +1038,29 @@ export default function SettingsPage() {
     setEditingSubstitute(rule.substituteTerm);
   };
 
-  const saveEditRule = (rule: RedactionRule) =>
-    guard(async () => {
-      if (!canManageSettings) return;
-      const err = validateRedactionPair(editingForbidden, editingSubstitute, rule.id);
-      if (err) {
-        setRuleFormError(err);
-        return;
-      }
-      setRuleFormError(null);
-      const updated = await store.updateRedactionRule(rule.id, {
-        forbiddenTerm: editingForbidden.trim(),
-        substituteTerm: editingSubstitute.trim(),
-      });
-      setRules((prev) => prev.map((r) => (r.id === rule.id ? updated : r)));
-      setEditingRuleId(null);
-      toast.success("Regra atualizada.");
-    }, "Não foi possível atualizar a regra.");
+  const saveEditRule = async (rule: RedactionRule) => {
+    if (!canManageSettings || savingEditRuleId === rule.id) return;
+    const err = validateRedactionPair(editingForbidden, editingSubstitute, rule.id);
+    if (err) {
+      setRuleFormError(err);
+      return;
+    }
+    setSavingEditRuleId(rule.id);
+    try {
+      await guard(async () => {
+        setRuleFormError(null);
+        const updated = await store.updateRedactionRule(rule.id, {
+          forbiddenTerm: editingForbidden.trim(),
+          substituteTerm: editingSubstitute.trim(),
+        });
+        setRules((prev) => prev.map((r) => (r.id === rule.id ? updated : r)));
+        setEditingRuleId(null);
+        toast.success("Regra atualizada.");
+      }, "Não foi possível atualizar a regra.");
+    } finally {
+      setSavingEditRuleId((prev) => (prev === rule.id ? null : prev));
+    }
+  };
 
   const toggleRule = async (rule: RedactionRule) => {
     if (!canManageSettings || togglingRuleId === rule.id) return;
@@ -980,13 +1075,19 @@ export default function SettingsPage() {
     }
   };
 
-  const removeRule = (id: string) =>
-    guard(async () => {
-      if (!canManageSettings) return;
-      await store.removeRedactionRule(id);
-      setRules((prev) => prev.filter((r) => r.id !== id));
-      toast.success("Regra removida.");
-    }, "Não foi possível remover a regra.");
+  const removeRule = async (id: string) => {
+    if (!canManageSettings || removingRuleId === id) return;
+    setRemovingRuleId(id);
+    try {
+      await guard(async () => {
+        await store.removeRedactionRule(id);
+        setRules((prev) => prev.filter((r) => r.id !== id));
+        toast.success("Regra removida.");
+      }, "Não foi possível remover a regra.");
+    } finally {
+      setRemovingRuleId((prev) => (prev === id ? null : prev));
+    }
+  };
 
   const handleInviteMember = async () => {
     if (!canManageSettings || invitingMember) return;
@@ -1056,13 +1157,16 @@ export default function SettingsPage() {
   };
 
   const handleRevokeInvitation = async (inv: WorkspaceInvitation) => {
-    if (!canManageSettings) return;
+    if (!canManageSettings || revokingInviteId === inv.id) return;
+    setRevokingInviteId(inv.id);
     try {
       await store.revokeInvitation(inv.id);
       setPendingInvitations((prev) => prev.filter((i) => i.id !== inv.id));
       toast.success(`Convite para ${inv.email} cancelado.`);
     } catch (e) {
       toast.error(mensagemDeErro(e, "Não foi possível cancelar o convite."));
+    } finally {
+      setRevokingInviteId((prev) => (prev === inv.id ? null : prev));
     }
   };
 
@@ -1083,17 +1187,20 @@ export default function SettingsPage() {
   };
 
   const handleRemoveMember = async (member: WorkspaceMember) => {
-    if (!canManageSettings) return;
+    if (!canManageSettings || removingMemberId === member.id) return;
     if (member.role === "owner") {
       toast.error("O proprietário da conta não pode ser removido.");
       return;
     }
+    setRemovingMemberId(member.id);
     try {
       await store.removeMember(member.id);
       setMembers((prev) => prev.filter((m) => m.id !== member.id));
       toast.success("Membro removido com sucesso.");
     } catch (e) {
       toast.error(mensagemDeErro(e, "Não foi possível remover este membro."));
+    } finally {
+      setRemovingMemberId((prev) => (prev === member.id ? null : prev));
     }
   };
 
@@ -1157,8 +1264,8 @@ export default function SettingsPage() {
     }
   };
 
-  const handleConnectLinkedIn = async () => {
-    if (!canManageSettings) return;
+  const proceedConnectLinkedIn = async () => {
+    if (!canManageSettings || isConnectingLinkedIn) return;
     if (syncResetTimerRef.current !== null) {
       window.clearTimeout(syncResetTimerRef.current);
       syncResetTimerRef.current = null;
@@ -1201,6 +1308,16 @@ export default function SettingsPage() {
       );
       setIsConnectingLinkedIn(false);
     }
+  };
+
+  const handleConnectLinkedIn = async () => {
+    if (!canManageSettings || isConnectingLinkedIn) return;
+    if (anyUnsavedChanges) {
+      toast.warning("Tens alterações por guardar nas definições deste workspace.");
+      setPendingLinkedInConnect(true);
+      return;
+    }
+    await proceedConnectLinkedIn();
   };
 
   const handleDisconnectLinkedIn = async () => {
@@ -1824,7 +1941,7 @@ export default function SettingsPage() {
             <div
               className={`pt-4 border-t border-outline-variant flex flex-wrap items-center justify-between gap-3 ${
                 hasAccountChanges
-                  ? "sticky bottom-2 z-20 rounded-md bg-surface-container/95 px-4 py-3 border border-primary/30 shadow-md backdrop-blur-sm"
+                  ? "sticky bottom-2 z-20 rounded-md bg-surface-container px-4 py-3 border border-primary/30 shadow-md"
                   : ""
               }`}
             >
@@ -1971,6 +2088,7 @@ export default function SettingsPage() {
                     {canManageSettings && (
                       <button
                         type="button"
+                        disabled={removingEvidenceId === ev.id}
                         onClick={() =>
                           setPendingDestruct({
                             title: "Remover facto verificado?",
@@ -1979,7 +2097,7 @@ export default function SettingsPage() {
                           })
                         }
                         aria-label={`Remover evidência ${ev.claim}`}
-                        className="inline-flex items-center justify-center min-w-[36px] min-h-[36px] rounded-md text-on-surface-variant hover:text-error hover:bg-surface-container transition-colors shrink-0"
+                        className="inline-flex items-center justify-center min-w-[36px] min-h-[36px] rounded-md text-on-surface-variant hover:text-error hover:bg-surface-container transition-colors shrink-0 disabled:opacity-60"
                       >
                         <Trash2 className="h-4 w-4" aria-hidden="true" />
                       </button>
@@ -2150,6 +2268,7 @@ export default function SettingsPage() {
                     {canManageSettings && (
                       <button
                         type="button"
+                        disabled={removingRefDocId === doc.id}
                         onClick={() =>
                           setPendingDestruct({
                             title: "Remover documento de referência?",
@@ -2159,7 +2278,7 @@ export default function SettingsPage() {
                           })
                         }
                         aria-label={`Remover documento ${doc.title}`}
-                        className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-md text-on-surface-variant hover:text-error hover:bg-error/10 transition-colors shrink-0"
+                        className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-md text-on-surface-variant hover:text-error hover:bg-error/10 transition-colors shrink-0 disabled:opacity-60"
                       >
                         <Trash2 className="h-4 w-4" aria-hidden="true" />
                       </button>
@@ -2888,7 +3007,7 @@ export default function SettingsPage() {
                             >
                               <span
                                 aria-hidden="true"
-                                className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow transition duration-200 ease-in-out ${
+                                className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-surface-container shadow transition duration-200 ease-in-out ${
                                   rule.isActive ? "translate-x-6" : "translate-x-0.5"
                                 }`}
                               />
@@ -2903,6 +3022,7 @@ export default function SettingsPage() {
                                     type="button"
                                     disabled={
                                       !canManageSettings ||
+                                      savingEditRuleId === rule.id ||
                                       !editingForbidden.trim() ||
                                       !editingSubstitute.trim()
                                     }
@@ -2915,11 +3035,12 @@ export default function SettingsPage() {
                                   </button>
                                   <button
                                     type="button"
+                                    disabled={savingEditRuleId === rule.id}
                                     onClick={() => {
                                       setEditingRuleId(null);
                                       setRuleFormError(null);
                                     }}
-                                    className="inline-flex items-center justify-center min-w-[36px] min-h-[36px] text-on-surface-variant hover:bg-surface-container rounded-md transition-colors"
+                                    className="inline-flex items-center justify-center min-w-[36px] min-h-[36px] text-on-surface-variant hover:bg-surface-container rounded-md transition-colors disabled:opacity-60"
                                     title="Cancelar edição"
                                     aria-label="Cancelar edição da regra"
                                   >
@@ -2940,7 +3061,7 @@ export default function SettingsPage() {
                                   </button>
                                   <button
                                     type="button"
-                                    disabled={!canManageSettings}
+                                    disabled={!canManageSettings || removingRuleId === rule.id}
                                     onClick={() =>
                                       setPendingDestruct({
                                         title: "Remover regra NDA?",
@@ -3018,11 +3139,11 @@ export default function SettingsPage() {
 
               <button
                 type="submit"
-                disabled={!canManageSettings || !ruleForbidden.trim() || !ruleSubstitute.trim()}
+                disabled={!canManageSettings || savingRule || !ruleForbidden.trim() || !ruleSubstitute.trim()}
                 className="w-full md:w-auto px-4 h-[38px] rounded-md bg-primary text-primary-foreground font-sans text-xs font-medium hover:bg-primary-active transition-colors inline-flex items-center justify-center gap-1.5 disabled:opacity-60 shrink-0"
               >
                 <Plus className="h-4 w-4" aria-hidden="true" />
-                <span>Adicionar regra</span>
+                <span>{savingRule ? "A adicionar..." : "Adicionar regra"}</span>
               </button>
             </form>
 
@@ -3059,11 +3180,11 @@ export default function SettingsPage() {
                     <div className="flex justify-end">
                       <button
                         type="button"
-                        disabled={!bulkInput.trim()}
+                        disabled={importingBulkRules || !bulkInput.trim()}
                         onClick={() => void handleAddBulkRules()}
                         className="min-h-[38px] rounded-md bg-primary px-4 text-xs font-medium text-primary-foreground hover:bg-primary-active disabled:opacity-60"
                       >
-                        Importar regras
+                        {importingBulkRules ? "A importar..." : "Importar regras"}
                       </button>
                     </div>
                   </div>
@@ -3252,7 +3373,7 @@ export default function SettingsPage() {
                             ) : (
                               <button
                                 type="button"
-                                disabled={!canManageSettings}
+                                disabled={!canManageSettings || removingMemberId === member.id}
                                 aria-label={`Remover ${memberLabel}`}
                                 onClick={() =>
                                   setPendingDestruct({
@@ -3263,7 +3384,7 @@ export default function SettingsPage() {
                                 }
                                 className="inline-flex items-center justify-center min-h-[36px] px-3 rounded-md text-on-surface-variant hover:text-error hover:bg-error/10 transition-colors text-xs font-medium disabled:opacity-60"
                               >
-                                Remover
+                                {removingMemberId === member.id ? "A remover..." : "Remover"}
                               </button>
                             )}
                           </td>
@@ -3386,6 +3507,7 @@ export default function SettingsPage() {
                             </button>
                             <button
                               type="button"
+                              disabled={revokingInviteId === inv.id}
                               onClick={() =>
                                 setPendingDestruct({
                                   title: "Cancelar convite?",
@@ -3395,9 +3517,9 @@ export default function SettingsPage() {
                                 })
                               }
                               aria-label={`Cancelar convite para ${inv.email}`}
-                              className="min-h-[36px] rounded-md border border-error/30 bg-surface px-3 py-1.5 text-xs font-medium text-error hover:bg-error/10 transition-colors"
+                              className="min-h-[36px] rounded-md border border-error/30 bg-surface px-3 py-1.5 text-xs font-medium text-error hover:bg-error/10 transition-colors disabled:opacity-60"
                             >
-                              Cancelar convite
+                              {revokingInviteId === inv.id ? "A cancelar..." : "Cancelar convite"}
                             </button>
                           </div>
                         )}
@@ -3409,7 +3531,17 @@ export default function SettingsPage() {
             )}
           </section>
 
-          <AccountSecurityPanel isDemo={Boolean(user?.demo)} userProvider={user?.provider} />
+          <div
+            ref={securityPanelRef}
+            onInput={syncSecurityDraft}
+            onChange={syncSecurityDraft}
+            onSubmit={() => {
+              window.setTimeout(syncSecurityDraft, 50);
+              window.setTimeout(syncSecurityDraft, 250);
+            }}
+          >
+            <AccountSecurityPanel isDemo={Boolean(user?.demo)} userProvider={user?.provider} />
+          </div>
 
           {canManageSettings && <WorkspaceAuditLogPanel store={store} workspaceId={ws.id} />}
 
@@ -3430,14 +3562,38 @@ export default function SettingsPage() {
           aria-labelledby="settings-tab-api"
           className="space-y-6"
         >
-          <WorkspaceApiKeysPanel
-            workspaceId={ws.id}
-            userId={user?.id ?? ""}
-            currentUserRole={currentUserRole}
-            isDemo={Boolean(user?.demo)}
-          />
+          <div
+            ref={apiKeysPanelRef}
+            onInput={syncApiKeyDraft}
+            onChange={syncApiKeyDraft}
+            onSubmit={() => {
+              window.setTimeout(syncApiKeyDraft, 50);
+              window.setTimeout(syncApiKeyDraft, 250);
+            }}
+          >
+            <WorkspaceApiKeysPanel
+              workspaceId={ws.id}
+              userId={user?.id ?? ""}
+              currentUserRole={currentUserRole}
+              isDemo={Boolean(user?.demo)}
+            />
+          </div>
         </div>
       )}
+
+      <ConfirmDialog
+        open={pendingLinkedInConnect}
+        title="Sair para ligar o LinkedIn sem guardar alterações?"
+        description="Tens alterações por guardar nas definições deste workspace. O redirecionamento para o LinkedIn pode descartar edições não guardadas."
+        variant="warning"
+        confirmLabel="Continuar para o LinkedIn"
+        cancelLabel="Voltar e guardar"
+        onConfirm={() => {
+          setPendingLinkedInConnect(false);
+          void proceedConnectLinkedIn();
+        }}
+        onCancel={() => setPendingLinkedInConnect(false)}
+      />
 
       <ConfirmDialog
         open={pendingDestruct !== null}

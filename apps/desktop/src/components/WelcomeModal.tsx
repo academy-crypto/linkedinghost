@@ -25,6 +25,7 @@ function getFocusableElements(container: HTMLElement): HTMLElement[] {
 export default function WelcomeModal({ workspaceId, onClose }: WelcomeModalProps) {
   const [welcomeStep, setWelcomeStep] = useState(1);
   const store = useAppStore((s) => s.store);
+  const user = useAppStore((s) => s.user);
   const nextStep = useAppStore((s) => s.setPage);
 
   const panelRef = useRef<HTMLDivElement>(null);
@@ -214,7 +215,9 @@ export default function WelcomeModal({ workspaceId, onClose }: WelcomeModalProps
           {welcomeStep === 2 && (
             <div className="space-y-6">
               <p className="font-sans text-sm text-on-surface-variant text-center">
-                Podes voltar a ler isto a qualquer momento na central de notificações.
+                {user?.demo
+                  ? "No modo demonstração, podes aceder a estes módulos a qualquer momento no menu lateral."
+                  : "Podes aceder a estas ferramentas a qualquer momento no menu lateral ou no Dashboard."}
               </p>
 
               <div className="space-y-2">

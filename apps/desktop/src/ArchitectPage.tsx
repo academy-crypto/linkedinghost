@@ -77,6 +77,7 @@ export default function ArchitectPage() {
 
   // Guards síncronos anti double-submit
   const generatingDraftRef = useRef(false);
+  const savingDraftRef = useRef(false);
   const savingStoryRef = useRef(false);
   const schedulingRef = useRef(false);
   const runningAuditRef = useRef(false);
@@ -122,6 +123,13 @@ export default function ArchitectPage() {
 
   // Editor de rascunho
   const [draftBody, setDraftBody] = useState("");
+  const [scheduleTime, setScheduleTime] = useState("09:30");
+  const [storyIdeaAction, setStoryIdeaAction] = useState<{
+    storyTitle: string;
+    storyText: string;
+    previousIdea: string;
+  } | null>(null);
+  const [undoCoreIdea, setUndoCoreIdea] = useState<string | null>(null);
   const [savingStory, setSavingStory] = useState(false);
   const [scheduling, setScheduling] = useState(false);
   const [runningAudit, setRunningAudit] = useState(false);
@@ -159,6 +167,7 @@ export default function ArchitectPage() {
     autosaveReadyRef.current = false;
     scheduledEntryIdRef.current = null;
     generatingDraftRef.current = false;
+    savingDraftRef.current = false;
     savingStoryRef.current = false;
     schedulingRef.current = false;
     runningAuditRef.current = false;
@@ -169,6 +178,9 @@ export default function ArchitectPage() {
       resolveAudienceOption(currentWs?.profile?.audiencePriority || currentWs?.voice.audience),
     );
     setCoreIdea("");
+    setStoryIdeaAction(null);
+    setUndoCoreIdea(null);
+    setScheduleTime("09:30");
     setSelectedStoryId(null);
     setDraftBody("");
     setHeadlines([]);
@@ -922,6 +934,35 @@ export default function ArchitectPage() {
     setPage("concierge");
   };
 
+  const handleSaveDraft = async () => {
+    if (!ws || !draftBody.trim() || savingDraftRef.current) return;
+    savingDraftRef.current = true;
+    const requestWsId = ws.id;
+    const requestEpoch = sessionEpochRef.current;
+    try {
+      const { candidate, gateResult } = buildCurrentCandidate();
+      const saved = await store.saveDraft({
+        item: candidate,
+        gateResult,
+        correctionIterations: 0,
+      });
+      if (
+        useAppStore.getState().workspace?.id !== requestWsId ||
+        sessionEpochRef.current !== requestEpoch
+      ) {
+        return;
+      }
+      hydratedDraftIdRef.current = saved.item.id;
+      setDraft({ item: saved.item, gate: saved.gate });
+      toast.success("Rascunho guardado.");
+    } catch (e) {
+      if (useAppStore.getState().workspace?.id !== requestWsId) return;
+      toast.error(errMsg(e, "Não foi possível guardar o rascunho."));
+    } finally {
+      savingDraftRef.current = false;
+    }
+  };
+
   const handleScheduleInCalendar = async () => {
     if (!ws || !draftBody.trim() || schedulingRef.current) return;
     schedulingRef.current = true;
@@ -944,7 +985,17 @@ export default function ArchitectPage() {
       hydratedDraftIdRef.current = saved.item.id;
       setDraft({ item: saved.item, gate: saved.gate });
 
-      const slot = computeScheduledSlot(new Date(), 1);
+      const timeMatch = /^(\d{2}):(\d{2})$/.exec(scheduleTime);
+      const parsedHour = timeMatch ? Number(timeMatch[1]) : 9;
+      const parsedMinute = timeMatch ? Number(timeMatch[2]) : 30;
+      const hour =
+        Number.isInteger(parsedHour) && parsedHour >= 0 && parsedHour <= 23 ? parsedHour : 9;
+      const minute =
+        Number.isInteger(parsedMinute) && parsedMinute >= 0 && parsedMinute <= 59
+          ? parsedMinute
+          : 30;
+      const slot = computeScheduledSlot(new Date(), 1, hour, minute);
+      const timeLabel = `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
       const entryId = scheduledEntryIdRef.current ?? crypto.randomUUID();
       scheduledEntryIdRef.current = entryId;
 
@@ -967,7 +1018,7 @@ export default function ArchitectPage() {
         return;
       }
       toast.success(
-        "Rascunho agendado no Calendário (amanhã, 09:30). Podes publicar ou ajustar data no Compositor.",
+        `Rascunho agendado no Calendário (amanhã, ${timeLabel}). Podes publicar ou ajustar data no Compositor.`,
       );
     } catch (e) {
       if (useAppStore.getState().workspace?.id !== requestWsId) return;
@@ -1197,6 +1248,56 @@ export default function ArchitectPage() {
     toast.success("Hashtags inseridas no rascunho editorial.");
   };
 
+  const latestSaveDraftRef = useRef(handleSaveDraft);
+  const latestScheduleRef = useRef(handleScheduleInCalendar);
+  const latestUndoRedoRef = useRef(undoRedo);
+  latestSaveDraftRef.current = handleSaveDraft;
+  latestScheduleRef.current = handleScheduleInCalendar;
+  latestUndoRedoRef.current = undoRedo;
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (activeTab !== "narrative") return;
+      if (profileCardOpen || regenerateConfirmOpen || clearConfirmOpen) return;
+      if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+
+      const keyLower = e.key.toLowerCase();
+      if (keyLower === "s") {
+        e.preventDefault();
+        if (hasDraftContent) {
+          void latestSaveDraftRef.current();
+        }
+        return;
+      }
+
+      if (e.key === "Enter" && !e.defaultPrevented) {
+        const activeEl = document.activeElement;
+        const isCoreIdea = activeEl instanceof HTMLElement && activeEl.id === "architect-core-idea";
+        const isOtherEditable =
+          activeEl instanceof HTMLInputElement ||
+          activeEl instanceof HTMLSelectElement ||
+          (activeEl instanceof HTMLTextAreaElement && activeEl !== draftTextareaRef.current);
+        if (!isCoreIdea && !isOtherEditable && hasDraftContent && !schedulingRef.current) {
+          e.preventDefault();
+          void latestScheduleRef.current();
+        }
+        return;
+      }
+
+      if (document.activeElement === draftTextareaRef.current) {
+        if ((keyLower === "z" && e.shiftKey) || keyLower === "y") {
+          e.preventDefault();
+          latestUndoRedoRef.current.redo();
+        } else if (keyLower === "z" && !e.shiftKey) {
+          e.preventDefault();
+          latestUndoRedoRef.current.undo();
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [activeTab, hasDraftContent, profileCardOpen, regenerateConfirmOpen, clearConfirmOpen]);
+
   const executeClearActiveTab = () => {
     setClearConfirmOpen(false);
     if (ws?.id) clearArchitectAutosave(ws.id);
@@ -1206,6 +1307,9 @@ export default function ArchitectPage() {
       scheduledEntryIdRef.current = null;
       preservedHandoffRef.current = null;
       setCoreIdea("");
+      setStoryIdeaAction(null);
+      setUndoCoreIdea(null);
+      setScheduleTime("09:30");
       setSelectedStoryId(null);
       setDraftBody("");
       undoRedo.reset();
@@ -1327,16 +1431,55 @@ export default function ArchitectPage() {
             stories={stories}
             selectedStoryId={selectedStoryId}
             onSelectStory={(st) => {
+              const storySummary = `${st.title}: ${st.fact}`.slice(0, 500);
               setSelectedStoryId(st.id);
-              setCoreIdea(`${st.title}: ${st.fact}`.slice(0, 500));
               setShowStoryPicker(false);
+              if (!coreIdea.trim()) {
+                setStoryIdeaAction(null);
+                setUndoCoreIdea(null);
+                setCoreIdea(storySummary);
+              } else {
+                setStoryIdeaAction({
+                  storyTitle: st.title,
+                  storyText: storySummary,
+                  previousIdea: coreIdea,
+                });
+              }
             }}
-            onClearSelectedStory={() => setSelectedStoryId(null)}
+            onClearSelectedStory={() => {
+              setSelectedStoryId(null);
+              setStoryIdeaAction(null);
+            }}
             showStoryPicker={showStoryPicker}
             onToggleStoryPicker={() => setShowStoryPicker((v) => !v)}
             onCloseStoryPicker={() => setShowStoryPicker(false)}
             coreIdea={coreIdea}
-            onChangeCoreIdea={setCoreIdea}
+            onChangeCoreIdea={(val) => {
+              setCoreIdea(val);
+              setStoryIdeaAction(null);
+              setUndoCoreIdea(null);
+            }}
+            storyIdeaAction={storyIdeaAction}
+            undoCoreIdea={undoCoreIdea}
+            onAppendStoryToIdea={() => {
+              if (!storyIdeaAction) return;
+              const combined = `${storyIdeaAction.previousIdea.trimEnd()}\n${storyIdeaAction.storyText}`.slice(0, 500);
+              setUndoCoreIdea(storyIdeaAction.previousIdea);
+              setCoreIdea(combined);
+              setStoryIdeaAction(null);
+            }}
+            onReplaceIdeaWithStory={() => {
+              if (!storyIdeaAction) return;
+              setUndoCoreIdea(storyIdeaAction.previousIdea);
+              setCoreIdea(storyIdeaAction.storyText);
+              setStoryIdeaAction(null);
+            }}
+            onDismissStoryIdeaAction={() => setStoryIdeaAction(null)}
+            onUndoCoreIdea={() => {
+              if (undoCoreIdea === null) return;
+              setCoreIdea(undoCoreIdea);
+              setUndoCoreIdea(null);
+            }}
             hasDraftContent={hasDraftContent}
             draftBody={draftBody}
             liveGate={liveGate}
@@ -1370,6 +1513,8 @@ export default function ArchitectPage() {
             onSaveToStoryBank={() => void handleSaveToStoryBank()}
             onOpenInComposer={handleOpenInComposer}
             onOpenInConcierge={handleOpenInConcierge}
+            scheduleTime={scheduleTime}
+            onChangeScheduleTime={setScheduleTime}
             onScheduleInCalendar={() => void handleScheduleInCalendar()}
             onGoToProfileTab={() => setActiveTab("profile")}
           />

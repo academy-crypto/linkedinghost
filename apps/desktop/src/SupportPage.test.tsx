@@ -34,6 +34,7 @@ describe("SupportPage", () => {
   beforeEach(() => {
     cleanup();
     localStorage.clear();
+    sessionStorage.clear();
     fakeState.session = null;
     useAppStore.setState({
       store: new MemoryStore(),
@@ -112,5 +113,43 @@ describe("SupportPage", () => {
     fireEvent.click(screen.getByRole("button", { name: /Novo pedido/i }));
     expect(await screen.findByText(/Os teus pedidos recentes/i)).not.toBeNull();
     expect(screen.getByText(/Comprovativo GP-ABCD-1234 rejeitado\./i)).not.toBeNull();
+  });
+
+  it("persiste rascunho em sessionStorage por userId:workspaceId ao navegar e limpa após envio", async () => {
+    const store = new MemoryStore();
+    store.hydrateWorkspace(BASE_WS);
+    useAppStore.setState({
+      store,
+      workspace: BASE_WS,
+      user: {
+        id: "user-draft-1",
+        email: "luciano@empresa.ao",
+        name: "Luciano",
+        demo: true,
+      },
+    });
+
+    const first = render(<SupportPage />);
+    fireEvent.change(screen.getByLabelText(/Categoria do pedido/i), {
+      target: { value: "privacidade" },
+    });
+    fireEvent.change(screen.getByLabelText(/Mensagem/i), {
+      target: { value: "Rascunho de pedido RGPD." },
+    });
+    first.unmount();
+
+    // Remonta com o mesmo utilizador+workspace: rascunho restaurado
+    const second = render(<SupportPage />);
+    expect((screen.getByLabelText(/Categoria do pedido/i) as HTMLSelectElement).value).toBe(
+      "privacidade",
+    );
+    expect((screen.getByLabelText(/Mensagem/i) as HTMLTextAreaElement).value).toBe(
+      "Rascunho de pedido RGPD.",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Enviar pedido/i }));
+    await screen.findByTestId("support-request-ref");
+    expect(sessionStorage.getItem(`ghost.supportDraft.user-draft-1:${BASE_WS.id}`)).toBeNull();
+    second.unmount();
   });
 });

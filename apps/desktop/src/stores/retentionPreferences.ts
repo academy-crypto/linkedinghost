@@ -45,6 +45,7 @@ function writeStoredPrefs(payload: RetentionPrefsPayload): void {
 
 interface RetentionPreferencesState extends RetentionPrefsPayload {
   setPauseDays: (workspaceId: string, days: number | null) => string | null;
+  syncPauseFromWorkspace: (workspaceId: string, pausedUntil: string | null | undefined) => void;
   dismissWelcomeBack: (workspaceId: string) => void;
   isWelcomeBackDismissedRecently: (workspaceId: string) => boolean;
   markMilestoneCelebrated: (workspaceId: string, key: string) => void;
@@ -69,6 +70,20 @@ export const useRetentionPreferencesStore = create<RetentionPreferencesState>((s
     writeStoredPrefs(payload);
     set({ pausedUntilByWorkspace: nextMap });
     return until;
+  },
+
+  syncPauseFromWorkspace: (workspaceId, pausedUntil) => {
+    if (pausedUntil === undefined) return;
+    const current = get().pausedUntilByWorkspace[workspaceId] ?? null;
+    if (current === pausedUntil) return;
+    const nextMap = { ...get().pausedUntilByWorkspace, [workspaceId]: pausedUntil };
+    const payload: RetentionPrefsPayload = {
+      pausedUntilByWorkspace: nextMap,
+      dismissedWelcomeBackByWorkspace: get().dismissedWelcomeBackByWorkspace,
+      celebratedMilestonesByWorkspace: get().celebratedMilestonesByWorkspace,
+    };
+    writeStoredPrefs(payload);
+    set({ pausedUntilByWorkspace: nextMap });
   },
 
   dismissWelcomeBack: (workspaceId) => {

@@ -324,11 +324,24 @@ export default function WorkspacePrivacyPanel({
             type="button"
             onClick={async () => {
               try {
-                const [stories, evidences, rules, contacts] = await Promise.all([
+                const [
+                  stories,
+                  evidences,
+                  rules,
+                  contacts,
+                  contentItems,
+                  keywords,
+                  leads,
+                  maturitySnapshots,
+                ] = await Promise.all([
                   store.listStories(workspace.id).catch(() => []),
                   store.listEvidence(workspace.id).catch(() => []),
                   store.listRedactionRules(workspace.id).catch(() => []),
                   store.listContacts(workspace.id).catch(() => []),
+                  store.listContent(workspace.id).catch(() => []),
+                  store.getKeywordProfile(workspace.id).catch(() => null),
+                  store.listLeads(workspace.id).catch(() => []),
+                  store.listMaturitySnapshots(workspace.id).catch(() => []),
                 ]);
                 const md = exportEditorialArchiveMarkdown({
                   workspace,
@@ -336,6 +349,11 @@ export default function WorkspacePrivacyPanel({
                   evidences,
                   redactionRules: rules,
                   contacts,
+                  contentItems,
+                  keywords,
+                  leads,
+                  maturitySnapshots,
+                  profile: workspace.profile ?? null,
                 });
                 triggerFileDownload(
                   md,
@@ -407,7 +425,7 @@ export default function WorkspacePrivacyPanel({
                 type="button"
                 disabled={!wsNameMatches || deletingWs}
                 onClick={() => setPendingDeleteWs(true)}
-                className="inline-flex h-[38px] items-center justify-center gap-1.5 rounded-md bg-error px-4 text-xs font-medium text-white hover:opacity-90 disabled:opacity-50 transition-opacity shrink-0"
+                className="inline-flex h-[38px] items-center justify-center gap-1.5 rounded-md bg-error px-4 text-xs font-medium text-on-error hover:opacity-90 disabled:opacity-50 transition-opacity shrink-0"
               >
                 <Icon icon={Trash2} size={14} />
                 <span>{deletingWs ? "A eliminar..." : "Eliminar workspace"}</span>

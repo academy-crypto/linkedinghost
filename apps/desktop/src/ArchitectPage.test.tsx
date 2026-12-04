@@ -194,7 +194,8 @@ describe("ArchitectPage — P0–P2 Gate, estado vazio, toolbar, Limpar, Composi
     expect(savedHeadline).not.toMatch(/^\d+\./);
     expect(useAppStore.getState().audit?.completenessScore).toBeGreaterThanOrEqual(0);
 
-    // Hashtags estratégicas -> Guardar nas keywords
+    // Hashtags estratégicas -> mudar para tab Hashtags e guardar nas keywords
+    fireEvent.click(screen.getByRole("tab", { name: /Hashtags/i }));
     const topicInput = screen.getByLabelText(/Tema do Conteúdo/i) as HTMLInputElement;
     fireEvent.change(topicInput, { target: { value: "Liderança Operacional" } });
     fireEvent.click(screen.getByRole("button", { name: /Gerar Hashtags/i }));
@@ -210,5 +211,93 @@ describe("ArchitectPage — P0–P2 Gate, estado vazio, toolbar, Limpar, Composi
         }),
       );
     });
+  });
+
+  it("ProfileOptimizerTab reduz carga cognitiva para 1 gerador por vez com tablist acessível e navegação por setas", async () => {
+    await seedArchitectWorkspace();
+    renderArchitect();
+
+    fireEvent.click(screen.getByRole("tab", { name: /Otimização de Perfil/i }));
+
+    const tablist = await screen.findByRole("tablist", {
+      name: /Geradores de Otimização de Perfil/i,
+    });
+    expect(tablist).toBeTruthy();
+
+    const headlinesTab = screen.getByRole("tab", { name: /Headlines/i });
+    const aboutTab = screen.getByRole("tab", { name: /Sobre/i });
+    const hashtagsTab = screen.getByRole("tab", { name: /Hashtags/i });
+
+    expect(headlinesTab.getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByLabelText(/Nicho \/ Área de Atuação/i)).toBeTruthy();
+    expect(screen.queryByLabelText(/Problema que resolves/i)).toBeNull();
+    expect(screen.queryByLabelText(/Tema do Conteúdo/i)).toBeNull();
+
+    fireEvent.keyDown(headlinesTab, { key: "ArrowRight" });
+    expect(aboutTab.getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByLabelText(/Problema que resolves/i)).toBeTruthy();
+    expect(screen.queryByLabelText(/Nicho \/ Área de Atuação/i)).toBeNull();
+
+    fireEvent.keyDown(aboutTab, { key: "ArrowRight" });
+    expect(hashtagsTab.getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByLabelText(/Tema do Conteúdo/i)).toBeTruthy();
+  });
+
+  it("atalhos Ctrl+S / Ctrl+Enter, hora editável de agendamento, guarda de sobrescrita de história e guia de Gate", async () => {
+    const { store, ws } = await seedArchitectWorkspace();
+    await store.createStory({
+      workspaceId: ws.id,
+      title: "Migração sem Downtime",
+      context: "Produção crítica",
+      fact: "Reduzimos incidentes em 40%.",
+      categories: ["win"],
+    });
+    const saveDraftSpy = vi.spyOn(store, "saveDraft");
+    const upsertCalSpy = vi.spyOn(store, "upsertCalendarEntry");
+
+    renderArchitect();
+
+    // Orientação contextual antes de falhar
+    expect(screen.getByTestId("architect-gate-criteria-guide").textContent).toMatch(/Banco de Evidências/i);
+
+    // Guarda ao escolher história com coreIdea não vazio + desfazer
+    const coreIdeaInput = screen.getByLabelText(/Ideia Central \/ Tópico Bruto/i) as HTMLTextAreaElement;
+    fireEvent.change(coreIdeaInput, { target: { value: "Rascunho inicial do autor" } });
+    fireEvent.click(screen.getByRole("button", { name: /Inserir do Banco/i }));
+    fireEvent.click(await screen.findByRole("option", { name: /Migração sem Downtime/i }));
+
+    expect(coreIdeaInput.value).toBe("Rascunho inicial do autor");
+    expect(screen.getByTestId("architect-story-overwrite-guard")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Acrescentar ao texto/i }));
+    expect(coreIdeaInput.value).toContain("Rascunho inicial do autor");
+    expect(coreIdeaInput.value).toContain("Migração sem Downtime");
+
+    fireEvent.click(screen.getByRole("button", { name: "Desfazer" }));
+    expect(coreIdeaInput.value).toBe("Rascunho inicial do autor");
+
+    // Editor + hora editável + Ctrl+S + Ctrl+Enter
+    const editor = screen.getByPlaceholderText(/Escreve ou edita o rascunho/i) as HTMLTextAreaElement;
+    fireEvent.change(editor, {
+      target: {
+        value:
+          "Linha de abertura direta sobre decisões.\n\nContexto prático de operação sem rodeios.\n\nQue decisão tomavas esta semana?",
+      },
+    });
+
+    const timeInput = screen.getByLabelText(/Hora do agendamento/i) as HTMLInputElement;
+    expect(timeInput.value).toBe("09:30");
+    fireEvent.change(timeInput, { target: { value: "14:45" } });
+
+    fireEvent.keyDown(window, { key: "s", ctrlKey: true });
+    await waitFor(() => expect(saveDraftSpy).toHaveBeenCalledTimes(1));
+
+    editor.focus();
+    fireEvent.keyDown(window, { key: "Enter", ctrlKey: true });
+    await waitFor(() => expect(upsertCalSpy).toHaveBeenCalledTimes(1));
+
+    const scheduledIso = upsertCalSpy.mock.calls[0]![0].scheduledFor;
+    const scheduledDate = new Date(scheduledIso);
+    expect(scheduledDate.getHours()).toBe(14);
+    expect(scheduledDate.getMinutes()).toBe(45);
   });
 });

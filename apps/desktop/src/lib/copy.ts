@@ -116,3 +116,33 @@ export const ROTULOS_CAMPO_PERFIL: Record<string, string> = {
   industry: "setor",
   location: "localização",
 };
+
+/** Rótulos canónicos em PT-PT para rotas e ecrãs da aplicação. */
+export const ROTULOS_ROTAS: Record<string, string> = {
+  onboarding: "Início",
+  dashboard: "Mesa Editorial",
+  architect: "Arquiteto Editorial",
+  concierge: "Modo Concierge",
+  composer: "Compositor",
+  calendar: "Calendário",
+  queue: "Fila de Publicação",
+  vault: "Acervo Editorial",
+  progress: "Progresso & SSI",
+  performance: "Analítica & Progresso",
+  network: "Rede & Pipeline",
+  settings: "Definições",
+  stories: "Banco de Histórias",
+  contacts: "Contactos",
+  leads: "Leads",
+  analytics: "Análise",
+  media: "Media",
+  billing: "Planos & Subscrição",
+  admin: "Administração",
+  termos: "Termos de Serviço",
+  privacidade: "Privacidade",
+  tratamento: "Tratamento de Dados",
+  suporte: "Suporte",
+};
+
+/** Rótulo canónico para progresso de envio de media em segundo plano. */
+export const ROTULO_UPLOAD_MEDIA = "A enviar media";
