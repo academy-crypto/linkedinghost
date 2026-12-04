@@ -129,7 +129,7 @@ describe("SupportPage", () => {
       },
     });
 
-    const first = render(<SupportPage />);
+    const first = render(<SupportPage initialType="suporte" />);
     fireEvent.change(screen.getByLabelText(/Categoria do pedido/i), {
       target: { value: "privacidade" },
     });
@@ -139,7 +139,7 @@ describe("SupportPage", () => {
     first.unmount();
 
     // Remonta com o mesmo utilizador+workspace: rascunho restaurado
-    const second = render(<SupportPage />);
+    const second = render(<SupportPage initialType="suporte" />);
     expect((screen.getByLabelText(/Categoria do pedido/i) as HTMLSelectElement).value).toBe(
       "privacidade",
     );
@@ -151,5 +151,47 @@ describe("SupportPage", () => {
     await screen.findByTestId("support-request-ref");
     expect(sessionStorage.getItem(`ghost.supportDraft.user-draft-1:${BASE_WS.id}`)).toBeNull();
     second.unmount();
+  });
+
+  it("autenticado abre por omissão o Manual por Módulo, filtra por pesquisa, navega para módulo e pré-preenche suporte", () => {
+    const store = new MemoryStore();
+    store.hydrateWorkspace(BASE_WS);
+
+    useAppStore.setState({
+      store,
+      workspace: BASE_WS,
+      page: "suporte",
+      user: {
+        id: "user-manual-1",
+        email: "luciano@empresa.ao",
+        name: "Luciano",
+        demo: true,
+      },
+      supportTargetContext: {
+        tab: "manual",
+        moduleId: "architect",
+      },
+    });
+
+    render(<SupportPage />);
+
+    // Deep-link abre diretamente o módulo Arquiteto Editorial
+    expect(screen.getByRole("heading", { name: "Arquiteto Editorial", level: 2 })).not.toBeNull();
+    expect(screen.getByRole("button", { name: /Abrir Arquiteto Editorial/i })).not.toBeNull();
+
+    // Pesquisa filtra os módulos
+    const search = screen.getByLabelText(/Pesquisar no manual/i);
+    fireEvent.change(search, { target: { value: "NDA" } });
+    expect(screen.getByText(/Definições, NDA, Workspaces, Faturação & RGPD/i)).not.toBeNull();
+
+    // Limpa pesquisa e seleciona Compositor Multi-Canal
+    fireEvent.change(search, { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: /Compositor Multi-Canal/i }));
+    expect(screen.getByRole("heading", { name: "Compositor Multi-Canal", level: 2 })).not.toBeNull();
+
+    // "Abrir pedido de suporte" muda para o separador de contacto e pré-preenche o módulo
+    fireEvent.click(screen.getByRole("button", { name: /Abrir pedido de suporte/i }));
+    const msgInput = screen.getByLabelText(/Mensagem/i) as HTMLTextAreaElement;
+    expect(msgInput.value).toContain("[Módulo: Compositor Multi-Canal]");
   });
 });

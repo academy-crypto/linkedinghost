@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { HelpLink } from "./components/HelpLink";
 import {
   AlertTriangle,
   ArrowRight,
@@ -3239,14 +3240,17 @@ export default function SettingsPage() {
             aria-labelledby="nda-simulator-heading"
             className="bg-surface-container rounded-lg border border-outline-variant p-6 space-y-4"
           >
-            <div className="flex items-center gap-2">
-              <FlaskConical className="h-5 w-5 text-primary shrink-0" aria-hidden="true" />
-              <h2
-                id="nda-simulator-heading"
-                className="font-serif text-lg font-medium text-on-surface"
-              >
-                Testar proteção NDA
-              </h2>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <FlaskConical className="h-5 w-5 text-primary shrink-0" aria-hidden="true" />
+                <h2
+                  id="nda-simulator-heading"
+                  className="font-serif text-lg font-medium text-on-surface"
+                >
+                  Testar proteção NDA
+                </h2>
+              </div>
+              <HelpLink moduleId="settings_billing" />
             </div>
             <p className="text-xs text-on-surface-variant leading-relaxed">
               Escreve uma frase de exemplo para confirmar em tempo real como o escudo protege os

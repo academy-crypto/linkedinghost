@@ -1,7 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { Check, Clock, Copy, Mail } from "lucide-react";
+import { BookOpen, Check, Clock, Copy, Mail, MessageSquare } from "lucide-react";
 import { getSupabaseClient } from "./lib/authService";
-import { useAppStore, type SupportRequestType } from "./lib/appState";
+import {
+  useAppStore,
+  type SupportRequestType,
+  type SupportTabId,
+} from "./lib/appState";
+import type { HelpModuleGuide } from "./lib/helpManual";
 import { mensagemDeErro } from "./lib/copy";
 import type { SupportRequestItem } from "./lib/store";
 import {
@@ -12,6 +17,7 @@ import {
   getSupportTargetEmail,
   getSupportTypeLabel,
 } from "./lib/supportMailto";
+import { HelpManualPanel } from "./components/HelpManualPanel";
 import { Button, Card, PageHeader } from "./components/ui";
 import Icon from "./components/Icon";
 import { SUPPORT_STATUS_META, formatDateTimePt } from "./components/admin/adminTypes";
@@ -114,6 +120,16 @@ export default function SupportPage({ onGoToLogin, initialType, onOpenLegal }: S
 
   const defaultType: SupportRequestType =
     supportTargetContext?.type ?? initialType ?? (user ? "suporte" : "demo");
+
+  const [activeTab, setActiveTab] = useState<SupportTabId>(() => {
+    if (supportTargetContext?.tab) return supportTargetContext.tab;
+    if (supportTargetContext?.moduleId) return "manual";
+    if (supportTargetContext?.type || initialType) return "contact";
+    return user ? "manual" : "contact";
+  });
+  const [manualModuleId, setManualModuleId] = useState<string | null>(
+    () => supportTargetContext?.moduleId ?? null,
+  );
   const draftKey = getSupportDraftKey(user?.id, workspace?.id);
   const hydratedDraftKeyRef = useRef<string | null>(null);
 
@@ -183,9 +199,19 @@ export default function SupportPage({ onGoToLogin, initialType, onOpenLegal }: S
     }
   }, [draftKey, form, initialType, submittedInfo, user]);
 
-  // Consome contexto pré-preenchido (Billing/Platinum/Privacidade) ao montar ou atualizar
+  // Consome contexto pré-preenchido (Manual/Billing/Platinum/Privacidade) ao montar ou atualizar
   useEffect(() => {
     if (!supportTargetContext) return;
+    if (supportTargetContext.tab) {
+      setActiveTab(supportTargetContext.tab);
+    } else if (supportTargetContext.moduleId) {
+      setActiveTab("manual");
+    } else if (supportTargetContext.type) {
+      setActiveTab("contact");
+    }
+    if (supportTargetContext.moduleId) {
+      setManualModuleId(supportTargetContext.moduleId);
+    }
     setForm((prev) => ({
       ...prev,
       type: supportTargetContext.type ?? prev.type,
@@ -521,17 +547,103 @@ export default function SupportPage({ onGoToLogin, initialType, onOpenLegal }: S
     );
   }
 
-  const headerCopy = PAGE_HEADINGS[form.type] ?? PAGE_HEADINGS.suporte;
+  const headerCopy =
+    activeTab === "manual"
+      ? {
+          title: "Ajuda & Manual por Módulo",
+          subtitle:
+            "Guia prático de cada funcionalidade do Ghost Profile ou contacto direto com a equipa.",
+        }
+      : (PAGE_HEADINGS[form.type] ?? PAGE_HEADINGS.suporte);
+
+  const handleAskSupportFromManual = (
+    moduleGuide: HelpModuleGuide,
+    type: SupportRequestType,
+  ) => {
+    setForm((prev) => ({
+      ...prev,
+      type,
+      message:
+        prev.message.trim().length > 0
+          ? prev.message
+          : `[Módulo: ${moduleGuide.title}] `,
+    }));
+    setActiveTab("contact");
+  };
 
   return (
-    <div className="max-w-2xl mx-auto space-y-6">
-      <div className="space-y-2">
-        <PageHeader title={headerCopy.title} subtitle={headerCopy.subtitle} />
-        <p className="inline-flex items-center gap-1.5 font-mono text-xs text-on-surface-variant">
-          <Icon icon={Clock} size={13} className="text-primary" />
-          <span>Tempo médio de resposta: até 24 horas úteis</span>
-        </p>
+    <div className="max-w-4xl mx-auto space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
+        <div className="space-y-2">
+          <PageHeader title={headerCopy.title} subtitle={headerCopy.subtitle} />
+          {activeTab === "contact" && (
+            <p className="inline-flex items-center gap-1.5 font-mono text-xs text-on-surface-variant">
+              <Icon icon={Clock} size={13} className="text-primary" />
+              <span>Tempo médio de resposta: até 24 horas úteis</span>
+            </p>
+          )}
+        </div>
+
+        <div
+          role="tablist"
+          aria-label="Secções de Ajuda e Suporte"
+          className="inline-flex items-center rounded-md border border-outline-variant bg-surface-container-low p-1 gap-1 self-start sm:self-auto"
+        >
+          <button
+            id="support-tab-manual"
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "manual"}
+            aria-controls="support-panel-manual"
+            onClick={() => setActiveTab("manual")}
+            className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-sm px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 ${
+              activeTab === "manual"
+                ? "bg-surface text-on-surface border border-outline-variant"
+                : "text-on-surface-variant hover:text-on-surface border border-transparent"
+            }`}
+          >
+            <Icon icon={BookOpen} size={14} />
+            <span>Manual por Módulo</span>
+          </button>
+          <button
+            id="support-tab-contact"
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "contact"}
+            aria-controls="support-panel-contact"
+            onClick={() => setActiveTab("contact")}
+            className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-sm px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 ${
+              activeTab === "contact"
+                ? "bg-surface text-on-surface border border-outline-variant"
+                : "text-on-surface-variant hover:text-on-surface border border-transparent"
+            }`}
+          >
+            <Icon icon={MessageSquare} size={14} />
+            <span>Falar com a Equipa</span>
+          </button>
+        </div>
       </div>
+
+      {activeTab === "manual" ? (
+        <div
+          id="support-panel-manual"
+          role="tabpanel"
+          aria-labelledby="support-tab-manual"
+        >
+          <HelpManualPanel
+            initialModuleId={manualModuleId}
+            canNavigateToModules={Boolean(user && workspace)}
+            onOpenModule={(page) => setPage(page)}
+            onAskSupport={handleAskSupportFromManual}
+          />
+        </div>
+      ) : (
+        <div
+          id="support-panel-contact"
+          role="tabpanel"
+          aria-labelledby="support-tab-contact"
+          className="max-w-2xl space-y-6"
+        >
 
       {error && (
         <div
@@ -786,6 +898,8 @@ export default function SupportPage({ onGoToLogin, initialType, onOpenLegal }: S
           .
         </p>
       </div>
+        </div>
+      )}
     </div>
   );
 }

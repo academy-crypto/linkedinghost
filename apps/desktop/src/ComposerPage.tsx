@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { HelpLink } from "./components/HelpLink";
 import {
   PERSONA_PRESETS,
   runGate,
@@ -1265,38 +1266,41 @@ export default function ComposerPage() {
         title="Compositor Multi-Canal"
         subtitle="Redige o rascunho base, adapta por plataforma e valida o Content Gate antes da confirmação."
         action={
-          hasText || topic.trim().length > 0 || lastSavedId ? (
-            <div className="flex flex-wrap items-center gap-2">
-              {hasText && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => handleOpenInModule("concierge")}
-                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-outline-variant bg-surface-container px-3 py-1.5 font-sans text-xs font-medium text-on-surface transition-colors hover:border-primary hover:bg-surface-container-low cursor-pointer"
-                  >
-                    <Icon icon={Sparkles} size={14} className="text-primary" />
-                    <span>Refinar no Concierge</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleOpenInModule("architect")}
-                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-outline-variant bg-surface-container px-3 py-1.5 font-sans text-xs font-medium text-on-surface transition-colors hover:border-primary hover:bg-surface-container-low cursor-pointer"
-                  >
-                    <Icon icon={Compass} size={14} />
-                    <span>Abrir no {ROTULOS_ROTAS.architect}</span>
-                  </button>
-                </>
-              )}
-              <button
-                type="button"
-                onClick={handleResetNewDraft}
-                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-outline-variant bg-surface-container px-3 py-1.5 font-sans text-xs font-semibold text-on-surface transition-colors hover:bg-surface-container-low cursor-pointer"
-              >
-                <Icon icon={Plus} size={14} />
-                <span>Novo rascunho</span>
-              </button>
-            </div>
-          ) : undefined
+          <div className="flex flex-wrap items-center gap-2">
+            <HelpLink moduleId="composer" />
+            {(hasText || topic.trim().length > 0 || lastSavedId) && (
+              <>
+                {hasText && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => handleOpenInModule("concierge")}
+                      className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-outline-variant bg-surface-container px-3 py-1.5 font-sans text-xs font-medium text-on-surface transition-colors hover:border-primary hover:bg-surface-container-low cursor-pointer"
+                    >
+                      <Icon icon={Sparkles} size={14} className="text-primary" />
+                      <span>Refinar no Concierge</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleOpenInModule("architect")}
+                      className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-outline-variant bg-surface-container px-3 py-1.5 font-sans text-xs font-medium text-on-surface transition-colors hover:border-primary hover:bg-surface-container-low cursor-pointer"
+                    >
+                      <Icon icon={Compass} size={14} />
+                      <span>Abrir no {ROTULOS_ROTAS.architect}</span>
+                    </button>
+                  </>
+                )}
+                <button
+                  type="button"
+                  onClick={handleResetNewDraft}
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-outline-variant bg-surface-container px-3 py-1.5 font-sans text-xs font-semibold text-on-surface transition-colors hover:bg-surface-container-low cursor-pointer"
+                >
+                  <Icon icon={Plus} size={14} />
+                  <span>Novo rascunho</span>
+                </button>
+              </>
+            )}
+          </div>
         }
       />
 

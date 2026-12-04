@@ -117,7 +117,7 @@ interface ProfileMenuItem {
 const PROFILE_MENU: ProfileMenuItem[] = [
   { key: "billing", label: ROTULOS_ROTAS.billing ?? "Planos & Subscrição", icon: CreditCard },
   { key: "admin", label: ROTULOS_ROTAS.admin ?? "Administração", icon: ShieldCheck },
-  { key: "suporte", label: ROTULOS_ROTAS.suporte ?? "Suporte", icon: HelpCircle },
+  { key: "suporte", label: ROTULOS_ROTAS.suporte ?? "Ajuda & Suporte", icon: HelpCircle },
   { key: "privacidade", label: ROTULOS_ROTAS.privacidade ?? "Privacidade", icon: Shield },
 ];
 

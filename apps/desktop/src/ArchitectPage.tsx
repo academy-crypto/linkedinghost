@@ -35,6 +35,7 @@ import { applyProfilePatch, emptyProfileFor } from "./lib/profileMerge";
 import type { ProfilePatch } from "./lib/profileMerge";
 import ConfirmDialog from "./components/ConfirmDialog";
 import ProfileCard from "./components/ProfileCard";
+import { HelpLink } from "./components/HelpLink";
 import { PageHeader } from "./components/ui";
 import { RotateCcw } from "lucide-react";
 import {
@@ -1551,6 +1552,7 @@ export default function ArchitectPage() {
         subtitle="Reconstrução estrutural de narrativas em 3 atos e otimização 360º do perfil executivo."
         action={
           <div className="flex flex-wrap items-center gap-2">
+            <HelpLink moduleId="architect" />
             <div
               role="tablist"
               aria-label="Áreas do Arquiteto Editorial"

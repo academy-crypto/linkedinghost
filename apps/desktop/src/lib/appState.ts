@@ -28,7 +28,11 @@ export type SettingsTabId = "account" | "channels" | "nda" | "team" | "advanced"
 
 export type SupportRequestType = "demo" | "suporte" | "faturacao" | "privacidade";
 
+export type SupportTabId = "manual" | "contact";
+
 export interface SupportTargetContext {
+  tab?: SupportTabId;
+  moduleId?: string;
   type?: SupportRequestType;
   prefillMessage?: string;
   paymentRef?: string;

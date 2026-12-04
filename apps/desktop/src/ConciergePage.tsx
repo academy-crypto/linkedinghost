@@ -3,6 +3,7 @@ import { useAppStore, type EditorialHandoffBundle, type Page } from "./lib/appSt
 import { registerSessionResetHook } from "./lib/store";
 import { useBackgroundTasksStore } from "./stores/backgroundTasks";
 import ConfirmDialog from "./components/ConfirmDialog";
+import { HelpLink } from "./components/HelpLink";
 import { useToast } from "./components/ToastProvider";
 import {
   generateConciergePackage,
@@ -2103,6 +2104,7 @@ export default function ConciergePage() {
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
+          <HelpLink moduleId="concierge" />
           <div
             role="tablist"
             aria-label="Vistas do Modo Concierge"

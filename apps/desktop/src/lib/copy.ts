@@ -141,7 +141,7 @@ export const ROTULOS_ROTAS: Record<string, string> = {
   termos: "Termos de Serviço",
   privacidade: "Privacidade",
   tratamento: "Tratamento de Dados",
-  suporte: "Suporte",
+  suporte: "Ajuda & Suporte",
 };
 
 /** Rótulo canónico para progresso de envio de media em segundo plano. */
