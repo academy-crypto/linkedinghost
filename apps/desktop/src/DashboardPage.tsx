@@ -16,6 +16,7 @@ import OnboardingChecklist from "./components/OnboardingChecklist";
 import WeeklyMomentumRing from "./components/WeeklyMomentumRing";
 import EditorialEquityCard from "./components/EditorialEquityCard";
 import MilestoneCelebration from "./components/MilestoneCelebration";
+import QuickPostCard from "./components/QuickPostCard";
 import { PublishDialog } from "./components/PublishDialog";
 import {
   AlertTriangle,
@@ -87,7 +88,9 @@ function statusBadge(status: ContentItem["status"]): { label: string; className:
 export default function DashboardPage() {
   const cmd = useEditorialCommandCenter();
   const store = useAppStore((s) => s.store);
+  const user = useAppStore((s) => s.user);
   const setSettingsTargetTab = useAppStore((s) => s.setSettingsTargetTab);
+  const setHandoffBundle = useAppStore((s) => s.setHandoffBundle);
   const pausedUntilMap = useRetentionPreferencesStore((s) => s.pausedUntilByWorkspace);
   const celebratedMilestonesMap = useRetentionPreferencesStore(
     (s) => s.celebratedMilestonesByWorkspace,
@@ -476,6 +479,52 @@ export default function DashboardPage() {
     : [];
   const showOnboardingMilestone =
     onboardingAllDone && !celebratedList.includes("onboarding-4-of-4");
+  const activeMilestone = useMemo(() => {
+    if (!cmd.workspace) return null;
+    const candidates = [
+      cmd.displayItems.some((i) => i.status === "published")
+        ? {
+            milestoneKey: "first-publish",
+            title: "Primeira publicação no LinkedIn concluída",
+            description: "O teu primeiro marco público está no ar com controlo humano RF-05.",
+            icon: "award" as const,
+          }
+        : null,
+      cmd.displayItems.some((i) => cmd.evaluateGateForItem(i).status === "approved")
+        ? {
+            milestoneKey: "first-gate-passed",
+            title: "Primeiro rascunho aprovado no Gate Editorial",
+            description: "Estrutura em 3 atos, evidências e proteção NDA validadas sem clichês.",
+            icon: "check" as const,
+          }
+        : null,
+      weeklyMomentum.goalMet
+        ? {
+            milestoneKey: weeklyGoalMetKey,
+            title: "Meta semanal de ritmo cumprida",
+            description: "Mantiveste a cadência editorial desta semana com ações rápidas.",
+            icon: "check" as const,
+          }
+        : null,
+      showOnboardingMilestone
+        ? {
+            milestoneKey: "onboarding-4-of-4",
+            title: "Workspace pronto: 4/4 passos concluídos",
+            description: "Voz configurada, primeiro conteúdo criado, LinkedIn ligado e proteção editorial ativa.",
+            icon: "check" as const,
+          }
+        : null,
+    ].filter((m): m is NonNullable<typeof m> => m !== null);
+    return candidates.find((m) => !celebratedList.includes(m.milestoneKey)) ?? null;
+  }, [
+    cmd.workspace,
+    cmd.displayItems,
+    cmd.evaluateGateForItem,
+    weeklyMomentum.goalMet,
+    weeklyGoalMetKey,
+    showOnboardingMilestone,
+    celebratedList,
+  ]);
 
   const openConciergePackage = () => {
     useAppStore.getState().setConciergeTargetTab("package");
@@ -641,45 +690,14 @@ export default function DashboardPage() {
           </div>
         )}
 
-        {cmd.workspace && (
-          <>
-            {showOnboardingMilestone && (
-              <MilestoneCelebration
-                workspaceId={cmd.workspace.id}
-                milestoneKey="onboarding-4-of-4"
-                title="Workspace pronto: 4/4 passos concluídos"
-                description="Voz configurada, primeiro conteúdo criado, LinkedIn ligado e proteção editorial ativa."
-                icon="check"
-              />
-            )}
-            {weeklyMomentum.goalMet && (
-              <MilestoneCelebration
-                workspaceId={cmd.workspace.id}
-                milestoneKey={weeklyGoalMetKey}
-                title="Meta semanal de ritmo cumprida"
-                description="Mantiveste a cadência editorial desta semana com ações rápidas."
-                icon="check"
-              />
-            )}
-            {cmd.displayItems.some((i) => cmd.evaluateGateForItem(i).status === "approved") && (
-              <MilestoneCelebration
-                workspaceId={cmd.workspace.id}
-                milestoneKey="first-gate-passed"
-                title="Primeiro rascunho aprovado no Gate Editorial"
-                description="Estrutura em 3 atos, evidências e proteção NDA validadas sem clichês."
-                icon="check"
-              />
-            )}
-            {cmd.displayItems.some((i) => i.status === "published") && (
-              <MilestoneCelebration
-                workspaceId={cmd.workspace.id}
-                milestoneKey="first-publish"
-                title="Primeira publicação no LinkedIn concluída"
-                description="O teu primeiro marco público está no ar com controlo humano RF-05."
-                icon="award"
-              />
-            )}
-          </>
+        {cmd.workspace && activeMilestone && (
+          <MilestoneCelebration
+            workspaceId={cmd.workspace.id}
+            milestoneKey={activeMilestone.milestoneKey}
+            title={activeMilestone.title}
+            description={activeMilestone.description}
+            icon={activeMilestone.icon}
+          />
         )}
 
         {cmd.workspace && (
@@ -783,6 +801,39 @@ export default function DashboardPage() {
           </button>
         </div>
       </section>
+
+      {/* ─── Captura Rápida em 30 Segundos (Entrada sem fricção) ────────────── */}
+      {cmd.workspace && (
+        <QuickPostCard
+          workspace={cmd.workspace}
+          store={store}
+          accessToken={user?.accessToken}
+          leastUsedStory={cmd.radar.storyBank.leastUsed}
+          activeNdaCount={activeNdaCount}
+          onDraftCreated={(item) => cmd.persistAndValidateDraft(item)}
+          onOpenComposer={({ item, topic, body }) => {
+            if (!cmd.workspace) return;
+            if (item) {
+              cmd.setDraft({ item, gate: cmd.evaluateGateForItem(item) });
+            } else {
+              setHandoffBundle({
+                workspaceId: cmd.workspace.id,
+                itemId: crypto.randomUUID(),
+                topic,
+                baseText: body,
+                overrides: {},
+                enabledPlatforms: ["linkedin"],
+                mediaItems: [],
+                scheduleAt: "",
+                selectedStoryId: null,
+              });
+            }
+            cmd.navigate("composer");
+          }}
+          onEditInline={(item) => openInlineEditor(item)}
+          onOpenArchitect={() => cmd.navigate("architect")}
+        />
+      )}
 
       {/* ─── Bloco 2: Hero por Persona + Ação Necessária + Cobertura 7 Dias ─ */}
       <section

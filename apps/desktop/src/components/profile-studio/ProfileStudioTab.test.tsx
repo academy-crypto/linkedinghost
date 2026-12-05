@@ -215,4 +215,62 @@ describe("ProfileStudioTab", () => {
       expect(stories[0]?.title).toContain("Security Operations Manager");
     });
   });
+
+  it("prioriza avatar da sessão perante URL expirado do LinkedIn e recua até iniciais sem mostrar imagem partida", async () => {
+    const staleLinkedInUrl = "https://media.licdn.com/dms/image/v2/stale/profile.jpg";
+    const freshSessionUrl = "https://media.licdn.com/dms/image/v2/fresh/profile.jpg";
+
+    await store.saveProfile({
+      ...SEED_PROFILE,
+      photoUrl: staleLinkedInUrl,
+    });
+
+    useAppStore.setState({
+      user: {
+        id: USER_ID,
+        email: "luciano@teste.pt",
+        name: "Luciano Amós",
+        avatarUrl: freshSessionUrl,
+        demo: false,
+      },
+    });
+
+    render(
+      <ToastProvider>
+        <ProfileStudioTab
+          ws={WORKSPACE}
+          canManageSettings
+          activeRulesCount={1}
+          rules={[NDA_RULE]}
+          evidenceList={[]}
+          keywordProfile={null}
+          onOpenCalibrationDrawer={vi.fn()}
+          onEvidenceAnchored={vi.fn()}
+        />
+      </ToastProvider>,
+    );
+
+    await screen.findByTestId("mirror-section-hero");
+
+    // 1. Deve usar primeiro o avatar fresco da sessão e ter referrerPolicy="no-referrer"
+    await waitFor(() => {
+      const img = screen.getByRole("img", { name: "Luciano Amós" }) as HTMLImageElement;
+      expect(img.getAttribute("src")).toBe(freshSessionUrl);
+      expect(img.getAttribute("referrerpolicy")).toBe("no-referrer");
+    });
+
+    // 2. Se o primeiro URL falhar no browser, recua para o photoUrl do perfil
+    fireEvent.error(screen.getByRole("img", { name: "Luciano Amós" }));
+    await waitFor(() => {
+      const img = screen.getByRole("img", { name: "Luciano Amós" }) as HTMLImageElement;
+      expect(img.getAttribute("src")).toBe(staleLinkedInUrl);
+    });
+
+    // 3. Se todos falharem, remove o <img> e exibe o monograma limpo "LA"
+    fireEvent.error(screen.getByRole("img", { name: "Luciano Amós" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("img", { name: "Luciano Amós" })).toBeNull();
+      expect(screen.getByText("LA")).toBeTruthy();
+    });
+  });
 });

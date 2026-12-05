@@ -1,4 +1,5 @@
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
+import { buildAvatarCandidates } from "../../lib/avatarFallback";
 import {
   Award,
   BadgeCheck,
@@ -131,6 +132,7 @@ function XrayHighlight({
 
 export interface LinkedInMirrorProps {
   profile: Profile;
+  fallbackAvatarUrl?: string;
   selectedSection: ProfileSectionKey;
   onSelectSection: (section: ProfileSectionKey) => void;
   onChangeProfile: (updater: (prev: Profile) => Profile) => void;
@@ -149,6 +151,7 @@ export interface LinkedInMirrorProps {
  */
 export default function LinkedInMirror({
   profile,
+  fallbackAvatarUrl,
   selectedSection,
   onSelectSection,
   onChangeProfile,
@@ -165,8 +168,22 @@ export default function LinkedInMirror({
   const [unlockedEmptySections, setUnlockedEmptySections] = useState<ProfileSectionKey[]>([]);
   const [newSkillInput, setNewSkillInput] = useState("");
   const [newTopSkillInput, setNewTopSkillInput] = useState("");
+  const [avatarIdx, setAvatarIdx] = useState(0);
+  const [bannerError, setBannerError] = useState(false);
 
   const studio = profile.studioData ?? {};
+  const avatarCandidates = useMemo(
+    () => buildAvatarCandidates(profile.photoUrl, fallbackAvatarUrl),
+    [profile.photoUrl, fallbackAvatarUrl],
+  );
+  const avatarCandidatesKey = avatarCandidates.join("|");
+  useEffect(() => {
+    setAvatarIdx(0);
+  }, [avatarCandidatesKey]);
+  useEffect(() => {
+    setBannerError(false);
+  }, [studio.bannerUrl]);
+  const activeAvatarUrl = avatarCandidates[avatarIdx] ?? null;
   const foldLimit =
     previewMode === "mobile"
       ? LINKEDIN_PROFILE_LIMITS.summaryFoldMobile
@@ -386,10 +403,12 @@ export default function LinkedInMirror({
 
         {/* Banner 4:1 fiel ao LinkedIn */}
         <div className="relative aspect-[4/1] w-full overflow-hidden border-b border-outline-variant bg-surface-container-high">
-          {studio.bannerUrl ? (
+          {studio.bannerUrl && !bannerError ? (
             <img
               src={studio.bannerUrl}
               alt="Capa do perfil LinkedIn"
+              referrerPolicy="no-referrer"
+              onError={() => setBannerError(true)}
               className="h-full w-full object-cover"
             />
           ) : (
@@ -443,10 +462,12 @@ export default function LinkedInMirror({
           <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
             <div className="flex items-end gap-4">
               <div className="-mt-14 relative z-10 h-24 w-24 shrink-0 overflow-hidden rounded-full border-4 border-surface bg-surface-container-low flex items-center justify-center">
-                {profile.photoUrl ? (
+                {activeAvatarUrl ? (
                   <img
-                    src={profile.photoUrl}
+                    src={activeAvatarUrl}
                     alt={profile.fullName}
+                    referrerPolicy="no-referrer"
+                    onError={() => setAvatarIdx((i) => i + 1)}
                     className="h-full w-full object-cover"
                   />
                 ) : (

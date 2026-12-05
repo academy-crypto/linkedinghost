@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useAppStore } from "../lib/appState";
+import { buildAvatarCandidates } from "../lib/avatarFallback";
 import type { Profile } from "@ghost/domain";
 
 interface ProfileBusinessCardProps {
@@ -25,7 +26,7 @@ export default function ProfileBusinessCard({
   const setPage = useAppStore((s) => s.setPage);
   const setSettingsTargetTab = useAppStore((s) => s.setSettingsTargetTab);
   const [internalProfile, setInternalProfile] = useState<Profile | null>(null);
-  const [imgError, setImgError] = useState(false);
+  const [avatarIdx, setAvatarIdx] = useState(0);
 
   const profile = externalProfile !== undefined ? externalProfile : internalProfile;
 
@@ -49,12 +50,16 @@ export default function ProfileBusinessCard({
     };
   }, [workspace?.id, store, externalProfile]);
 
-  const rawAvatar = profile?.photoUrl || user?.avatarUrl || null;
+  const avatarCandidates = useMemo(
+    () => buildAvatarCandidates(profile?.photoUrl, !user?.demo ? user?.avatarUrl : undefined),
+    [profile?.photoUrl, user?.demo, user?.avatarUrl],
+  );
+  const avatarCandidatesKey = avatarCandidates.join("|");
   useEffect(() => {
-    setImgError(false);
-  }, [rawAvatar]);
+    setAvatarIdx(0);
+  }, [avatarCandidatesKey]);
 
-  const avatarSrc = !imgError ? rawAvatar : null;
+  const avatarSrc = avatarCandidates[avatarIdx] ?? null;
   const displayName = profile?.fullName || user?.name || workspace?.name || "";
   const initials = displayName ? initialsOf(displayName) : "??";
 
@@ -67,7 +72,8 @@ export default function ProfileBusinessCard({
               <img
                 src={avatarSrc}
                 alt={displayName || "Avatar do perfil"}
-                onError={() => setImgError(true)}
+                referrerPolicy="no-referrer"
+                onError={() => setAvatarIdx((i) => i + 1)}
                 className="h-14 w-14 rounded-full object-cover"
               />
             ) : (
@@ -92,7 +98,8 @@ export default function ProfileBusinessCard({
               <img
                 src={avatarSrc}
                 alt={profile.fullName}
-                onError={() => setImgError(true)}
+                referrerPolicy="no-referrer"
+                onError={() => setAvatarIdx((i) => i + 1)}
                 className="h-14 w-14 rounded-full object-cover"
               />
             ) : (

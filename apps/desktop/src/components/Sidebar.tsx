@@ -862,6 +862,7 @@ export default function Sidebar({
                       <img
                         src={userAvatar}
                         alt={userName ?? userEmail}
+                        referrerPolicy="no-referrer"
                         onError={() => setAvatarError(true)}
                         className="w-8 h-8 rounded-full object-cover border border-outline-variant"
                       />
@@ -925,6 +926,7 @@ export default function Sidebar({
                   <img
                     src={userAvatar}
                     alt={userName ?? userEmail}
+                    referrerPolicy="no-referrer"
                     onError={() => setAvatarError(true)}
                     className="w-8 h-8 rounded-full object-cover"
                   />

@@ -67,6 +67,7 @@ export function ThreadPreview({
               <img
                 src={authorAvatarUrl!}
                 alt={authorName}
+                referrerPolicy="no-referrer"
                 onError={() => setAvatarFailed(true)}
                 className="h-9 w-9 shrink-0 rounded-full border border-outline-variant object-cover"
               />
@@ -143,6 +144,7 @@ export function ThreadPreview({
                     <img
                       src={authorAvatarUrl!}
                       alt={authorName}
+                      referrerPolicy="no-referrer"
                       onError={() => setAvatarFailed(true)}
                       className="h-7 w-7 shrink-0 rounded-full border border-outline-variant object-cover"
                     />

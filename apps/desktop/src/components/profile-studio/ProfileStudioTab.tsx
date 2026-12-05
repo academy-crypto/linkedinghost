@@ -91,6 +91,12 @@ export default function ProfileStudioTab({
   >({});
   const [importFeedback, setImportFeedback] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const wsDefaultsRef = useRef(ws);
+  wsDefaultsRef.current = ws;
+  const userAvatarRef = useRef(user?.avatarUrl);
+  userAvatarRef.current = user?.avatarUrl;
+  const userNameRef = useRef(user?.name);
+  userNameRef.current = user?.name;
 
   useEffect(() => {
     let cancelled = false;
@@ -104,7 +110,10 @@ export default function ProfileStudioTab({
         setProfile(loaded);
       } else {
         setProfile(
-          emptyProfileFor(ws, { fullName: user?.name || ws.name, photoUrl: user?.avatarUrl }),
+          emptyProfileFor(wsDefaultsRef.current, {
+            fullName: userNameRef.current || wsDefaultsRef.current.name,
+            photoUrl: userAvatarRef.current,
+          }),
         );
       }
       setRecentPosts(contents.slice(0, 3));
@@ -113,7 +122,7 @@ export default function ProfileStudioTab({
     return () => {
       cancelled = true;
     };
-  }, [store, ws, user?.avatarUrl, user?.name]);
+  }, [store, ws.id]);
 
   const evalContext = useMemo(
     () => ({
@@ -633,6 +642,7 @@ export default function ProfileStudioTab({
         <div className="lg:col-span-8">
           <LinkedInMirror
             profile={profile}
+            fallbackAvatarUrl={user?.demo ? undefined : user?.avatarUrl}
             selectedSection={selectedSection}
             onSelectSection={setSelectedSection}
             onChangeProfile={handleProfileChange}

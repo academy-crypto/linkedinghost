@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { HelpLink } from "./components/HelpLink";
+import { buildAvatarCandidates } from "./lib/avatarFallback";
 import {
   PERSONA_PRESETS,
   runGate,
@@ -1296,7 +1297,7 @@ export default function ComposerPage() {
     profile?.fullName?.trim() ||
     workspace.name;
   const authorAvatarUrl =
-    (!user?.demo ? profile?.photoUrl || user?.avatarUrl : profile?.photoUrl) ?? null;
+    buildAvatarCandidates(profile?.photoUrl, !user?.demo ? user?.avatarUrl : undefined)[0] ?? null;
   const personaLabel = PERSONA_PRESETS[workspace.persona]?.label ?? workspace.persona;
   const authorSubtitle =
     profile?.headline?.trim() ||

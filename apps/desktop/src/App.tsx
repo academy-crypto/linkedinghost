@@ -1128,6 +1128,7 @@ function AppShell() {
             <img
               src={user.avatarUrl}
               alt=""
+              referrerPolicy="no-referrer"
               onError={() => setMobileAvatarError(true)}
               className="w-8 h-8 rounded-full border border-primary/30 object-cover"
             />
