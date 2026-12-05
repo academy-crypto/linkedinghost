@@ -254,7 +254,7 @@ describe("migration 20260924000000_ai_runs_adapt_variant_operation.sql", () => {
     expect(normalized).toContain("add constraint ai_runs_operation_check");
   });
 
-  it("inclui adapt_platform_variant e todas as operações de AiOperationSchema", () => {
+  it("inclui adapt_platform_variant na migration 20260924000000 e todas as operações de AiOperationSchema na migration mais recente", () => {
     const match = normalized.match(/check\s*\(\s*operation\s+in\s*\(([\s\S]*?)\)\s*\)/i);
     expect(match).not.toBeNull();
     const ops = (match![1] ?? "")
@@ -263,9 +263,61 @@ describe("migration 20260924000000_ai_runs_adapt_variant_operation.sql", () => {
       .filter(Boolean);
 
     expect(ops).toContain("adapt_platform_variant");
+
+    const studioMigrationPath = fileURLToPath(
+      new URL(
+        "../../../supabase/migrations/20261004000000_profile_studio_data.sql",
+        import.meta.url,
+      ),
+    );
+    const studioNormalized = readFileSync(studioMigrationPath, "utf8")
+      .replace(/\/\*[\s\S]*?\*\//g, " ")
+      .replace(/--[^\n]*/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .toLowerCase();
+    const studioMatch = studioNormalized.match(/check\s*\(\s*operation\s+in\s*\(([\s\S]*?)\)\s*\)/i);
+    expect(studioMatch).not.toBeNull();
+    const studioOps = (studioMatch![1] ?? "")
+      .split(",")
+      .map((s) => s.replace(/['"\s]/g, ""))
+      .filter(Boolean);
+
     for (const op of AiOperationSchema.options) {
-      expect(ops).toContain(op);
+      expect(studioOps).toContain(op);
     }
+  });
+});
+
+describe("prompts — Estúdio de Perfil (audit_profile_section e generate_section_proposals)", () => {
+  it("ambas estão incluídas em PROFILE_AWARE_OPERATIONS com versão 1.1.0", () => {
+    expect(PROFILE_AWARE_OPERATIONS).toContain("audit_profile_section");
+    expect(PROFILE_AWARE_OPERATIONS).toContain("generate_section_proposals");
+    expect(promptFor("audit_profile_section").version).toBe("1.1.0");
+    expect(promptFor("generate_section_proposals").version).toBe("1.1.0");
+  });
+
+  it("buildMessages injeta Voice DNA e monta sectionKey/sectionContent corretamente", () => {
+    const { context } = workspacePromptProfile(
+      { persona: "P2", voice: { tone: "executivo direto", audience: "Diretores", language: "pt-PT" }, profile: { niche: "Segurança Corporativa" } },
+      [],
+    );
+    const auditMsg = buildMessages(
+      "audit_profile_section",
+      { sectionKey: "hero", sectionLabel: "Headline & Hero", sectionContent: "Security Manager" },
+      { profile: context },
+    );
+    expect(auditMsg.system).toContain("Segurança Corporativa");
+    expect(auditMsg.user).toContain("Headline & Hero");
+    expect(auditMsg.user).toContain("Security Manager");
+
+    const propMsg = buildMessages(
+      "generate_section_proposals",
+      { sectionKey: "about", sectionLabel: "Sobre", sectionContent: "Texto atual" },
+      { profile: context },
+    );
+    expect(propMsg.system).toContain("Executivo");
+    expect(propMsg.user).toContain("Texto atual");
   });
 });
 

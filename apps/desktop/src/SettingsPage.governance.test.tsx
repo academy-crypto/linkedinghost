@@ -66,11 +66,15 @@ describe("SettingsPage — Correções P0 + P1 (NDA, Voice DNA, LinkedIn, Equipa
     vi.restoreAllMocks();
   });
 
-  it("Aba 1: impõe maxLength, permite limpar Público-Alvo sem reversão, guarda Voice DNA completa, Keywords e Evidências", async () => {
+  it("Aba 1: Estúdio abre Drawer de Calibração, impõe maxLength, permite limpar Público-Alvo, guarda Voice DNA, Keywords e Evidências", async () => {
     renderSettings();
 
-    // Biblioteca de Referência está ligada ao grounding IA na Fase 2 P2
-    expect(screen.getByText(/Biblioteca de Referência \(Grounding IA\)/i)).toBeTruthy();
+    // Estúdio de Perfil visível no palco principal da Aba 1
+    expect(await screen.findByTestId("profile-studio-tab")).toBeTruthy();
+    expect(screen.getByRole("progressbar")).toBeTruthy();
+
+    // Abrir Drawer de Calibração de Voz & Identidade
+    fireEvent.click(screen.getByTestId("open-voice-drawer-btn"));
 
     // Códigos internos P1-P5 não aparecem no seletor de Perfil Editorial
     const personaSelect = screen.getByLabelText("Perfil Editorial") as HTMLSelectElement;
@@ -87,9 +91,6 @@ describe("SettingsPage — Correções P0 + P1 (NDA, Voice DNA, LinkedIn, Equipa
     fireEvent.change(screen.getByLabelText("Idioma das Publicações"), {
       target: { value: "en-US" },
     });
-    fireEvent.change(screen.getByLabelText("Cadência Semanal"), {
-      target: { value: "high" },
-    });
     fireEvent.change(screen.getByLabelText(/Estilo de Abertura Preferido/i), {
       target: { value: "contradiction" },
     });
@@ -98,6 +99,12 @@ describe("SettingsPage — Correções P0 + P1 (NDA, Voice DNA, LinkedIn, Equipa
     });
     fireEvent.change(screen.getByLabelText(/Vocabulário proibido/i), {
       target: { value: "sinergia" },
+    });
+
+    // Cadência semanal no sub-separador Cadência & Fuso
+    fireEvent.click(screen.getByRole("tab", { name: /Cadência & Fuso/i }));
+    fireEvent.change(screen.getByLabelText("Cadência Semanal"), {
+      target: { value: "high" },
     });
 
     fireEvent.click(screen.getByRole("button", { name: "Guardar alterações" }));
@@ -112,19 +119,23 @@ describe("SettingsPage — Correções P0 + P1 (NDA, Voice DNA, LinkedIn, Equipa
       expect(ws.profile?.vocabulary).toEqual(["sinergia"]);
     });
 
-    // Keywords: cria KeywordProfile mesmo quando ausente e mostra aviso se < 2
+    // Keywords & Referência no sub-separador correspondente
+    fireEvent.click(screen.getByRole("tab", { name: /Keywords & Referência/i }));
+    expect(screen.getByText(/Biblioteca de Referência Editorial/i)).toBeTruthy();
+
     const kwInput = screen.getByLabelText(/Palavras-chave prioritárias/i) as HTMLInputElement;
     fireEvent.change(kwInput, { target: { value: "liderança" } });
     expect(screen.getByText(/pelo menos 2 palavras-chave prioritárias/i)).toBeTruthy();
     fireEvent.change(kwInput, { target: { value: "liderança, engenharia, liderança" } });
-    fireEvent.click(screen.getByRole("button", { name: "Guardar palavras-chave" }));
+    fireEvent.click(screen.getByRole("button", { name: "Guardar alterações" }));
 
     await waitFor(async () => {
       const kp = await store.getKeywordProfile(WS_ID);
       expect(kp?.priorityKeywords).toEqual(["liderança", "engenharia"]);
     });
 
-    // Banco de Evidências: cria facto verificado e lista-o
+    // Banco de Evidências no sub-separador Factos & Evidências
+    fireEvent.click(screen.getByRole("tab", { name: /Factos & Evidências/i }));
     fireEvent.change(screen.getByLabelText("Facto ou resultado"), {
       target: { value: "Redução de incidentes" },
     });
@@ -134,10 +145,10 @@ describe("SettingsPage — Correções P0 + P1 (NDA, Voice DNA, LinkedIn, Equipa
     fireEvent.change(screen.getByLabelText("Fonte / relatório"), {
       target: { value: "Auditoria Q4" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Adicionar" }));
+    const drawer = screen.getByTestId("voice-identity-drawer");
+    fireEvent.click(within(drawer).getByRole("button", { name: "Adicionar" }));
 
     expect(await screen.findByText(/Redução de incidentes/i)).toBeTruthy();
-    expect(screen.getByRole("progressbar")).toBeTruthy();
   });
 
   it("Aba 2: recupera avatar partido para iniciais, unifica estado expirado e não duplica LinkedIn", async () => {
@@ -251,14 +262,14 @@ describe("SettingsPage — Correções P0 + P1 (NDA, Voice DNA, LinkedIn, Equipa
 
     // RBAC member bloqueia mutações nas abas
     useAppStore.setState({ currentUserRole: "member" });
-    fireEvent.click(screen.getByRole("tab", { name: /Identidade & Voz/i }));
+    fireEvent.click(screen.getByRole("tab", { name: /Perfil & Estúdio/i }));
     expect(await screen.findByTestId("settings-member-readonly-banner")).toBeTruthy();
   });
 
   it("Navegação de separadores por teclado segue padrão WAI-ARIA Tabs", () => {
     renderSettings();
 
-    const firstTab = screen.getByRole("tab", { name: /Identidade & Voz/i });
+    const firstTab = screen.getByRole("tab", { name: /Perfil & Estúdio/i });
     firstTab.focus();
     fireEvent.keyDown(firstTab, { key: "ArrowRight" });
     expect(screen.getByRole("tab", { name: /Canais de Publicação/i }).getAttribute("aria-selected")).toBe(
@@ -316,6 +327,9 @@ describe("SettingsPage — Correções P0 + P1 (NDA, Voice DNA, LinkedIn, Equipa
     renderSettings();
     expect(useAppStore.getState().settingsDirty).toBe(false);
 
+    fireEvent.click(screen.getByTestId("open-voice-drawer-btn"));
+    fireEvent.click(screen.getByRole("tab", { name: /Factos & Evidências/i }));
+
     // Evidência em curso
     fireEvent.change(screen.getByLabelText("Facto ou resultado"), { target: { value: "Novo facto" } });
     expect(useAppStore.getState().settingsDirty).toBe(true);
@@ -323,10 +337,13 @@ describe("SettingsPage — Correções P0 + P1 (NDA, Voice DNA, LinkedIn, Equipa
     expect(useAppStore.getState().settingsDirty).toBe(false);
 
     // Documento de referência em curso
+    fireEvent.click(screen.getByRole("tab", { name: /Keywords & Referência/i }));
     fireEvent.change(screen.getByLabelText("Título do guia"), { target: { value: "Guia Marca" } });
     expect(useAppStore.getState().settingsDirty).toBe(true);
     fireEvent.change(screen.getByLabelText("Título do guia"), { target: { value: "" } });
     expect(useAppStore.getState().settingsDirty).toBe(false);
+
+    fireEvent.click(screen.getByRole("button", { name: /Fechar calibração/i }));
 
     // Regra NDA em curso
     fireEvent.click(screen.getByRole("tab", { name: /Proteção NDA/i }));
@@ -354,6 +371,8 @@ describe("SettingsPage — Correções P0 + P1 (NDA, Voice DNA, LinkedIn, Equipa
 
   it("avisa antes do redirect OAuth do LinkedIn quando há alterações por guardar", async () => {
     renderSettings();
+    fireEvent.click(screen.getByTestId("open-voice-drawer-btn"));
+    fireEvent.click(screen.getByRole("tab", { name: /Factos & Evidências/i }));
     fireEvent.change(screen.getByLabelText("Facto ou resultado"), { target: { value: "Draft" } });
     expect(useAppStore.getState().settingsDirty).toBe(true);
 

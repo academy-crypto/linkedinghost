@@ -393,14 +393,16 @@ describe("SettingsPage — Multi-Canal & Workspace API Keys", () => {
 
     renderSettings();
 
-    expect(screen.getByRole("tab", { name: /Identidade & Voz/i })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: /Perfil & Estúdio/i })).toBeTruthy();
     expect(screen.getByRole("tab", { name: /Canais de Publicação/i })).toBeTruthy();
     expect(screen.getByRole("tab", { name: /Proteção NDA/i })).toBeTruthy();
     expect(screen.getByRole("tab", { name: /Equipa & Governança/i })).toBeTruthy();
     expect(screen.getByRole("tab", { name: /Avançado/i })).toBeTruthy();
 
-    // Na aba Identidade & Voz, os campos editáveis têm labels associadas via htmlFor/id
+    // Ao abrir o Drawer de Voz & Identidade, os campos editáveis têm labels associadas via htmlFor/id
+    fireEvent.click(screen.getByTestId("open-voice-drawer-btn"));
     expect((screen.getByLabelText(/Nome do Workspace/i) as HTMLInputElement).value).toBe("Estúdio Editorial");
+    fireEvent.click(screen.getByRole("button", { name: /Fechar calibração/i }));
 
     // Muda para Proteção NDA e valida role="switch" + aria-checked
     fireEvent.click(screen.getByRole("tab", { name: /Proteção NDA/i }));
@@ -414,10 +416,11 @@ describe("SettingsPage — Multi-Canal & Workspace API Keys", () => {
     });
   });
 
-  it("edita e guarda niche e bannedFramings em Identidade & Voz sem secção legada de recalibração", async () => {
+  it("edita e guarda niche e bannedFramings no Drawer de Voz & Identidade sem secção legada de recalibração", async () => {
     renderSettings();
 
     expect(screen.queryByText(/Recalibrar Onboarding/i)).toBeNull();
+    fireEvent.click(screen.getByTestId("open-voice-drawer-btn"));
 
     const nicheInput = screen.getByLabelText("Área / Tema Principal") as HTMLInputElement;
     const bannedInput = screen.getByLabelText("Expressões a evitar (uma por linha)") as HTMLTextAreaElement;

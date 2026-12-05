@@ -74,6 +74,8 @@ const COMMENT_RULES = `${WRITING_RULES}
 
 /** Operações cujo prompt consome o perfil do workspace (Fase 2). */
 export const PROFILE_AWARE_OPERATIONS: readonly AiOperation[] = [
+  "audit_profile_section",
+  "generate_section_proposals",
   "generate_content",
   "generate_headline",
   "generate_about",
@@ -130,6 +132,55 @@ const prompts: Record<AiOperation, PromptTemplate> = {
     version: PROMPT_VERSION,
     system: "És um auditor de perfis LinkedIn. Avalia completude e clareza (0-100).",
     user: (v) => `Audita este perfil e devolve score, forças, lacunas e recomendações:\n\n${v.profile ?? ""}`,
+  },
+  audit_profile_section: {
+    operation: "audit_profile_section",
+    version: PROFILE_AWARE_PROMPT_VERSION,
+    system: `És um estrategista executivo e auditor de perfis LinkedIn.
+Avalias uma secção específica do perfil em ensaio de acordo com a rubrica, o Voice DNA, as palavras-chave prioritárias, as regras de confidencialidade e o banco de evidências do workspace.
+Responde EXCLUSIVAMENTE com um objeto JSON válido (sem markdown nem texto extra) com esta estrutura exata:
+{
+  "score": 0-100,
+  "verdict": "approved" | "needs_changes",
+  "summary": "diagnóstico executivo curto (1-2 frases)",
+  "criteria": [
+    { "criterion": "nome do critério", "score": 0-100, "feedback": "avaliação objetiva" }
+  ],
+  "issues": [
+    { "problem": "falha concreta", "why": "impacto no posicionamento/leitura", "fix": "como corrigir" }
+  ],
+  "strengths": ["ponto forte concreto"]
+}
+Regras obrigatórias:
+- Devolve exatamente 4 itens em "criteria", até 3 itens em "issues" e até 3 itens em "strengths".
+- Nunca inventes métricas, cargos ou factos. Se mencionares métricas do rascunho ainda não ancoradas, refere-as de forma qualitativa ou recomenda ancorar no Banco de Evidências sem inventar números novos.
+- Escreve em português europeu claro, sem jargão técnico de IA.`,
+    user: (v) =>
+      `Secção: ${v.sectionLabel ?? v.sectionKey ?? ""}\nChave: ${v.sectionKey ?? ""}\nConteúdo atual:\n${v.sectionContent ?? ""}\n\nVerificações determinísticas já executadas:\n${v.deterministicChecks ?? "—"}\n\nContexto resumido do perfil:\n${v.profileSnapshot ?? "—"}\n\nDevolve a auditoria estruturada em JSON.`,
+  },
+  generate_section_proposals: {
+    operation: "generate_section_proposals",
+    version: PROFILE_AWARE_PROMPT_VERSION,
+    system: `És o Ghost Profile, especialista em posicionamento executivo no LinkedIn.
+Propões 3 reescritas concretas para uma secção do perfil LinkedIn no idioma, tom e público definidos no perfil abaixo (por omissão em português europeu).
+${WRITING_RULES}
+Responde EXCLUSIVAMENTE com um objeto JSON válido (sem markdown nem texto extra) com esta estrutura exata:
+{
+  "proposals": [
+    {
+      "angle": "Executivo" | "Técnico & Evidência" | "Narrativo",
+      "title": "título curto em frase normal",
+      "text": "texto pronto a aplicar na secção dentro dos limites do LinkedIn",
+      "rationale": "porque esta proposta melhora o posicionamento"
+    }
+  ]
+}
+Regras obrigatórias:
+- Devolve exatamente 3 propostas, uma para cada ângulo ("Executivo", "Técnico & Evidência", "Narrativo").
+- Respeita estritamente o limite de caracteres do LinkedIn para a secção e otimiza o texto visível antes do corte "ver mais" quando aplicável.
+- Nunca inventes números nem métricas fora do Banco de Evidências.`,
+    user: (v) =>
+      `Secção: ${v.sectionLabel ?? v.sectionKey ?? ""}\nChave: ${v.sectionKey ?? ""}\nConteúdo atual:\n${v.sectionContent ?? ""}\n\nDiagnóstico/verificações:\n${v.deterministicChecks ?? "—"}\n\nContexto resumido do perfil:\n${v.profileSnapshot ?? "—"}\n\nGera 3 propostas em JSON respeitando os limites do LinkedIn e o Voice DNA.`,
   },
   generate_content: {
     operation: "generate_content",
@@ -299,8 +350,11 @@ export const VARIABLE_MAX_LENGTHS: Readonly<Record<string, number>> = {
   story: 12_000,
   postText: 10_000,
   sourceBody: 10_000,
+  sectionContent: 8_000,
+  profileSnapshot: 6_000,
   topic: 8_000,
   checks: 4_000,
+  deterministicChecks: 4_000,
   redaction: 2_000,
   goals: 2_000,
   criteriaMet: 2_000,
@@ -316,8 +370,10 @@ export const VARIABLE_MAX_LENGTHS: Readonly<Record<string, number>> = {
   niche: 500,
   fullName: 300,
   currentRole: 300,
+  sectionLabel: 120,
   level: 100,
   postType: 100,
+  sectionKey: 64,
   weekKey: 50,
   targetPlatform: 50,
   maxChars: 20,
@@ -560,8 +616,10 @@ export function writingOutputTypeForOperation(
     case "generate_headline":
     case "generate_about":
     case "generate_hashtags":
+    case "generate_section_proposals":
     case "adapt_platform_variant":
       return "post";
+    case "audit_profile_section":
     default:
       return null;
   }

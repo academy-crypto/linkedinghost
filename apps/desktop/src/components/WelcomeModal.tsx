@@ -137,7 +137,7 @@ export default function WelcomeModal({ workspaceId, onClose }: WelcomeModalProps
 
   return (
     <div
-      className="fixed inset-0 z-[150] flex items-center justify-center p-4"
+      className="fixed inset-0 z-[120] flex items-center justify-center p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="welcome-modal-title"

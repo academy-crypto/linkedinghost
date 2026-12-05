@@ -1,5 +1,9 @@
 import { describe, it, expect } from "vitest";
-import { parseLinkedInProfileCsv } from "./linkedinCsvImport";
+import {
+  parseLinkedInExportFile,
+  parseLinkedInProfileCsv,
+  redactStudioProfileImport,
+} from "./linkedinCsvImport";
 import { PROFILE_LIMITS } from "./profileMerge";
 
 // Utilitário para criar um File a partir de uma string
@@ -195,5 +199,143 @@ describe("Profile.csv com Summary multilinha (RFC 4180)", () => {
     expect(result.industry.length).toBe(PROFILE_LIMITS.industry);
     expect(result.location.length).toBe(PROFILE_LIMITS.location);
     expect(result.truncatedFields).toEqual(["headline", "summary", "industry", "location"]);
+  });
+});
+
+function buildStoredZip(files: Array<{ name: string; content: string }>): Uint8Array {
+  const encoder = new TextEncoder();
+  const localParts: Uint8Array[] = [];
+  const centralParts: Uint8Array[] = [];
+  let offset = 0;
+
+  for (const file of files) {
+    const nameBytes = encoder.encode(file.name);
+    const dataBytes = encoder.encode(file.content);
+
+    const local = new Uint8Array(30 + nameBytes.length + dataBytes.length);
+    const lv = new DataView(local.buffer);
+    lv.setUint32(0, 0x04034b50, true);
+    lv.setUint16(4, 20, true);
+    lv.setUint16(8, 0, true); // stored
+    lv.setUint32(18, dataBytes.length, true);
+    lv.setUint32(22, dataBytes.length, true);
+    lv.setUint16(26, nameBytes.length, true);
+    local.set(nameBytes, 30);
+    local.set(dataBytes, 30 + nameBytes.length);
+    localParts.push(local);
+
+    const central = new Uint8Array(46 + nameBytes.length);
+    const cv = new DataView(central.buffer);
+    cv.setUint32(0, 0x02014b50, true);
+    cv.setUint16(4, 20, true);
+    cv.setUint16(6, 20, true);
+    cv.setUint16(10, 0, true); // stored
+    cv.setUint32(20, dataBytes.length, true);
+    cv.setUint32(24, dataBytes.length, true);
+    cv.setUint16(28, nameBytes.length, true);
+    cv.setUint32(42, offset, true);
+    central.set(nameBytes, 46);
+    centralParts.push(central);
+
+    offset += local.length;
+  }
+
+  const centralSize = centralParts.reduce((acc, c) => acc + c.length, 0);
+  const eocd = new Uint8Array(22);
+  const ev = new DataView(eocd.buffer);
+  ev.setUint32(0, 0x06054b50, true);
+  ev.setUint16(8, files.length, true);
+  ev.setUint16(10, files.length, true);
+  ev.setUint32(12, centralSize, true);
+  ev.setUint32(16, offset, true);
+
+  const totalLen = offset + centralSize + eocd.length;
+  const out = new Uint8Array(totalLen);
+  let pos = 0;
+  for (const part of localParts) {
+    out.set(part, pos);
+    pos += part.length;
+  }
+  for (const part of centralParts) {
+    out.set(part, pos);
+    pos += part.length;
+  }
+  out.set(eocd, pos);
+  return out;
+}
+
+describe("parseLinkedInExportFile & redactStudioProfileImport", () => {
+  it("extrai multi-CSV de arquivo ZIP oficial do LinkedIn, descarta PII e aplica redação NDA", async () => {
+    const zipBytes = buildStoredZip([
+      {
+        name: "LinkedIn/Profile.csv",
+        content: `${VALID_HEADERS}\nLuciano,Amós,Silva,"Rua Secreta, 12","1988-01-01","Security Manager na AcmeCorp","Lidero operações na AcmeCorp com 40% de redução de incidentes.","Security","1000","Luanda, Angola",,,`,
+      },
+      {
+        name: "LinkedIn/Positions.csv",
+        content: "Company Name,Title,Description,Location,Started On,Finished On\nAcmeCorp,Security Operations Manager,Gestão de risco corporativo na AcmeCorp.,Luanda,Jan 2023,",
+      },
+      {
+        name: "LinkedIn/Education.csv",
+        content: "School Name,Start Date,End Date,Notes,Degree Name\nUniversidade Agostinho Neto,2010,2014,Sistemas,Licenciatura",
+      },
+      {
+        name: "LinkedIn/Skills.csv",
+        content: "Name\nSegurança Corporativa\nGestão de Crise\nSegurança Corporativa",
+      },
+      {
+        name: "LinkedIn/Certifications.csv",
+        content: "Name,Authority,Started On\nISO 31000,PECB,2024",
+      },
+      {
+        name: "LinkedIn/Languages.csv",
+        content: "Name,Proficiency\nPortuguês,Nativo\nInglês,Profissional",
+      },
+      {
+        name: "LinkedIn/Projects.csv",
+        content: "Title,Description,Started On,Finished On\nPrograma Zero Falhas,Projeto piloto na AcmeCorp,2025,",
+      },
+    ]);
+
+    const zipArrayBuffer = zipBytes.buffer.slice(
+      zipBytes.byteOffset,
+      zipBytes.byteOffset + zipBytes.byteLength,
+    ) as ArrayBuffer;
+    const zipFile = new File([zipArrayBuffer], "Basic_LinkedInDataExport.zip", {
+      type: "application/zip",
+    });
+    const parsed = await parseLinkedInExportFile(zipFile);
+
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.importedFiles).toEqual(
+      expect.arrayContaining([
+        "Profile.csv",
+        "Positions.csv",
+        "Education.csv",
+        "Skills.csv",
+        "Certifications.csv",
+        "Languages.csv",
+        "Projects.csv",
+      ]),
+    );
+    expect(parsed.counts.experience).toBe(1);
+    expect(parsed.counts.education).toBe(1);
+    expect(parsed.counts.skills).toBe(2); // deduplicado
+    expect(parsed.counts.certifications).toBe(1);
+    expect(parsed.counts.languages).toBe(2);
+    expect(parsed.counts.projects).toBe(1);
+    expect(parsed.discardedFields).toEqual(expect.arrayContaining(["address", "birth date", "maiden name"]));
+
+    const { redacted, redactedSections } = redactStudioProfileImport(parsed, [
+      { forbiddenTerm: "AcmeCorp", substituteTerm: "empresa líder do setor", isActive: true },
+    ]);
+    expect(redacted.headline).not.toContain("AcmeCorp");
+    expect(redacted.headline).toContain("empresa líder do setor");
+    expect(redacted.experience?.[0]?.company).toBe("empresa líder do setor");
+    expect(redacted.projects?.[0]?.description).toContain("empresa líder do setor");
+    expect(redactedSections).toEqual(
+      expect.arrayContaining(["headline", "summary", "experience", "projects"]),
+    );
   });
 });

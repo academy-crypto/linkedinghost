@@ -134,6 +134,9 @@ describe("Fase 2 (P2) — Definições, Governança e Multi-Workspace", () => {
       </ToastProvider>,
     );
 
+    fireEvent.click(await screen.findByTestId("open-voice-drawer-btn"));
+    fireEvent.click(screen.getByRole("tab", { name: /Cadência & Fuso/i }));
+
     const tzSelect = (await screen.findByLabelText(
       "Fuso horário do workspace",
     )) as HTMLSelectElement;
@@ -151,13 +154,14 @@ describe("Fase 2 (P2) — Definições, Governança e Multi-Workspace", () => {
     });
 
     // Adicionar documento à Biblioteca de Referência
+    fireEvent.click(screen.getByRole("tab", { name: /Keywords & Referência/i }));
     fireEvent.change(screen.getByLabelText("Título do guia"), {
       target: { value: "Guia ClienteConfidencial 2026" },
     });
     fireEvent.change(screen.getByLabelText("URL de referência"), {
       target: { value: "https://docs.exemplo.pt/guia-marca" },
     });
-    fireEvent.change(screen.getByLabelText(/Diretrizes e resumo para a IA/i), {
+    fireEvent.change(screen.getByLabelText(/Diretrizes e resumo/i), {
       target: { value: "Linguagem direta sobre arquitetura em ClienteConfidencial." },
     });
     fireEvent.click(screen.getByRole("button", { name: /Adicionar documento/i }));

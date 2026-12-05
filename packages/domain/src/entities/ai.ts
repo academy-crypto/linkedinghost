@@ -2,6 +2,8 @@ import { z } from "zod";
 
 export const AiOperationSchema = z.enum([
   "audit_profile",
+  "audit_profile_section",
+  "generate_section_proposals",
   "generate_content",
   "suggest_story",
   "generate_calendar",

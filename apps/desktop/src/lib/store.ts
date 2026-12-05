@@ -1421,6 +1421,7 @@ export class MemoryStore implements AppStore {
       skills: profile.skills,
       languages: profile.languages,
       photoUrl: profile.photoUrl,
+      studioData: profile.studioData ?? {},
       profileDataSource: profile.profileDataSource,
       profileImportedAt: profile.profileImportedAt,
       rawImportedAt: profile.rawImportedAt,

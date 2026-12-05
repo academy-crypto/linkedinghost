@@ -107,6 +107,8 @@ const PHASE_COLORS: Record<string, string> = {
 
 const OPERATION_LABELS: Record<AiOperation, string> = {
   audit_profile: "Auditoria de perfil",
+  audit_profile_section: "Auditoria de secção do perfil",
+  generate_section_proposals: "Propostas de melhoria do perfil",
   generate_content: "Gerar conteúdo",
   suggest_story: "Sugerir história",
   generate_calendar: "Gerar calendário",

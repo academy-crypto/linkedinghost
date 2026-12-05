@@ -32,6 +32,7 @@ interface ProfileOptimizerTabProps {
   onInsertHashtagsInDraft: () => void;
   onCopyText: (text: string, label: string) => void;
   onOpenProfileCard: () => void;
+  onOpenProfileStudio?: () => void;
   onRunAudit: () => void;
   runningAudit: boolean;
   savingProfile?: boolean;
@@ -67,6 +68,7 @@ export default function ProfileOptimizerTab({
   onInsertHashtagsInDraft,
   onCopyText,
   onOpenProfileCard,
+  onOpenProfileStudio,
   onRunAudit,
   runningAudit,
   savingProfile = false,
@@ -117,6 +119,27 @@ export default function ProfileOptimizerTab({
 
   return (
     <div className="space-y-6">
+      {onOpenProfileStudio && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-primary/30 bg-primary/10 px-4 py-3 text-xs">
+          <div>
+            <p className="font-semibold text-on-surface">
+              Novo Estúdio de Ensaio &amp; Auditoria de Perfil LinkedIn disponível
+            </p>
+            <p className="text-on-surface-variant">
+              Ensaia o perfil completo com espelho fiel ao LinkedIn, Raio-X NDA e aprovação secção a secção.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenProfileStudio}
+            className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-md bg-primary px-3.5 font-medium text-primary-foreground hover:bg-primary-active"
+          >
+            <span>Abrir Estúdio de Perfil</span>
+            <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        </div>
+      )}
+
       {/* Faixa de Diagnóstico Acionável do Perfil */}
       <section
         aria-labelledby="architect-profile-diag-heading"

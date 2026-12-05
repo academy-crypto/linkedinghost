@@ -17,8 +17,6 @@ import WeeklyMomentumRing from "./components/WeeklyMomentumRing";
 import EditorialEquityCard from "./components/EditorialEquityCard";
 import MilestoneCelebration from "./components/MilestoneCelebration";
 import { PublishDialog } from "./components/PublishDialog";
-import ProfileCard from "./components/ProfileCard";
-import ProfileEditModal from "./components/ProfileEditModal";
 import {
   AlertTriangle,
   BookOpen,
@@ -114,9 +112,10 @@ export default function DashboardPage() {
     Record<string, { likes: string; comments: string }>
   >({});
 
-  // Modais de perfil integrados no Radar
-  const [profileCardOpen, setProfileCardOpen] = useState(false);
-  const [profileEditOpen, setProfileEditOpen] = useState(false);
+  const goToProfileStudio = () => {
+    setSettingsTargetTab("account");
+    cmd.navigate("settings");
+  };
 
   const gateSectionRef = useRef<HTMLElement>(null);
   const coverageSectionRef = useRef<HTMLElement>(null);
@@ -281,7 +280,7 @@ export default function DashboardPage() {
 
   const handleReanalyzeProfile = async () => {
     if (!cmd.profile) {
-      setProfileEditOpen(true);
+      goToProfileStudio();
       return;
     }
     setReanalyzing(true);
@@ -335,7 +334,7 @@ export default function DashboardPage() {
         }
         return;
       case "complete_profile_audit":
-        setProfileEditOpen(true);
+        goToProfileStudio();
         return;
       case "review_concierge_batch":
         useAppStore.getState().setConciergeTargetTab("package");
@@ -1742,10 +1741,10 @@ export default function DashboardPage() {
                       <p>Preenche o teu perfil para calcular a auditoria editorial.</p>
                       <button
                         type="button"
-                        onClick={() => setProfileEditOpen(true)}
+                        onClick={goToProfileStudio}
                         className="min-h-[36px] rounded-lg bg-primary px-3.5 py-1.5 font-sans text-xs font-semibold text-primary-foreground hover:bg-primary-active"
                       >
-                        Preencher perfil
+                        Abrir Estúdio de Perfil
                       </button>
                     </div>
                   ) : (
@@ -1797,10 +1796,10 @@ export default function DashboardPage() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => setProfileCardOpen(true)}
+                      onClick={goToProfileStudio}
                       className="min-h-[36px] rounded-lg border border-outline-variant bg-surface-container-low px-3 py-1.5 font-sans text-xs font-semibold text-on-surface transition-colors hover:bg-surface-container-high"
                     >
-                      Ver cartão
+                      Abrir Estúdio de Perfil
                     </button>
                   </div>
                 </div>
@@ -1886,20 +1885,6 @@ export default function DashboardPage() {
           setEditBody("");
         }}
         onCancel={() => setDiscardInlineConfirmOpen(false)}
-      />
-
-      <ProfileCard
-        open={profileCardOpen}
-        onClose={() => {
-          setProfileCardOpen(false);
-          void cmd.reload();
-        }}
-      />
-
-      <ProfileEditModal
-        open={profileEditOpen}
-        onClose={() => setProfileEditOpen(false)}
-        onSaved={(saved) => cmd.handleProfileUpdated(saved)}
       />
     </div>
   );

@@ -1153,6 +1153,10 @@ export async function hydrateFromCloud(workspaceId: string, store: AppStore): Pr
       skills: Array.isArray(row.skills) ? row.skills : [],
       languages: Array.isArray(row.languages) ? row.languages : [],
       photoUrl: row.photo_url ?? undefined,
+      studioData:
+        row.studio_data && typeof row.studio_data === "object" && !Array.isArray(row.studio_data)
+          ? row.studio_data
+          : undefined,
       profileDataSource: row.profile_data_source ?? undefined,
       profileImportedAt: row.profile_imported_at ?? undefined,
       rawImportedAt: row.raw_imported_at ?? undefined,

@@ -2,19 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { HelpLink } from "./components/HelpLink";
 import {
   AlertTriangle,
-  ArrowRight,
   BadgeCheck,
-  BookOpen,
   Check,
   CheckCircle2,
-  Clock,
-  Cpu,
-  Edit3,
-  ExternalLink,
-  Eye,
   FileText,
   FlaskConical,
-  Hash,
   KeyRound,
   Lock,
   Mail,
@@ -45,8 +37,11 @@ import { refreshWorkspaceQuota } from "./lib/authService";
 import { disconnectChannelConnection } from "./lib/multichannelService";
 import { sendLinkedInExpiryAlertEmail, sendWorkspaceInvitationEmail } from "./lib/notifications";
 import ConfirmDialog from "./components/ConfirmDialog";
-import ProfileCard from "./components/ProfileCard";
-import ProfileEditModal from "./components/ProfileEditModal";
+import ProfileStudioTab from "./components/profile-studio/ProfileStudioTab";
+import VoiceIdentityDrawer, {
+  type HookStyleOption,
+  type VoiceDrawerSubTab,
+} from "./components/profile-studio/VoiceIdentityDrawer";
 import MultiChannelConnectionsPanel from "./components/settings/MultiChannelConnectionsPanel";
 import WorkspaceApiKeysPanel from "./components/settings/WorkspaceApiKeysPanel";
 import AccountSecurityPanel from "./components/settings/AccountSecurityPanel";
@@ -55,15 +50,12 @@ import WorkspacePrivacyPanel from "./components/settings/WorkspacePrivacyPanel";
 import {
   applyRedactionRules,
   CAREER_LEVEL_LABELS,
-  COMMON_WORKSPACE_TIMEZONES,
   DEFAULT_WORKSPACE_TIMEZONE,
   hasSelfReferentialRedaction,
-  MIN_KEYWORDS,
   type EditorialDay,
   type IntegrationConnection,
+  type KeywordProfile,
   type PersonaType,
-  type PlanTier,
-  type Profile,
   type PublishingWindow,
   type RedactionRule,
   type ReferenceDocument,
@@ -77,82 +69,16 @@ import {
 type SettingsTab = "account" | "channels" | "nda" | "team" | "api";
 
 const SETTINGS_TABS: Array<{ id: SettingsTab; label: string; icon: typeof Shield }> = [
-  { id: "account", label: "Identidade & Voz", icon: SlidersHorizontal },
+  { id: "account", label: "Perfil & Estúdio", icon: SlidersHorizontal },
   { id: "channels", label: "Canais de Publicação", icon: Share2 },
   { id: "nda", label: "Proteção NDA", icon: Shield },
   { id: "team", label: "Equipa & Governança", icon: Users },
   { id: "api", label: "Avançado (API & Agentes)", icon: KeyRound },
 ];
 
-const PERSONA_OPTIONS: Array<{ value: PersonaType; label: string }> = (
-  ["P1", "P2", "P3", "P4", "P5"] as const
-).map((value) => ({
-  value,
-  label: CAREER_LEVEL_LABELS[value],
-}));
-
-const TONE_PRESETS = [
-  "Direto e executivo",
-  "Analítico com dados",
-  "Próximo e narrativo",
-  "Institucional sóbrio",
-];
-
-const LANGUAGE_OPTIONS: Array<{ value: VoiceConfig["language"]; label: string }> = [
-  { value: "pt-PT", label: "Português Europeu (pt-PT)" },
-  { value: "pt-BR", label: "Português do Brasil (pt-BR)" },
-  { value: "en-US", label: "Inglês (en-US)" },
-];
-
-const VOLUME_OPTIONS: Array<{ value: VoiceConfig["volume"]; label: string }> = [
-  { value: "low", label: "Baixa · 1 a 2 publicações por semana" },
-  { value: "medium", label: "Média · 3 publicações por semana" },
-  { value: "high", label: "Alta · 5 publicações por semana" },
-];
-
-type HookStyleOption = NonNullable<VoiceConfig["preferredHook"]>;
-const HOOK_OPTIONS: Array<{ value: "" | HookStyleOption; label: string }> = [
-  { value: "", label: "Automático (variado por tema)" },
-  { value: "contradiction", label: "Contradição direta" },
-  { value: "number_result", label: "Número com resultado" },
-  { value: "story_open", label: "Abertura com história" },
-  { value: "question_challenge", label: "Pergunta-desafio" },
-  { value: "polarizing_statement", label: "Afirmação de posição" },
-];
-
-const EDITORIAL_DAY_LABELS: Record<EditorialDay, string> = {
-  mon: "Segunda-feira",
-  tue: "Terça-feira",
-  wed: "Quarta-feira",
-  thu: "Quinta-feira",
-  fri: "Sexta-feira",
-  sat: "Sábado",
-  sun: "Domingo",
-};
-
-const REFERENCE_CATEGORY_LABELS: Record<ReferenceDocument["contentType"], string> = {
-  branding: "Branding",
-  seo: "SEO",
-  industry: "Indústria",
-  voice: "Voz Editorial",
-};
-
-const B2B_WINDOWS_PRESET: PublishingWindow[] = [
-  { day: "tue", time: "08:30" },
-  { day: "thu", time: "08:30" },
-];
-
 function windowsEqual(a: readonly PublishingWindow[], b: readonly PublishingWindow[]): boolean {
   return a.length === b.length && a.every((w, i) => w.day === b[i]?.day && w.time === b[i]?.time);
 }
-
-const PLAN_LABELS: Record<PlanTier, string> = {
-  free: "Gratuito",
-  bronze: "Bronze",
-  silver: "Silver",
-  gold: "Gold",
-  platinum: "Platinum",
-};
 
 const OAUTH_CONNECTED_MESSAGES: Record<string, string> = {
   linkedin: "Conta do LinkedIn ligada com sucesso.",
@@ -206,7 +132,6 @@ export default function SettingsPage() {
   const user = useAppStore((s) => s.user);
   const currentUserRole = useAppStore((s) => s.currentUserRole);
   const setWorkspace = useAppStore((s) => s.setWorkspace);
-  const setPage = useAppStore((s) => s.setPage);
   const setLinkedInStatus = useAppStore((s) => s.setLinkedInStatus);
   const setLinkedInExpiresAt = useAppStore((s) => s.setLinkedInExpiresAt);
   const settingsTargetTab = useAppStore((s) => s.settingsTargetTab);
@@ -224,8 +149,10 @@ export default function SettingsPage() {
     setSettingsTargetTab(null);
   }, [settingsTargetTab, setSettingsTargetTab]);
 
-  // Perfil profissional resumo (Aba 1)
-  const [profileSummary, setProfileSummary] = useState<Profile | null>(null);
+  // Drawer de Calibração (Voz & Identidade)
+  const [voiceDrawerOpen, setVoiceDrawerOpen] = useState(false);
+  const [voiceDrawerSubTab, setVoiceDrawerSubTab] = useState<VoiceDrawerSubTab>("identity");
+  const [keywordProfileObj, setKeywordProfileObj] = useState<KeywordProfile | null>(null);
 
   // Conexão LinkedIn (Aba 2)
   const [linkedInConn, setLinkedInConn] = useState<IntegrationConnection | null>(null);
@@ -295,10 +222,6 @@ export default function SettingsPage() {
   const [bulkInput, setBulkInput] = useState("");
   const [ndaSimulatorInput, setNdaSimulatorInput] = useState("");
 
-  // Plano, Quota & Saldo (Aba 1)
-  const [creditBalance, setCreditBalance] = useState<number>(0);
-  const [activePlan, setActivePlan] = useState<PlanTier>("free");
-
   // Status de Sincronização e Feedback OAuth (Aba 2)
   const [isSyncTesting, setIsSyncTesting] = useState(false);
   const [syncTestStatus, setSyncTestStatus] = useState<"idle" | "success" | "failed">("idle");
@@ -363,10 +286,6 @@ export default function SettingsPage() {
     confirmLabel?: string;
     onConfirm: () => void;
   } | null>(null);
-
-  // Modais de Perfil Profissional
-  const [profileCardOpen, setProfileCardOpen] = useState(false);
-  const [profileEditOpen, setProfileEditOpen] = useState(false);
 
   const publishLinkedInBadge = useCallback(
     (conn: IntegrationConnection | null) => {
@@ -461,15 +380,6 @@ export default function SettingsPage() {
     setLoadingInvitations(true);
 
     void store
-      .getProfile(ws.id)
-      .then((p) => {
-        if (!cancelled) setProfileSummary(p);
-      })
-      .catch(() => {
-        // Non-blocking
-      });
-
-    void store
       .listEvidence(ws.id)
       .then((items) => {
         if (!cancelled) setEvidenceList(items);
@@ -500,6 +410,7 @@ export default function SettingsPage() {
       .getKeywordProfile(ws.id)
       .then((k) => {
         if (cancelled) return;
+        setKeywordProfileObj(k);
         const pList = k?.priorityKeywords ?? [];
         const dList = k?.differentiationKeywords ?? [];
         setSavedPriorityList(pList);
@@ -509,24 +420,6 @@ export default function SettingsPage() {
       })
       .catch((e) => {
         if (!cancelled) toast.error(mensagemDeErro(e, "Não foi possível carregar as palavras-chave."));
-      });
-
-    void store
-      .getCreditBalance(ws.id)
-      .then((b) => {
-        if (!cancelled) setCreditBalance(b);
-      })
-      .catch(() => {
-        // Non-blocking
-      });
-
-    void store
-      .getActivePlan(ws.id)
-      .then((plan) => {
-        if (!cancelled) setActivePlan(plan);
-      })
-      .catch(() => {
-        // Non-blocking
       });
 
     void store
@@ -837,6 +730,7 @@ export default function SettingsPage() {
         priorityKeywords: parsedPriorityKw,
         differentiationKeywords: parsedDiffKw,
       });
+      setKeywordProfileObj(updated);
       setSavedPriorityList(updated.priorityKeywords);
       setSavedDiffList(updated.differentiationKeywords);
       setPriorityKeywords(updated.priorityKeywords.join(", "));
@@ -847,6 +741,45 @@ export default function SettingsPage() {
     } finally {
       setSavingKeywords(false);
     }
+  };
+
+  const saveCalibrationAll = async () => {
+    if (!canManageSettings) return;
+    if (hasAccountChanges) {
+      await saveAccount();
+    }
+    if (hasKeywordsChanges) {
+      await saveKeywords();
+    }
+  };
+
+  const discardCalibrationAll = () => {
+    discardAccountChanges();
+    setPriorityKeywords(savedPriorityList.join(", "));
+    setDifferentiationKeywords(savedDiffList.join(", "));
+  };
+
+  const requestCloseVoiceDrawer = () => {
+    if (hasAccountChanges || hasKeywordsChanges || hasEvidenceDraft || hasRefDocDraft) {
+      setPendingDestruct({
+        title: "Descartar alterações não guardadas?",
+        description:
+          "Tens alterações por guardar na calibração editorial. Se fechares agora sem guardar, serão descartadas.",
+        confirmLabel: "Fechar e descartar",
+        onConfirm: () => {
+          discardCalibrationAll();
+          setEvClaim("");
+          setEvNumber("");
+          setEvSource("");
+          setRefTitle("");
+          setRefUrl("");
+          setRefDescription("");
+          setVoiceDrawerOpen(false);
+        },
+      });
+      return;
+    }
+    setVoiceDrawerOpen(false);
   };
 
   const handleAddEvidence = async () => {
@@ -1386,12 +1319,6 @@ export default function SettingsPage() {
         ? user.avatarUrl
         : null;
 
-  const monthlyTokens = ws.aiQuotaMonthlyTokens ?? 100000;
-  const usedTokens = ws.aiQuotaUsedTokens ?? 0;
-  const remainingTokens = Math.max(0, monthlyTokens - usedTokens);
-  const quotaPct = Math.min(100, Math.round((usedTokens / Math.max(1, monthlyTokens)) * 100));
-  const estimatedRemainingDrafts = Math.max(0, Math.floor(remainingTokens / 1500));
-
   const readOnlyNotice = roleResolved && !canManageSettings && (
     <div
       role="status"
@@ -1407,7 +1334,7 @@ export default function SettingsPage() {
   );
 
   return (
-    <div className="max-w-5xl mx-auto py-4 px-2 md:px-6 space-y-6 font-sans text-on-surface pb-16">
+    <div className="max-w-6xl mx-auto py-4 px-2 md:px-6 space-y-6 font-sans text-on-surface pb-16">
       {/* Cabeçalho */}
       <header className="flex flex-col md:flex-row md:items-start justify-between gap-4 pb-5 border-b border-outline-variant">
         <div>
@@ -1517,7 +1444,7 @@ export default function SettingsPage() {
         })}
       </div>
 
-      {/* ================= ABA 1: IDENTIDADE & VOZ ================= */}
+      {/* ================= ABA 1: PERFIL & ESTÚDIO ================= */}
       {activeTab === "account" && (
         <div
           id="settings-panel-account"
@@ -1528,983 +1455,19 @@ export default function SettingsPage() {
         >
           {readOnlyNotice}
 
-          {/* Perfil Profissional (Resumo compacto + Ações secundárias) */}
-          <section className="bg-surface-container rounded-lg border border-outline-variant p-6">
-            <div className="flex items-start justify-between flex-wrap gap-4">
-              <div className="flex items-start gap-3.5 min-w-0 flex-1">
-                <div className="w-10 h-10 rounded-md bg-surface-container-low flex items-center justify-center text-primary shrink-0">
-                  <FileText className="h-5 w-5" aria-hidden="true" />
-                </div>
-                <div className="min-w-0">
-                  <h2 className="font-serif text-xl font-medium text-on-surface">
-                    Perfil Profissional
-                  </h2>
-                  {profileSummary?.headline ? (
-                    <p className="font-sans text-xs text-on-surface mt-1 leading-relaxed">
-                      <span className="font-medium">{profileSummary.headline}</span>
-                      {(profileSummary.industry || profileSummary.location) && (
-                        <span className="text-on-surface-variant">
-                          {" · "}
-                          {[profileSummary.industry, profileSummary.location]
-                            .filter(Boolean)
-                            .join(" · ")}
-                        </span>
-                      )}
-                    </p>
-                  ) : (
-                    <p className="font-sans text-xs text-on-surface-variant mt-1 leading-relaxed max-w-xl">
-                      Título profissional, secção Sobre, experiência e competências que servem de
-                      base à auditoria e à escrita.
-                    </p>
-                  )}
-                </div>
-              </div>
-              <div className="flex items-center gap-2.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setProfileCardOpen(true)}
-                  className="inline-flex min-h-[40px] items-center gap-2 rounded-md border border-outline-variant bg-surface px-3.5 py-2 font-sans text-xs font-medium text-on-surface hover:bg-surface-container-low transition-colors"
-                >
-                  <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                  Ver perfil
-                </button>
-                <button
-                  type="button"
-                  disabled={!canManageSettings}
-                  onClick={() => setProfileEditOpen(true)}
-                  className="inline-flex min-h-[40px] items-center gap-2 rounded-md border border-primary/30 bg-primary/10 px-3.5 py-2 font-sans text-xs font-medium text-primary hover:bg-primary/15 transition-colors disabled:opacity-60"
-                >
-                  <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
-                  Editar perfil
-                </button>
-              </div>
-            </div>
-          </section>
-
-          {/* Identidade & Voz Editorial */}
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              void saveAccount();
+          <ProfileStudioTab
+            ws={ws}
+            canManageSettings={canManageSettings}
+            activeRulesCount={activeRulesCount}
+            rules={rules}
+            evidenceList={evidenceList}
+            keywordProfile={keywordProfileObj}
+            onOpenCalibrationDrawer={(subTab) => {
+              setVoiceDrawerSubTab(subTab);
+              setVoiceDrawerOpen(true);
             }}
-            className="bg-surface-container rounded-lg border border-outline-variant p-6 space-y-5"
-          >
-            <div className="border-b border-outline-variant pb-4">
-              <h2 className="font-serif text-xl font-medium text-on-surface">
-                Identidade do Workspace &amp; Voz Editorial
-              </h2>
-              <p className="font-sans text-xs text-on-surface-variant mt-1">
-                Estes parâmetros orientam o estilo, o idioma, a cadência e os limites aplicados na
-                geração de cada rascunho.
-              </p>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <label
-                  htmlFor="settings-workspace-name"
-                  className="block text-xs font-medium text-on-surface mb-1.5"
-                >
-                  Nome do Workspace
-                </label>
-                <input
-                  id="settings-workspace-name"
-                  type="text"
-                  maxLength={120}
-                  disabled={!canManageSettings}
-                  aria-invalid={Boolean(nameError)}
-                  aria-describedby={nameError ? "settings-name-error" : undefined}
-                  value={name}
-                  onChange={(e) => {
-                    setName(e.target.value);
-                    if (nameError) setNameError(null);
-                  }}
-                  className="w-full h-[38px] bg-surface border border-outline/40 rounded-md px-3 text-sm text-on-surface focus:border-primary transition-colors disabled:opacity-60"
-                />
-                {nameError && (
-                  <p id="settings-name-error" role="alert" className="text-xs text-error mt-1">
-                    {nameError}
-                  </p>
-                )}
-              </div>
-
-              <div>
-                <label
-                  htmlFor="settings-workspace-persona"
-                  className="block text-xs font-medium text-on-surface mb-1.5"
-                >
-                  Perfil Editorial
-                </label>
-                <select
-                  id="settings-workspace-persona"
-                  disabled={!canManageSettings}
-                  value={persona}
-                  onChange={(e) => setPersona(e.target.value as PersonaType)}
-                  className="w-full h-[38px] bg-surface border border-outline/40 rounded-md px-3 text-sm text-on-surface focus:border-primary transition-colors disabled:opacity-60"
-                >
-                  {PERSONA_OPTIONS.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <div className="flex items-center justify-between mb-1.5">
-                  <label
-                    htmlFor="settings-voice-tone"
-                    className="block text-xs font-medium text-on-surface"
-                  >
-                    Tom de Voz
-                  </label>
-                  {tone.length > 60 && (
-                    <span className="font-mono text-xs text-on-surface-variant tabular-nums">
-                      {tone.length}/80
-                    </span>
-                  )}
-                </div>
-                <input
-                  id="settings-voice-tone"
-                  type="text"
-                  maxLength={80}
-                  disabled={!canManageSettings}
-                  value={tone}
-                  onChange={(e) => setTone(e.target.value)}
-                  placeholder="Ex.: Direto, sóbrio e baseado em evidência"
-                  className="w-full h-[38px] bg-surface border border-outline/40 rounded-md px-3 text-sm text-on-surface placeholder:text-outline focus:border-primary transition-colors disabled:opacity-60"
-                />
-                {canManageSettings && (
-                  <div className="flex flex-wrap gap-1.5 mt-2">
-                    {TONE_PRESETS.map((preset) => (
-                      <button
-                        key={preset}
-                        type="button"
-                        onClick={() => setTone(preset)}
-                        className={`px-2.5 py-1 rounded-md border text-xs transition-colors ${
-                          tone.trim().toLowerCase() === preset.toLowerCase()
-                            ? "border-primary bg-primary/10 text-primary font-medium"
-                            : "border-outline-variant bg-surface-container-low text-on-surface-variant hover:text-on-surface"
-                        }`}
-                      >
-                        {preset}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              <div>
-                <div className="flex items-center justify-between mb-1.5">
-                  <label
-                    htmlFor="settings-voice-audience"
-                    className="block text-xs font-medium text-on-surface"
-                  >
-                    Público-Alvo
-                  </label>
-                  {audience.length > 160 && (
-                    <span className="font-mono text-xs text-on-surface-variant tabular-nums">
-                      {audience.length}/200
-                    </span>
-                  )}
-                </div>
-                <input
-                  id="settings-voice-audience"
-                  type="text"
-                  maxLength={200}
-                  disabled={!canManageSettings}
-                  value={audience}
-                  onChange={(e) => setAudience(e.target.value)}
-                  placeholder="Ex.: Fundadores, diretores técnicos e líderes de produto"
-                  className="w-full h-[38px] bg-surface border border-outline/40 rounded-md px-3 text-sm text-on-surface placeholder:text-outline focus:border-primary transition-colors disabled:opacity-60"
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="settings-voice-language"
-                  className="block text-xs font-medium text-on-surface mb-1.5"
-                >
-                  Idioma das Publicações
-                </label>
-                <select
-                  id="settings-voice-language"
-                  disabled={!canManageSettings}
-                  value={language}
-                  onChange={(e) => setLanguage(e.target.value as VoiceConfig["language"])}
-                  className="w-full h-[38px] bg-surface border border-outline/40 rounded-md px-3 text-sm text-on-surface focus:border-primary transition-colors disabled:opacity-60"
-                >
-                  {LANGUAGE_OPTIONS.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="settings-voice-volume"
-                  className="block text-xs font-medium text-on-surface mb-1.5"
-                >
-                  Cadência Semanal
-                </label>
-                <select
-                  id="settings-voice-volume"
-                  disabled={!canManageSettings}
-                  value={volume}
-                  onChange={(e) => setVolume(e.target.value as VoiceConfig["volume"])}
-                  className="w-full h-[38px] bg-surface border border-outline/40 rounded-md px-3 text-sm text-on-surface focus:border-primary transition-colors disabled:opacity-60"
-                >
-                  {VOLUME_OPTIONS.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="settings-profile-niche"
-                  className="block text-xs font-medium text-on-surface mb-1.5"
-                >
-                  Área / Tema Principal
-                </label>
-                <input
-                  id="settings-profile-niche"
-                  type="text"
-                  value={niche}
-                  onChange={(e) => setNiche(e.target.value)}
-                  maxLength={200}
-                  disabled={!canManageSettings}
-                  placeholder="Ex.: Cibersegurança, FinTech B2B, Engenharia de Produto"
-                  className="w-full h-[38px] bg-surface border border-outline/40 rounded-md px-3 text-sm text-on-surface placeholder:text-outline focus:border-primary transition-colors disabled:opacity-60"
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="settings-voice-preferred-hook"
-                  className="block text-xs font-medium text-on-surface mb-1.5"
-                >
-                  Estilo de Abertura Preferido (opcional)
-                </label>
-                <select
-                  id="settings-voice-preferred-hook"
-                  disabled={!canManageSettings}
-                  value={preferredHook}
-                  onChange={(e) => setPreferredHook(e.target.value as "" | HookStyleOption)}
-                  className="w-full h-[38px] bg-surface border border-outline/40 rounded-md px-3 text-sm text-on-surface focus:border-primary transition-colors disabled:opacity-60"
-                >
-                  {HOOK_OPTIONS.map((opt) => (
-                    <option key={opt.value || "auto"} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="settings-profile-banned-framings"
-                  className="block text-xs font-medium text-on-surface mb-1.5"
-                >
-                  Expressões a evitar (uma por linha)
-                </label>
-                <textarea
-                  id="settings-profile-banned-framings"
-                  rows={3}
-                  disabled={!canManageSettings}
-                  value={bannedFramings}
-                  onChange={(e) => setBannedFramings(e.target.value)}
-                  placeholder={"Ex.: Tenho o prazer de anunciar\nNeste post vou partilhar 5 lições"}
-                  className="w-full bg-surface border border-outline/40 rounded-md px-3 py-2 text-sm text-on-surface placeholder:text-outline focus:border-primary transition-colors disabled:opacity-60"
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="settings-voice-off-limits"
-                  className="block text-xs font-medium text-on-surface mb-1.5"
-                >
-                  Temas fora de âmbito (um por linha)
-                </label>
-                <textarea
-                  id="settings-voice-off-limits"
-                  rows={3}
-                  disabled={!canManageSettings}
-                  value={offLimitsTopics}
-                  onChange={(e) => setOffLimitsTopics(e.target.value)}
-                  placeholder={"Ex.: Política partidária\nConcorrentes diretos"}
-                  className="w-full bg-surface border border-outline/40 rounded-md px-3 py-2 text-sm text-on-surface placeholder:text-outline focus:border-primary transition-colors disabled:opacity-60"
-                />
-              </div>
-
-              <div className="md:col-span-2">
-                <label
-                  htmlFor="settings-profile-vocabulary"
-                  className="block text-xs font-medium text-on-surface mb-1.5"
-                >
-                  Vocabulário proibido ou jargão a evitar (um por linha)
-                </label>
-                <textarea
-                  id="settings-profile-vocabulary"
-                  rows={2}
-                  disabled={!canManageSettings}
-                  value={vocabulary}
-                  onChange={(e) => setVocabulary(e.target.value)}
-                  placeholder={"Ex.: sinergia\ndisruptivo"}
-                  className="w-full bg-surface border border-outline/40 rounded-md px-3 py-2 text-sm text-on-surface placeholder:text-outline focus:border-primary transition-colors disabled:opacity-60"
-                />
-              </div>
-
-              <div className="md:col-span-2 border-t border-outline-variant pt-4 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <Clock className="h-4 w-4 text-primary shrink-0" aria-hidden="true" />
-                    <h3 className="font-sans text-sm font-semibold text-on-surface">
-                      Fuso Horário &amp; Janelas Editoriais
-                    </h3>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={!canManageSettings}
-                    onClick={() => setPublishingWindows(B2B_WINDOWS_PRESET)}
-                    className="rounded-md border border-outline-variant bg-surface-container-low px-2.5 py-1 text-xs font-medium text-on-surface hover:bg-surface-container-high transition-colors disabled:opacity-60"
-                  >
-                    Preset B2B (Ter/Qui 08:30)
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-end">
-                  <div>
-                    <label
-                      htmlFor="settings-workspace-timezone"
-                      className="block text-xs font-medium text-on-surface mb-1.5"
-                    >
-                      Fuso horário do workspace
-                    </label>
-                    <select
-                      id="settings-workspace-timezone"
-                      disabled={!canManageSettings}
-                      value={timezone}
-                      onChange={(e) => setTimezone(e.target.value)}
-                      className="w-full h-[38px] bg-surface border border-outline/40 rounded-md px-3 text-sm text-on-surface focus:border-primary transition-colors disabled:opacity-60"
-                    >
-                      {COMMON_WORKSPACE_TIMEZONES.map((tz) => (
-                        <option key={tz.value} value={tz.value}>
-                          {tz.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div className="flex items-end gap-2">
-                    <div className="flex-1 min-w-0">
-                      <label
-                        htmlFor="settings-window-day"
-                        className="block text-xs font-medium text-on-surface mb-1.5"
-                      >
-                        Dia preferencial
-                      </label>
-                      <select
-                        id="settings-window-day"
-                        disabled={!canManageSettings}
-                        value={newWindowDay}
-                        onChange={(e) => setNewWindowDay(e.target.value as EditorialDay)}
-                        className="w-full h-[38px] bg-surface border border-outline/40 rounded-md px-2.5 text-xs text-on-surface focus:border-primary disabled:opacity-60"
-                      >
-                        {(Object.entries(EDITORIAL_DAY_LABELS) as Array<[EditorialDay, string]>).map(
-                          ([dayKey, dayLabel]) => (
-                            <option key={dayKey} value={dayKey}>
-                              {dayLabel}
-                            </option>
-                          ),
-                        )}
-                      </select>
-                    </div>
-                    <div className="w-28 shrink-0">
-                      <label
-                        htmlFor="settings-window-time"
-                        className="block text-xs font-medium text-on-surface mb-1.5"
-                      >
-                        Hora
-                      </label>
-                      <input
-                        id="settings-window-time"
-                        type="time"
-                        disabled={!canManageSettings}
-                        value={newWindowTime}
-                        onChange={(e) => setNewWindowTime(e.target.value)}
-                        className="w-full h-[38px] bg-surface border border-outline/40 rounded-md px-2 text-xs font-mono text-on-surface focus:border-primary disabled:opacity-60"
-                      />
-                    </div>
-                    <button
-                      type="button"
-                      disabled={!canManageSettings}
-                      onClick={handleAddPublishingWindow}
-                      className="h-[38px] px-3 rounded-md border border-outline-variant bg-surface text-xs font-medium text-on-surface hover:bg-surface-container-low transition-colors shrink-0 disabled:opacity-60"
-                    >
-                      Adicionar janela
-                    </button>
-                  </div>
-                </div>
-
-                {publishingWindows.length > 0 && (
-                  <div className="flex flex-wrap gap-2">
-                    {publishingWindows.map((win) => (
-                      <span
-                        key={`${win.day}-${win.time}`}
-                        data-testid={`publishing-window-${win.day}-${win.time}`}
-                        className="inline-flex items-center gap-1.5 rounded-md border border-outline-variant bg-surface-container-low px-2.5 py-1 text-xs text-on-surface"
-                      >
-                        <span>
-                          {EDITORIAL_DAY_LABELS[win.day]} ·{" "}
-                          <strong className="font-mono tabular-nums">{win.time}</strong>
-                        </span>
-                        {canManageSettings && (
-                          <button
-                            type="button"
-                            onClick={() => handleRemovePublishingWindow(win.day, win.time)}
-                            aria-label={`Remover janela ${EDITORIAL_DAY_LABELS[win.day]} às ${win.time}`}
-                            className="text-on-surface-variant hover:text-error transition-colors"
-                          >
-                            <X className="h-3.5 w-3.5" aria-hidden="true" />
-                          </button>
-                        )}
-                      </span>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
-
-            <div
-              className={`pt-4 border-t border-outline-variant flex flex-wrap items-center justify-between gap-3 ${
-                hasAccountChanges
-                  ? "sticky bottom-2 z-20 rounded-md bg-surface-container px-4 py-3 border border-primary/30 shadow-md"
-                  : ""
-              }`}
-            >
-              <span className="text-xs text-on-surface-variant">
-                {hasAccountChanges
-                  ? "Tens alterações por guardar na identidade e voz editorial."
-                  : "Todas as alterações estão guardadas."}
-              </span>
-              <div className="flex items-center gap-2.5 ml-auto">
-                <button
-                  type="button"
-                  onClick={discardAccountChanges}
-                  disabled={!canManageSettings || !hasAccountChanges || savingAccount}
-                  className="px-4 min-h-[40px] rounded-md bg-surface border border-outline-variant text-on-surface hover:bg-surface-container-low text-xs font-medium transition-colors disabled:opacity-60"
-                >
-                  Descartar
-                </button>
-                <button
-                  type="submit"
-                  disabled={!canManageSettings || !hasAccountChanges || savingAccount}
-                  className="px-4 min-h-[40px] rounded-md bg-primary text-primary-foreground hover:bg-primary-active text-xs font-medium transition-colors inline-flex items-center gap-2 disabled:opacity-60"
-                >
-                  <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>{savingAccount ? "A guardar..." : "Guardar alterações"}</span>
-                </button>
-              </div>
-            </div>
-          </form>
-
-          {/* Palavras-Chave de Posicionamento (movidas para Identidade & Voz) */}
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              void saveKeywords();
-            }}
-            className="bg-surface-container rounded-lg border border-outline-variant p-6 space-y-4"
-          >
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <div className="flex items-center gap-2 mb-1">
-                  <Hash className="h-4 w-4 text-primary shrink-0" aria-hidden="true" />
-                  <h2 className="font-serif text-lg font-medium text-on-surface">
-                    Palavras-Chave de Posicionamento
-                  </h2>
-                </div>
-                <p className="font-sans text-xs text-on-surface-variant leading-relaxed">
-                  Temas centrais que reforçam a tua autoridade nas publicações e orientam o
-                  validador editorial.
-                </p>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <label
-                  htmlFor="priority-keywords-input"
-                  className="block text-xs font-medium text-on-surface mb-1.5"
-                >
-                  Palavras-chave prioritárias (separadas por vírgula)
-                </label>
-                <input
-                  id="priority-keywords-input"
-                  disabled={!canManageSettings}
-                  value={priorityKeywords}
-                  onChange={(e) => setPriorityKeywords(e.target.value)}
-                  placeholder="liderança, engenharia, inovação"
-                  className="w-full h-[38px] bg-surface border border-outline/40 rounded-md px-3 text-xs text-on-surface focus:border-primary disabled:opacity-60"
-                />
-                {parsedPriorityKw.length < MIN_KEYWORDS && (
-                  <p className="text-xs text-warning mt-1.5">
-                    Define pelo menos {MIN_KEYWORDS} palavras-chave prioritárias para que os
-                    rascunhos passem no validador editorial.
-                  </p>
-                )}
-              </div>
-
-              <div>
-                <label
-                  htmlFor="diff-keywords-input"
-                  className="block text-xs font-medium text-on-surface mb-1.5"
-                >
-                  Palavras-chave de diferenciação
-                </label>
-                <input
-                  id="diff-keywords-input"
-                  disabled={!canManageSettings}
-                  value={differentiationKeywords}
-                  onChange={(e) => setDifferentiationKeywords(e.target.value)}
-                  placeholder="escala de equipas, eficiência operacional"
-                  className="w-full h-[38px] bg-surface border border-outline/40 rounded-md px-3 text-xs text-on-surface focus:border-primary disabled:opacity-60"
-                />
-              </div>
-            </div>
-
-            <div className="pt-3 flex items-center justify-end border-t border-outline-variant">
-              <button
-                type="submit"
-                disabled={!canManageSettings || !hasKeywordsChanges || savingKeywords}
-                className="px-4 min-h-[38px] rounded-md bg-primary text-primary-foreground hover:bg-primary-active font-sans text-xs font-medium transition-colors disabled:opacity-60"
-              >
-                {savingKeywords ? "A guardar..." : "Guardar palavras-chave"}
-              </button>
-            </div>
-          </form>
-
-          {/* Factos & Métricas Verificadas (Banco de Evidências) */}
-          <section
-            aria-labelledby="evidence-bank-heading"
-            className="bg-surface-container rounded-lg border border-outline-variant p-6 space-y-4"
-          >
-            <div>
-              <h2
-                id="evidence-bank-heading"
-                className="font-serif text-lg font-medium text-on-surface"
-              >
-                Factos &amp; Métricas Verificadas
-              </h2>
-              <p className="font-sans text-xs text-on-surface-variant mt-1 leading-relaxed">
-                Regista aqui números reais (receita, equipa, resultados) com a respetiva fonte. A IA
-                só pode citar métricas ancoradas nesta lista — nunca inventa números.
-              </p>
-            </div>
-
-            {evidenceList.length > 0 && (
-              <div className="divide-y divide-outline-variant rounded-md border border-outline-variant bg-surface-container-low">
-                {evidenceList.map((ev) => (
-                  <div
-                    key={ev.id}
-                    className="p-3 flex items-center justify-between gap-3 text-xs"
-                  >
-                    <div className="min-w-0 space-y-0.5">
-                      <p className="font-medium text-on-surface">
-                        {ev.claim}
-                        {ev.number && (
-                          <span className="ml-2 font-mono text-primary font-semibold">
-                            ({ev.number})
-                          </span>
-                        )}
-                      </p>
-                      <p className="text-on-surface-variant">
-                        Fonte: {ev.source} · {ev.date}
-                      </p>
-                    </div>
-                    {canManageSettings && (
-                      <button
-                        type="button"
-                        disabled={removingEvidenceId === ev.id}
-                        onClick={() =>
-                          setPendingDestruct({
-                            title: "Remover facto verificado?",
-                            description: `A métrica "${ev.claim}" será removida do banco de evidências.`,
-                            onConfirm: () => void handleRemoveEvidence(ev.id),
-                          })
-                        }
-                        aria-label={`Remover evidência ${ev.claim}`}
-                        className="inline-flex items-center justify-center min-w-[36px] min-h-[36px] rounded-md text-on-surface-variant hover:text-error hover:bg-surface-container transition-colors shrink-0 disabled:opacity-60"
-                      >
-                        <Trash2 className="h-4 w-4" aria-hidden="true" />
-                      </button>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
-
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                void handleAddEvidence();
-              }}
-              className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end pt-1"
-            >
-              <div className="lg:col-span-2">
-                <label
-                  htmlFor="evidence-claim-input"
-                  className="block text-xs font-medium text-on-surface mb-1"
-                >
-                  Facto ou resultado
-                </label>
-                <input
-                  id="evidence-claim-input"
-                  type="text"
-                  disabled={!canManageSettings}
-                  value={evClaim}
-                  onChange={(e) => setEvClaim(e.target.value)}
-                  placeholder="Ex.: Redução do tempo de integração"
-                  className="w-full h-[38px] bg-surface border border-outline/40 rounded-md px-3 text-xs text-on-surface placeholder:text-outline focus:border-primary disabled:opacity-60"
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="evidence-number-input"
-                  className="block text-xs font-medium text-on-surface mb-1"
-                >
-                  Número / métrica
-                </label>
-                <input
-                  id="evidence-number-input"
-                  type="text"
-                  disabled={!canManageSettings}
-                  value={evNumber}
-                  onChange={(e) => setEvNumber(e.target.value)}
-                  placeholder="Ex.: 42%"
-                  className="w-full h-[38px] bg-surface border border-outline/40 rounded-md px-3 text-xs text-on-surface placeholder:text-outline focus:border-primary disabled:opacity-60"
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="evidence-source-input"
-                  className="block text-xs font-medium text-on-surface mb-1"
-                >
-                  Fonte / relatório
-                </label>
-                <input
-                  id="evidence-source-input"
-                  type="text"
-                  disabled={!canManageSettings}
-                  value={evSource}
-                  onChange={(e) => setEvSource(e.target.value)}
-                  placeholder="Ex.: Relatório interno Q3"
-                  className="w-full h-[38px] bg-surface border border-outline/40 rounded-md px-3 text-xs text-on-surface placeholder:text-outline focus:border-primary disabled:opacity-60"
-                />
-              </div>
-
-              <div className="flex items-end gap-2">
-                <div className="flex-1 min-w-0">
-                  <label
-                    htmlFor="evidence-date-input"
-                    className="block text-xs font-medium text-on-surface mb-1"
-                  >
-                    Data
-                  </label>
-                  <input
-                    id="evidence-date-input"
-                    type="date"
-                    disabled={!canManageSettings}
-                    value={evDate}
-                    onChange={(e) => setEvDate(e.target.value)}
-                    className="w-full h-[38px] bg-surface border border-outline/40 rounded-md px-2 text-xs text-on-surface focus:border-primary disabled:opacity-60"
-                  />
-                </div>
-                <button
-                  type="submit"
-                  disabled={
-                    !canManageSettings ||
-                    savingEvidence ||
-                    !evClaim.trim() ||
-                    !evSource.trim() ||
-                    !evDate.trim()
-                  }
-                  className="h-[38px] px-3.5 rounded-md bg-primary text-primary-foreground hover:bg-primary-active text-xs font-medium transition-colors inline-flex items-center gap-1.5 disabled:opacity-60 shrink-0"
-                >
-                  <Plus className="h-4 w-4" aria-hidden="true" />
-                  <span>Adicionar</span>
-                </button>
-              </div>
-            </form>
-          </section>
-
-          {/* Biblioteca de Referência — Grounding IA (Fase 2 P2) */}
-          <section
-            aria-labelledby="reference-library-heading"
-            className="bg-surface-container rounded-lg border border-outline-variant p-6 space-y-5"
-          >
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <div className="flex items-center gap-2">
-                  <BookOpen className="h-5 w-5 text-primary shrink-0" aria-hidden="true" />
-                  <h2
-                    id="reference-library-heading"
-                    className="font-serif text-xl font-medium text-on-surface"
-                  >
-                    Biblioteca de Referência (Grounding IA)
-                  </h2>
-                </div>
-                <p className="font-sans text-xs text-on-surface-variant mt-1 max-w-2xl leading-relaxed">
-                  Os guias ativos e respetivas diretrizes são injetados no motor de IA (já
-                  sanitizados pelas regras NDA) para alinhar terminologia e posicionamento nos
-                  rascunhos.
-                </p>
-              </div>
-              <span className="rounded-md border border-outline-variant bg-surface-container-low px-2.5 py-1 font-mono text-xs tabular-nums text-on-surface-variant">
-                {refDocs.filter((d) => d.isActive !== false).length} guia(s) ativo(s)
-              </span>
-            </div>
-
-            {refDocs.length === 0 ? (
-              <p className="text-xs text-on-surface-variant py-1">
-                Nenhum documento de referência registado. Adiciona guias de marca, SEO, voz ou
-                indústria abaixo.
-              </p>
-            ) : (
-              <div className="divide-y divide-outline-variant rounded-md border border-outline-variant bg-surface-container-low">
-                {refDocs.map((doc) => (
-                  <div
-                    key={doc.id}
-                    data-testid={`reference-doc-${doc.id}`}
-                    className="p-3.5 flex items-start justify-between gap-3 text-xs"
-                  >
-                    <div className="min-w-0 space-y-1 flex-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-medium text-on-surface">{doc.title}</span>
-                        <span className="rounded-xs border border-outline-variant bg-surface px-2 py-0.5 text-xs text-on-surface-variant">
-                          {REFERENCE_CATEGORY_LABELS[doc.contentType] ?? doc.contentType}
-                        </span>
-                      </div>
-                      {doc.description && (
-                        <p className="text-on-surface-variant leading-relaxed line-clamp-3">
-                          {doc.description}
-                        </p>
-                      )}
-                      <a
-                        href={doc.fileUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 font-mono text-xs text-primary hover:underline break-all"
-                      >
-                        <span>{doc.fileUrl}</span>
-                        <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
-                      </a>
-                    </div>
-                    {canManageSettings && (
-                      <button
-                        type="button"
-                        disabled={removingRefDocId === doc.id}
-                        onClick={() =>
-                          setPendingDestruct({
-                            title: "Remover documento de referência?",
-                            description: `O guia "${doc.title}" deixará de ser injetado nas gerações de IA deste workspace.`,
-                            confirmLabel: "Sim, remover",
-                            onConfirm: () => void handleRemoveReferenceDoc(doc.id),
-                          })
-                        }
-                        aria-label={`Remover documento ${doc.title}`}
-                        className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-md text-on-surface-variant hover:text-error hover:bg-error/10 transition-colors shrink-0 disabled:opacity-60"
-                      >
-                        <Trash2 className="h-4 w-4" aria-hidden="true" />
-                      </button>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
-
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                void handleAddReferenceDoc();
-              }}
-              className="space-y-3 pt-1"
-            >
-              {refFormError && (
-                <div
-                  role="alert"
-                  className="rounded-md border border-error/40 bg-error/10 px-3 py-2 text-xs text-error"
-                >
-                  {refFormError}
-                </div>
-              )}
-
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                <div>
-                  <label
-                    htmlFor="reference-title-input"
-                    className="block text-xs font-medium text-on-surface mb-1"
-                  >
-                    Título do guia
-                  </label>
-                  <input
-                    id="reference-title-input"
-                    type="text"
-                    maxLength={200}
-                    disabled={!canManageSettings}
-                    value={refTitle}
-                    onChange={(e) => setRefTitle(e.target.value)}
-                    placeholder="Ex.: Manual de Marca 2026"
-                    className="w-full h-[38px] bg-surface border border-outline/40 rounded-md px-3 text-xs text-on-surface placeholder:text-outline focus:border-primary disabled:opacity-60"
-                  />
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="reference-category-select"
-                    className="block text-xs font-medium text-on-surface mb-1"
-                  >
-                    Categoria
-                  </label>
-                  <select
-                    id="reference-category-select"
-                    disabled={!canManageSettings}
-                    value={refCategory}
-                    onChange={(e) =>
-                      setRefCategory(e.target.value as ReferenceDocument["contentType"])
-                    }
-                    className="w-full h-[38px] bg-surface border border-outline/40 rounded-md px-3 text-xs text-on-surface focus:border-primary disabled:opacity-60"
-                  >
-                    <option value="branding">Branding</option>
-                    <option value="seo">SEO &amp; Termos</option>
-                    <option value="industry">Indústria</option>
-                    <option value="voice">Guia de Voz</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="reference-url-input"
-                    className="block text-xs font-medium text-on-surface mb-1"
-                  >
-                    URL de referência
-                  </label>
-                  <input
-                    id="reference-url-input"
-                    type="url"
-                    maxLength={2000}
-                    disabled={!canManageSettings}
-                    value={refUrl}
-                    onChange={(e) => setRefUrl(e.target.value)}
-                    placeholder="https://docs.empresa.pt/guia-marca"
-                    className="w-full h-[38px] bg-surface border border-outline/40 rounded-md px-3 font-mono text-xs text-on-surface placeholder:text-outline focus:border-primary disabled:opacity-60"
-                  />
-                </div>
-              </div>
-
-              <div className="flex flex-col sm:flex-row sm:items-end gap-3">
-                <div className="flex-1 min-w-0">
-                  <label
-                    htmlFor="reference-description-input"
-                    className="block text-xs font-medium text-on-surface mb-1"
-                  >
-                    Diretrizes e resumo para a IA (injetado no prompt)
-                  </label>
-                  <textarea
-                    id="reference-description-input"
-                    rows={2}
-                    maxLength={1000}
-                    disabled={!canManageSettings}
-                    value={refDescription}
-                    onChange={(e) => setRefDescription(e.target.value)}
-                    placeholder="Ex.: Usar termos concretos de arquitetura; evitar promessas absolutas sem evidência."
-                    className="w-full bg-surface border border-outline/40 rounded-md px-3 py-2 text-xs text-on-surface placeholder:text-outline focus:border-primary disabled:opacity-60"
-                  />
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={!canManageSettings || savingRef || !refTitle.trim() || !refUrl.trim()}
-                  className="h-[38px] px-4 rounded-md bg-primary text-primary-foreground hover:bg-primary-active text-xs font-medium transition-colors inline-flex items-center justify-center gap-1.5 disabled:opacity-60 shrink-0"
-                >
-                  <Plus className="h-4 w-4" aria-hidden="true" />
-                  <span>{savingRef ? "A guardar..." : "Adicionar documento"}</span>
-                </button>
-              </div>
-            </form>
-          </section>
-
-          {/* Plano & Consumo Mensal */}
-          <section className="bg-surface-container rounded-lg border border-outline-variant p-6 space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2">
-                <Cpu className="h-5 w-5 text-primary shrink-0" aria-hidden="true" />
-                <h2 className="font-serif text-xl font-medium text-on-surface">
-                  Plano &amp; Consumo Mensal
-                </h2>
-              </div>
-              <span className="rounded-md border border-primary/30 bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary">
-                Plano {PLAN_LABELS[activePlan]}
-              </span>
-            </div>
-
-            <div className="p-4 rounded-md bg-surface-container-low space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-medium text-on-surface">
-                  Capacidade editorial disponível este mês
-                </span>
-                <span className="text-xs text-on-surface tabular-nums">
-                  ~<strong>{estimatedRemainingDrafts}</strong> rascunhos restantes ·{" "}
-                  <strong className="text-primary">{creditBalance} créditos</strong>
-                </span>
-              </div>
-
-              <div
-                role="progressbar"
-                aria-label="Consumo mensal de capacidade editorial"
-                aria-valuenow={quotaPct}
-                aria-valuemin={0}
-                aria-valuemax={100}
-                className="w-full bg-surface-container-high h-2.5 rounded-full overflow-hidden"
-              >
-                <div
-                  className="bg-primary h-full rounded-full transition-all"
-                  style={{ width: `${quotaPct}%` }}
-                />
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-on-surface-variant tabular-nums">
-                <span className="font-mono">
-                  Detalhe técnico: {usedTokens.toLocaleString("pt-PT")} /{" "}
-                  {monthlyTokens.toLocaleString("pt-PT")} tokens ({quotaPct}%)
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setPage("billing")}
-                  className="font-sans text-xs font-medium text-primary hover:underline inline-flex items-center gap-1"
-                >
-                  <span>Gerir plano e faturação</span>
-                  <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                </button>
-              </div>
-            </div>
-
-            <div className="p-3.5 rounded-md bg-surface-container-low flex items-start gap-3">
-              <Lock className="h-4 w-4 text-success shrink-0 mt-0.5" aria-hidden="true" />
-              <p className="font-sans text-xs text-on-surface-variant leading-relaxed">
-                Os termos definidos no separador Proteção NDA são substituídos antes de qualquer envio
-                para a inteligência artificial. Nenhuma publicação é enviada para as tuas redes sem
-                aprovação humana explícita.
-              </p>
-            </div>
-          </section>
+            onEvidenceAnchored={(ev) => setEvidenceList((prev) => [ev, ...prev])}
+          />
         </div>
       )}
 
@@ -3653,13 +2616,97 @@ export default function SettingsPage() {
         onCancel={() => setPendingDestruct(null)}
       />
 
-      <ProfileCard open={profileCardOpen} onClose={() => setProfileCardOpen(false)} />
-      <ProfileEditModal
-        open={profileEditOpen}
-        onClose={() => {
-          setProfileEditOpen(false);
-          void store.getProfile(ws.id).then((p) => setProfileSummary(p));
+      <VoiceIdentityDrawer
+        open={voiceDrawerOpen}
+        initialSubTab={voiceDrawerSubTab}
+        onClose={requestCloseVoiceDrawer}
+        canManageSettings={canManageSettings}
+        name={name}
+        setName={(v) => {
+          setName(v);
+          if (nameError) setNameError(null);
         }}
+        nameError={nameError}
+        setNameError={setNameError}
+        persona={persona}
+        setPersona={setPersona}
+        tone={tone}
+        setTone={setTone}
+        audience={audience}
+        setAudience={setAudience}
+        language={language}
+        setLanguage={setLanguage}
+        volume={volume}
+        setVolume={setVolume}
+        preferredHook={preferredHook}
+        setPreferredHook={setPreferredHook}
+        niche={niche}
+        setNiche={setNiche}
+        bannedFramings={bannedFramings}
+        setBannedFramings={setBannedFramings}
+        offLimitsTopics={offLimitsTopics}
+        setOffLimitsTopics={setOffLimitsTopics}
+        vocabulary={vocabulary}
+        setVocabulary={setVocabulary}
+        timezone={timezone}
+        setTimezone={setTimezone}
+        publishingWindows={publishingWindows}
+        setPublishingWindows={setPublishingWindows}
+        newWindowDay={newWindowDay}
+        setNewWindowDay={setNewWindowDay}
+        newWindowTime={newWindowTime}
+        setNewWindowTime={setNewWindowTime}
+        onAddPublishingWindow={handleAddPublishingWindow}
+        onRemovePublishingWindow={handleRemovePublishingWindow}
+        priorityKeywords={priorityKeywords}
+        setPriorityKeywords={setPriorityKeywords}
+        differentiationKeywords={differentiationKeywords}
+        setDifferentiationKeywords={setDifferentiationKeywords}
+        parsedPriorityKwCount={parsedPriorityKw.length}
+        refDocs={refDocs}
+        refTitle={refTitle}
+        setRefTitle={setRefTitle}
+        refCategory={refCategory}
+        setRefCategory={setRefCategory}
+        refUrl={refUrl}
+        setRefUrl={setRefUrl}
+        refDescription={refDescription}
+        setRefDescription={setRefDescription}
+        refFormError={refFormError}
+        savingRef={savingRef}
+        removingRefDocId={removingRefDocId}
+        onAddReferenceDoc={handleAddReferenceDoc}
+        onRequestRemoveReferenceDoc={(doc) =>
+          setPendingDestruct({
+            title: "Remover documento de referência?",
+            description: `O guia "${doc.title}" deixará de ser injetado nas gerações de IA deste workspace.`,
+            confirmLabel: "Sim, remover",
+            onConfirm: () => void handleRemoveReferenceDoc(doc.id),
+          })
+        }
+        evidenceList={evidenceList}
+        evClaim={evClaim}
+        setEvClaim={setEvClaim}
+        evNumber={evNumber}
+        setEvNumber={setEvNumber}
+        evSource={evSource}
+        setEvSource={setEvSource}
+        evDate={evDate}
+        setEvDate={setEvDate}
+        savingEvidence={savingEvidence}
+        removingEvidenceId={removingEvidenceId}
+        onAddEvidence={handleAddEvidence}
+        onRequestRemoveEvidence={(ev) =>
+          setPendingDestruct({
+            title: "Remover facto verificado?",
+            description: `A métrica "${ev.claim}" será removida do banco de evidências.`,
+            onConfirm: () => void handleRemoveEvidence(ev.id),
+          })
+        }
+        hasUnsavedCalibration={hasAccountChanges || hasKeywordsChanges}
+        savingCalibration={savingAccount || savingKeywords}
+        onSaveCalibration={saveCalibrationAll}
+        onDiscardCalibration={discardCalibrationAll}
       />
     </div>
   );

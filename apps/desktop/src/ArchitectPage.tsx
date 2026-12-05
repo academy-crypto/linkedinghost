@@ -64,6 +64,7 @@ export default function ArchitectPage() {
   const setDraft = useAppStore((s) => s.setDraft);
   const setHandoffBundle = useAppStore((s) => s.setHandoffBundle);
   const setPage = useAppStore((s) => s.setPage);
+  const setSettingsTargetTab = useAppStore((s) => s.setSettingsTargetTab);
   const setWorkspace = useAppStore((s) => s.setWorkspace);
   const bgAiTasks = useBackgroundTasksStore((s) => s.aiTasks);
   const toast = useToast();
@@ -1803,7 +1804,10 @@ export default function ArchitectPage() {
             scheduleTime={scheduleTime}
             onChangeScheduleTime={setScheduleTime}
             onScheduleInCalendar={() => void handleScheduleInCalendar()}
-            onGoToProfileTab={() => setActiveTab("profile")}
+            onGoToProfileTab={() => {
+              setSettingsTargetTab("account");
+              setPage("settings");
+            }}
           />
         </div>
       ) : (
@@ -1851,6 +1855,10 @@ export default function ArchitectPage() {
             onInsertHashtagsInDraft={handleInsertHashtagsInDraft}
             onCopyText={handleCopyText}
             onOpenProfileCard={() => setProfileCardOpen(true)}
+            onOpenProfileStudio={() => {
+              setSettingsTargetTab("account");
+              setPage("settings");
+            }}
             onRunAudit={() => void handleRunAudit()}
             runningAudit={runningAudit}
             savingProfile={savingProfile}

@@ -15,7 +15,7 @@
  */
 
 import { ExperienceItemSchema, ProfileSchema } from "@ghost/domain";
-import type { ExperienceItem, Profile, Workspace } from "@ghost/domain";
+import type { ExperienceItem, Profile, ProfileStudioData, Workspace } from "@ghost/domain";
 
 /**
  * Limites máximos dos campos de perfil, derivados do próprio `ProfileSchema`.
@@ -147,6 +147,31 @@ export interface ProfilePatch {
   experience?: ExperienceItem[];
   skills?: string[];
   languages?: string[];
+  studioData?: ProfileStudioData;
+}
+
+/**
+ * Faz merge profundo de `studioData` e `sectionStates` para que editar uma
+ * secção do Estúdio nunca apague as outras secções ou estados de auditoria.
+ */
+export function mergeStudioData(
+  current: ProfileStudioData | undefined,
+  incoming: ProfileStudioData | undefined,
+): ProfileStudioData | undefined {
+  if (!current && !incoming) return undefined;
+  if (!incoming) return current;
+  if (!current) return incoming;
+  return {
+    ...current,
+    ...incoming,
+    sectionStates:
+      current.sectionStates || incoming.sectionStates
+        ? {
+            ...(current.sectionStates ?? {}),
+            ...(incoming.sectionStates ?? {}),
+          }
+        : undefined,
+  };
 }
 
 /**
@@ -164,9 +189,13 @@ export function applyProfilePatch(
   incoming: NonNullable<Profile["profileDataSource"]>,
   now = new Date().toISOString(),
 ): Profile {
+  const mergedBase = current ?? base;
+  const { studioData: incomingStudioData, ...restPatch } = patch;
+  const mergedStudioData = mergeStudioData(mergedBase.studioData, incomingStudioData);
   return {
-    ...(current ?? base),
-    ...patch,
+    ...mergedBase,
+    ...restPatch,
+    ...(mergedStudioData ? { studioData: mergedStudioData } : {}),
     ...mergeProfileProvenance(current, incoming, now),
     updatedAt: now,
   };
