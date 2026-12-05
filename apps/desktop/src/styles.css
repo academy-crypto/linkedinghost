@@ -21,11 +21,12 @@
     --primary-foreground: 255 255 255;
     --secondary: 37 88 138;
     --secondary-foreground: 255 255 255;
-    --accent: 154 103 0;
+    --accent: 138 90 0;
     --success: 31 111 74;
-    --warning: 154 103 0;
+    --warning: 138 90 0;
     --error: 180 35 24;
     --on-error: 255 255 255;
+    --shadow-rgb: 20 20 19;
   }
 
   .dark {
@@ -51,6 +52,7 @@
     --warning: 251 191 36;
     --error: 248 113 113;
     --on-error: 17 17 16;
+    --shadow-rgb: 0 0 0;
   }
 
   html,
@@ -147,13 +149,17 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto !important;
+    }
 
     *,
     *::before,
     *::after {
-      animation-duration: 0.01ms !important;
+      animation-duration: 120ms !important;
       animation-iteration-count: 1 !important;
-      transition-duration: 0.01ms !important;
+      transition-property: opacity, background-color, border-color, color !important;
+      transition-duration: 120ms !important;
     }
   }
 

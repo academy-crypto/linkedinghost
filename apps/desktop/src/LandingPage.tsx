@@ -202,15 +202,6 @@ export default function LandingPage({
         Saltar para o conteúdo principal
       </a>
 
-      {/* grão de papel sobre toda a página */}
-      <svg className="grao" aria-hidden="true" style={{ opacity: 0.03 }}>
-        <filter id="f-grao">
-          <feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves={3} stitchTiles="stitch" />
-          <feColorMatrix type="saturate" values="0" />
-        </filter>
-        <rect width="100%" height="100%" filter="url(#f-grao)" />
-      </svg>
-
       <header ref={headerRef}>
         <div className="wrap nav">
           <a className="marca" href="#topo">

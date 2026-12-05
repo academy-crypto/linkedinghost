@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { handleTabListKeyDown, safeScrollIntoView } from "./lib/dom";
 import {
   Building,
   Check,
@@ -49,6 +50,7 @@ import {
 } from "./components/admin/adminTypes";
 import { useToast } from "./components/ToastProvider";
 import ConfirmDialog from "./components/ConfirmDialog";
+import EditorialEquityCard from "./components/EditorialEquityCard";
 import Icon from "./components/Icon";
 import { EmptyState } from "./components/ui";
 
@@ -452,7 +454,7 @@ export default function BillingPage() {
       setDraftRequestId(crypto.randomUUID());
     }
     window.setTimeout(() => {
-      checkoutSectionRef.current?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+      safeScrollIntoView(checkoutSectionRef.current, { block: "nearest" });
     }, 30);
   };
 
@@ -467,7 +469,7 @@ export default function BillingPage() {
       setDraftRequestId(crypto.randomUUID());
     }
     window.setTimeout(() => {
-      checkoutSectionRef.current?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+      safeScrollIntoView(checkoutSectionRef.current, { block: "nearest" });
     }, 30);
   };
 
@@ -1004,7 +1006,11 @@ export default function BillingPage() {
               type="button"
               role="tab"
               aria-selected={isSelected}
+              tabIndex={isSelected ? 0 : -1}
               onClick={() => setActiveTab(tab.id)}
+              onKeyDown={(e) =>
+                handleTabListKeyDown(e, ["plans", "boosters", "history"] as const, tab.id, setActiveTab)
+              }
               className={`min-h-[38px] rounded-md px-4 py-1.5 text-xs transition-colors ${
                 isSelected
                   ? "bg-primary text-primary-foreground font-semibold"
@@ -1020,6 +1026,7 @@ export default function BillingPage() {
       {/* ABA 1 — PLANOS DE SUBSCRIÇÃO */}
       {activeTab === "plans" && (
         <div role="tabpanel" aria-label="Planos de Subscrição" className="space-y-6">
+          <EditorialEquityCard compact onNavigate={setPage} />
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
               <h2 className="font-serif text-xl font-bold text-on-surface">
@@ -1622,7 +1629,7 @@ export default function BillingPage() {
           ) : (
             <>
               {/* Desktop table */}
-              <div className="hidden md:block rounded-lg border border-outline-variant bg-surface-container overflow-hidden">
+              <div className="hidden md:block rounded-lg border border-outline-variant bg-surface-container overflow-x-auto">
                 <table className="w-full text-left border-collapse">
                   <caption className="sr-only">
                     Histórico de pedidos de subscrição e recargas de Créditos de IA

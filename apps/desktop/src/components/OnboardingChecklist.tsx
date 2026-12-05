@@ -246,7 +246,14 @@ export default function OnboardingChecklist({
               ) : (
                 <button
                   type="button"
-                  onClick={() => onNavigate(item.targetPage)}
+                  onClick={() => {
+                    if (item.id === "nda-or-audit") {
+                      useAppStore.getState().setSettingsTargetTab("nda");
+                    } else if (item.id === "account-voice") {
+                      useAppStore.getState().setSettingsTargetTab("account");
+                    }
+                    onNavigate(item.targetPage);
+                  }}
                   className="inline-flex min-h-[44px] w-full items-center justify-center rounded-lg border border-outline-variant bg-surface-container px-3 py-2 font-sans text-xs font-semibold text-on-surface transition-colors hover:border-primary/40 hover:bg-surface-container-high"
                 >
                   {item.actionLabel}

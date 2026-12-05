@@ -107,7 +107,23 @@ export default function EditorialEquityCard({
     store,
   ]);
 
-  if (!ws || !stats) return null;
+  if (!ws) return null;
+
+  if (!stats) {
+    return (
+      <section
+        data-testid="editorial-equity-loading"
+        aria-label="A carregar património editorial"
+        className={`rounded-md border border-outline-variant bg-surface-container ${compact ? "p-4 space-y-2.5" : "p-5 space-y-3"}`}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="h-4 w-36 rounded bg-surface-container-high animate-pulse motion-reduce:animate-none" />
+          <div className="h-3.5 w-16 rounded bg-surface-container-high animate-pulse motion-reduce:animate-none" />
+        </div>
+        <div className="h-24 rounded-md bg-surface-container-low animate-pulse motion-reduce:animate-none" />
+      </section>
+    );
+  }
 
   const dnaValue = stats.topicDnaConfigured
     ? stats.nicheLabel
@@ -176,7 +192,14 @@ export default function EditorialEquityCard({
             </h2>
           </div>
           <span className="font-mono text-xs tabular-nums text-on-surface-variant">
-            {stats.contentTotal + stats.storiesCount + stats.evidenceCount + stats.mediaCount} ativos
+            {stats.contentTotal +
+              stats.storiesCount +
+              stats.evidenceCount +
+              stats.mediaCount +
+              stats.ndaRulesCount +
+              stats.contactsCount +
+              stats.leadsCount}{" "}
+            ativos
           </span>
         </div>
 

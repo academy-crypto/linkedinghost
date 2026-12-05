@@ -16,6 +16,7 @@ import { useToast } from "./components/ToastProvider";
 import { EmptyState } from "./components/ui";
 import { useAppStore } from "./lib/appState";
 import { mensagemDeErro } from "./lib/copy";
+import { handleTabListKeyDown } from "./lib/dom";
 import { runSync } from "./lib/syncService";
 import {
   cancelPublishTarget,
@@ -513,7 +514,16 @@ export default function QueuePage() {
                 type="button"
                 role="tab"
                 aria-selected={selected}
+                tabIndex={selected ? 0 : -1}
                 onClick={() => setActiveFilter(tab.key)}
+                onKeyDown={(e) =>
+                  handleTabListKeyDown(
+                    e,
+                    FILTER_TABS.map((t) => t.key),
+                    tab.key,
+                    setActiveFilter,
+                  )
+                }
                 className={`inline-flex items-center gap-2 rounded-sm border px-3 py-1.5 text-xs font-medium transition-colors ${
                   selected
                     ? "border-primary bg-surface-container-low text-primary"

@@ -23,6 +23,7 @@ import { generateWithAiBridge } from "./lib/aiBridge";
 import { refreshWorkspaceQuota } from "./lib/authService";
 import { createPublishTargetsForDraft } from "./lib/composerService";
 import { estadoGate, mensagemDeErro, rotuloGate, ROTULOS_ROTAS } from "./lib/copy";
+import { safeScrollIntoView } from "./lib/dom";
 import {
   artifactToContentItem,
   hookVariationArtifacts,
@@ -835,9 +836,19 @@ export default function ConciergePage() {
   };
 
   useEffect(() => {
-    if (activeTab === "package" && ws?.id && (!pkg || pkgWorkspaceId !== ws.id)) {
-      void generatePackage();
+    if (activeTab !== "package" || !ws?.id) return;
+    if (pkg && pkgWorkspaceId === ws.id) return;
+    const activePkgTask = Object.values(useBackgroundTasksStore.getState().aiTasks).some(
+      (t) =>
+        t.workspaceId === ws.id &&
+        t.kind === "concierge_package" &&
+        t.status === "running",
+    );
+    if (activePkgTask) {
+      setPkgLoading(true);
+      return;
     }
+    void generatePackage();
   }, [activeTab, ws?.id, pkgWorkspaceId]);
 
   const packageScheduledSlots = useMemo(() => {
@@ -859,7 +870,7 @@ export default function ConciergePage() {
   const selectedApprovedCount = selectedApprovedDrafts.length;
 
   useEffect(() => {
-    chatBottomRef.current?.scrollIntoView({ behavior: "smooth" });
+    safeScrollIntoView(chatBottomRef.current, { block: "end" });
   }, [messages, isGenerating]);
 
   const handleCopyDraft = (text: string, id: string) => {

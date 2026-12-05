@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAppStore, type EditorialHandoffBundle } from "./lib/appState";
 import { mensagemDeErro } from "./lib/copy";
+import { handleTabListKeyDown } from "./lib/dom";
 import { useUndoRedo } from "./lib/useUndoRedo";
 import { useBackgroundTasksStore } from "./stores/backgroundTasks";
 import {
@@ -86,6 +87,8 @@ export default function ArchitectPage() {
   const savingStoryRef = useRef(false);
   const schedulingRef = useRef(false);
   const runningAuditRef = useRef(false);
+  const savingProfileRef = useRef(false);
+  const savingHashtagsRef = useRef(false);
 
   useEffect(
     () => () => {
@@ -136,6 +139,10 @@ export default function ArchitectPage() {
   } | null>(null);
   const [undoCoreIdea, setUndoCoreIdea] = useState<string | null>(null);
   const [savingStory, setSavingStory] = useState(false);
+  const [savingDraft, setSavingDraft] = useState(false);
+  const [savingVoice, setSavingVoice] = useState(false);
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [savingHashtags, setSavingHashtags] = useState(false);
   const [scheduling, setScheduling] = useState(false);
   const [runningAudit, setRunningAudit] = useState(false);
 
@@ -408,6 +415,7 @@ export default function ArchitectPage() {
       p.coreIdea.trim() ||
         p.draftBody.trim() ||
         p.selectedStoryId ||
+        p.niche.trim() ||
         p.result.trim() ||
         p.problem.trim() ||
         p.solution.trim() ||
@@ -650,6 +658,7 @@ export default function ArchitectPage() {
     if (!opt) return;
     const requestWsId = ws.id;
     const requestEpoch = sessionEpochRef.current;
+    setSavingVoice(true);
     try {
       const updated = await store.updateWorkspace(requestWsId, {
         voice: { ...ws.voice, tone: opt.voiceDirective },
@@ -669,6 +678,13 @@ export default function ArchitectPage() {
         setSelectedTone(prevTone);
         toast.error(errMsg(e, "Não foi possível guardar a preferência de tom."));
       }
+    } finally {
+      if (
+        useAppStore.getState().workspace?.id === requestWsId &&
+        sessionEpochRef.current === requestEpoch
+      ) {
+        setSavingVoice(false);
+      }
     }
   };
 
@@ -678,6 +694,7 @@ export default function ArchitectPage() {
     if (!ws) return;
     const requestWsId = ws.id;
     const requestEpoch = sessionEpochRef.current;
+    setSavingVoice(true);
     try {
       const updated = await store.updateWorkspace(requestWsId, {
         voice: { ...ws.voice, audience },
@@ -696,6 +713,13 @@ export default function ArchitectPage() {
       ) {
         setTargetAudience(prevAudience);
         toast.error(errMsg(e, "Não foi possível guardar o público-alvo."));
+      }
+    } finally {
+      if (
+        useAppStore.getState().workspace?.id === requestWsId &&
+        sessionEpochRef.current === requestEpoch
+      ) {
+        setSavingVoice(false);
       }
     }
   };
@@ -721,9 +745,11 @@ export default function ArchitectPage() {
   };
 
   const saveGeneratedToProfile = async (patch: ProfilePatch, okMessage: string) => {
-    if (!ws) return;
+    if (!ws || savingProfileRef.current) return;
+    savingProfileRef.current = true;
     const requestWsId = ws.id;
     const requestEpoch = sessionEpochRef.current;
+    setSavingProfile(true);
     setError(null);
     try {
       const now = new Date().toISOString();
@@ -761,6 +787,14 @@ export default function ArchitectPage() {
       const msg = errMsg(e, "Não foi possível guardar no perfil. Tenta outra vez.");
       setError(msg);
       toast.error(msg);
+    } finally {
+      savingProfileRef.current = false;
+      if (
+        useAppStore.getState().workspace?.id === requestWsId &&
+        sessionEpochRef.current === requestEpoch
+      ) {
+        setSavingProfile(false);
+      }
     }
   };
 
@@ -856,6 +890,7 @@ export default function ArchitectPage() {
       audience: targetAudience || ws.voice.audience,
     };
 
+    const narrativeTaskId = `architect_narrative-${Date.now()}`;
     try {
       const [kw, rules] = await Promise.all([
         store.getKeywordProfile(requestWsId),
@@ -888,7 +923,6 @@ export default function ArchitectPage() {
           categories: ["win" as const],
         };
 
-      const narrativeTaskId = `architect_narrative-${Date.now()}`;
       const res = await useBackgroundTasksStore.getState().runAiTask({
         id: narrativeTaskId,
         workspaceId: requestWsId,
@@ -935,6 +969,7 @@ export default function ArchitectPage() {
         toast.success("Narrativa gerada e validada no Gate Editorial.");
       }
     } catch (err) {
+      useBackgroundTasksStore.getState().markAiTaskConsumed(narrativeTaskId);
       if (
         useAppStore.getState().workspace?.id !== requestWsId ||
         sessionEpochRef.current !== requestEpoch
@@ -1124,9 +1159,11 @@ export default function ArchitectPage() {
 
   const handleSaveDraft = async () => {
     if (!ws || !draftBody.trim() || savingDraftRef.current) return;
+    flushTypingSnapshot();
     savingDraftRef.current = true;
     const requestWsId = ws.id;
     const requestEpoch = sessionEpochRef.current;
+    setSavingDraft(true);
     try {
       const { candidate, gateResult } = buildCurrentCandidate();
       const saved = await store.saveDraft({
@@ -1151,11 +1188,18 @@ export default function ArchitectPage() {
       toast.error(errMsg(e, "Não foi possível guardar o rascunho."));
     } finally {
       savingDraftRef.current = false;
+      if (
+        useAppStore.getState().workspace?.id === requestWsId &&
+        sessionEpochRef.current === requestEpoch
+      ) {
+        setSavingDraft(false);
+      }
     }
   };
 
   const handleScheduleInCalendar = async () => {
     if (!ws || !draftBody.trim() || schedulingRef.current) return;
+    flushTypingSnapshot();
     schedulingRef.current = true;
     const requestWsId = ws.id;
     const requestEpoch = sessionEpochRef.current;
@@ -1175,6 +1219,9 @@ export default function ArchitectPage() {
       }
       hydratedDraftIdRef.current = saved.item.id;
       setDraft({ item: saved.item, gate: saved.gate });
+      dirtyAutosaveRef.current = false;
+      clearArchitectAutosave(requestWsId);
+      setRestoredFromAutosave(false);
 
       const timeMatch = /^(\d{2}):(\d{2})$/.exec(scheduleTime);
       const parsedHour = timeMatch ? Number(timeMatch[1]) : 9;
@@ -1231,8 +1278,8 @@ export default function ArchitectPage() {
     const requestEpoch = sessionEpochRef.current;
     setGeneratingHeadline(true);
     setError(null);
+    const headlineTaskId = `architect_headline-${Date.now()}`;
     try {
-      const headlineTaskId = `architect_headline-${Date.now()}`;
       const { out, cleaned } = await useBackgroundTasksStore.getState().runAiTask({
         id: headlineTaskId,
         workspaceId: requestWsId,
@@ -1276,6 +1323,7 @@ export default function ArchitectPage() {
         toast.success("Headlines geradas com IA.");
       }
     } catch (e) {
+      useBackgroundTasksStore.getState().markAiTaskConsumed(headlineTaskId);
       if (useAppStore.getState().workspace?.id !== requestWsId) return;
       setError(errMsg(e, "Não foi possível gerar headlines."));
     } finally {
@@ -1294,8 +1342,8 @@ export default function ArchitectPage() {
     const requestEpoch = sessionEpochRef.current;
     setGeneratingAbout(true);
     setError(null);
+    const aboutTaskId = `architect_about-${Date.now()}`;
     try {
-      const aboutTaskId = `architect_about-${Date.now()}`;
       const out = await useBackgroundTasksStore.getState().runAiTask({
         id: aboutTaskId,
         workspaceId: requestWsId,
@@ -1334,6 +1382,7 @@ export default function ArchitectPage() {
         toast.success("Secção Sobre gerada com IA.");
       }
     } catch (e) {
+      useBackgroundTasksStore.getState().markAiTaskConsumed(aboutTaskId);
       if (useAppStore.getState().workspace?.id !== requestWsId) return;
       setError(errMsg(e, "Não foi possível gerar a secção Sobre."));
     } finally {
@@ -1352,8 +1401,8 @@ export default function ArchitectPage() {
     const requestEpoch = sessionEpochRef.current;
     setGeneratingHashtags(true);
     setError(null);
+    const hashtagsTaskId = `architect_hashtags-${Date.now()}`;
     try {
-      const hashtagsTaskId = `architect_hashtags-${Date.now()}`;
       const out = await useBackgroundTasksStore.getState().runAiTask({
         id: hashtagsTaskId,
         workspaceId: requestWsId,
@@ -1391,6 +1440,7 @@ export default function ArchitectPage() {
         toast.success("Hashtags estratégicas geradas com IA.");
       }
     } catch (e) {
+      useBackgroundTasksStore.getState().markAiTaskConsumed(hashtagsTaskId);
       if (useAppStore.getState().workspace?.id !== requestWsId) return;
       setError(errMsg(e, "Não foi possível gerar hashtags."));
     } finally {
@@ -1404,9 +1454,11 @@ export default function ArchitectPage() {
   };
 
   const handleSaveHashtagsToKeywords = async () => {
-    if (!ws || generatedHashtags.length === 0) return;
+    if (!ws || generatedHashtags.length === 0 || savingHashtagsRef.current) return;
+    savingHashtagsRef.current = true;
     const requestWsId = ws.id;
     const requestEpoch = sessionEpochRef.current;
+    setSavingHashtags(true);
     try {
       const cleaned = generatedHashtags
         .map((t) => t.replace(/^#/, "").trim())
@@ -1427,6 +1479,14 @@ export default function ArchitectPage() {
     } catch (e) {
       if (useAppStore.getState().workspace?.id !== requestWsId) return;
       toast.error(errMsg(e, "Não foi possível guardar as hashtags nas keywords."));
+    } finally {
+      savingHashtagsRef.current = false;
+      if (
+        useAppStore.getState().workspace?.id === requestWsId &&
+        sessionEpochRef.current === requestEpoch
+      ) {
+        setSavingHashtags(false);
+      }
     }
   };
 
@@ -1564,7 +1624,11 @@ export default function ArchitectPage() {
                 role="tab"
                 aria-selected={activeTab === "narrative"}
                 aria-controls="architect-panel-narrative"
+                tabIndex={activeTab === "narrative" ? 0 : -1}
                 onClick={() => setActiveTab("narrative")}
+                onKeyDown={(e) =>
+                  handleTabListKeyDown(e, ["narrative", "profile"] as const, "narrative", setActiveTab, (k) => `architect-tab-${k}`)
+                }
                 className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${activeTab === "narrative"
                     ? "bg-surface-container-high text-on-surface shadow-sm"
                     : "text-on-surface-variant hover:text-on-surface"
@@ -1578,7 +1642,11 @@ export default function ArchitectPage() {
                 role="tab"
                 aria-selected={activeTab === "profile"}
                 aria-controls="architect-panel-profile"
+                tabIndex={activeTab === "profile" ? 0 : -1}
                 onClick={() => setActiveTab("profile")}
+                onKeyDown={(e) =>
+                  handleTabListKeyDown(e, ["narrative", "profile"] as const, "profile", setActiveTab, (k) => `architect-tab-${k}`)
+                }
                 className={`min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${activeTab === "profile"
                     ? "bg-surface-container-high text-on-surface shadow-sm"
                     : "text-on-surface-variant hover:text-on-surface"
@@ -1698,6 +1766,7 @@ export default function ArchitectPage() {
             generatingDraft={generatingDraft}
             onRequestGenerate={requestNarrativeGeneration}
             onInsertTemplate={() => undoRedo.commit(buildThreeActTemplate(coreIdea))}
+            savingVoice={savingVoice}
           />
 
           <EditorialDraftPanel
@@ -1713,6 +1782,7 @@ export default function ArchitectPage() {
             liveBlockingWritingViolations={liveBlockingWritingViolations}
             audit={audit}
             generatingDraft={generatingDraft}
+            savingDraft={savingDraft}
             savingStory={savingStory}
             scheduling={scheduling}
             onFormatSelection={applySelectionFormat}
@@ -1725,6 +1795,7 @@ export default function ArchitectPage() {
               handleRedo();
             }}
             onRegenerateDraft={requestNarrativeGeneration}
+            onSaveDraft={() => void handleSaveDraft()}
             onCopyDraft={() => handleCopyText(draftBody, "Rascunho")}
             onSaveToStoryBank={() => void handleSaveToStoryBank()}
             onOpenInComposer={handleOpenInComposer}
@@ -1782,6 +1853,8 @@ export default function ArchitectPage() {
             onOpenProfileCard={() => setProfileCardOpen(true)}
             onRunAudit={() => void handleRunAudit()}
             runningAudit={runningAudit}
+            savingProfile={savingProfile}
+            savingHashtags={savingHashtags}
           />
         </div>
       )}

@@ -32,13 +32,16 @@ export default function EditorialVaultPage({ initialTab = "stories" }: Editorial
     if (!ws) return;
     setExporting(true);
     try {
-      const [stories, evidences, redactionRules, contacts, contentItems, keywords, leads, maturitySnapshots] =
+      const [stories, evidences, redactionRules, contacts, contentItems, mediaItems, keywords, leads, maturitySnapshots] =
         await Promise.all([
           store.listStories(ws.id).catch(() => []),
           store.listEvidence(ws.id).catch(() => []),
           store.listRedactionRules(ws.id).catch(() => []),
           store.listContacts(ws.id).catch(() => []),
           store.listContent(ws.id).catch(() => []),
+          typeof store.listMediaItems === "function"
+            ? store.listMediaItems(ws.id).catch(() => [])
+            : Promise.resolve([]),
           store.getKeywordProfile(ws.id).catch(() => null),
           store.listLeads(ws.id).catch(() => []),
           store.listMaturitySnapshots(ws.id).catch(() => []),
@@ -50,6 +53,7 @@ export default function EditorialVaultPage({ initialTab = "stories" }: Editorial
         redactionRules,
         contacts,
         contentItems,
+        mediaItems,
         keywords,
         leads,
         maturitySnapshots,

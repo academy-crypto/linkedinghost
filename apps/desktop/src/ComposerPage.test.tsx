@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Workspace } from "@ghost/domain";
 import ComposerPage from "./ComposerPage";
@@ -1093,6 +1093,14 @@ describe("ComposerPage", () => {
       target: { value: "Novo texto qualquer" },
     });
     fireEvent.click(screen.getByRole("button", { name: /Novo rascunho/i }));
+    const confirmDialog = await screen.findByRole("dialog", { name: /Iniciar novo rascunho\?/i });
+    fireEvent.click(within(confirmDialog).getByRole("button", { name: /Continuar a editar/i }));
+    expect((screen.getByLabelText("Conteúdo da publicação") as HTMLTextAreaElement).value).toBe("Novo texto qualquer");
+
+    fireEvent.click(screen.getByRole("button", { name: /Novo rascunho/i }));
+    const confirmDialog2 = await screen.findByRole("dialog", { name: /Iniciar novo rascunho\?/i });
+    fireEvent.click(within(confirmDialog2).getByRole("button", { name: /Descartar e iniciar novo/i }));
+    expect((screen.getByLabelText("Conteúdo da publicação") as HTMLTextAreaElement).value).toBe("");
     expect(screen.queryByText("antigo.png")).toBeNull();
     expect(useBackgroundTasksStore.getState().uploads[staleId]).toBeUndefined();
   });

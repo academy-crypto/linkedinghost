@@ -1,8 +1,15 @@
 export interface WeeklyMomentumInput {
-  contacts: ReadonlyArray<{ lastInteractionAt?: string | null; lastDMAt?: string | null }>;
-  leads: ReadonlyArray<{ lastContactAt?: string | null }>;
-  stories: ReadonlyArray<{ createdAt?: string | null; lastUsedAt?: string | null }>;
-  contentItems: ReadonlyArray<{
+  contacts?: ReadonlyArray<{
+    lastInteractionAt?: string | null;
+    lastDMAt?: string | null;
+    interactionHistory?: ReadonlyArray<{ at: string }>;
+  }>;
+  leads?: ReadonlyArray<{
+    lastContactAt?: string | null;
+    interactionHistory?: ReadonlyArray<{ at: string }>;
+  }>;
+  stories?: ReadonlyArray<{ createdAt?: string | null; lastUsedAt?: string | null }>;
+  contentItems?: ReadonlyArray<{
     status?: string;
     createdAt?: string | null;
     updatedAt?: string | null;
@@ -108,26 +115,40 @@ export function computeWeeklyMomentum(input: WeeklyMomentumInput): WeeklyMomentu
   const goal = Math.max(1, input.weeklyGoal ?? 3);
 
   let networking = 0;
-  for (const c of input.contacts) {
-    if (inLast7Days(c.lastInteractionAt, nowMs) || inLast7Days(c.lastDMAt, nowMs)) {
+  for (const c of input.contacts ?? []) {
+    if (c.interactionHistory && c.interactionHistory.length > 0) {
+      const recentCount = c.interactionHistory.filter((ev) => inLast7Days(ev.at, nowMs)).length;
+      if (recentCount > 0) {
+        networking += recentCount;
+      } else if (inLast7Days(c.lastInteractionAt, nowMs) || inLast7Days(c.lastDMAt, nowMs)) {
+        networking += 1;
+      }
+    } else if (inLast7Days(c.lastInteractionAt, nowMs) || inLast7Days(c.lastDMAt, nowMs)) {
       networking += 1;
     }
   }
-  for (const l of input.leads) {
-    if (inLast7Days(l.lastContactAt, nowMs)) {
+  for (const l of input.leads ?? []) {
+    if (l.interactionHistory && l.interactionHistory.length > 0) {
+      const recentCount = l.interactionHistory.filter((ev) => inLast7Days(ev.at, nowMs)).length;
+      if (recentCount > 0) {
+        networking += recentCount;
+      } else if (inLast7Days(l.lastContactAt, nowMs)) {
+        networking += 1;
+      }
+    } else if (inLast7Days(l.lastContactAt, nowMs)) {
       networking += 1;
     }
   }
 
   let stories = 0;
-  for (const s of input.stories) {
+  for (const s of input.stories ?? []) {
     if (inLast7Days(s.lastUsedAt, nowMs) || inLast7Days(s.createdAt, nowMs)) {
       stories += 1;
     }
   }
 
   let editorial = 0;
-  for (const item of input.contentItems) {
+  for (const item of input.contentItems ?? []) {
     if (
       inLast7Days(item.publishedAt, nowMs) ||
       inLast7Days(item.updatedAt, nowMs) ||

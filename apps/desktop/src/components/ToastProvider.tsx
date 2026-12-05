@@ -128,10 +128,10 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   return (
     <ToastContext.Provider value={{ showToast, success, error, info, warning }}>
       {children}
-      {/* Toast container */}
+      {/* Toast container (acima de modais z-[95..110]) */}
       <div
         aria-live="polite"
-        className="fixed bottom-4 right-4 z-50 flex flex-col gap-2 pointer-events-none max-w-sm w-full"
+        className="fixed bottom-4 right-4 z-[130] flex flex-col gap-2 pointer-events-none max-w-sm w-full"
       >
         {toasts.map((t) => {
           const isSuccess = t.type === "success";

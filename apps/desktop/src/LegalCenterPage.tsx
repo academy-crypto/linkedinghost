@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowRight, CheckCircle2, FileText, Mail, Printer, Shield, Database } from "lucide-react";
 import { LEGAL_CONFIG, LEGAL_SUBPROCESSORS } from "./lib/legalConfig";
+import { safeScrollIntoView } from "./lib/dom";
 import Icon from "./components/Icon";
 
 export type LegalTabId = "termos" | "privacidade" | "tratamento";
@@ -125,7 +126,7 @@ export default function LegalCenterPage({
 
   const scrollToSection = (id: string) => {
     const el = document.getElementById(id);
-    if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (el) safeScrollIntoView(el, { block: "start" });
   };
 
   return (

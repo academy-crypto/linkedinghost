@@ -42,7 +42,7 @@ describe("WelcomeModal", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: /Continuar/i }));
     expect(within(dialog).getByRole("button", { name: /Abrir Modo Concierge/i })).toBeTruthy();
     expect(within(dialog).getByRole("button", { name: /Abrir Banco de Histórias/i })).toBeTruthy();
-    expect(within(dialog).getByRole("button", { name: /Ir para o Dashboard/i })).toBeTruthy();
+    expect(within(dialog).getByRole("button", { name: /Abrir Mesa Editorial/i })).toBeTruthy();
 
     fireEvent.click(within(dialog).getByRole("button", { name: /Voltar/i }));
     expect(within(dialog).getByRole("button", { name: /Continuar/i })).toBeTruthy();
@@ -91,6 +91,34 @@ describe("WelcomeModal", () => {
     unmount();
     expect(document.activeElement).toBe(trigger);
     trigger.remove();
+  });
+
+  it("exibe nome do workspace e estado do Escudo NDA no passo 1", async () => {
+    const wsId = "ws-nda";
+    await store.createRedactionRule({ workspaceId: wsId, forbiddenTerm: "Alpha", substituteTerm: "[A]" });
+    await store.createRedactionRule({ workspaceId: wsId, forbiddenTerm: "Beta", substituteTerm: "[B]" });
+    useAppStore.setState({
+      workspace: {
+        id: wsId,
+        name: "Estúdio Executivo",
+        persona: "P3",
+        voice: {
+          tone: "direto",
+          audience: "líderes",
+          language: "pt-PT",
+          volume: "medium",
+          preferredHook: null,
+          offLimitsTopics: [],
+        },
+        aiQuotaMonthlyTokens: 100000,
+        aiQuotaUsedTokens: 0,
+        createdAt: "2026-01-01T00:00:00Z",
+        updatedAt: "2026-01-01T00:00:00Z",
+      },
+    });
+    render(<WelcomeModal workspaceId={wsId} onClose={vi.fn()} />);
+    expect(screen.getByText(/Estúdio Executivo/)).toBeTruthy();
+    expect(await screen.findByText(/Escudo NDA ativo \(2 regra\(s\)\)/i)).toBeTruthy();
   });
 
   it("em modo demonstração não promete central de notificações no passo 2", () => {

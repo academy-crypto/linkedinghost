@@ -34,6 +34,7 @@ interface EditorialDraftPanelProps {
   liveBlockingWritingViolations: WritingViolation[];
   audit: ProfileAudit | null;
   generatingDraft: boolean;
+  savingDraft?: boolean;
   savingStory: boolean;
   scheduling: boolean;
   onFormatSelection: (kind: "ul" | "ol" | "quote" | "paragraph_break") => void;
@@ -42,6 +43,7 @@ interface EditorialDraftPanelProps {
   onUndo?: () => void;
   onRedo?: () => void;
   onRegenerateDraft: () => void;
+  onSaveDraft?: () => void;
   onCopyDraft: () => void;
   onSaveToStoryBank: () => void;
   onOpenInComposer: () => void;
@@ -65,6 +67,7 @@ export default function EditorialDraftPanel({
   liveBlockingWritingViolations,
   audit,
   generatingDraft,
+  savingDraft = false,
   savingStory,
   scheduling,
   onFormatSelection,
@@ -73,6 +76,7 @@ export default function EditorialDraftPanel({
   onUndo,
   onRedo,
   onRegenerateDraft,
+  onSaveDraft,
   onCopyDraft,
   onSaveToStoryBank,
   onOpenInComposer,
@@ -213,6 +217,18 @@ export default function EditorialDraftPanel({
         {/* Barra de ações (todas desativadas quando vazio; inclui ponte para Compositor) */}
         <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2 border-t border-outline-variant/60">
           <div className="flex items-center gap-2 flex-wrap">
+            {onSaveDraft && (
+              <button
+                type="button"
+                onClick={onSaveDraft}
+                disabled={!hasDraftContent || savingDraft}
+                aria-busy={savingDraft}
+                title="Guardar rascunho (Ctrl+S)"
+                className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-container-low border border-outline-variant text-xs font-semibold text-primary hover:border-primary transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+              >
+                <span>{savingDraft ? "A guardar..." : "Guardar rascunho"}</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={onCopyDraft}

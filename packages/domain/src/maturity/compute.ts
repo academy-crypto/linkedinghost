@@ -27,6 +27,7 @@ export const VOLUME_TARGET_POSTS_PER_WEEK: Record<ContentVolume, number> = {
 };
 
 const SIX_WEEKS_MS = 42 * 24 * 60 * 60 * 1000;
+const FOURTEEN_DAYS_MS = 14 * 24 * 60 * 60 * 1000;
 const NINETY_DAYS_MS = 90 * 24 * 60 * 60 * 1000;
 const SIXTY_DAYS_MS = 60 * 24 * 60 * 60 * 1000;
 
@@ -184,12 +185,21 @@ export function computeMaturity(input: MaturityInput): MaturityResult {
       : fail("audit_completeness_70", "A auditoria mais recente ainda não atinge 70 pontos."),
   );
 
+  const pausedUntilMs = input.pausedUntil ? new Date(input.pausedUntil).getTime() : NaN;
+  const isPaused = Number.isFinite(pausedUntilMs) && pausedUntilMs > nowMs;
+  const isPostPauseGrace =
+    !isPaused &&
+    Number.isFinite(pausedUntilMs) &&
+    pausedUntilMs <= nowMs &&
+    nowMs - pausedUntilMs <= FOURTEEN_DAYS_MS;
+
   // ── Nível 2 ─────────────────────────────────────────────────────────
   const volume = input.workspace?.voice.volume ?? "medium";
   const weeklyTarget = VOLUME_TARGET_POSTS_PER_WEEK[volume];
   const expected = weeklyTarget * 6;
+  const cadenceWindowMs = isPostPauseGrace ? SIX_WEEKS_MS + FOURTEEN_DAYS_MS : SIX_WEEKS_MS;
   const publishedInWindow = input.recentPublishedContent.filter(
-    (c) => c.publishedAt && withinWindowMs(c.publishedAt, nowMs, SIX_WEEKS_MS),
+    (c) => c.publishedAt && withinWindowMs(c.publishedAt, nowMs, cadenceWindowMs),
   ).length;
   const cadenceMet = publishedInWindow >= Math.ceil(expected * 0.7);
   checks.push(
@@ -285,9 +295,7 @@ export function computeMaturity(input: MaturityInput): MaturityResult {
   }
   const peakLevelAchieved: MaturityLevel = LEVEL_ORDER[peakIdx] ?? currentPaceLevel;
 
-  const pausedUntilMs = input.pausedUntil ? new Date(input.pausedUntil).getTime() : NaN;
-  const isPaused = Number.isFinite(pausedUntilMs) && pausedUntilMs > nowMs;
-  const level: MaturityLevel = isPaused ? peakLevelAchieved : currentPaceLevel;
+  const level: MaturityLevel = isPaused || isPostPauseGrace ? peakLevelAchieved : currentPaceLevel;
 
   // Deteta última atividade conhecida para boas-vindas sem culpa após 14+ dias
   const activityTimestamps: number[] = [];

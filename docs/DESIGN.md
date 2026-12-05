@@ -19,7 +19,7 @@ colors:
   dark-muted: "#A09D96"
   dark-accent: "#60A5FA"
   success: "#1F6F4A"
-  warning: "#9A6700"
+  warning: "#8A5A00"
   error: "#B42318"
   info: "#25588A"
   persuade-canvas: "#FAF9F5"
@@ -28,7 +28,7 @@ colors:
   persuade-border: "#E2DAD0"
   persuade-border-strong: "#CFC5B8"
   persuade-body: "#3D3D3A"
-  persuade-muted: "#6C6A64"
+  persuade-muted: "#5F5D57"
   persuade-accent: "#A5543A"
   persuade-accent-hover: "#8C452E"
   persuade-accent-dark: "#CC785C"
@@ -213,7 +213,7 @@ A paleta opera com um único acento primário de marca em **Light Editorial** e 
 
 ### Semantic (Light & Status Indicators)
 - **Success** (`{colors.success}` — `#1F6F4A`): Content Gate e Evidence Gate aprovados, publicação concluída, token OAuth válido.
-- **Warning** (`{colors.warning}` — `#9A6700`): Token próximo da expiração, aviso de repetição de história no Story Bank, quota de créditos baixa.
+- **Warning** (`{colors.warning}` — `#8A5A00`): Token próximo da expiração, aviso de repetição de história no Story Bank, quota de créditos baixa.
 - **Error** (`{colors.error}` — `#B42318`): Falha de publicação, violação de `RedactionRule`, recusa do Content Gate ou erro de validação.
 - **Info** (`{colors.info}` — `#25588A`): Estados informativos neutros, itens em fila agendada e sincronização em curso.
 
@@ -295,7 +295,7 @@ Este sistema é **plano por defeito e baseado em contraste tonal + hairlines de 
 
 ### Motion & Reduced Motion Discipline (herdada do CogSend)
 - Transições funcionais curtas (`120ms–180ms`, `ease-out`) apenas em mudança de estado de cor, borda ou abertura de popover.
-- Bloco obrigatório em `@layer base`: sob `@media (prefers-reduced-motion: reduce)`, forçar `animation-duration: 0.01ms !important` e `transition-duration: 0.01ms !important` em `*`, `*::before` e `*::after`.
+- Bloco obrigatório em `@layer base`: sob `@media (prefers-reduced-motion: reduce)`, anular animações e deslocamentos contínuos, mantendo apenas transições intencionais discretas de `opacity` / `color` (`120ms`).
 
 ## Do's and Don'ts
 
@@ -303,7 +303,7 @@ Regras de governação visual e de **bloqueio obrigatório em Pull Request (Anti
 
 ### Do:
 - **Do** manter Light Editorial (`#F9F8F6` / `#FFFFFF` / `#1E3A5F`) como tema padrão e suportar Dark Studio (`.dark`: `#111110` / `#191917` / `#60A5FA`) através de tokens semânticos consistentes.
-- **Do** usar `Source Serif 4` / `Libre Caslon Text` em cabeçalhos editoriais, `Hanken Grotesk` na UI operacional e `JetBrains Mono` com `tabular-nums` em todos os contadores, datas, quotas e logs.
+- **Do** usar `Source Serif 4` em cabeçalhos editoriais, `Hanken Grotesk` na UI operacional e `JetBrains Mono` com `tabular-nums` em todos os contadores, datas, quotas e logs.
 - **Do** manter `:focus-visible` e `@media (prefers-reduced-motion: reduce)` dentro de `@layer base`, preservando `outline-style: none` nos campos de texto e foco por alteração de borda.
 - **Do** apresentar métricas, histórico de publicações, Story Bank e CRM em tabelas estruturadas, listas com divisores `1px` ou blocos de leitura concisos.
 - **Do** escrever microcopy direta, factual e orientada à ação (ex.: `"Confirmar publicação no LinkedIn"`, `"2 regras de redação ativas"`, `"Falha 429 — tentativa 2/5 agendada"`).

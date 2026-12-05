@@ -100,6 +100,8 @@ export function MediaAttachmentBar({
   accessToken,
 }: MediaAttachmentBarProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const resumeFileInputRef = useRef<HTMLInputElement>(null);
+  const resumingItemIdRef = useRef<string | null>(null);
   const itemsRef = useRef<ComposerMediaItem[]>(items);
   itemsRef.current = items;
 
@@ -277,7 +279,19 @@ export function MediaAttachmentBar({
         continue;
       }
 
-      const id = crypto.randomUUID();
+      const explicitResumeId = resumingItemIdRef.current;
+      resumingItemIdRef.current = null;
+      const existingPausedMatch = explicitResumeId
+        ? next.find((entry) => entry.id === explicitResumeId)
+        : next.find(
+            (entry) =>
+              (entry.uploadStatus === "paused" || entry.uploadStatus === "error") &&
+              entry.name === file.name &&
+              entry.size === file.size &&
+              !useBackgroundTasksStore.getState().hasUploadFile(entry.id),
+          );
+
+      const id = existingPausedMatch ? existingPausedMatch.id : crypto.randomUUID();
       const kind = isVideo ? "video" : "image";
 
       const pendingCheckpoint =
@@ -290,23 +304,32 @@ export function MediaAttachmentBar({
           ? Math.min(98, Math.round((cp.completedParts.length / cp.partCount) * 100))
           : 0;
 
+      const shouldResumeImmediately = Boolean(existingPausedMatch);
       const itemEntry: ComposerMediaItem = {
+        ...(existingPausedMatch ?? {}),
         id,
         name: file.name,
         mime: check.mime,
         size: file.size,
-        altText: "",
+        altText: existingPausedMatch?.altText ?? "",
         kind,
         storageProvider: workerReady ? "r2" : "local",
-        uploadStatus: pendingCheckpoint
-          ? "paused"
-          : isVideo
-            ? "probing"
+        uploadStatus:
+          pendingCheckpoint && !shouldResumeImmediately
+            ? "paused"
+            : isVideo
+              ? "probing"
+              : workerReady
+                ? "uploading"
+                : "local",
+        uploadProgress:
+          pendingCheckpoint && !shouldResumeImmediately
+            ? checkpointPercent
             : workerReady
-              ? "uploading"
-              : "local",
-        uploadProgress: pendingCheckpoint ? checkpointPercent : workerReady ? 0 : undefined,
+              ? Math.max(existingPausedMatch?.uploadProgress ?? 0, checkpointPercent)
+              : undefined,
         hasPendingCheckpoint: pendingCheckpoint,
+        uploadError: undefined,
         ...(cp
           ? {
             width: cp.width ?? null,
@@ -318,7 +341,13 @@ export function MediaAttachmentBar({
           }
           : {}),
       };
-      next.push(itemEntry);
+      if (existingPausedMatch) {
+        const idx = next.findIndex((entry) => entry.id === existingPausedMatch.id);
+        if (idx !== -1) next[idx] = itemEntry;
+        else next.push(itemEntry);
+      } else {
+        next.push(itemEntry);
+      }
       useBackgroundTasksStore
         .getState()
         .registerPendingUpload(workspaceId, itemEntry, file, undefined, draftKey);
@@ -326,7 +355,7 @@ export function MediaAttachmentBar({
       pendingTasks.push({
         item: itemEntry,
         file,
-        stopAfterProbeIfCheckpoint: pendingCheckpoint,
+        stopAfterProbeIfCheckpoint: pendingCheckpoint && !shouldResumeImmediately,
       });
     }
 
@@ -361,7 +390,9 @@ export function MediaAttachmentBar({
   const handleResume = (item: ComposerMediaItem) => {
     const resumed = useBackgroundTasksStore.getState().resumeUploadTask(item.id, accessToken);
     if (!resumed) {
+      resumingItemIdRef.current = item.id;
       setUploadNotice(`Volta a selecionar "${item.name}" para retomar o upload.`);
+      resumeFileInputRef.current?.click();
     }
   };
 
@@ -384,6 +415,17 @@ export function MediaAttachmentBar({
             accept="image/jpeg,image/png,image/webp,image/gif,video/mp4"
             aria-label="Selecionar ficheiros de media locais"
             onChange={(e) => void handleFilesSelected(e.target.files)}
+            className="hidden"
+          />
+          <input
+            ref={resumeFileInputRef}
+            type="file"
+            accept="image/jpeg,image/png,image/webp,image/gif,video/mp4"
+            aria-label="Reanexar ficheiro para retomar upload"
+            onChange={(e) => {
+              void handleFilesSelected(e.target.files);
+              e.target.value = "";
+            }}
             className="hidden"
           />
           <button

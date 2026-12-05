@@ -368,8 +368,18 @@ export function PublishDialog({
         )}
 
         <div className="flex flex-wrap justify-end gap-2">
-          <Button variant="outline" size="md" className="min-h-[38px]" onClick={onClose} disabled={publishing}>
-            {result?.kind === "ambiguous" ? "Fechar e verificar" : "Fechar"}
+          <Button
+            variant={result?.kind === "success" ? "cta" : "outline"}
+            size="md"
+            className="min-h-[38px]"
+            onClick={onClose}
+            disabled={publishing}
+          >
+            {result?.kind === "ambiguous"
+              ? "Fechar e verificar"
+              : result?.kind === "success"
+                ? "Concluir"
+                : "Fechar"}
           </Button>
 
           {/* Estado ambíguo (Fase 1): duas ações humanas, explícitas e opostas.

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useAppStore } from "./lib/appState";
 import { hydrateFromCloud } from "./lib/authService";
 import { mensagemDeErro } from "./lib/copy";
+import { handleTabListKeyDown } from "./lib/dom";
 import { exportLeadsToCsv, triggerFileDownload } from "./lib/editorialExport";
 import {
   isValidEmail,
@@ -164,7 +165,10 @@ export default function LeadsPage({ embedded = false, initialSelectedLeadId = nu
   const [formTier, setFormTier] = useState<LeadTier>(2);
   const [formNotes, setFormNotes] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
+  const [confirmCloseLeadModal, setConfirmCloseLeadModal] = useState(false);
+  const [busyLeadIds, setBusyLeadIds] = useState<Set<string>>(() => new Set());
   const savingLeadRef = useRef(false);
+  const leadActionInFlightRef = useRef(new Set<string>());
 
   // Confirm Dialog — remover lead
   const [deletingLeadId, setDeletingLeadId] = useState<string | null>(null);
@@ -172,13 +176,15 @@ export default function LeadsPage({ embedded = false, initialSelectedLeadId = nu
   useEffect(() => {
     if (!selectedLead) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setSelectedLead(null);
-      }
+      if (e.key !== "Escape") return;
+      if (formModalMode !== null || deletingLeadId !== null) return;
+      if (document.querySelector('[role="dialog"]') !== null) return;
+      if (document.activeElement?.id === "lead-drawer-notes") return;
+      setSelectedLead(null);
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [selectedLead]);
+  }, [selectedLead, formModalMode, deletingLeadId]);
 
   const loadLeads = async (shouldApply: () => boolean = () => true) => {
     if (!ws) {
@@ -346,17 +352,26 @@ export default function LeadsPage({ embedded = false, initialSelectedLeadId = nu
         if (updated) {
           // Sincroniza dados canónicos com o Contact ligado
           if (updated.contactId) {
-            const contacts = await store.listContacts(ws.id);
-            const linked = contacts.find((c) => c.id === updated.contactId);
-            if (linked) {
-              await store.upsertContact({
-                ...linked,
-                name: updated.name,
-                email: updated.email ?? null,
-                company: updated.company ?? null,
-                role: updated.position ?? null,
-                linkedinUrl: updated.linkedinUrl ?? null,
-              });
+            try {
+              const contacts = await store.listContacts(ws.id);
+              const linked = contacts.find((c) => c.id === updated.contactId);
+              if (linked) {
+                await store.upsertContact({
+                  ...linked,
+                  name: updated.name,
+                  email: updated.email ?? null,
+                  company: updated.company ?? null,
+                  role: updated.position ?? null,
+                  linkedinUrl: updated.linkedinUrl ?? null,
+                });
+              }
+            } catch (syncErr) {
+              toast.warning(
+                mensagemDeErro(
+                  syncErr,
+                  "Lead atualizado, mas não foi possível sincronizar o contacto ligado.",
+                ),
+              );
             }
           }
           setLeads((prev) => prev.map((l) => (l.id === updated.id ? updated : l)));
@@ -364,6 +379,7 @@ export default function LeadsPage({ embedded = false, initialSelectedLeadId = nu
           setLeadNotes(updated.notes ?? "");
           toast.success("Dados do lead atualizados.");
         }
+        setConfirmCloseLeadModal(false);
         setFormModalMode(null);
         return;
       }
@@ -383,9 +399,12 @@ export default function LeadsPage({ embedded = false, initialSelectedLeadId = nu
       setSelectedLead(created);
       setLeadNotes(created.notes ?? "");
       toast.success("Novo lead adicionado ao pipeline.");
+      setConfirmCloseLeadModal(false);
       setFormModalMode(null);
     } catch (e) {
-      toast.error(mensagemDeErro(e, "Não foi possível guardar os dados do lead."));
+      const msg = mensagemDeErro(e, "Não foi possível guardar os dados do lead.");
+      setFormError(msg);
+      toast.error(msg);
     } finally {
       savingLeadRef.current = false;
     }
@@ -397,7 +416,9 @@ export default function LeadsPage({ embedded = false, initialSelectedLeadId = nu
   };
 
   const handleStatusChange = async (id: string, newStatus: LeadStatus) => {
-    if (!ws) return;
+    if (!ws || leadActionInFlightRef.current.has(id)) return;
+    leadActionInFlightRef.current.add(id);
+    setBusyLeadIds((prev) => new Set(prev).add(id));
     try {
       const existingLead = leads.find((l) => l.id === id);
       const prevHistory = existingLead?.interactionHistory ?? [];
@@ -422,12 +443,21 @@ export default function LeadsPage({ embedded = false, initialSelectedLeadId = nu
       }
     } catch (e) {
       toast.error(mensagemDeErro(e, "Não foi possível mudar a etapa."));
+    } finally {
+      leadActionInFlightRef.current.delete(id);
+      setBusyLeadIds((prev) => {
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
     }
   };
 
   // Nunca regride leads já qualificados ou convertidos ao marcar abordagem enviada
   const handleMarkSent = async (lead: Lead) => {
-    if (!ws) return;
+    if (!ws || leadActionInFlightRef.current.has(lead.id)) return;
+    leadActionInFlightRef.current.add(lead.id);
+    setBusyLeadIds((prev) => new Set(prev).add(lead.id));
     const shouldAdvanceToContacted = lead.status === "new" || lead.status === "nurturing";
     const nowIso = new Date().toISOString();
     const prevHistory = lead.interactionHistory ?? [];
@@ -459,6 +489,13 @@ export default function LeadsPage({ embedded = false, initialSelectedLeadId = nu
       }
     } catch (e) {
       toast.error(mensagemDeErro(e, "Não foi possível registar a abordagem."));
+    } finally {
+      leadActionInFlightRef.current.delete(lead.id);
+      setBusyLeadIds((prev) => {
+        const next = new Set(prev);
+        next.delete(lead.id);
+        return next;
+      });
     }
   };
 
@@ -762,7 +799,16 @@ export default function LeadsPage({ embedded = false, initialSelectedLeadId = nu
               type="button"
               role="tab"
               aria-selected={activeStageFilter === tab.id}
+              tabIndex={activeStageFilter === tab.id ? 0 : -1}
               onClick={() => setActiveStageFilter(tab.id)}
+              onKeyDown={(e) =>
+                handleTabListKeyDown(
+                  e,
+                  ["all", "new", "nurturing", "contacted", "qualified", "lost"] as const,
+                  tab.id,
+                  setActiveStageFilter,
+                )
+              }
               className={`min-h-[36px] whitespace-nowrap px-3.5 py-2 font-sans transition-colors ${
                 activeStageFilter === tab.id
                   ? "border-b-2 border-primary font-semibold text-primary"
@@ -1010,9 +1056,10 @@ export default function LeadsPage({ embedded = false, initialSelectedLeadId = nu
                           <td className="px-4 py-3">
                             <select
                               value={lead.status}
+                              disabled={busyLeadIds.has(lead.id)}
                               aria-label={`Etapa de ${lead.name}`}
                               onChange={(e) => void handleStatusChange(lead.id, e.target.value as LeadStatus)}
-                              className="min-h-[36px] rounded-md border border-outline-variant bg-surface px-2 py-1 font-sans text-xs text-on-surface focus:border-primary"
+                              className="min-h-[36px] rounded-md border border-outline-variant bg-surface px-2 py-1 font-sans text-xs text-on-surface focus:border-primary disabled:opacity-50"
                             >
                               {Object.keys(STATUS_CONFIG).map((st) => (
                                 <option key={st} value={st}>
@@ -1179,12 +1226,13 @@ export default function LeadsPage({ embedded = false, initialSelectedLeadId = nu
 
                   <button
                     type="button"
+                    disabled={busyLeadIds.has(selectedLead.id)}
                     onClick={() => void handleMarkSent(selectedLead)}
-                    className="inline-flex min-h-[36px] items-center gap-1 px-2 font-mono text-xs text-on-surface-variant hover:text-success transition-colors"
+                    className="inline-flex min-h-[36px] items-center gap-1 px-2 font-mono text-xs text-on-surface-variant hover:text-success transition-colors disabled:opacity-50"
                     title="Registar abordagem enviada"
                   >
                     <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Marcar Enviada</span>
+                    <span>{busyLeadIds.has(selectedLead.id) ? "A registar..." : "Marcar Enviada"}</span>
                   </button>
                 </div>
               </div>
@@ -1297,11 +1345,40 @@ export default function LeadsPage({ embedded = false, initialSelectedLeadId = nu
       </section>
 
       {/* Modal Acessível Criar / Editar Lead */}
-      <ModalDialog
-        open={formModalMode !== null}
-        title={formModalMode === "edit" ? "Editar Dados do Lead" : "Adicionar Novo Lead"}
-        onClose={() => setFormModalMode(null)}
-      >
+      {(() => {
+        const isLeadFormDirty =
+          formModalMode === "edit" && selectedLead
+            ? formName !== selectedLead.name ||
+              formEmail !== (selectedLead.email ?? "") ||
+              formCompany !== (selectedLead.company ?? "") ||
+              formPosition !== (selectedLead.position ?? "") ||
+              formLinkedinUrl !== (selectedLead.linkedinUrl ?? "") ||
+              formSource !== selectedLead.source ||
+              formTier !== selectedLead.tier ||
+              formNotes !== (selectedLead.notes ?? "")
+            : Boolean(
+                formName.trim() ||
+                  formEmail.trim() ||
+                  formCompany.trim() ||
+                  formPosition.trim() ||
+                  formLinkedinUrl.trim() ||
+                  formNotes.trim(),
+              );
+        const requestCloseLeadModal = () => {
+          if (savingLeadRef.current) return;
+          if (isLeadFormDirty) {
+            setConfirmCloseLeadModal(true);
+            return;
+          }
+          setFormModalMode(null);
+        };
+        return (
+          <ModalDialog
+            open={formModalMode !== null}
+            title={formModalMode === "edit" ? "Editar Dados do Lead" : "Adicionar Novo Lead"}
+            onClose={requestCloseLeadModal}
+            closeOnBackdrop={!isLeadFormDirty}
+          >
         <form onSubmit={handleSubmitForm} className="space-y-4 text-xs">
           {formError && (
             <div role="alert" className="rounded-md border border-error/40 bg-error/10 px-3 py-2 text-xs text-error">
@@ -1447,7 +1524,12 @@ export default function LeadsPage({ embedded = false, initialSelectedLeadId = nu
           <div className="flex justify-end gap-3 border-t border-outline-variant/40 pt-4">
             <button
               type="button"
-              onClick={() => setFormModalMode(null)}
+              onClick={() => {
+                if (!savingLeadRef.current) {
+                  setConfirmCloseLeadModal(false);
+                  setFormModalMode(null);
+                }
+              }}
               className="min-h-[36px] rounded-md border border-outline-variant px-4 py-2 font-sans text-xs font-medium text-on-surface-variant hover:bg-surface-container-high transition-colors"
             >
               Cancelar
@@ -1461,6 +1543,22 @@ export default function LeadsPage({ embedded = false, initialSelectedLeadId = nu
           </div>
         </form>
       </ModalDialog>
+        );
+      })()}
+
+      <ConfirmDialog
+        open={confirmCloseLeadModal}
+        title="Descartar alterações no lead?"
+        description="Tens alterações não guardadas neste formulário."
+        variant="warning"
+        confirmLabel="Descartar"
+        cancelLabel="Continuar a editar"
+        onConfirm={() => {
+          setConfirmCloseLeadModal(false);
+          setFormModalMode(null);
+        }}
+        onCancel={() => setConfirmCloseLeadModal(false)}
+      />
 
       <ConfirmDialog
         open={deletingLeadId !== null}

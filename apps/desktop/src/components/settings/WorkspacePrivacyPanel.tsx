@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { Workspace, WorkspaceRole } from "@ghost/domain";
 import { AlertTriangle, Download, ShieldAlert, Trash2 } from "lucide-react";
 import ConfirmDialog from "../ConfirmDialog";
+import EditorialEquityCard from "../EditorialEquityCard";
 import Icon from "../Icon";
 import { useToast } from "../ToastProvider";
 import { useAppStore, type SessionUser } from "../../lib/appState";
@@ -330,6 +331,7 @@ export default function WorkspacePrivacyPanel({
                   rules,
                   contacts,
                   contentItems,
+                  mediaItems,
                   keywords,
                   leads,
                   maturitySnapshots,
@@ -339,6 +341,9 @@ export default function WorkspacePrivacyPanel({
                   store.listRedactionRules(workspace.id).catch(() => []),
                   store.listContacts(workspace.id).catch(() => []),
                   store.listContent(workspace.id).catch(() => []),
+                  typeof store.listMediaItems === "function"
+                    ? store.listMediaItems(workspace.id).catch(() => [])
+                    : Promise.resolve([]),
                   store.getKeywordProfile(workspace.id).catch(() => null),
                   store.listLeads(workspace.id).catch(() => []),
                   store.listMaturitySnapshots(workspace.id).catch(() => []),
@@ -350,6 +355,7 @@ export default function WorkspacePrivacyPanel({
                   redactionRules: rules,
                   contacts,
                   contentItems,
+                  mediaItems,
                   keywords,
                   leads,
                   maturitySnapshots,
@@ -381,6 +387,8 @@ export default function WorkspacePrivacyPanel({
           </button>
         </div>
       </div>
+
+      <EditorialEquityCard compact />
 
       <div className="rounded-md border border-error/30 bg-error/5 p-4 space-y-4">
         <div className="flex items-start gap-2.5">

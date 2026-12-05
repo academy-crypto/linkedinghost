@@ -40,6 +40,7 @@ interface NarrativeConfigPanelProps {
   onReplaceIdeaWithStory?: () => void;
   onDismissStoryIdeaAction?: () => void;
   onUndoCoreIdea?: () => void;
+  savingVoice?: boolean;
 }
 
 export default function NarrativeConfigPanel({
@@ -70,6 +71,7 @@ export default function NarrativeConfigPanel({
   onReplaceIdeaWithStory,
   onDismissStoryIdeaAction,
   onUndoCoreIdea,
+  savingVoice = false,
 }: NarrativeConfigPanelProps) {
   const pickerContainerRef = useRef<HTMLDivElement>(null);
 
@@ -131,7 +133,9 @@ export default function NarrativeConfigPanel({
           <span id="architect-tone-label" className="text-xs font-medium text-on-surface">
             Tom &amp; Voz Executiva
           </span>
-          <span className="text-xs font-mono text-on-surface-variant">Sincronizado</span>
+          <span className="text-xs font-mono text-on-surface-variant" aria-live="polite">
+            {savingVoice ? "A guardar..." : "Sincronizado"}
+          </span>
         </div>
         <div role="group" aria-labelledby="architect-tone-label" className="flex flex-wrap gap-2">
           {TONE_OPTIONS.map((t) => {

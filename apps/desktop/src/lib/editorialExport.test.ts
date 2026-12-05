@@ -216,4 +216,106 @@ describe("editorialExport (Ponto 4)", () => {
     expect(archive).toContain("## Histórico de Maturidade & SSI (1)");
     expect(archive).toContain("SSI 74/100");
   });
+
+  it("neutraliza formula injection em exportação CSV", () => {
+    const leads: Lead[] = [
+      {
+        id: "lead-inj",
+        workspaceId: WS_ID,
+        name: "=CMD('calc')",
+        linkedinUrl: "+https://linkedin.com/in/test",
+        email: "-evil@example.com",
+        position: "@CEO",
+        company: "\tAcme",
+        status: "contacted",
+        tier: 1,
+        source: "manual",
+        lastContactAt: null,
+        notes: "Normal",
+        createdAt: "2026-12-01T10:00:00.000Z",
+        updatedAt: "2026-12-01T10:00:00.000Z",
+      },
+    ];
+    const csv = exportLeadsToCsv(leads);
+
+    expect(csv).toContain("'=CMD('calc')");
+    expect(csv).toContain("'+https://linkedin.com/in/test");
+    expect(csv).toContain("'-evil@example.com");
+    expect(csv).toContain("'@CEO");
+    expect(csv).toContain("'\tAcme");
+  });
+
+  it("inclui biblioteca de media, regras NDA inativas e histórico CRM no arquivo completo", () => {
+    const archive = exportEditorialArchiveMarkdown({
+      workspace: {
+        name: "Estúdio",
+        persona: "P3",
+        voice: {
+          tone: "direto",
+          audience: "CTOs",
+          language: "pt-PT",
+          volume: "medium",
+          preferredHook: null,
+          offLimitsTopics: [],
+        },
+      },
+      stories: [],
+      evidences: [],
+      redactionRules: [
+        {
+          id: "r1",
+          workspaceId: WS_ID,
+          forbiddenTerm: "Projeto Alpha",
+          substituteTerm: "[cliente]",
+          isActive: false,
+          createdAt: "2026-12-01T10:00:00.000Z",
+          updatedAt: "2026-12-01T10:00:00.000Z",
+        },
+      ],
+      contacts: [
+        {
+          id: "c1",
+          workspaceId: WS_ID,
+          name: "Ana Costa",
+          role: "VP Eng",
+          company: "Tech",
+          linkedinUrl: "https://linkedin.com/in/ana",
+          tags: [],
+          priority: "high",
+          tier: 1,
+          connectionPhase: "connected",
+          lastDMAt: null,
+          commentActivityStartedAt: null,
+          lastInteractionAt: "2026-12-02T10:00:00.000Z",
+          interactionHistory: [
+            { id: "ev-1", at: "2026-12-02T10:00:00.000Z", type: "comment", note: "Debate técnico" },
+          ],
+          createdAt: "2026-12-01T10:00:00.000Z",
+          updatedAt: "2026-12-02T10:00:00.000Z",
+        },
+      ],
+      mediaItems: [
+        {
+          id: "m1",
+          workspaceId: WS_ID,
+          kind: "post_image",
+          mime: "image/png",
+          size: 2048,
+          originalName: "arquitetura.png",
+          localPath: "/tmp/arquitetura.png",
+          remoteUrl: "https://cdn.example/arquitetura.png",
+          createdAt: "2026-12-01T10:00:00.000Z",
+          updatedAt: "2026-12-01T10:00:00.000Z",
+        },
+      ],
+    });
+
+    expect(archive).toContain("Projeto Alpha");
+    expect(archive).toContain("[Inativa]");
+    expect(archive).toContain("https://linkedin.com/in/ana");
+    expect(archive).toContain("1 interações");
+    expect(archive).toContain("## Biblioteca de Media (1)");
+    expect(archive).toContain("arquitetura.png");
+    expect(archive).toContain("2048 bytes");
+  });
 });

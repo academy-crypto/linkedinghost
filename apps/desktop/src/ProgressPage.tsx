@@ -29,6 +29,7 @@ import {
 } from "@ghost/domain";
 import { useAppStore } from "./lib/appState";
 import { mensagemDeErro } from "./lib/copy";
+import { safeScrollIntoView } from "./lib/dom";
 import { coachMaturityWithAI } from "./lib/maturityCoach";
 import { runSync } from "./lib/syncService";
 import { parseSsi } from "./lib/ssi";
@@ -397,7 +398,7 @@ export default function ProgressPage({ embedded = false }: { embedded?: boolean 
     else if (ctaHref.includes("analytics")) setPage("analytics");
     else if (ctaHref.includes("progress")) {
       setShowManualForm(true);
-      manualFormRef.current?.scrollIntoView?.({ behavior: "smooth", block: "center" });
+      safeScrollIntoView(manualFormRef.current, { block: "center" });
       setTimeout(() => nominationRef.current?.focus(), 100);
     }
   };

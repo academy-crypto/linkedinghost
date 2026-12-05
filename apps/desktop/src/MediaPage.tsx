@@ -117,6 +117,8 @@ export default function MediaPage({ embedded = false }: MediaPageProps) {
 
   const [error, setError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+  const [savedAltId, setSavedAltId] = useState<string | null>(null);
 
   const [confirmDeleteItem, setConfirmDeleteItem] = useState<{
     item: MediaItem;
@@ -209,6 +211,7 @@ export default function MediaPage({ embedded = false }: MediaPageProps) {
     }
     setError(null);
     setUploading(true);
+    setUploadProgress(0);
     try {
       const item = await store.createMediaItem({
         workspaceId: ws.id,
@@ -233,16 +236,20 @@ export default function MediaPage({ embedded = false }: MediaPageProps) {
               kind: "image",
               altText: uploadAltText.trim(),
               accessToken: token,
+              onProgress: (ev) => setUploadProgress(ev.percent),
             });
             if (r2Res.mode === "r2") {
               store.setMediaRemoteUrl(item.id, r2Res.storageKey);
               record = { ...item, remoteUrl: r2Res.storageKey };
               uploadedToRemote = true;
+              setUploadProgress(100);
             }
           } catch (r2Err) {
             if (!cloud) {
               remoteFailed = true;
               setError(mensagemDeErro(r2Err, "Registado localmente, mas o envio remoto falhou."));
+            } else {
+              console.warn("[MediaPage] R2 falhou, a tentar fallback cloud:", r2Err);
             }
           }
         }
@@ -250,10 +257,12 @@ export default function MediaPage({ embedded = false }: MediaPageProps) {
 
       if (!uploadedToRemote && cloud) {
         try {
+          setUploadProgress(50);
           const path = await uploadMediaFile(item, file);
           store.setMediaRemoteUrl(item.id, path);
           record = { ...item, remoteUrl: path };
           uploadedToRemote = true;
+          setUploadProgress(100);
         } catch (e) {
           remoteFailed = true;
           setError(mensagemDeErro(e, "Registado localmente, mas o envio remoto falhou."));
@@ -280,12 +289,18 @@ export default function MediaPage({ embedded = false }: MediaPageProps) {
       setError(mensagemDeErro(e, "Não foi possível carregar o ficheiro."));
     } finally {
       setUploading(false);
+      setUploadProgress(null);
     }
   };
 
   const handleAltChange = (mediaId: string, value: string) => {
     const updated = setMediaAltText(ws.id, mediaId, value);
     setAltTexts({ ...updated, [mediaId]: value });
+  };
+
+  const handleAltCommit = (mediaId: string) => {
+    setSavedAltId(mediaId);
+    toast.success("Descrição alternativa guardada neste dispositivo.");
   };
 
   const requestRemove = async (item: MediaItem) => {
@@ -462,6 +477,28 @@ export default function MediaPage({ embedded = false }: MediaPageProps) {
             : "Modo de demonstração: apenas os metadados ficam registados neste dispositivo."}
         </p>
 
+        {uploading && uploadProgress !== null && (
+          <div className="space-y-1" role="status" aria-live="polite">
+            <div className="flex items-center justify-between text-xs font-mono text-on-surface-variant tabular-nums">
+              <span>A enviar ficheiro…</span>
+              <span>{uploadProgress}%</span>
+            </div>
+            <div
+              role="progressbar"
+              aria-valuenow={uploadProgress}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-label="Progresso de envio do ficheiro"
+              className="h-1.5 w-full overflow-hidden rounded-full bg-surface-container-high"
+            >
+              <div
+                className="h-full bg-primary transition-all duration-150 motion-reduce:transition-none"
+                style={{ width: `${uploadProgress}%` }}
+              />
+            </div>
+          </div>
+        )}
+
         {error && (
           <p className="rounded-md border border-error/40 bg-error/10 px-3 py-2 text-xs text-error" role="alert">
             {error}
@@ -581,9 +618,15 @@ export default function MediaPage({ embedded = false }: MediaPageProps) {
                         maxLength={300}
                         value={altValue}
                         onChange={(e) => handleAltChange(m.id, e.target.value)}
+                        onBlur={() => handleAltCommit(m.id)}
                         placeholder="Descrição alternativa..."
                         className="w-full min-h-[32px] rounded border border-outline-variant bg-surface-container-low px-2 py-1 text-xs text-on-surface placeholder:text-on-surface-variant focus:border-primary"
                       />
+                      {savedAltId === m.id && (
+                        <span className="mt-1 block font-mono text-[11px] text-success">
+                          Alt text guardado localmente
+                        </span>
+                      )}
                     </div>
                   )}
 

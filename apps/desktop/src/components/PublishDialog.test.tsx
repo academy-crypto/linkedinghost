@@ -236,6 +236,7 @@ describe("PublishDialog — estado ambíguo (Fase 1)", () => {
     resolvePublish!({ success: true, id: "urn:li:share:999" });
     await waitFor(() => {
       expect(screen.getByText(/Publicado no LinkedIn com sucesso/i)).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Concluir" })).toBeTruthy();
     });
   });
 
@@ -304,6 +305,7 @@ describe("PublishDialog — estado ambíguo (Fase 1)", () => {
     resolvePublish!({ success: true, id: "urn:li:share:999" });
     await waitFor(() => {
       expect(screen.getByText(/Publicado no LinkedIn com sucesso/i)).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Concluir" })).toBeTruthy();
     });
   });
 

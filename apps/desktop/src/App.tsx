@@ -23,14 +23,16 @@ import Sidebar from "./components/Sidebar";
 import BrandMark from "./components/BrandMark";
 import LandingPage, { type PublicLandingPage } from "./LandingPage";
 import LoginPage from "./LoginPage";
-import LegalCenterPage, { type LegalTabId } from "./LegalCenterPage";
-import SupportPage from "./SupportPage";
+import type { LegalTabId } from "./LegalCenterPage";
+const LegalCenterPage = lazy(() => import("./LegalCenterPage"));
+const SupportPage = lazy(() => import("./SupportPage"));
 
 import { useOnboardingStore } from "./stores/onboarding";
 import { useRetentionPreferencesStore } from "./stores/retentionPreferences";
 import { mensagemDeErro } from "./lib/copy";
 import { ToastProvider, useToast } from "./components/ToastProvider";
 import ConfirmDialog from "./components/ConfirmDialog";
+import CommandPalette from "./components/CommandPalette";
 import ModalDialog from "./components/ModalDialog";
 import WelcomeModal from "./components/WelcomeModal";
 import { Button, LoadingState } from "./components/ui";
@@ -164,6 +166,7 @@ function AppShell() {
   // Garante que num F5 em /admin não redirecionamos antes de validar `isPlatformAdmin` na cloud.
   const [platformAdminResolved, setPlatformAdminResolved] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [sidebarBadges, setSidebarBadges] = useState<Partial<Record<Page, number>>>({});
   const [activeNdaRulesCount, setActiveNdaRulesCount] = useState<number>(0);
   const [mobileAvatarError, setMobileAvatarError] = useState(false);
@@ -254,14 +257,18 @@ function AppShell() {
       }
       return;
     }
-    const currentUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    const rawHash = window.location.hash;
+    const isOAuthHash = rawHash.includes("access_token=") || rawHash.includes("refresh_token=");
+    const targetUrl = isOAuthHash
+      ? `${window.location.pathname}${window.location.search}${rawHash}`
+      : `${window.location.pathname}${window.location.search}#/${page}`;
     if (!postAuthInitializedRef.current) {
       postAuthInitializedRef.current = true;
       postAuthLastPageRef.current = page;
       window.history.replaceState(
         { ...(window.history.state as Record<string, unknown> | null), postAuthPage: page },
         "",
-        currentUrl,
+        targetUrl,
       );
       return;
     }
@@ -272,9 +279,24 @@ function AppShell() {
     }
     if (postAuthLastPageRef.current !== page) {
       postAuthLastPageRef.current = page;
-      window.history.pushState({ postAuthPage: page }, "", currentUrl);
+      window.history.pushState({ postAuthPage: page }, "", targetUrl);
     }
   }, [user, sessaoVerificada, page]);
+
+  useEffect(() => {
+    if (!user || !workspace) {
+      setCommandPaletteOpen(false);
+      return;
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setCommandPaletteOpen((v) => !v);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [user, workspace]);
 
   useEffect(() => {
     const validPreAuth = ["landing", "login", "privacy", "terms", "data-processing", "support"];
@@ -810,23 +832,25 @@ function AppShell() {
               </div>
             </header>
             <main id="main-content" className="flex-1 px-4 sm:px-6 py-8">
-              {activePublicLegalTab && (
-                <LegalCenterPage
-                  initialTab={activePublicLegalTab}
-                  onTabChange={(tab) => setPreAuthScreen(publicScreenForLegalTab(tab))}
-                  onOpenSupport={(type) => {
-                    setPublicSupportType(type);
-                    setPreAuthScreen("support");
-                  }}
-                />
-              )}
-              {preAuthScreen === "support" && (
-                <SupportPage
-                  initialType={publicSupportType}
-                  onGoToLogin={() => openLogin("signin")}
-                  onOpenLegal={(tab) => setPreAuthScreen(publicScreenForLegalTab(tab))}
-                />
-              )}
+              <Suspense fallback={<LoadingState message="A carregar..." />}>
+                {activePublicLegalTab && (
+                  <LegalCenterPage
+                    initialTab={activePublicLegalTab}
+                    onTabChange={(tab) => setPreAuthScreen(publicScreenForLegalTab(tab))}
+                    onOpenSupport={(type) => {
+                      setPublicSupportType(type);
+                      setPreAuthScreen("support");
+                    }}
+                  />
+                )}
+                {preAuthScreen === "support" && (
+                  <SupportPage
+                    initialType={publicSupportType}
+                    onGoToLogin={() => openLogin("signin")}
+                    onOpenLegal={(tab) => setPreAuthScreen(publicScreenForLegalTab(tab))}
+                  />
+                )}
+              </Suspense>
             </main>
           </div>
         )}
@@ -1000,40 +1024,42 @@ function AppShell() {
                 Voltar à configuração
               </button>
             </div>
-            {onboardingOverlay === "suporte" ? (
-              <SupportPage
-                initialType="suporte"
-                onOpenLegal={(tab) =>
-                  setOnboardingOverlay(
-                    tab === "termos"
-                      ? "legal-termos"
-                      : tab === "tratamento"
-                        ? "legal-tratamento"
-                        : "legal-privacidade",
-                  )
-                }
-              />
-            ) : (
-              <LegalCenterPage
-                initialTab={
-                  onboardingOverlay === "legal-termos"
-                    ? "termos"
-                    : onboardingOverlay === "legal-tratamento"
-                      ? "tratamento"
-                      : "privacidade"
-                }
-                onTabChange={(tab) =>
-                  setOnboardingOverlay(
-                    tab === "termos"
-                      ? "legal-termos"
-                      : tab === "tratamento"
-                        ? "legal-tratamento"
-                        : "legal-privacidade",
-                  )
-                }
-                onOpenSupport={() => setOnboardingOverlay("suporte")}
-              />
-            )}
+            <Suspense fallback={<LoadingState message="A carregar..." />}>
+              {onboardingOverlay === "suporte" ? (
+                <SupportPage
+                  initialType="suporte"
+                  onOpenLegal={(tab) =>
+                    setOnboardingOverlay(
+                      tab === "termos"
+                        ? "legal-termos"
+                        : tab === "tratamento"
+                          ? "legal-tratamento"
+                          : "legal-privacidade",
+                    )
+                  }
+                />
+              ) : (
+                <LegalCenterPage
+                  initialTab={
+                    onboardingOverlay === "legal-termos"
+                      ? "termos"
+                      : onboardingOverlay === "legal-tratamento"
+                        ? "tratamento"
+                        : "privacidade"
+                  }
+                  onTabChange={(tab) =>
+                    setOnboardingOverlay(
+                      tab === "termos"
+                        ? "legal-termos"
+                        : tab === "tratamento"
+                          ? "legal-tratamento"
+                          : "legal-privacidade",
+                    )
+                  }
+                  onOpenSupport={() => setOnboardingOverlay("suporte")}
+                />
+              )}
+            </Suspense>
           </div>
         </ModalDialog>
       </div>
@@ -1153,12 +1179,7 @@ function AppShell() {
       />
       <main id="main-content" tabIndex={-1} className="flex-1 overflow-y-auto w-full min-w-0">
         <div className="px-3 py-4 sm:px-6 sm:py-6 max-w-7xl mx-auto w-full">
-          {workspace &&
-            (page === "composer" ||
-              page === "architect" ||
-              page === "concierge" ||
-              page === "queue" ||
-              page === "calendar") && (
+          {workspace && page !== "dashboard" && page !== "admin" && (
             <div
               data-testid="workspace-context-strip"
               className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-md border border-outline-variant bg-surface-container-low px-3.5 py-2 text-xs text-on-surface-variant"
@@ -1283,6 +1304,24 @@ function AppShell() {
       {needsWelcome && workspace && currentUserRole !== "owner" && (
         <WelcomeModal workspaceId={workspace.id} onClose={() => setNeedsWelcome(false)} />
       )}
+      <CommandPalette
+        open={commandPaletteOpen}
+        onClose={() => setCommandPaletteOpen(false)}
+        onNavigate={(newPage) => {
+          if (
+            page === "settings" &&
+            newPage !== "settings" &&
+            useAppStore.getState().settingsDirty
+          ) {
+            setPendingNavPage(newPage);
+            return;
+          }
+          setPage(newPage);
+        }}
+        activeWorkspace={workspace}
+        workspaces={availableWorkspaces}
+        onSwitchWorkspace={handleSwitchWorkspace}
+      />
       <ConfirmDialog
         open={pendingNavPage !== null || pendingSwitchWorkspaceId !== null}
         title="Sair sem guardar alterações?"

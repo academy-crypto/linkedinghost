@@ -184,6 +184,7 @@ export default function ComposerPage() {
   const [profile, setProfile] = useState<Profile | null>(null);
 
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [confirmResetOpen, setConfirmResetOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [adapting, setAdapting] = useState(false);
   const [adaptationNotice, setAdaptationNotice] = useState<{
@@ -534,7 +535,26 @@ export default function ComposerPage() {
     return undoRedoRef.current.redo();
   }, [flushTypingSnapshot]);
 
+  const bgAiTasks = useBackgroundTasksStore((s) => s.aiTasks);
+
+  const handleRequestResetNewDraft = () => {
+    const hasUnsavedState = Boolean(
+      baseText.trim() ||
+        topic.trim() ||
+        Object.values(overrides).some((v) => Boolean(v?.trim())) ||
+        mediaItems.length > 0 ||
+        scheduleAt.trim() ||
+        lastSavedId !== null,
+    );
+    if (hasUnsavedState) {
+      setConfirmResetOpen(true);
+      return;
+    }
+    handleResetNewDraft();
+  };
+
   const handleResetNewDraft = () => {
+    setConfirmResetOpen(false);
     if (typingDebounceRef.current !== null) {
       window.clearTimeout(typingDebounceRef.current);
       typingDebounceRef.current = null;
@@ -605,23 +625,36 @@ export default function ComposerPage() {
       return;
     }
 
+    const targetWorkspaceId = workspace.id;
+    const taskId = `composer_adapt-${Date.now()}`;
     setAdapting(true);
     setAdaptationNotice(null);
     try {
-      const results = await Promise.all(
-        targets.map(async (platform) => {
-          const spec = PLATFORM_SPECS[platform];
-          const res = await adaptPlatformVariant({
-            workspaceId: workspace.id,
-            accessToken: user?.accessToken,
-            sourceBody: baseText,
-            targetPlatform: platform,
-            maxChars: spec.maxChars,
-            threadMode: spec.supportsThreads ? "thread" : "single",
-          });
-          return { platform, res };
-        }),
-      );
+      const results = await useBackgroundTasksStore.getState().runAiTask({
+        id: taskId,
+        workspaceId: targetWorkspaceId,
+        kind: "composer_adapt",
+        targetPage: "composer",
+        label: `A adaptar para ${targets.length} canal(is)`,
+        runner: () =>
+          Promise.all(
+            targets.map(async (platform) => {
+              const spec = PLATFORM_SPECS[platform];
+              const res = await adaptPlatformVariant({
+                workspaceId: targetWorkspaceId,
+                accessToken: user?.accessToken,
+                sourceBody: baseText,
+                targetPlatform: platform,
+                maxChars: spec.maxChars,
+                threadMode: spec.supportsThreads ? "thread" : "single",
+              });
+              return { platform, res };
+            }),
+          ),
+      });
+
+      if (useAppStore.getState().workspace?.id !== targetWorkspaceId) return;
+      useBackgroundTasksStore.getState().markAiTaskConsumed(taskId);
 
       flushTypingSnapshot();
       dirtySincePersistRef.current = true;
@@ -674,6 +707,7 @@ export default function ComposerPage() {
         setAdaptationNotice({ kind: "offline", message });
       }
     } catch (e) {
+      useBackgroundTasksStore.getState().markAiTaskConsumed(taskId);
       const message = mensagemDeErro(e, "Não foi possível preparar a adaptação.");
       toast.error(message);
       setAdaptationNotice({ kind: "warning", message });
@@ -681,6 +715,42 @@ export default function ComposerPage() {
       setAdapting(false);
     }
   };
+
+  useEffect(() => {
+    if (!workspace?.id) return;
+    const tasks = Object.values(bgAiTasks).filter(
+      (t) =>
+        t.workspaceId === workspace.id &&
+        t.targetPage === "composer" &&
+        t.kind === "composer_adapt" &&
+        !t.consumed,
+    );
+    if (tasks.some((t) => t.status === "running")) {
+      setAdapting(true);
+    }
+    for (const task of tasks) {
+      if (task.status === "done" && Array.isArray(task.result)) {
+        useBackgroundTasksStore.getState().markAiTaskConsumed(task.id);
+        const results = task.result as Array<{
+          platform: PlatformId;
+          res: Awaited<ReturnType<typeof adaptPlatformVariant>>;
+        }>;
+        setOverrides((prev) => {
+          const next = { ...prev };
+          for (const { platform, res } of results) {
+            next[platform] = res.text;
+          }
+          return next;
+        });
+        setAdapting(false);
+        toast.success("Adaptação multi-canal concluída em segundo plano.");
+      } else if (task.status === "error") {
+        useBackgroundTasksStore.getState().markAiTaskConsumed(task.id);
+        setAdapting(false);
+        toast.error(mensagemDeErro(task.error, "Não foi possível preparar a adaptação."));
+      }
+    }
+  }, [bgAiTasks, workspace?.id, toast]);
 
   const handleInsertStory = (story: StoryBankItem) => {
     flushTypingSnapshot();
@@ -1292,7 +1362,7 @@ export default function ComposerPage() {
                 )}
                 <button
                   type="button"
-                  onClick={handleResetNewDraft}
+                  onClick={handleRequestResetNewDraft}
                   className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-outline-variant bg-surface-container px-3 py-1.5 font-sans text-xs font-semibold text-on-surface transition-colors hover:bg-surface-container-low cursor-pointer"
                 >
                   <Icon icon={Plus} size={14} />
@@ -1737,6 +1807,17 @@ export default function ComposerPage() {
           </div>
         </div>
       </footer>
+
+      <ConfirmDialog
+        open={confirmResetOpen}
+        title="Iniciar novo rascunho?"
+        description="O rascunho atual, adaptações por canal, anexos e agendamento ainda não guardados serão descartados."
+        variant="warning"
+        confirmLabel="Descartar e iniciar novo"
+        cancelLabel="Continuar a editar"
+        onConfirm={handleResetNewDraft}
+        onCancel={() => setConfirmResetOpen(false)}
+      />
 
       <ConfirmDialog
         open={confirmOpen}

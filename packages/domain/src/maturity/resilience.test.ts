@@ -87,6 +87,49 @@ describe("Resiliência de maturidade e Momentum Semanal (Ponto 3)", () => {
     expect(m.goalMet).toBe(true);
   });
 
+  it("computeWeeklyMomentum conta múltiplas entradas de interactionHistory dentro dos 7 dias", () => {
+    const m = computeWeeklyMomentum({
+      contacts: [
+        {
+          lastInteractionAt: daysAgoIso(1),
+          interactionHistory: [
+            { at: daysAgoIso(1) },
+            { at: daysAgoIso(4) },
+            { at: daysAgoIso(15) },
+          ],
+        },
+      ],
+      weeklyGoal: 3,
+      now: NOW,
+    });
+
+    expect(m.breakdown.networking).toBe(2);
+    expect(m.actionsCount).toBe(2);
+  });
+
+  it("preserva peakLevelAchieved durante a janela de tolerância de 14 dias após pausedUntil expirar", () => {
+    const resGrace = computeMaturity({
+      workspace: BASE_WORKSPACE,
+      latestAudit: { completenessScore: 78, createdAt: daysAgoIso(20) },
+      recentAudits: [],
+      recentPublishedContent: [],
+      recentlyUsedStories: [],
+      activeHighPriorityContacts: [],
+      selfReportedSSI: null,
+      selfNominationSubmitted: false,
+      previousSnapshots: [
+        { level: "topical_authority", computedAt: daysAgoIso(60) },
+      ],
+      pausedUntil: daysAgoIso(5),
+      lastActivityAt: daysAgoIso(25),
+      now: NOW,
+    });
+
+    expect(resGrace.isPaused).toBe(false);
+    expect(resGrace.level).toBe("topical_authority");
+    expect(resGrace.needsWelcomeBack).toBe(true);
+  });
+
   it("computeDaysSinceLastActivity devolve null sem timestamps válidos e usa o mais recente", () => {
     expect(computeDaysSinceLastActivity({ now: NOW })).toBeNull();
     expect(

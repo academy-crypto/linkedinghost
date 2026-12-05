@@ -34,6 +34,8 @@ interface ProfileOptimizerTabProps {
   onOpenProfileCard: () => void;
   onRunAudit: () => void;
   runningAudit: boolean;
+  savingProfile?: boolean;
+  savingHashtags?: boolean;
 }
 
 export default function ProfileOptimizerTab({
@@ -67,6 +69,8 @@ export default function ProfileOptimizerTab({
   onOpenProfileCard,
   onRunAudit,
   runningAudit,
+  savingProfile = false,
+  savingHashtags = false,
 }: ProfileOptimizerTabProps) {
   const [activeGenerator, setActiveGenerator] = useState<"headlines" | "about" | "hashtags">(
     "headlines",
@@ -341,10 +345,12 @@ export default function ProfileOptimizerTab({
                     <div className="flex items-center justify-between gap-2 pt-1 border-t border-outline-variant/40">
                       <button
                         type="button"
+                        disabled={savingProfile}
+                        aria-busy={savingProfile}
                         onClick={() => onSaveHeadline(h)}
-                        className="min-h-[36px] px-2.5 py-1 rounded-lg text-xs text-primary hover:bg-primary/10 font-semibold cursor-pointer transition-colors"
+                        className="min-h-[36px] px-2.5 py-1 rounded-lg text-xs text-primary hover:bg-primary/10 font-semibold cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                       >
-                        Guardar no perfil
+                        {savingProfile ? "A guardar..." : "Guardar no perfil"}
                       </button>
                       <button
                         type="button"
@@ -445,10 +451,12 @@ export default function ProfileOptimizerTab({
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
+                      disabled={savingProfile}
+                      aria-busy={savingProfile}
                       onClick={() => onSaveAbout(about)}
-                      className="min-h-[36px] px-2.5 py-1 rounded-lg text-xs text-primary hover:bg-primary/10 font-semibold cursor-pointer transition-colors"
+                      className="min-h-[36px] px-2.5 py-1 rounded-lg text-xs text-primary hover:bg-primary/10 font-semibold cursor-pointer transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                     >
-                      Guardar no perfil
+                      {savingProfile ? "A guardar..." : "Guardar no perfil"}
                     </button>
                     <button
                       type="button"
@@ -538,10 +546,12 @@ export default function ProfileOptimizerTab({
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
+                    disabled={savingHashtags}
+                    aria-busy={savingHashtags}
                     onClick={onSaveHashtagsToKeywords}
-                    className="min-h-[36px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-surface-container-low border border-outline-variant text-xs font-semibold text-primary hover:border-primary transition-colors cursor-pointer"
+                    className="min-h-[36px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-surface-container-low border border-outline-variant text-xs font-semibold text-primary hover:border-primary transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                   >
-                    Guardar nas keywords
+                    {savingHashtags ? "A guardar..." : "Guardar nas keywords"}
                   </button>
                   <button
                     type="button"

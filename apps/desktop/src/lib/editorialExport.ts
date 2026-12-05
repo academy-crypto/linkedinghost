@@ -4,6 +4,7 @@ import type {
   KeywordProfile,
   Lead,
   MaturitySnapshot,
+  MediaItem,
   ProfileSnapshot,
   RedactionRule,
   StoryBankItem,
@@ -12,7 +13,8 @@ import type {
 import { rotuloEstadoPost } from "./copy";
 
 function escapeCsvCell(value: unknown): string {
-  const str = value === null || value === undefined ? "" : String(value);
+  const raw = value === null || value === undefined ? "" : String(value);
+  const str = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
   if (/[",\r\n]/.test(str)) {
     return `"${str.replace(/"/g, '""')}"`;
   }
@@ -153,6 +155,7 @@ export function exportEditorialArchiveMarkdown(params: {
   redactionRules: readonly RedactionRule[];
   contacts: readonly Contact[];
   contentItems?: readonly ContentItem[];
+  mediaItems?: readonly MediaItem[];
   keywords?: KeywordProfile | null;
   leads?: readonly Lead[];
   maturitySnapshots?: readonly MaturitySnapshot[];
@@ -165,6 +168,7 @@ export function exportEditorialArchiveMarkdown(params: {
     redactionRules,
     contacts,
     contentItems,
+    mediaItems,
     keywords,
     leads,
     maturitySnapshots,
@@ -242,17 +246,40 @@ export function exportEditorialArchiveMarkdown(params: {
     lines.push("");
   }
 
-  lines.push(`## Regras NDA Ativas (${redactionRules.filter((r) => r.isActive).length})`, "");
-  for (const r of redactionRules.filter((x) => x.isActive)) {
+  const activeRules = redactionRules.filter((x) => x.isActive);
+  const inactiveRules = redactionRules.filter((x) => !x.isActive);
+  lines.push(`## Regras NDA (${activeRules.length} ativas · ${inactiveRules.length} inativas)`, "");
+  for (const r of activeRules) {
     lines.push(`- \`${r.forbiddenTerm}\` → \`${r.substituteTerm}\``);
+  }
+  for (const r of inactiveRules) {
+    lines.push(`- [Inativa] \`${r.forbiddenTerm}\` → \`${r.substituteTerm}\``);
   }
   lines.push("");
 
+  if (mediaItems !== undefined) {
+    lines.push(`## Biblioteca de Media (${mediaItems.length})`, "");
+    if (mediaItems.length === 0) {
+      lines.push("_Sem ficheiros de media registados._", "");
+    } else {
+      for (const m of mediaItems) {
+        lines.push(`- **${m.originalName}** (${m.kind} · ${m.mime} · ${m.size} bytes)`);
+      }
+      lines.push("");
+    }
+  }
+
   lines.push(`## Contactos na Rede (${contacts.length})`, "");
   for (const c of contacts) {
-    lines.push(
-      `- **${c.name}**${c.company ? ` (${c.company})` : ""} · Tier ${c.tier} · ${c.connectionPhase}`,
-    );
+    const details = [
+      `Tier ${c.tier}`,
+      c.connectionPhase,
+      c.email || null,
+      c.linkedinUrl || null,
+      c.interactionHistory?.length ? `${c.interactionHistory.length} interações` : null,
+    ].filter(Boolean);
+    lines.push(`- **${c.name}**${c.company ? ` (${c.company})` : ""} · ${details.join(" · ")}`);
+    if (c.notes?.trim()) lines.push(`  - Notas: ${c.notes.trim()}`);
   }
 
   if (leads !== undefined) {
@@ -261,9 +288,15 @@ export function exportEditorialArchiveMarkdown(params: {
       lines.push("_Sem leads registadas._");
     } else {
       for (const l of leads) {
-        lines.push(
-          `- **${l.name}**${l.company ? ` (${l.company})` : ""} · ${l.status} · Tier ${l.tier}`,
-        );
+        const details = [
+          l.status,
+          `Tier ${l.tier}`,
+          l.email || null,
+          l.linkedinUrl || null,
+          l.interactionHistory?.length ? `${l.interactionHistory.length} interações` : null,
+        ].filter(Boolean);
+        lines.push(`- **${l.name}**${l.company ? ` (${l.company})` : ""} · ${details.join(" · ")}`);
+        if (l.notes?.trim()) lines.push(`  - Notas: ${l.notes.trim()}`);
       }
     }
   }

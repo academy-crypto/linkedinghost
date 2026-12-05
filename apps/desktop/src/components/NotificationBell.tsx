@@ -22,6 +22,7 @@ export default function NotificationBell() {
   const [unreadCount, setUnreadCount] = useState(0);
   const [open, setOpen] = useState(false);
   const [expiryDismissed, setExpiryDismissed] = useState(false);
+  const [bellError, setBellError] = useState<string | null>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const user = useAppStore((s) => s.user);
   const workspace = useAppStore((s) => s.workspace);
@@ -136,8 +137,10 @@ export default function NotificationBell() {
 
     if (error) {
       console.error("[NotificationBell] Failed to mark notification as read:", error);
+      setBellError("Não foi possível marcar a notificação como lida.");
       return;
     }
+    setBellError(null);
 
     // Update local state
     setNotifications((prev) =>
@@ -178,6 +181,11 @@ export default function NotificationBell() {
           role="region"
           aria-label="Notificações"
         >
+          {bellError && (
+            <div role="alert" className="border-b border-error/30 bg-error/10 px-3 py-2 text-xs text-error">
+              {bellError}
+            </div>
+          )}
           {notifications.length === 0 && !hasLinkedInExpiryAlert ? (
             <div className="p-4 text-center text-on-surface-variant text-sm">
               <BellOff size={24} className="mx-auto mb-2" aria-hidden="true" />

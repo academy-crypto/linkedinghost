@@ -938,12 +938,75 @@ export default function Sidebar({
           </div>
 
           {collapsed ? (
-            <div className="mt-2 flex flex-col items-center gap-1.5">
+            <div ref={wsMenuRef} className="relative mt-2 flex flex-col items-center gap-1.5">
+              {wsMenuOpen && workspace && (
+                <div
+                  role="menu"
+                  aria-label="Workspaces disponíveis"
+                  data-testid="workspace-switcher-menu"
+                  className="absolute bottom-0 left-full ml-2 w-64 rounded-md border border-outline-variant bg-surface-container shadow-lg p-2 space-y-2 z-50"
+                >
+                  <p className="px-1.5 pt-0.5 font-mono text-xs uppercase tracking-wider text-outline">
+                    Espaços de Trabalho ({workspaceOptions.length})
+                  </p>
+                  <div className="max-h-48 overflow-y-auto space-y-1">
+                    {workspaceOptions.map((item) => {
+                      const isActiveWs = item.workspace.id === workspace.id;
+                      const rolePt =
+                        item.role === "owner"
+                          ? "Proprietário"
+                          : item.role === "admin"
+                            ? "Administrador"
+                            : "Membro";
+                      return (
+                        <button
+                          key={item.workspace.id}
+                          type="button"
+                          role="menuitem"
+                          data-testid={`workspace-option-${item.workspace.id}`}
+                          onClick={() => {
+                            setWsMenuOpen(false);
+                            setCreatingWs(false);
+                            if (!isActiveWs) {
+                              void onSwitchWorkspace?.(item.workspace.id);
+                            }
+                          }}
+                          className={`w-full min-h-[44px] sm:min-h-[36px] flex items-center justify-between gap-2 px-2 py-1.5 rounded-sm text-left text-xs transition-colors ${
+                            isActiveWs
+                              ? "bg-primary/10 text-primary font-medium"
+                              : "text-on-surface hover:bg-surface-container-high"
+                          }`}
+                        >
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate font-medium">{item.workspace.name}</p>
+                            <p className="text-xs text-on-surface-variant truncate">
+                              {CAREER_LEVEL_LABELS[item.workspace.persona] ?? "Perfil editorial"} · {rolePt}
+                            </p>
+                          </div>
+                          {isActiveWs && <Icon icon={Check} size={14} className="shrink-0 text-primary" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setWsMenuOpen(false);
+                      setCollapsed(false);
+                    }}
+                    className="w-full border-t border-outline-variant/60 pt-2 text-left px-2 py-1 text-xs font-medium text-primary hover:underline"
+                  >
+                    Expandir barra lateral
+                  </button>
+                </div>
+              )}
               {workspace && (
                 <button
                   type="button"
-                  onClick={() => setCollapsed(false)}
-                  aria-label={`Workspace ativo: ${workspace.name}. Expandir barra lateral para trocar`}
+                  onClick={() => setWsMenuOpen((v) => !v)}
+                  aria-expanded={wsMenuOpen}
+                  aria-haspopup="menu"
+                  aria-label={`Workspace ativo: ${workspace.name}. Trocar workspace`}
                   title={`Workspace ativo: ${workspace.name}`}
                   data-testid="collapsed-workspace-badge"
                   className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-md border border-outline-variant bg-surface-container-low font-mono text-xs font-semibold text-primary hover:bg-surface-container-high transition-colors"

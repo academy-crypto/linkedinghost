@@ -838,7 +838,6 @@ export default function CalendarPage() {
         const curr = prev[contentId];
         return curr ? { ...prev, [contentId]: { ...curr, status: "published" } } : prev;
       });
-      setPublishing(null);
     } catch (e) {
       toast.error(mensagemDeErro(e, "Não foi possível atualizar o estado da publicação."));
     } finally {
@@ -1382,7 +1381,7 @@ export default function CalendarPage() {
           accessToken={user?.accessToken}
           workspaceName={ws?.name}
           onClose={() => setPublishing(null)}
-          onPublishedReal={handlePublished}
+          onPublishedReal={() => handlePublished(publishing.item.id)}
           onConfirmedManual={handlePublished}
           onGoToSettings={() => setPage("settings")}
         />

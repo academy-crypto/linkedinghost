@@ -169,6 +169,8 @@ export default function ContactsPage({
   const [formNotes, setFormNotes] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
   const [savingContact, setSavingContact] = useState(false);
+  const [confirmCloseModal, setConfirmCloseModal] = useState(false);
+  const [busyContactIds, setBusyContactIds] = useState<Set<string>>(() => new Set());
   const savingContactRef = useRef(false);
   const recordingInteractionIdsRef = useRef(new Set<string>());
   const promotingLeadIdsRef = useRef(new Set<string>());
@@ -354,26 +356,36 @@ export default function ContactsPage({
       // Mantém lead ligado sincronizado com os dados canónicos do contacto
       const linkedLead = leadsByContactId.get(saved.id);
       if (linkedLead) {
-        const updatedLead = await store.updateLead(
-          linkedLead.id,
-          {
-            name: saved.name,
-            company: saved.company ?? null,
-            position: saved.role ?? null,
-            linkedinUrl: saved.linkedinUrl ?? null,
-            email: saved.email ?? null,
-          },
-          ws.id,
-        );
-        if (updatedLead) {
-          setLeadsByContactId((prev) => {
-            const next = new Map(prev);
-            next.set(saved.id, updatedLead);
-            return next;
-          });
+        try {
+          const updatedLead = await store.updateLead(
+            linkedLead.id,
+            {
+              name: saved.name,
+              company: saved.company ?? null,
+              position: saved.role ?? null,
+              linkedinUrl: saved.linkedinUrl ?? null,
+              email: saved.email ?? null,
+            },
+            ws.id,
+          );
+          if (updatedLead) {
+            setLeadsByContactId((prev) => {
+              const next = new Map(prev);
+              next.set(saved.id, updatedLead);
+              return next;
+            });
+          }
+        } catch (syncErr) {
+          toast.warning(
+            mensagemDeErro(
+              syncErr,
+              "Contacto guardado, mas não foi possível sincronizar a ficha do lead ligado.",
+            ),
+          );
         }
       }
 
+      setConfirmCloseModal(false);
       setIsModalOpen(false);
       toast.success(
         editingContact
@@ -381,7 +393,9 @@ export default function ContactsPage({
           : "Contacto adicionado à tua rede com sucesso.",
       );
     } catch (e) {
-      toast.error(mensagemDeErro(e, "Erro ao guardar contacto."));
+      const msg = mensagemDeErro(e, "Erro ao guardar contacto.");
+      setFormError(msg);
+      toast.error(msg);
     } finally {
       savingContactRef.current = false;
       setSavingContact(false);
@@ -417,6 +431,7 @@ export default function ContactsPage({
   const handleRecordInteraction = async (contact: Contact, type: "comment" | "dm" | "meeting") => {
     if (recordingInteractionIdsRef.current.has(contact.id)) return;
     recordingInteractionIdsRef.current.add(contact.id);
+    setBusyContactIds((prev) => new Set(prev).add(contact.id));
     try {
       const now = new Date().toISOString();
       const prevHistory = contact.interactionHistory ?? [];
@@ -445,6 +460,11 @@ export default function ContactsPage({
       toast.error(mensagemDeErro(e, "Não foi possível registar a interação."));
     } finally {
       recordingInteractionIdsRef.current.delete(contact.id);
+      setBusyContactIds((prev) => {
+        const next = new Set(prev);
+        next.delete(contact.id);
+        return next;
+      });
     }
   };
 
@@ -452,6 +472,7 @@ export default function ContactsPage({
   const handlePromoteToLead = async (contact: Contact) => {
     if (!ws || promotingLeadIdsRef.current.has(contact.id)) return;
     promotingLeadIdsRef.current.add(contact.id);
+    setBusyContactIds((prev) => new Set(prev).add(contact.id));
     try {
       const existingLeads = await store.listLeads(ws.id);
       const normUrl = contact.linkedinUrl?.trim().toLowerCase();
@@ -509,6 +530,11 @@ export default function ContactsPage({
       toast.error(mensagemDeErro(e, "Não foi possível promover para o Pipeline."));
     } finally {
       promotingLeadIdsRef.current.delete(contact.id);
+      setBusyContactIds((prev) => {
+        const next = new Set(prev);
+        next.delete(contact.id);
+        return next;
+      });
     }
   };
 
@@ -733,12 +759,12 @@ export default function ContactsPage({
             aria-pressed={onlyInactive}
             onClick={() => setOnlyInactive(!onlyInactive)}
             className={`flex min-h-[36px] items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium border transition-colors ${onlyInactive
-              ? "bg-error/15 border-error/40 text-error font-semibold"
+              ? "bg-warning/15 border-warning/40 text-warning font-semibold"
               : "bg-surface border-outline-variant text-on-surface-variant hover:text-on-surface"
               }`}
           >
             <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Apenas inativos (&gt;7d)</span>
+            <span>Prontos para retomar (&gt;7d)</span>
           </button>
         </div>
       </div>
@@ -954,8 +980,9 @@ export default function ContactsPage({
                       <div className="inline-flex items-center rounded-md border border-outline-variant bg-surface overflow-hidden divide-x divide-outline-variant">
                         <button
                           type="button"
+                          disabled={busyContactIds.has(c.id)}
                           onClick={() => void handleRecordInteraction(c, "comment")}
-                          className="inline-flex min-h-[36px] items-center gap-1.5 px-2.5 py-1.5 hover:bg-surface-container-high text-on-surface text-xs transition-colors"
+                          className="inline-flex min-h-[36px] items-center gap-1.5 px-2.5 py-1.5 hover:bg-surface-container-high text-on-surface text-xs transition-colors disabled:opacity-50"
                           title="Registar comentário de valor hoje"
                         >
                           <MessageSquare className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
@@ -963,8 +990,9 @@ export default function ContactsPage({
                         </button>
                         <button
                           type="button"
+                          disabled={busyContactIds.has(c.id)}
                           onClick={() => void handleRecordInteraction(c, "dm")}
-                          className="inline-flex min-h-[36px] items-center gap-1.5 px-2.5 py-1.5 hover:bg-surface-container-high text-on-surface text-xs transition-colors"
+                          className="inline-flex min-h-[36px] items-center gap-1.5 px-2.5 py-1.5 hover:bg-surface-container-high text-on-surface text-xs transition-colors disabled:opacity-50"
                           title="Registar DM enviada hoje"
                         >
                           <Send className="h-3.5 w-3.5 text-secondary" aria-hidden="true" />
@@ -972,8 +1000,9 @@ export default function ContactsPage({
                         </button>
                         <button
                           type="button"
+                          disabled={busyContactIds.has(c.id)}
                           onClick={() => void handleRecordInteraction(c, "meeting")}
-                          className="inline-flex min-h-[36px] items-center gap-1.5 px-2.5 py-1.5 hover:bg-surface-container-high text-on-surface text-xs transition-colors"
+                          className="inline-flex min-h-[36px] items-center gap-1.5 px-2.5 py-1.5 hover:bg-surface-container-high text-on-surface text-xs transition-colors disabled:opacity-50"
                           title="Registar reunião realizada"
                         >
                           <Calendar className="h-3.5 w-3.5 text-success" aria-hidden="true" />
@@ -983,8 +1012,9 @@ export default function ContactsPage({
 
                       <button
                         type="button"
+                        disabled={busyContactIds.has(c.id)}
                         onClick={() => void handlePromoteToLead(c)}
-                        className="inline-flex min-h-[36px] items-center gap-1.5 px-3 py-1.5 rounded-md bg-primary/10 hover:bg-primary/20 text-primary border border-primary/30 text-xs font-medium transition-colors"
+                        className="inline-flex min-h-[36px] items-center gap-1.5 px-3 py-1.5 rounded-md bg-primary/10 hover:bg-primary/20 text-primary border border-primary/30 text-xs font-medium transition-colors disabled:opacity-50"
                         title={
                           linkedLead
                             ? "Abrir oportunidade ligada no Pipeline"
@@ -1028,11 +1058,38 @@ export default function ContactsPage({
       </section>
 
       {/* Modal de Criação / Edição de Contacto (Acessível via ModalDialog + <form>) */}
-      <ModalDialog
-        open={isModalOpen}
-        title={editingContact ? "Editar Contacto Estratégico" : "Novo Contacto de Rede"}
-        onClose={() => setIsModalOpen(false)}
-      >
+      {(() => {
+        const isContactFormDirty = editingContact
+          ? formName !== editingContact.name ||
+            formCompany !== (editingContact.company ?? "") ||
+            formRole !== (editingContact.role ?? "") ||
+            formLinkedinUrl !== (editingContact.linkedinUrl ?? "") ||
+            formEmail !== (editingContact.email ?? "") ||
+            formNotes !== (editingContact.notes ?? "")
+          : Boolean(
+              formName.trim() ||
+                formCompany.trim() ||
+                formRole.trim() ||
+                formLinkedinUrl.trim() ||
+                formEmail.trim() ||
+                formTags.trim() ||
+                formNotes.trim(),
+            );
+        const requestCloseContactModal = () => {
+          if (savingContact) return;
+          if (isContactFormDirty) {
+            setConfirmCloseModal(true);
+            return;
+          }
+          setIsModalOpen(false);
+        };
+        return (
+          <ModalDialog
+            open={isModalOpen}
+            title={editingContact ? "Editar Contacto Estratégico" : "Novo Contacto de Rede"}
+            onClose={requestCloseContactModal}
+            closeOnBackdrop={!isContactFormDirty}
+          >
         <form onSubmit={handleSubmitForm} className="space-y-3 text-xs">
           {formError && (
             <div role="alert" className="rounded-md border border-error/40 bg-error/10 px-3 py-2 text-xs text-error">
@@ -1207,7 +1264,7 @@ export default function ContactsPage({
           <div className="flex items-center justify-end gap-2 pt-3 border-t border-outline-variant/40">
             <button
               type="button"
-              onClick={() => setIsModalOpen(false)}
+              onClick={requestCloseContactModal}
               className="min-h-[36px] px-4 py-2 rounded-md border border-outline-variant text-xs font-medium text-on-surface-variant hover:text-on-surface"
             >
               Cancelar
@@ -1222,6 +1279,22 @@ export default function ContactsPage({
           </div>
         </form>
       </ModalDialog>
+        );
+      })()}
+
+      <ConfirmDialog
+        open={confirmCloseModal}
+        title="Descartar alterações no contacto?"
+        description="Tens alterações não guardadas neste formulário."
+        variant="warning"
+        confirmLabel="Descartar"
+        cancelLabel="Continuar a editar"
+        onConfirm={() => {
+          setConfirmCloseModal(false);
+          setIsModalOpen(false);
+        }}
+        onCancel={() => setConfirmCloseModal(false)}
+      />
 
       {/* Confirmação de eliminação de contacto */}
       <ConfirmDialog

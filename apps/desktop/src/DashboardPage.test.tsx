@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ContentGateResult, ContentItem, Workspace } from "@ghost/domain";
 import DashboardPage from "./DashboardPage";
 import ProfileBusinessCard from "./components/ProfileBusinessCard";
@@ -391,5 +391,66 @@ describe("DashboardPage — RF-05, Gate e PublishDialog", () => {
     fireEvent.click(screen.getByRole("button", { name: /Revisar e aprovar lote/i }));
     expect(useAppStore.getState().conciergeTargetTab).toBe("package");
     expect(useAppStore.getState().page).toBe("concierge");
+  });
+
+  it("exibe 'Escudo NDA por configurar' sem regras, encaminha 'Gerir' para a aba NDA e mantém PublishDialog até 'Concluir'", async () => {
+    const draftId = crypto.randomUUID();
+    await store.saveDraft({
+      item: makeDraftItem(draftId),
+      gateResult: makeGate(draftId, "approved"),
+      correctionIterations: 0,
+    });
+    await store.updateContentStatus(draftId, "approved");
+
+    const pubSpy = vi.spyOn(publishService, "publishToLinkedIn").mockResolvedValue({
+      success: true,
+      id: "urn:li:share:ok",
+    });
+
+    useAppStore.setState({
+      user: { id: USER_ID, email: "exec@empresa.pt", name: "Executivo", demo: false, accessToken: "tok" },
+    });
+
+    const { rerender } = render(
+      <ToastProvider>
+        <DashboardPage />
+      </ToastProvider>,
+    );
+
+    const ndaCard = await screen.findByTestId("dashboard-nda-shield");
+    expect(ndaCard.textContent).toContain("Escudo NDA por configurar");
+    expect(ndaCard.textContent).toContain("Sem regras NDA configuradas");
+
+    fireEvent.click(ndaCard.querySelector("button")!);
+    expect(useAppStore.getState().settingsTargetTab).toBe("nda");
+    expect(useAppStore.getState().page).toBe("settings");
+
+    // Restaura página e publica um post aprovado para garantir que PublishDialog fica aberto após sucesso
+    act(() => {
+      useAppStore.getState().setPage("dashboard");
+    });
+    rerender(
+      <ToastProvider>
+        <DashboardPage />
+      </ToastProvider>,
+    );
+
+    const approvedTab = await screen.findByRole("tab", { name: /Aprovados \(1\)/i });
+    fireEvent.click(approvedTab);
+    const pubBtns = await screen.findAllByRole("button", { name: "Publicar" });
+    fireEvent.click(pubBtns[0]!);
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByLabelText(/Confirmo que quero publicar/i));
+    fireEvent.click(within(dialog).getByRole("button", { name: /Publicar/i }));
+
+    await waitFor(() => {
+      expect(pubSpy).toHaveBeenCalledTimes(1);
+      expect(within(dialog).getByRole("button", { name: "Concluir" })).toBeTruthy();
+    });
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Concluir" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("button", { name: "Concluir" })).toBeNull();
+    });
   });
 });

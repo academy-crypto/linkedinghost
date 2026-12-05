@@ -126,6 +126,7 @@ export default function StoriesPage({ embedded = false }: StoriesPageProps) {
   const [formSensitive, setFormSensitive] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [confirmCloseModal, setConfirmCloseModal] = useState(false);
   const registeringUseRef = useRef(false);
 
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -199,10 +200,34 @@ export default function StoriesPage({ embedded = false }: StoriesPageProps) {
     setModalOpen(true);
   };
 
+  const isStoryFormDirty = editingStory
+    ? formTitle !== editingStory.title ||
+      formContext !== editingStory.context ||
+      formFact !== editingStory.fact ||
+      formNumber !== (editingStory.number ?? "") ||
+      formSensitive !== (editingStory.sensitive ?? false)
+    : Boolean(
+        formTitle.trim() ||
+          formContext.trim() ||
+          formFact.trim() ||
+          formNumber.trim() ||
+          formSensitive,
+      );
+
   const closeModal = () => {
+    setConfirmCloseModal(false);
     setModalOpen(false);
     setEditingStory(null);
     setFormError(null);
+  };
+
+  const requestCloseModal = () => {
+    if (submitting) return;
+    if (isStoryFormDirty) {
+      setConfirmCloseModal(true);
+      return;
+    }
+    closeModal();
   };
 
   const toggleFormCategory = (cat: StoryCategory) => {
@@ -753,7 +778,8 @@ export default function StoriesPage({ embedded = false }: StoriesPageProps) {
         open={modalOpen}
         title={editingStory ? "Editar História Âncora" : "Nova História Âncora"}
         subtitle="Regista uma experiência verídica para calibrar os teus rascunhos com factos reais."
-        onClose={closeModal}
+        onClose={requestCloseModal}
+        closeOnBackdrop={!isStoryFormDirty}
         maxWidthClass="max-w-xl"
       >
         <form onSubmit={(e) => void handleSaveStory(e)} className="space-y-4 text-xs">
@@ -905,7 +931,7 @@ export default function StoriesPage({ embedded = false }: StoriesPageProps) {
           <div className="flex justify-end gap-2 border-t border-outline-variant/40 pt-3">
             <button
               type="button"
-              onClick={closeModal}
+              onClick={requestCloseModal}
               className="min-h-[36px] rounded-md border border-outline-variant px-4 py-1.5 font-sans text-xs font-medium text-on-surface-variant hover:text-on-surface"
             >
               Cancelar
@@ -927,6 +953,17 @@ export default function StoriesPage({ embedded = false }: StoriesPageProps) {
           </div>
         </form>
       </ModalDialog>
+
+      <ConfirmDialog
+        open={confirmCloseModal}
+        title="Descartar alterações na história?"
+        description="Tens campos preenchidos que ainda não foram guardados."
+        variant="warning"
+        confirmLabel="Descartar"
+        cancelLabel="Continuar a editar"
+        onConfirm={closeModal}
+        onCancel={() => setConfirmCloseModal(false)}
+      />
 
       <ConfirmDialog
         open={!!deletingId}

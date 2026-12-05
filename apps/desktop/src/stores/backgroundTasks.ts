@@ -17,6 +17,7 @@ export type BackgroundAiTaskKind =
   | "architect_headline"
   | "architect_about"
   | "architect_hashtags"
+  | "composer_adapt"
   | "calendar_topic";
 
 export interface BackgroundUploadTask {
@@ -34,7 +35,7 @@ export interface BackgroundAiTask {
   id: string;
   workspaceId: string;
   kind: BackgroundAiTaskKind;
-  targetPage: "concierge" | "architect" | "calendar";
+  targetPage: "concierge" | "architect" | "calendar" | "composer";
   label: string;
   status: "running" | "done" | "error";
   result?: unknown;
@@ -60,7 +61,7 @@ interface RunAiTaskParams<T> {
   id?: string;
   workspaceId: string;
   kind: BackgroundAiTaskKind;
-  targetPage: "concierge" | "architect" | "calendar";
+  targetPage: "concierge" | "architect" | "calendar" | "composer";
   label: string;
   runner: () => Promise<T>;
 }

@@ -22,11 +22,14 @@ import { useToast } from "./components/ToastProvider";
 import { EmptyState, LoadingState, PageHeader, StatusBadge } from "./components/ui";
 import ModalDialog from "./components/ModalDialog";
 import { mensagemDeErro, rotuloEstadoPost } from "./lib/copy";
+import { handleTabListKeyDown } from "./lib/dom";
+import { exportContentToMarkdown, triggerFileDownload } from "./lib/editorialExport";
 import { countEngagementInteractions, type WorkspaceAnalytics } from "@ghost/analytics";
 import {
   diagnosePost,
   VOLUME_TARGET_POSTS_PER_WEEK,
   weightedScore,
+  type Contact,
   type ContentItem,
   type MaturitySnapshot,
   type PostEngagement,
@@ -89,6 +92,7 @@ export default function AnalyticsPage({ embedded = false, onOpenMaturity }: Anal
 
   const [data, setData] = useState<WorkspaceAnalytics | null>(null);
   const [posts, setPosts] = useState<ContentItem[]>([]);
+  const [contacts, setContacts] = useState<Contact[]>([]);
   const [engagements, setEngagements] = useState<PostEngagement[]>([]);
   const [officialSsi, setOfficialSsi] = useState<number | null>(null);
   const [maturitySnapshots, setMaturitySnapshots] = useState<MaturitySnapshot[]>([]);
@@ -120,9 +124,10 @@ export default function AnalyticsPage({ embedded = false, onOpenMaturity }: Anal
     setLoading(true);
     setError(null);
     try {
-      const [analyticsData, allPosts, allEngagements, maturityPrefs, snaps] = await Promise.all([
+      const [analyticsData, allPosts, allContacts, allEngagements, maturityPrefs, snaps] = await Promise.all([
         store.getAnalytics(ws.id, days),
         store.listContent(ws.id),
+        store.listContacts(ws.id).catch(() => []),
         store.listEngagements(ws.id),
         store.getMaturityPrefs(ws.id),
         store.listMaturitySnapshots(ws.id).catch(() => []),
@@ -130,6 +135,7 @@ export default function AnalyticsPage({ embedded = false, onOpenMaturity }: Anal
       if (epoch !== loadEpochRef.current) return { ok: false };
       setData(analyticsData);
       setPosts(allPosts);
+      setContacts(allContacts);
       setEngagements(allEngagements);
       setOfficialSsi(maturityPrefs.selfReportedSSI);
       setMaturitySnapshots(snaps);
@@ -148,6 +154,7 @@ export default function AnalyticsPage({ embedded = false, onOpenMaturity }: Anal
     // Limpa estado imediatamente ao trocar de workspace para evitar mostrar dados do cliente anterior
     setData(null);
     setPosts([]);
+    setContacts([]);
     setEngagements([]);
     setOfficialSsi(null);
     setMaturitySnapshots([]);
@@ -170,6 +177,20 @@ export default function AnalyticsPage({ embedded = false, onOpenMaturity }: Anal
     } else if (res.error) {
       toast.error(res.error);
     }
+  };
+
+  const handleExportMarkdown = () => {
+    if (posts.length === 0) {
+      toast.info("Sem conteúdos para exportar em Markdown.");
+      return;
+    }
+    const md = exportContentToMarkdown(posts, ws?.name);
+    triggerFileDownload(
+      md,
+      `ghost-posts-${new Date().toISOString().slice(0, 10)}.md`,
+      "text/markdown;charset=utf-8",
+    );
+    toast.success("Publicações exportadas em Markdown.");
   };
 
   const handleExportJson = () => {
@@ -415,6 +436,17 @@ export default function AnalyticsPage({ embedded = false, onOpenMaturity }: Anal
     if (!ws || isPaused) return null;
     const weeklyTarget = VOLUME_TARGET_POSTS_PER_WEEK[ws.voice.volume] ?? 2;
     const expectedGapDays = Math.max(4, Math.ceil((7 / Math.max(1, weeklyTarget)) * 1.5));
+    const cutoffMs = Date.now() - expectedGapDays * 86400000;
+    const hasRecentMicroAction =
+      posts.some((p) => {
+        const t = new Date(p.updatedAt ?? p.createdAt).getTime();
+        return Number.isFinite(t) && t >= cutoffMs;
+      }) ||
+      contacts.some((c) => {
+        const t = new Date(c.lastInteractionAt ?? c.lastDMAt ?? "").getTime();
+        return Number.isFinite(t) && t >= cutoffMs;
+      });
+    if (hasRecentMicroAction) return null;
     const published = posts
       .filter((p) => p.status === "published" && (p.publishedAt || p.updatedAt))
       .sort((a, b) => (b.publishedAt ?? b.updatedAt).localeCompare(a.publishedAt ?? a.updatedAt));
@@ -422,7 +454,7 @@ export default function AnalyticsPage({ embedded = false, onOpenMaturity }: Anal
     const lastDate = new Date(published[0]?.publishedAt ?? published[0]?.updatedAt ?? "");
     const daysSince = Math.floor((Date.now() - lastDate.getTime()) / 86400000);
     return daysSince >= expectedGapDays ? { daysSince, lastDate, expectedGapDays } : null;
-  }, [posts, ws, isPaused]);
+  }, [posts, contacts, ws, isPaused]);
 
   if (!ws) return <EmptyState message="Escolhe um workspace para veres as métricas." />;
   if (loading && !data) return <LoadingState message="A calcular as tuas métricas..." />;
@@ -521,6 +553,16 @@ export default function AnalyticsPage({ embedded = false, onOpenMaturity }: Anal
 
       <button
         type="button"
+        onClick={handleExportMarkdown}
+        disabled={posts.length === 0}
+        className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md border border-outline-variant bg-surface-container px-3 py-2 font-sans text-xs font-medium text-on-surface hover:bg-surface-container-high transition-colors disabled:opacity-50"
+      >
+        <FileDown className="h-3.5 w-3.5 text-on-surface-variant" aria-hidden="true" />
+        <span>Exportar Markdown</span>
+      </button>
+
+      <button
+        type="button"
         onClick={handleExportJson}
         className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md border border-outline-variant bg-surface-container px-3 py-2 font-sans text-xs font-medium text-on-surface hover:bg-surface-container-high transition-colors"
       >
@@ -581,7 +623,11 @@ export default function AnalyticsPage({ embedded = false, onOpenMaturity }: Anal
           type="button"
           role="tab"
           aria-selected={activeTab === "overview"}
+          tabIndex={activeTab === "overview" ? 0 : -1}
           onClick={() => setActiveTab("overview")}
+          onKeyDown={(e) =>
+            handleTabListKeyDown(e, ["overview", "posts"] as const, "overview", setActiveTab)
+          }
           className={`flex min-h-[36px] items-center gap-2 pb-2.5 font-sans transition-colors ${
             activeTab === "overview"
               ? "border-b-2 border-primary font-semibold text-primary"
@@ -595,7 +641,11 @@ export default function AnalyticsPage({ embedded = false, onOpenMaturity }: Anal
           type="button"
           role="tab"
           aria-selected={activeTab === "posts"}
+          tabIndex={activeTab === "posts" ? 0 : -1}
           onClick={() => setActiveTab("posts")}
+          onKeyDown={(e) =>
+            handleTabListKeyDown(e, ["overview", "posts"] as const, "posts", setActiveTab)
+          }
           className={`flex min-h-[36px] items-center gap-2 pb-2.5 font-sans transition-colors ${
             activeTab === "posts"
               ? "border-b-2 border-primary font-semibold text-primary"

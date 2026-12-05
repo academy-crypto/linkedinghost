@@ -102,6 +102,7 @@ export default function DashboardPage() {
   const [activeFilter, setActiveFilter] = useState<PipelineFilter>("all");
   const [radarTab, setRadarTab] = useState<RadarTab>("channels");
   const [showAllActions, setShowAllActions] = useState(false);
+  const [showP4Details, setShowP4Details] = useState(false);
   const [showPassedChecks, setShowPassedChecks] = useState(false);
   const [publishingItem, setPublishingItem] = useState<ContentItem | null>(null);
   const [editingItem, setEditingItem] = useState<ContentItem | null>(null);
@@ -182,10 +183,20 @@ export default function DashboardPage() {
   const failedChecks = effectiveGate ? effectiveGate.checks.filter((c) => !c.passed) : [];
   const passedChecks = effectiveGate ? effectiveGate.checks.filter((c) => c.passed) : [];
 
+  const scrollSectionIntoView = (el: HTMLElement | null) => {
+    const reduceMotion =
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    el?.scrollIntoView?.({
+      behavior: reduceMotion ? "auto" : "smooth",
+      block: "start",
+    });
+  };
+
   const openInlineEditor = (item: ContentItem) => {
     setEditingItem(item);
     setEditBody(item.body);
-    gateSectionRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+    scrollSectionIntoView(gateSectionRef.current);
   };
 
   const handleCancelEditing = () => {
@@ -357,6 +368,7 @@ export default function DashboardPage() {
 
   const handleFixCheckAction = (checkKey: string, item: ContentItem) => {
     if (checkKey === "no_redaction_terms" || checkKey === "no_employer_reference") {
+      setSettingsTargetTab("nda");
       cmd.navigate("settings");
       return;
     }
@@ -614,7 +626,7 @@ export default function DashboardPage() {
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={() => cmd.navigate("contacts")}
+                onClick={() => cmd.navigate("network")}
                 className="min-h-[36px] rounded-md bg-primary px-3 py-1.5 font-sans text-xs font-semibold text-primary-foreground hover:bg-primary-active"
               >
                 Registar 1 comentário
@@ -630,17 +642,18 @@ export default function DashboardPage() {
           </div>
         )}
 
-        {cmd.workspace &&
-          (showOnboardingMilestone ? (
-            <MilestoneCelebration
-              workspaceId={cmd.workspace.id}
-              milestoneKey="onboarding-4-of-4"
-              title="Workspace pronto: 4/4 passos concluídos"
-              description="Voz configurada, primeiro conteúdo criado, LinkedIn ligado e proteção editorial ativa."
-              icon="check"
-            />
-          ) : (
-            weeklyMomentum.goalMet && (
+        {cmd.workspace && (
+          <>
+            {showOnboardingMilestone && (
+              <MilestoneCelebration
+                workspaceId={cmd.workspace.id}
+                milestoneKey="onboarding-4-of-4"
+                title="Workspace pronto: 4/4 passos concluídos"
+                description="Voz configurada, primeiro conteúdo criado, LinkedIn ligado e proteção editorial ativa."
+                icon="check"
+              />
+            )}
+            {weeklyMomentum.goalMet && (
               <MilestoneCelebration
                 workspaceId={cmd.workspace.id}
                 milestoneKey={weeklyGoalMetKey}
@@ -648,8 +661,27 @@ export default function DashboardPage() {
                 description="Mantiveste a cadência editorial desta semana com ações rápidas."
                 icon="check"
               />
-            )
-          ))}
+            )}
+            {cmd.displayItems.some((i) => cmd.evaluateGateForItem(i).status === "approved") && (
+              <MilestoneCelebration
+                workspaceId={cmd.workspace.id}
+                milestoneKey="first-gate-passed"
+                title="Primeiro rascunho aprovado no Gate Editorial"
+                description="Estrutura em 3 atos, evidências e proteção NDA validadas sem clichês."
+                icon="check"
+              />
+            )}
+            {cmd.displayItems.some((i) => i.status === "published") && (
+              <MilestoneCelebration
+                workspaceId={cmd.workspace.id}
+                milestoneKey="first-publish"
+                title="Primeira publicação no LinkedIn concluída"
+                description="O teu primeiro marco público está no ar com controlo humano RF-05."
+                icon="award"
+              />
+            )}
+          </>
+        )}
 
         {cmd.workspace && (
           <OnboardingChecklist
@@ -672,15 +704,7 @@ export default function DashboardPage() {
         >
           <button
             type="button"
-            onClick={() => {
-              const reduceMotion =
-                typeof window !== "undefined" &&
-                window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-              coverageSectionRef.current?.scrollIntoView?.({
-                behavior: reduceMotion ? "auto" : "smooth",
-                block: "start",
-              });
-            }}
+            onClick={() => scrollSectionIntoView(coverageSectionRef.current)}
             className="flex items-center justify-between gap-2 px-4 py-3 text-left transition-colors hover:bg-surface-container-low"
           >
             <div>
@@ -696,7 +720,7 @@ export default function DashboardPage() {
 
           <button
             type="button"
-            onClick={() => gateSectionRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" })}
+            onClick={() => scrollSectionIntoView(gateSectionRef.current)}
             className={`flex items-center justify-between gap-2 px-4 py-3 text-left transition-colors ${
               unapprovedDraftsCount > 0
                 ? "bg-warning/5 hover:bg-warning/10"
@@ -705,7 +729,7 @@ export default function DashboardPage() {
           >
             <div>
               <span className="block font-mono text-xs uppercase tracking-wider text-on-surface-variant">
-                No Gate
+                Gate Editorial
               </span>
               <span className="font-serif text-xl font-normal tabular-nums text-on-surface">
                 {unapprovedDraftsCount} por validar
@@ -829,7 +853,25 @@ export default function DashboardPage() {
           </div>
         )}
 
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-outline-variant/60 bg-surface-container-low px-5 py-3.5">
+        {isExecutiveP4 && (
+          <div className="flex items-center justify-between gap-2 border-b border-outline-variant/50 bg-surface-container px-5 py-2.5 text-xs">
+            <span className="text-on-surface-variant">
+              Vista executiva focalizada no lote ({cmd.actionQueue.length} decisão(ões) em fila).
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowP4Details((v) => !v)}
+              aria-expanded={showP4Details}
+              className="min-h-[36px] shrink-0 font-semibold text-primary hover:underline"
+            >
+              {showP4Details ? "Ocultar triagem e agenda 7d" : "Ver triagem e agenda 7d"}
+            </button>
+          </div>
+        )}
+
+        {(!isExecutiveP4 || showP4Details) && (
+          <>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-outline-variant/60 bg-surface-container-low px-5 py-3.5">
           <div>
             <h2 className="font-serif text-xl font-normal text-on-surface">Ação Necessária</h2>
             <p className="font-sans text-xs text-on-surface-variant">
@@ -995,6 +1037,8 @@ export default function DashboardPage() {
             })}
           </div>
         </div>
+          </>
+        )}
       </section>
 
       {/* ─── Blocos 3 e 4: Gate & Pipeline (8) + Radar & Escudo NDA (4) ──── */}
@@ -1004,7 +1048,7 @@ export default function DashboardPage() {
           <section
             ref={gateSectionRef}
             aria-label="Validação pelo Gate editorial"
-            className="flex flex-col justify-between rounded-xl border border-outline-variant bg-surface-container p-6"
+            className="flex flex-col justify-between rounded-md border border-outline-variant bg-surface-container p-6"
           >
             {!effectiveGateItem ? (
               <div className="my-auto flex flex-col items-center justify-center px-4 py-8 text-center">
@@ -1065,7 +1109,7 @@ export default function DashboardPage() {
 
                   {/* Pré-visualização ou Editor Inline com Buffer Local */}
                   {editingItem ? (
-                    <div className="mb-4 rounded-xl border border-primary/30 bg-surface-container-low p-4">
+                    <div className="mb-4 rounded-md border border-primary/30 bg-surface-container-low p-4">
                       <DraftEditor
                         initialText={editBody}
                         outputType="post"
@@ -1341,7 +1385,7 @@ export default function DashboardPage() {
                 </button>
               </div>
             ) : (
-              <div className="divide-y divide-outline-variant/50 overflow-hidden rounded-xl border border-outline-variant bg-surface-container">
+              <div className="divide-y divide-outline-variant/50 overflow-hidden rounded-md border border-outline-variant bg-surface-container">
                 {filteredItems.map((item) => {
                   const badge = statusBadge(item.status);
                   const evalGate =
@@ -1502,11 +1546,11 @@ export default function DashboardPage() {
 
           <div
             data-testid="dashboard-nda-shield"
-            className="rounded-xl border border-outline-variant bg-surface-container p-4 flex items-center justify-between gap-3"
+            className="rounded-md border border-outline-variant bg-surface-container p-4 flex items-center justify-between gap-3"
           >
             <div className="flex items-center gap-2.5 min-w-0">
               <div
-                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border ${
+                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-md border ${
                   activeNdaCount > 0
                     ? "border-success/30 bg-success/10 text-success"
                     : "border-warning/30 bg-warning/10 text-warning"
@@ -1516,7 +1560,7 @@ export default function DashboardPage() {
               </div>
               <div className="min-w-0">
                 <p className="font-sans text-xs font-semibold text-on-surface">
-                  Escudo NDA Ativo
+                  {activeNdaCount > 0 ? "Escudo NDA Ativo" : "Escudo NDA por configurar"}
                 </p>
                 <p className="truncate font-mono text-xs text-on-surface-variant">
                   {activeNdaCount > 0
@@ -1537,7 +1581,7 @@ export default function DashboardPage() {
             </button>
           </div>
 
-          <div className="overflow-hidden rounded-xl border border-outline-variant bg-surface-container">
+          <div className="overflow-hidden rounded-md border border-outline-variant bg-surface-container">
             <div className="border-b border-outline-variant/60 bg-surface-container-low px-5 py-3.5">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="font-serif text-lg font-medium text-on-surface">
@@ -1817,14 +1861,12 @@ export default function DashboardPage() {
           }
           activeNdaRulesCount={activeNdaCount}
           onClose={() => setPublishingItem(null)}
-          onPublishedReal={(id) => {
-            void cmd.markItemPublished(id);
-            setPublishingItem(null);
+          onPublishedReal={() => {
+            void cmd.markItemPublished(publishingItem.id);
             toast.success("Publicado no LinkedIn com sucesso!");
           }}
           onConfirmedManual={(id) => {
             void cmd.markItemPublished(id);
-            setPublishingItem(null);
             toast.success("Publicação confirmada e registada.");
           }}
           onGoToSettings={() => cmd.navigate("settings")}

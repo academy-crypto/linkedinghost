@@ -828,10 +828,16 @@ export default function OnboardingPage({ onSignOut }: { onSignOut?: () => void }
 
               <button
                 type="button"
-                onClick={() => setPage("composer")}
+                onClick={() =>
+                  setPage(persona === "P4" || persona === "P5" ? "concierge" : "composer")
+                }
                 className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-sm bg-primary px-5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary-active focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
               >
-                <span>Editar e publicar no Compositor</span>
+                <span>
+                  {persona === "P4" || persona === "P5"
+                    ? "Rever e aprovar lote no Concierge"
+                    : "Editar e publicar no Compositor"}
+                </span>
                 <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>

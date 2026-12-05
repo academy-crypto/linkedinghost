@@ -63,11 +63,11 @@ export default {
         full: "9999px",
       },
       boxShadow: {
-        DEFAULT: "0 1px 3px 0 rgba(20, 20, 19, 0.08), 0 1px 2px -1px rgba(20, 20, 19, 0.06)",
-        sm: "0 1px 2px 0 rgba(20, 20, 19, 0.06)",
-        md: "0 4px 6px -1px rgba(20, 20, 19, 0.08), 0 2px 4px -2px rgba(20, 20, 19, 0.06)",
-        lg: "0 10px 15px -3px rgba(20, 20, 19, 0.1), 0 4px 6px -4px rgba(20, 20, 19, 0.06)",
-        xl: "0 20px 25px -5px rgba(20, 20, 19, 0.12), 0 8px 10px -6px rgba(20, 20, 19, 0.06)",
+        DEFAULT: "0 1px 3px 0 rgb(var(--shadow-rgb) / 0.08), 0 1px 2px -1px rgb(var(--shadow-rgb) / 0.06)",
+        sm: "0 1px 2px 0 rgb(var(--shadow-rgb) / 0.06)",
+        md: "0 4px 6px -1px rgb(var(--shadow-rgb) / 0.08), 0 2px 4px -2px rgb(var(--shadow-rgb) / 0.06)",
+        lg: "0 10px 15px -3px rgb(var(--shadow-rgb) / 0.12), 0 4px 6px -4px rgb(var(--shadow-rgb) / 0.08)",
+        xl: "0 20px 25px -5px rgb(var(--shadow-rgb) / 0.16), 0 8px 10px -6px rgb(var(--shadow-rgb) / 0.08)",
       },
       maxWidth: {
         page: "72rem", // 1152px

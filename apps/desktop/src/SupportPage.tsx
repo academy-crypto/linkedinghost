@@ -8,6 +8,7 @@ import {
 } from "./lib/appState";
 import type { HelpModuleGuide } from "./lib/helpManual";
 import { mensagemDeErro } from "./lib/copy";
+import { handleTabListKeyDown } from "./lib/dom";
 import type { SupportRequestItem } from "./lib/store";
 import {
   PRIVACY_CONTACT_EMAIL,
@@ -595,7 +596,11 @@ export default function SupportPage({ onGoToLogin, initialType, onOpenLegal }: S
             role="tab"
             aria-selected={activeTab === "manual"}
             aria-controls="support-panel-manual"
+            tabIndex={activeTab === "manual" ? 0 : -1}
             onClick={() => setActiveTab("manual")}
+            onKeyDown={(e) =>
+              handleTabListKeyDown(e, ["manual", "contact"] as const, "manual", setActiveTab, (k) => `support-tab-${k}`)
+            }
             className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-sm px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 ${
               activeTab === "manual"
                 ? "bg-surface text-on-surface border border-outline-variant"
@@ -611,7 +616,11 @@ export default function SupportPage({ onGoToLogin, initialType, onOpenLegal }: S
             role="tab"
             aria-selected={activeTab === "contact"}
             aria-controls="support-panel-contact"
+            tabIndex={activeTab === "contact" ? 0 : -1}
             onClick={() => setActiveTab("contact")}
+            onKeyDown={(e) =>
+              handleTabListKeyDown(e, ["manual", "contact"] as const, "contact", setActiveTab, (k) => `support-tab-${k}`)
+            }
             className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-sm px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 ${
               activeTab === "contact"
                 ? "bg-surface text-on-surface border border-outline-variant"

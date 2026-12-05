@@ -66,7 +66,7 @@ export default function WeeklyMomentumRing({
               strokeDasharray={circumference}
               strokeDashoffset={dashOffset}
               strokeLinecap="round"
-              className={`transition-all duration-500 ease-out ${
+              className={`transition-all duration-500 ease-out motion-reduce:transition-none ${
                 momentum.goalMet ? "text-success" : "text-primary"
               }`}
             />
@@ -127,7 +127,7 @@ export default function WeeklyMomentumRing({
               ) : (
                 <button
                   type="button"
-                  onClick={() => onNavigate("contacts")}
+                  onClick={() => onNavigate("network")}
                   className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md border border-outline-variant bg-surface px-2.5 py-1 text-xs font-medium text-on-surface transition-colors hover:border-primary/40"
                 >
                   <MessageSquare className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
@@ -141,7 +141,7 @@ export default function WeeklyMomentumRing({
             <div className="flex flex-wrap gap-2 pt-1.5">
               <button
                 type="button"
-                onClick={() => onNavigate("contacts")}
+                onClick={() => onNavigate("network")}
                 className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md border border-outline-variant bg-surface px-2.5 py-1 text-xs font-medium text-on-surface transition-colors hover:border-primary/40"
               >
                 <MessageSquare className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
